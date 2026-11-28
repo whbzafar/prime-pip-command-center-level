@@ -3540,7 +3540,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
                               : 'bg-slate-800 text-slate-400'
                           }`}
                         >
-                          {!String(fund.biasLabel || '').includes('LIVE')
+                          {!String(fund.biasLabel || '').includes('LIVE') || (fund.confidence ?? 0) < 25
                             ? '… live score'
                             : fund.isBullish ? `▲ Bullish ${Math.round(50 + fund.score / 2)}%` : fund.isBearish ? `▼ Bearish ${Math.round(50 - fund.score / 2)}%` : `● Neutral ${Math.round(50 + Math.abs(fund.score) / 2)}%`}
                         </span>
