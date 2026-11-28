@@ -209,7 +209,14 @@ export async function runScript(input: RunInput): Promise<RunOutput> {
   const w = getWorker();
   if (!w) return runScriptInProcess(input);
   const t0 = Date.now();
-  const out = await new Promise<RunOutput>((resolve) => { const id = ++seq; pending.set(id, resolve); w.postMessage({ id, input }); });
+  // Watchdog: a script that hogs the worker's thread cannot time itself out, so the main thread ends the worker
+  // after 100 s (the next run starts a fresh one) — otherwise one stuck run would block every later run.
+  const out = await new Promise<RunOutput>((resolve) => {
+    const id = ++seq;
+    const dog = setTimeout(() => { if (pending.has(id)) { console.log(`[Pine] watchdog: ${input.market?.symbol} ${input.market?.timeframe} did not finish in 100 s — worker restarted`); try { void w.terminate(); } catch { /* ignore */ } } }, 100_000);
+    pending.set(id, (o) => { clearTimeout(dog); resolve(o); });
+    w.postMessage({ id, input });
+  });
   const ms = Date.now() - t0;
   if (ms > 1500) console.log(`[Pine] ${input.market?.symbol} ${input.market?.timeframe} · ${Array.isArray(input.bars) ? input.bars.length : 0} bars · ${ms} ms${out.need ? ' (needs series)' : ''}${out.ok ? '' : ' · ' + out.error}`);
   return out;

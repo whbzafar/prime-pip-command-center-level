@@ -278,7 +278,8 @@ const results = new Map<string, SbtScan>();
 // scans run strictly one after another (a burst of requests used to run them all at once and exhaust memory).
 let chain: Promise<unknown> = Promise.resolve();
 function oneAtATime<T>(fn: () => Promise<T>): Promise<T> {
-  const next = chain.then(fn, fn);
+  const guarded = () => Promise.race([fn(), new Promise<T>((_, rej) => setTimeout(() => rej(new Error('The scan took too long')), 150_000))]);
+  const next = chain.then(guarded, guarded);
   chain = next.catch(() => undefined);
   return next;
 }
@@ -299,7 +300,7 @@ export function scanSymbol(symbolIn: string, barIn?: number): Promise<SbtScan | 
   if (hit) return Promise.resolve(hit);
   const job = running.get(key);
   if (job) return job;
-  const p = oneAtATime(() => doScan(symbol, bar)).then((r) => {
+  const p = oneAtATime(() => doScan(symbol, bar)).catch((err: any): SbtFail => ({ ok: false, symbol, error: String(err?.message || err), code: 'run_failed' })).then((r) => {
     if (r.ok && !r.stale) { results.set(key, r); while (results.size > 120) results.delete(results.keys().next().value as string); }
     return r;
   }).finally(() => running.delete(key));
@@ -323,6 +324,7 @@ async function doScan(symbol: string, bar: number): Promise<SbtScan | SbtFail> {
       loadBars(e, 'mn1', bar, 120).catch(() => [] as Bar[]),
     ]);
   } catch (err: any) { return { ok: false, symbol, error: `No price data: ${err?.message || err}`, code: 'no_data' }; }
+  console.log(`[SBT] ${symbol} data ready in ${Date.now() - t0} ms · h1 ${h1.length} d1 ${d1.length} w1 ${w1.length} mn ${mn.length}`);
   h1 = h1.filter((b) => b.time + H1 <= bar);
   // Higher timeframes on the broker's 17:00 New York day (built from the H1 history; older years from daily data).
   let h4 = aggregateH4(h1);
@@ -376,5 +378,6 @@ async function doScan(symbol: string, bar: number): Promise<SbtScan | SbtFail> {
     sg.depthPips = Math.round((depth / pip) * 10) / 10;
   }
   void h1All;
+  console.log(`[SBT] ${symbol} scan done in ${Date.now() - t0} ms`);
   return { ok: true, ...parsed, pip, lastClose: lastBar?.close, lastHigh: lastBar?.high, lastLow: lastBar?.low, bar, bars: h1.length, ms: Date.now() - t0, source: script.source, guarded, stale };
 }
