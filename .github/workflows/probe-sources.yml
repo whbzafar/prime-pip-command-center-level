@@ -1,0 +1,13 @@
+name: probe-sources
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: probe
+        run: |
+          UA='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36'
+          for q in "core inflation switzerland" "core inflation new zealand" "CHCCPI" "NZCCPI"; do echo "== TV search $q"; curl -s -m 20 -G "https://symbol-search.tradingview.com/symbol_search/v3/" --data-urlencode "text=$q" --data-urlencode "search_type=economic" --data-urlencode "start=0" -H "Origin: https://www.tradingview.com" -H "User-Agent: $UA" | python3 -c "import sys,json; d=json.load(sys.stdin); [print(x.get('exchange'),x.get('symbol'),'|',x.get('description')) for x in d.get('symbols',[])[:12]]"; done
+          echo "== SNB core"; for c in plkoprinfla plkopr; do echo $c; curl -s -m 20 "https://data.snb.ch/api/cube/$c/data/csv/en?fromDate=2026-01" -H "User-Agent: $UA" | tail -n 8; done
+          echo "== FSO"; curl -s -m 20 "https://www.bfs.admin.ch/bfsstatic/dam/assets/" -o /dev/null -w "%{http_code}\n"
