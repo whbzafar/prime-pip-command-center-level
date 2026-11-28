@@ -16,7 +16,7 @@ const SNAPSHOT_URL = process.env.PPFX_YIELDS_SNAPSHOT_URL
 interface Spec { key: string; country: string; currency: string; title: string; lagDays: number; period: 'M' | 'Q'; maxAgeDays: number; url: string }
 const SPECS: Spec[] = [
   { key: 'CH_CORE', country: 'CH', currency: 'CHF', title: 'Core Inflation Rate YoY', lagDays: 12, period: 'M', maxAgeDays: 75, url: 'https://www.bfs.admin.ch/bfs/en/home/statistics/prices/consumer-price-index.html' },
-  { key: 'NZ_CORE', country: 'NZ', currency: 'NZD', title: 'Core Inflation Rate YoY', lagDays: 20, period: 'Q', maxAgeDays: 140, url: 'https://www.stats.govt.nz/indicators/consumers-price-index-cpi/' },
+  { key: 'NZ_CORE', country: 'NZ', currency: 'NZD', title: 'Core Inflation Rate YoY', lagDays: 20, period: 'Q', maxAgeDays: 200, url: 'https://www.stats.govt.nz/indicators/consumers-price-index-cpi/' },
 ];
 
 const store = new Map<string, TvEvent>();

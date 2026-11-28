@@ -41,7 +41,7 @@ for (const [ccy, [s2, s10]] of Object.entries(TV)) {
 // Core inflation (YoY) that neither the OECD feed (retired) nor the calendar carries: Swiss monthly, New Zealand quarterly.
 const CORE: Record<string, { sym: string; tf: string; maxAgeDays: number; label: string }> = {
   CH: { sym: 'ECONOMICS:CHCIR', tf: '1M', maxAgeDays: 75, label: 'Swiss Federal Statistical Office core inflation (via TradingView)' },
-  NZ: { sym: 'ECONOMICS:NZCIR', tf: '3M', maxAgeDays: 140, label: 'Stats NZ core inflation (via TradingView)' },
+  NZ: { sym: 'ECONOMICS:NZCIR', tf: '3M', maxAgeDays: 200, label: 'Stats NZ core inflation (via TradingView)' },
 };
 for (const [c, { sym, tf, maxAgeDays, label }] of Object.entries(CORE)) {
   try {
