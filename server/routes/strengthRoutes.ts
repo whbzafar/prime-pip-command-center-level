@@ -67,7 +67,7 @@ async function build() {
   const q = [...syms];
   await Promise.all(Array.from({ length: 8 }, async () => {
     for (let s = q.shift(); s; s = q.shift()) {
-      try { const { candles } = await dailyCandles(s, 90); const c = candles.filter((x) => x.close > 0).sort((a, b) => a.timestamp - b.timestamp); if (c.length >= 22) series[s] = c; else failed.push(s); } catch { failed.push(s); }
+      try { const { candles } = await Promise.race([dailyCandles(s, 90), new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), 15_000))]); const c = candles.filter((x) => x.close > 0).sort((a, b) => a.timestamp - b.timestamp); if (c.length >= 22) series[s] = c; else failed.push(s); } catch { failed.push(s); }
     }
   }));
   const corrSeries = Object.fromEntries(CORR_SET.filter((s) => series[s]).map((s) => [s, series[s]]));
@@ -87,7 +87,7 @@ setInterval(() => { void refresh().catch(() => {}); }, TTL - 60_000);
 
 strengthRouter.get('/', async (_req: Request, res: Response) => {
   try {
-    if (!cache) { const body = await refresh(); if (!body.symbols.length) return res.status(503).json({ ok: false, error: 'Market data is not reachable right now — try again in a minute.' }); }
+    if (!cache) { const body = await Promise.race([refresh(), new Promise<any>((r) => setTimeout(() => r({ symbols: [] }), 25_000))]); if (!body.symbols.length) return res.status(503).json({ ok: false, error: 'Market data is not reachable right now — try again in a minute.' }); }
     else if (Date.now() - cache.at > TTL) void refresh().catch(() => {}); // serve the last good reading now, update behind the scenes
     res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=1800');
     res.json(cache!.body);
