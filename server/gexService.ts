@@ -174,7 +174,7 @@ async function yahooChain(sym: string, now: number): Promise<{ spot: number; at:
 }
 
 async function cboeChain(sym: string, now: number): Promise<{ spot: number; at: string; open: boolean; contracts: Contract[] }> {
-  const j = await getJson(`https://cdn.cboe.com/api/global/delayed_quotes/options/${sym}.json`, { "User-Agent": UA, Accept: "application/json", Origin: "https://www.cboe.com", Referer: "https://www.cboe.com/" });
+  const j = await getJson(`https://cdn.cboe.com/api/global/delayed_quotes/options/${sym}.json`, { "User-Agent": UA, Accept: "application/json", Origin: "https://www.cboe.com", Referer: "https://www.cboe.com/" }, 50_000);
   const spot = num(j?.data?.current_price); if (!spot) throw new Error("Cboe has no price for this index");
   const horizon = now + WINDOW_DAYS * DAY; const contracts = parseCboe(j?.data?.options).filter((c) => c.exp >= now - DAY && c.exp <= horizon);
   return { spot, at: String(j?.data?.last_trade_time || j?.timestamp || ""), open: usMarketOpen(now), contracts };
@@ -209,6 +209,7 @@ async function build(def: SymbolDef): Promise<GexPayload> {
   const attempts: { src: Provider; q: string; cls: "etf" | "stocks"; fb?: boolean }[] = []; // Cboe answers from the server reliably; Yahoo often rate-limits data-centre addresses, so it goes second
   if (def.cboe) attempts.push({ src: "cboe", q: def.cboe, cls: "etf" });
   attempts.push({ src: def.src, q: def.q, cls: def.cls || clsOf(def.q) });
+  if (def.cboe && def.cboe.startsWith("_")) attempts.push({ src: "nasdaq", q: def.cboe.slice(1), cls: "index" as any }); // Nasdaq.com also carries some index option chains
   if (def.fallback && def.fallback !== def.q) attempts.push({ src: "nasdaq", q: def.fallback, cls: clsOf(def.fallback), fb: true });
   for (const a of attempts) { try { r = await one(a.src, a.q, a.cls, now); src = a.src; if (a.fb) usedFallback = a.q; break; } catch (e: any) { notes.push(`${a.src}: ${String(e?.message || e).slice(0, 90)}`); } }
   if (!r) throw new Error(notes.join(" | ") || "Options source unavailable");
