@@ -1580,7 +1580,10 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   }, []);
   // ONE main chart: the Pro chart (TradingView-style, own live feed) shows indicators, strategies, price alerts,
   // the bar-close countdown under the price and auto-saved drawings. The raw TradingView feed stays one click away.
-  const [chartEngine, setChartEngine] = useState<'pro' | 'tv'>(() => { try { return localStorage.getItem('ppfx_premium_engine') === 'tv' ? 'tv' : 'pro'; } catch { return 'pro'; } });
+  const [chartEngine, setChartEngine] = useState<'pro' | 'tv'>(() => {
+    // One-time move to the Pro chart for everyone: it is the engine that auto-saves every drawing to the student's account (the TradingView frame cannot).
+    try { if (localStorage.getItem('ppfx_engine_autosave_v1') !== '1') { localStorage.setItem('ppfx_engine_autosave_v1', '1'); localStorage.setItem('ppfx_premium_engine', 'pro'); return 'pro'; } return localStorage.getItem('ppfx_premium_engine') === 'tv' ? 'tv' : 'pro'; } catch { return 'pro'; }
+  });
   useEffect(() => { try { localStorage.setItem('ppfx_premium_engine', chartEngine); } catch {} }, [chartEngine]);
   // Switching an indicator ON brings the Pro chart (indicators only draw there) — but a reload keeps the user's choice.
   const prevShown = useRef(pineShownCount);
