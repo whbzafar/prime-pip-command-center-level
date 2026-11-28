@@ -1599,6 +1599,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   const tvInitialInterval = useRef<string>('');
   const [tvReload, setTvReload] = useState(0);
   const tvReloadSeen = useRef(0);
+  const warmTimer = useRef<number>(0);
   const [tvVolume, setTvVolume] = useState<boolean>(() => { try { return localStorage.getItem('ppfx_tv_volume') !== 'off'; } catch { return true; } });
   useEffect(() => { try { localStorage.setItem('ppfx_tv_volume', tvVolume ? 'on' : 'off'); } catch {} }, [tvVolume]);
   const [tvHintHidden, setTvHintHidden] = useState<boolean>(() => { try { return localStorage.getItem('ppfx_tv_hint_hidden') === '1'; } catch { return false; } });
@@ -2624,9 +2625,9 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
         return;
       }
 
-      const params = new URLSearchParams({
-        symbol: tradingViewSymbol,
-        interval: tvKeep ? (tvInitialInterval.current ||= selectedInterval) : selectedInterval,
+      const buildSrc = (sym: string, iv: string) => { const params = new URLSearchParams({
+        symbol: sym,
+        interval: iv,
         timezone: chartSettings.timezone || 'Asia/Karachi',
         theme: isLightBg ? 'light' : 'dark',
         style: '1',
@@ -2650,41 +2651,67 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
         disabled_features: JSON.stringify([...(tvKeep ? [] : ['header_resolutions', 'show_interval_dialog_on_key_press', 'timeframes_toolbar']), ...(tvVolume ? [] : ['create_volume_indicator_by_default'])]),
         ...(tvVolume ? {} : { hidevolume: '1' }),
       });
+      return `https://www.tradingview-widget.com/widgetembed/?${params.toString()}`; };
 
-      const src = `https://www.tradingview-widget.com/widgetembed/?${params.toString()}`;
-      const existing = container.querySelector('iframe');
+      const src = buildSrc(tradingViewSymbol, tvKeep ? (tvInitialInterval.current ||= selectedInterval) : selectedInterval);
       const forced = tvReloadSeen.current !== tvReload; tvReloadSeen.current = tvReload;
-      if (existing && !forced && existing.getAttribute('src') === src) return; // same chart already loaded
-      // Keep-drawings mode: only the timeframe differs (the chart's own bar changed it) → leave the chart alone.
+      // Chart pool: charts you opened (and the most-used pairs, loaded quietly in the background) stay alive behind the visible one,
+      // so going back to a pair — or to a popular one — shows it at once instead of loading TradingView again.
+      container.style.position = 'relative';
+      const frames = () => Array.from(container.querySelectorAll('iframe')) as HTMLIFrameElement[];
+      const existing = frames().find((f) => f.dataset.active === '1') || null;
       const noIv = (u: string | null) => String(u || '').replace(/([?&])interval=[^&]*&?/, '$1');
-      if (existing && !forced && tvKeep && noIv(existing.getAttribute('src')) === noIv(src)) return;
-      const iframe = document.createElement('iframe');
-      iframe.src = src;
-      iframe.style.width = '100%';
-      iframe.style.height = '100%';
-      iframe.style.border = '0';
-      iframe.setAttribute('allowtransparency', 'true');
-      iframe.setAttribute('allowfullscreen', 'true');
-      iframe.setAttribute('title', `${selectedSymbol} TradingView Advanced Chart`);
+      const sameKey = (a: string | null, b: string) => (tvKeep ? noIv(a) === noIv(b) : a === b);
+      if (existing && !forced && sameKey(existing.getAttribute('src'), src)) return; // same chart already showing
+      const show = (f: HTMLIFrameElement) => {
+        frames().forEach((x) => { const on = x === f; x.dataset.active = on ? '1' : '0'; x.style.visibility = on ? 'visible' : 'hidden'; x.style.pointerEvents = on ? 'auto' : 'none'; x.style.zIndex = on ? '2' : '0'; });
+        f.dataset.t = String(Date.now());
+      };
+      const make = (u: string, title: string) => {
+        const iframe = document.createElement('iframe');
+        iframe.src = u;
+        iframe.style.width = '100%'; iframe.style.height = '100%'; iframe.style.border = '0';
+        iframe.style.position = 'absolute'; iframe.style.inset = '0'; iframe.style.visibility = 'hidden';
+        iframe.setAttribute('allowtransparency', 'true'); iframe.setAttribute('allowfullscreen', 'true'); iframe.setAttribute('title', title);
+        iframe.dataset.active = '0'; iframe.dataset.t = String(Date.now());
+        container.appendChild(iframe);
+        return iframe;
+      };
+      const trim = () => { const all = frames().filter((f) => f.dataset.active !== '1').sort((a, b) => Number(a.dataset.t) - Number(b.dataset.t)); while (frames().length > 5 && all.length) all.shift()!.remove(); };
       if (forced && existing) {
         // "Delete all": the sealed TradingView frame has no API, so a clean frame is loaded BEHIND the current one and swapped in
         // the moment it has drawn — the chart never blanks, dims or flashes.
-        container.style.position = 'relative';
-        iframe.style.position = 'absolute'; iframe.style.inset = '0'; iframe.style.visibility = 'hidden';
-        container.appendChild(iframe);
-        const swap = () => { try { existing.remove(); iframe.style.visibility = 'visible'; } catch { /* ignore */ } };
+        const iframe = make(src, `${selectedSymbol} TradingView Advanced Chart`);
+        const swap = () => { try { existing.remove(); show(iframe); } catch { /* ignore */ } };
         const guard = window.setTimeout(swap, 9000);
         iframe.addEventListener('load', () => window.setTimeout(() => { window.clearTimeout(guard); swap(); }, 1200), { once: true });
         return;
       }
-      container.innerHTML = '';
-      container.appendChild(iframe);
+      const pooled = frames().find((f) => f !== existing && sameKey(f.getAttribute('src'), src));
+      if (pooled) show(pooled);
+      else { const iframe = make(src, `${selectedSymbol} TradingView Advanced Chart`); show(iframe); }
+      trim();
+      // quiet pre-load of the most-used pairs (one at a time, only while idle and only when there is room)
+      const nav: any = navigator;
+      if (!nav.connection?.saveData) {
+        const want = ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY'].filter((t) => t !== selectedSymbol);
+        let step = 0;
+        const warm = () => {
+          if (step >= want.length || frames().length >= 5) return;
+          const sym = resolveTradingViewSymbol(want[step++], selectedBroker);
+          const u = buildSrc(sym, tvKeep ? (tvInitialInterval.current || selectedInterval) : selectedInterval);
+          if (!document.hidden && !frames().some((f) => sameKey(f.getAttribute('src'), u))) make(u, `${want[step - 1]} TradingView (preloaded)`);
+          warmTimer.current = window.setTimeout(warm, 6000);
+        };
+        window.clearTimeout(warmTimer.current); warmTimer.current = window.setTimeout(warm, 7000);
+      }
     };
 
     initChart();
 
     return () => {
       if (timeoutId) clearTimeout(timeoutId);
+      window.clearTimeout(warmTimer.current);
     };
   // Full-screen / minimise only resize the same container, so they must NOT rebuild the chart (that reloaded it).
   }, [containerId, tradingViewSymbol, selectedInterval, chartSettings.backgroundColor, chartSettings.timezone, isLightBg, selectedSymbol, pineOnChart, tvVolume, tvKeep, tvReload, tvKeep ? 0 : selectedInterval]);
@@ -2696,7 +2723,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
     if (pineOnChart || !tvKeep) return;
     const clientId = `ppfx_${containerId}`;
     let seq = 1;
-    const frame = () => document.getElementById(containerId)?.querySelector('iframe') as HTMLIFrameElement | null;
+    const frame = () => document.getElementById(containerId)?.querySelector('iframe[data-active="1"]') as HTMLIFrameElement | null;
     const onMsg = (e: MessageEvent) => {
       const f = frame();
       if (!f || e.source !== f.contentWindow || typeof e.data !== 'string') return;
