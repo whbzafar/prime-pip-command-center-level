@@ -116,24 +116,28 @@ async function build() {
 /** Shared by the Daily Briefing: the cached radar body (builds it if needed). */
 export async function getRadarBody(): Promise<any | null> {
   try {
-    if (!cache || Date.now() - cache.at > 10 * 60_000) {
-      building = building || build().finally(() => { building = null; });
-      const body = await building;
-      if (body.count > 0) cache = { at: Date.now(), body };
-    }
+    if (!cache) await Promise.race([refreshRadar(), new Promise((r) => setTimeout(r, 30_000))]);
+    else if (Date.now() - cache.at > RADAR_TTL) void refreshRadar().catch(() => {});
     return cache?.body ?? null;
   } catch { return cache?.body ?? null; }
 }
 
+const RADAR_TTL = 10 * 60_000;
+function refreshRadar(): Promise<any> {
+  building = building || build().then((b) => { if (b.count > 0) cache = { at: Date.now(), body: b }; return b; }).finally(() => { building = null; });
+  return building;
+}
+setTimeout(() => { void refreshRadar().catch(() => {}); }, 8_000);
+setInterval(() => { void refreshRadar().catch(() => {}); }, RADAR_TTL - 60_000);
+
 radarRouter.get('/', async (_req: Request, res: Response) => {
   try {
-    if (!cache || Date.now() - cache.at > 10 * 60_000) {
-      building = building || build().finally(() => { building = null; });
-      const body = await building;
-      if (body.count > 0) cache = { at: Date.now(), body };
-      else if (!cache) return res.status(503).json({ ok: false, error: 'Market data is not reachable right now — try again in a minute.' });
-    }
+    if (!cache) {
+      const b = await Promise.race([refreshRadar(), new Promise<any>((r) => setTimeout(() => r({ count: 0 }), 30_000))]);
+      if (!b.count) return res.status(503).json({ ok: false, error: 'Market data is not reachable right now — try again in a minute.' });
+    } else if (Date.now() - cache.at > RADAR_TTL) void refreshRadar().catch(() => {});
     res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=1800');
     res.json(cache!.body);
   } catch (e: any) { res.status(503).json({ ok: false, error: String(e?.message || 'Radar unavailable') }); }
 });
+

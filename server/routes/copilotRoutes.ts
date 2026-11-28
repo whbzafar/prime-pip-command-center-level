@@ -44,14 +44,33 @@ function atr(c: Candle[], n = 14) {
 }
 const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 
-export async function dailyCandles(sym: string, count = 80): Promise<{ candles: Candle[]; source: string }> {
+const DAILY_TTL = 15 * 60_000;
+const dailyCache = new Map<string, { at: number; v: { candles: Candle[]; source: string } }>();
+const dailyInflight = new Map<string, Promise<{ candles: Candle[]; source: string }>>();
+const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> =>
+  Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+
+async function fetchDaily(sym: string, count: number): Promise<{ candles: Candle[]; source: string }> {
   const f = feedFor(sym);
   if (!f) throw new Error('This instrument is not covered by the copilot yet.');
   if (f.duka) {
-    try { const r = await dukaBefore(f.duka, 'd1', Date.now() + 86_400_000, count, 8_000); if (r.candles.length >= 30) return { candles: r.candles, source: 'Dukascopy (daily)' }; } catch { /* fall back */ }
+    try { const r = await dukaBefore(f.duka, 'd1', Date.now() + 86_400_000, count, 8_000); if (r.candles.length >= 30) return { candles: r.candles, source: 'Dukascopy (daily)' }; } catch { /* fall through to Yahoo */ }
   }
-  const r = await yahooAny(f.yahoo, 'd1', Date.now() + 86_400_000, count);
+  const r = await withTimeout(yahooAny(f.yahoo, 'd1', Date.now() + 86_400_000, count), 12_000);
   return { candles: r.candles, source: `Yahoo Finance ${f.yahoo} (daily)` };
+}
+
+/** Daily candles, cached 15 min per symbol (real data; the last good copy is served if a refresh fails). */
+export async function dailyCandles(sym: string, count = 80): Promise<{ candles: Candle[]; source: string }> {
+  const key = `${sym}:${count}`;
+  const hit = dailyCache.get(key);
+  if (hit && Date.now() - hit.at < DAILY_TTL) return hit.v;
+  let p = dailyInflight.get(key);
+  if (!p) {
+    p = fetchDaily(sym, count).then((v) => { dailyCache.set(key, { at: Date.now(), v }); return v; }).finally(() => dailyInflight.delete(key));
+    dailyInflight.set(key, p);
+  }
+  try { return await p; } catch (e) { if (hit) return hit.v; throw e; }
 }
 
 /** Pure: build the copilot answer from candles + macro snapshot + sentiment (unit-tested). */
