@@ -3913,7 +3913,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
                 type="button"
                 onClick={handleOpenShareModal}
                 className="p-1.5 rounded-xl bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25 transition cursor-pointer flex items-center gap-1 text-xs font-mono-code font-bold"
-                title={pineOnChart ? "Share this chart — a link that opens the full live chart with all your drawings" : "Share Authentic TradingView Chart"}
+                title={pineOnChart ? "Share this chart — a link that opens the full live chart with all your drawings (members-only Prime Pip indicators are not included)" : "Share Authentic TradingView Chart"}
               >
                 <Share2 className="w-4 h-4 text-cyan-400" />
                 <span className="hidden lg:inline">Share</span>

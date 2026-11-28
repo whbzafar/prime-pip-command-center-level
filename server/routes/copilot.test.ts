@@ -53,4 +53,8 @@ describe('copilot × SBT', () => {
     expect(applySbt(base, { ok: true, stale: true }).action).toBe('WAIT');
     expect(applySbt(base, { ok: false, code: 'not_configured' }).sbt.status).toBe('NOT_LOADED');
   });
+  it('says it is still scanning (not "unavailable") when the H1 scan has not finished yet', () => {
+    const r = applySbt(base, { ok: false, code: 'timeout', error: 'slow' });
+    expect(r.sbt.status).toBe('SCANNING'); expect(r.action).toBe('WAIT'); expect(r.plan).toBeNull();
+  });
 });

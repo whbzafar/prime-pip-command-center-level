@@ -274,6 +274,19 @@ export function parseOut(text: string, symbol: string) {
 
 // ───────────────────────────── scan
 const results = new Map<string, SbtScan>();
+// The host has 512 MB: each scan loads thousands of candles and runs the strategy in the worker, so
+// scans run strictly one after another (a burst of requests used to run them all at once and exhaust memory).
+let chain: Promise<unknown> = Promise.resolve();
+function oneAtATime<T>(fn: () => Promise<T>): Promise<T> {
+  const next = chain.then(fn, fn);
+  chain = next.catch(() => undefined);
+  return next;
+}
+/** A finished scan for this pair and hour, if there is one — never starts work. */
+export function peekScan(symbolIn: string): SbtScan | null {
+  const symbol = String(symbolIn || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return results.get(`${symbol}|${currentBar()}`) || null;
+}
 const running = new Map<string, Promise<SbtScan | SbtFail>>();
 export const currentBar = (now = Date.now()) => Math.floor(now / H1) * H1;
 
@@ -286,7 +299,7 @@ export function scanSymbol(symbolIn: string, barIn?: number): Promise<SbtScan | 
   if (hit) return Promise.resolve(hit);
   const job = running.get(key);
   if (job) return job;
-  const p = doScan(symbol, bar).then((r) => {
+  const p = oneAtATime(() => doScan(symbol, bar)).then((r) => {
     if (r.ok && !r.stale) { results.set(key, r); while (results.size > 120) results.delete(results.keys().next().value as string); }
     return r;
   }).finally(() => running.delete(key));

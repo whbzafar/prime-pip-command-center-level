@@ -20,7 +20,7 @@ interface CopilotData {
   events: Array<{ currency: string; title: string; at: string; inHours: number; forecast: number | null; previous: number | null }>;
   plan: null | { direction: 'BUY' | 'SELL'; entryZone: [number, number]; entry: number; stop: number; targets: [number, number]; swingTarget: number | null; riskPerUnit: number; invalidation: string; note?: string; source?: string; level?: number; models?: string[] };
   reasons: string[]; sources: string[]; disclaimer: string;
-  sbt?: { status: 'AT_LEVEL' | 'WATCHING' | 'NO_STRUCTURE' | 'NOT_LOADED' | 'UNAVAILABLE' | 'STALE'; note?: string; valid?: boolean; dir?: number; trend?: number;
+  sbt?: { status: 'AT_LEVEL' | 'WATCHING' | 'NO_STRUCTURE' | 'NOT_LOADED' | 'UNAVAILABLE' | 'STALE' | 'SCANNING'; note?: string; valid?: boolean; dir?: number; trend?: number;
     level1?: { top: number; bottom: number; modelReady: boolean } | null; level2?: { top: number; bottom: number; modelReady: boolean } | null; level1Done?: boolean; inTrade?: boolean; lastCandle?: number;
     hit?: { level: number; dir: number; price: number; stop: number; target: number; zoneTop: number; zoneBottom: number; models: string[]; depthPips?: number } | null;
     recent?: { time: number; dir: number; level: number; price: number } | null };
@@ -83,6 +83,17 @@ export const TradeCopilot: React.FC<{ open: boolean; symbol: string; onClose: ()
   }, [sym]);
 
   useEffect(() => { if (open) void load(); }, [open, load]);
+  // While the server is still reading the H1 candles for the strategy, ask again every few seconds (up to ~2 min).
+  const scanning = open && data?.sbt?.status === 'SCANNING';
+  useEffect(() => {
+    if (!scanning) return;
+    let n = 0;
+    const t = setInterval(async () => {
+      if (++n > 20) { clearInterval(t); return; }
+      try { const r = await fetch(`/api/copilot/${encodeURIComponent(sym)}`); const j = await r.json(); if (j?.ok) setData(j); } catch { /* try again */ }
+    }, 6000);
+    return () => clearInterval(t);
+  }, [scanning, sym]);
   useEffect(() => { if (!open) return; const c = contract(sym); void usdPer(c.quote).then(setQuoteUsd); }, [open, sym]);
   useEffect(() => { try { localStorage.setItem(ACC_KEY, JSON.stringify(acc)); } catch { /* ignore */ } }, [acc]);
   useEffect(() => {
@@ -155,7 +166,7 @@ export const TradeCopilot: React.FC<{ open: boolean; symbol: string; onClose: ()
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="text-xs font-black uppercase tracking-widest text-amber-200">Prime Pip SBT · H1 levels</div>
                   <span className={`px-2 py-0.5 rounded-md border text-[11px] font-black ${d.sbt.status === 'AT_LEVEL' && d.sbt.valid ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-100 animate-pulse' : d.sbt.status === 'AT_LEVEL' ? 'bg-amber-500/20 border-amber-400/60 text-amber-100' : d.sbt.status === 'WATCHING' ? 'bg-cyan-500/15 border-cyan-400/40 text-cyan-100' : 'bg-slate-800 border-slate-700 text-slate-300'}`}>
-                    {d.sbt.status === 'AT_LEVEL' ? (d.sbt.valid ? `LEVEL ${d.sbt.hit?.level} REACHED — VALID` : `LEVEL ${d.sbt.hit?.level} REACHED — AGAINST FUNDAMENTALS`) : d.sbt.status === 'WATCHING' ? 'WAITING FOR PRICE AT A LEVEL' : d.sbt.status === 'NO_STRUCTURE' ? 'NO ACTIVE STRUCTURE' : d.sbt.status === 'NOT_LOADED' ? 'STRATEGY NOT LOADED' : d.sbt.status === 'STALE' ? 'DATA DELAYED' : 'SCAN UNAVAILABLE'}
+                    {d.sbt.status === 'AT_LEVEL' ? (d.sbt.valid ? `LEVEL ${d.sbt.hit?.level} REACHED — VALID` : `LEVEL ${d.sbt.hit?.level} REACHED — AGAINST FUNDAMENTALS`) : d.sbt.status === 'WATCHING' ? 'WAITING FOR PRICE AT A LEVEL' : d.sbt.status === 'NO_STRUCTURE' ? 'NO ACTIVE STRUCTURE' : d.sbt.status === 'NOT_LOADED' ? 'STRATEGY NOT LOADED' : d.sbt.status === 'STALE' ? 'DATA DELAYED' : d.sbt.status === 'SCANNING' ? 'SCANNING H1 CANDLES…' : 'SCAN UNAVAILABLE'}
                   </span>
                 </div>
                 {d.sbt.note && <div className="text-xs text-slate-300">{d.sbt.note}</div>}

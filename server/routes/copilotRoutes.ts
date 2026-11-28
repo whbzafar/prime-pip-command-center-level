@@ -179,6 +179,12 @@ export function applySbt(body: any, scan: any, now = Date.now()): any {
   const out = { ...body };
   const f = body?.inputs?.fundamentals?.score as number | undefined;
   const fmt = (x: number) => (Number.isFinite(x) ? Number(x.toFixed(body.digits ?? 5)) : null);
+  if (scan && !scan.ok && scan.code === 'timeout') {
+    out.sbt = { status: 'SCANNING', note: 'The H1 strategy is scanning this pair right now — the result appears here automatically in a few seconds.' };
+    out.action = 'WAIT'; out.plan = null;
+    out.reasons = ['The Prime Pip SBT strategy is still reading the H1 candles for this pair. The setup check will complete in a moment.', ...(body.reasons || [])];
+    return out;
+  }
   if (!scan || !scan.ok) {
     out.sbt = { status: scan?.code === 'not_configured' ? 'NOT_LOADED' : 'UNAVAILABLE', note: scan?.error || 'The SBT scan is not available right now.' };
     out.action = 'WAIT'; out.plan = null;
@@ -240,11 +246,12 @@ copilotRouter.get('/:symbol', async (req: Request, res: Response) => {
       dailyCandles(sym),
       getSnapshot().catch(() => null),
       getSentiment(120_000).catch(() => null),
-      Promise.race([scanSymbol(chartSym), new Promise((r) => setTimeout(() => r({ ok: false, code: 'timeout', error: 'The H1 SBT scan is taking longer than usual.' }), 45_000))]).catch((e) => ({ ok: false, error: String(e?.message || e) })),
+      Promise.race([scanSymbol(chartSym), new Promise((r) => setTimeout(() => r({ ok: false, code: 'timeout', error: 'The H1 SBT scan is taking longer than usual.' }), 7_000))]).catch((e) => ({ ok: false, error: String(e?.message || e) })),
     ]);
     const base = buildCopilot(sym, candles, source, snap, sent);
     if (!base) return res.status(503).json({ ok: false, error: 'Not enough price history right now — try again in a minute.' });
     const body = applySbt(base, scan);
+    if (body.sbt?.status === 'SCANNING') { res.setHeader('Cache-Control', 'no-store'); return res.json(body); } // the scan keeps running; the next request picks up its result
     cache.set(sym, { at: Date.now(), body });
     res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
     return res.json(body);

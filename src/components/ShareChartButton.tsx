@@ -31,7 +31,7 @@ export const ShareChartButton: React.FC<{
   return (
     <span className={`relative inline-flex ${className}`}>
       <button type="button" data-testid="share-chart" onClick={share} disabled={state === 'busy'}
-        title="Share this chart by link (drawings and indicators included on the Pro chart)"
+        title="Share this chart by link (live history and all your drawings on the Pro chart)"
         className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-[11px] font-bold text-slate-200 hover:border-cyan-400 hover:text-white cursor-pointer disabled:opacity-60">
         {state === 'done' ? <Check className="w-4 h-4 text-emerald-400" /> : <Share2 className="w-4 h-4 text-cyan-300" />}
         {!compact && <span className="hidden sm:inline">{state === 'busy' ? 'Creating link…' : 'Share'}</span>}
@@ -42,7 +42,7 @@ export const ShareChartButton: React.FC<{
             <>
               <div className="mb-1 flex items-center gap-1 font-bold text-emerald-300"><Link2 className="w-3.5 h-3.5" /> {msg}</div>
               <input readOnly value={link} onFocus={(e) => e.currentTarget.select()} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-white" />
-              <div className="mt-1 text-slate-400">{engine === 'pro' ? 'Anyone with this link opens the full live chart — all the history, your indicators and every drawing and marking you made. They can zoom, scroll and change timeframe; they cannot change yours.' : (hasImage ? 'Anyone with this link sees a picture of your chart, with a button to open the live TradingView chart.' : 'The picture could not be taken (screen capture was declined or is not supported here), so the link only reopens this pair and timeframe. Click Share again and allow “this tab” to include your markings.')}</div>
+              <div className="mt-1 text-slate-400">{engine === 'pro' ? 'Anyone with this link opens the full live chart — all the live history and every drawing and marking you made. They can zoom, scroll and change timeframe; they cannot change yours. Prime Pip indicators are members-only and are not included in public links.' : (hasImage ? 'Anyone with this link sees a picture of your chart, with a button to open the live TradingView chart.' : 'The picture could not be taken (screen capture was declined or is not supported here), so the link only reopens this pair and timeframe. Click Share again and allow “this tab” to include your markings.')}</div>
             </>
           )}
           <button type="button" onClick={() => setState('idle')} className="mt-1.5 text-slate-400 hover:text-white cursor-pointer">Close</button>
