@@ -2118,13 +2118,11 @@ function buildDefaultFundamentalObservations(): any[] {
 app.get('/api/fundamental/observations', (_req, res) => {
   try {
     let stored = safeReadJsonFile<any[]>('fundamental_observations_store.json', []);
-    if (!stored || !Array.isArray(stored) || stored.length === 0) {
-      stored = buildDefaultFundamentalObservations();
-      safeWriteJsonFile('fundamental_observations_store.json', stored);
-    }
+    // No built-in baseline: only observations that were actually published/synced are returned.
+    if (!stored || !Array.isArray(stored)) stored = [];
     const meta = safeReadJsonFile<any>('fundamental_observations_meta.json', {
-      lastPatchedAt: new Date().toISOString(),
-      lastPatchedSource: 'Verified Institutional Baseline',
+      lastPatchedAt: null,
+      lastPatchedSource: 'none',
       totalPatches: 0,
     });
     return res.json({

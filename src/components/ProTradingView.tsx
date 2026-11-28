@@ -1,5 +1,6 @@
 import { screenCropImage } from '../utils/chartSnapshot';
 import { ShareChartButton } from './ShareChartButton';
+import { createPortal } from 'react-dom';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { PRICE_STANDARD } from '../config/pricing';
 import { serverNow } from '../utils/serverClock';
@@ -125,7 +126,6 @@ import {
   DEFAULT_MULTI_ASSET_FUNDAMENTALS,
   MultiAssetFundamentalRecord,
 } from '../data/defaultFundamentalObservations';
-import { syncFundamentalMarketData } from '../services/fundamentalMarketSyncService';
 import { fetchUpcomingEvents, CalendarEvent } from '../services/economicCalendarService';
 import { fetchLiveGoldQuote } from '../services/liveChartDataService';
 import { PairDeepDiveModal } from './fundamental/PairDeepDiveModal';
@@ -1852,94 +1852,6 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   // --------------------------------------------------------------------------
   // DYNAMIC FUNDAMENTAL INTELLIGENCE ENGINE & DIVERGENCE CATEGORIES
   // --------------------------------------------------------------------------
-  const [fundamentalObservations, setFundamentalObservations] = useState(() => {
-    try {
-      const saved = localStorage.getItem('primepip_fundamental_observations_v2');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return DEFAULT_OBSERVATIONS;
-  });
-
-  const [multiAssetFundamentals, setMultiAssetFundamentals] = useState<MultiAssetFundamentalRecord[]>(() => {
-    try {
-      const saved = localStorage.getItem('primepip_fundamental_multi_assets_v1');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return DEFAULT_MULTI_ASSET_FUNDAMENTALS;
-  });
-
-  const [interestRates, setInterestRates] = useState(() => {
-    try {
-      const saved = localStorage.getItem('primepip_fundamental_rates_v2');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return DEFAULT_INTEREST_RATES;
-  });
-
-  const [cotRecords, setCotRecords] = useState(() => {
-    try {
-      const saved = localStorage.getItem('primepip_fundamental_cot_v2');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return DEFAULT_COT_RECORDS;
-  });
-
-  const [sentimentRecords, setSentimentRecords] = useState(() => {
-    try {
-      const saved = localStorage.getItem('primepip_fundamental_sentiment_v2');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return DEFAULT_SENTIMENT_RECORDS;
-  });
-
-  const [retailPositioning, setRetailPositioning] = useState(() => {
-    try {
-      const saved = localStorage.getItem('primepip_fundamental_retail_positioning_v1');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return DEFAULT_RETAIL_POSITIONING;
-  });
-
-  const [categoryWeights, setCategoryWeights] = useState(() => {
-    try {
-      const saved = localStorage.getItem('primepip_fundamental_weights_v2');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return DEFAULT_CATEGORY_WEIGHTS;
-  });
-
-  // Calculate currency scores for all 8 currencies matching Fundamental Category:
-  const currencyScores = useMemo(() => {
-    const currencies = Object.keys(CURRENCY_METADATA) as CurrencyCode[];
-    const result: Record<CurrencyCode, CurrencyScoreResult> = {} as any;
-    currencies.forEach((code) => {
-      result[code] = calculateCurrencyScore(
-        code,
-        fundamentalObservations,
-        categoryWeights,
-        cotRecords,
-        sentimentRecords,
-        interestRates,
-        retailPositioning
-      );
-    });
-    return result;
-  }, [fundamentalObservations, categoryWeights, cotRecords, sentimentRecords, interestRates, retailPositioning]);
-
-  // Calculate pair differentials for all 28 currency pairs directly matching Fundamental Category:
-  const pairDifferentials = useMemo(() => {
-    const currencies = Object.keys(CURRENCY_METADATA) as CurrencyCode[];
-    const pairs: PairDifferentialResult[] = [];
-    for (let i = 0; i < currencies.length; i++) {
-      for (let j = i + 1; j < currencies.length; j++) {
-        const base = currencies[i];
-        const quote = currencies[j];
-        pairs.push(calculatePairDifferential(base, quote, currencyScores));
-      }
-    }
-    return pairs;
-  }, [currencyScores]);
-
   // Active Pair Modal for Deep-Dive Modal (Fixed: opens on any PS selection)
   const [activePairModal, setActivePairModal] = useState<PairDifferentialResult | null>(null);
   const [showIndicatorsModal, setShowIndicatorsModal] = useState<boolean>(false);
@@ -1947,43 +1859,6 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   const [fundamentalSubFilter, setFundamentalSubFilter] = useState<'ALL' | 'FOREX_28' | 'BULLISH' | 'BEARISH' | 'HIGH_CONVICTION' | 'COMMODITIES_INDICES' | 'STOCKS'>('ALL');
   const [showFundamentalPanel, setShowFundamentalPanel] = useState<boolean>(true);
   const [isSyncingLiveFundamental, setIsSyncingLiveFundamental] = useState<boolean>(false);
-
-  // Master Fundamental Intelligence Report
-  const masterIntelligenceReport = useMemo(() => {
-    const obsMap: Record<string, any> = {};
-    for (const obs of fundamentalObservations) {
-      obsMap[obs.indicatorId] = obs;
-    }
-    return FundamentalIntelligenceEngine.generateMasterReport(obsMap);
-  }, [fundamentalObservations]);
-
-  // Synchronize with external fundamental updates
-  useEffect(() => {
-    const handleUpdate = () => {
-      try {
-        const savedObs = localStorage.getItem('primepip_fundamental_observations_v2');
-        if (savedObs) setFundamentalObservations(JSON.parse(savedObs));
-        const savedMulti = localStorage.getItem('primepip_fundamental_multi_assets_v1');
-        if (savedMulti) setMultiAssetFundamentals(JSON.parse(savedMulti));
-        const savedRates = localStorage.getItem('primepip_fundamental_rates_v2');
-        if (savedRates) setInterestRates(JSON.parse(savedRates));
-        const savedCot = localStorage.getItem('primepip_fundamental_cot_v2');
-        if (savedCot) setCotRecords(JSON.parse(savedCot));
-        const savedSent = localStorage.getItem('primepip_fundamental_sentiment_v2');
-        if (savedSent) setSentimentRecords(JSON.parse(savedSent));
-        const savedWeights = localStorage.getItem('primepip_fundamental_weights_v2');
-        if (savedWeights) setCategoryWeights(JSON.parse(savedWeights));
-        const savedRetail = localStorage.getItem('primepip_fundamental_retail_positioning_v1');
-        if (savedRetail) setRetailPositioning(JSON.parse(savedRetail));
-      } catch {}
-    };
-    window.addEventListener('primepipfx_fundamental_data_updated', handleUpdate);
-    window.addEventListener('primepipfx_fundamental_updated', handleUpdate);
-    return () => {
-      window.removeEventListener('primepipfx_fundamental_data_updated', handleUpdate);
-      window.removeEventListener('primepipfx_fundamental_updated', handleUpdate);
-    };
-  }, []);
 
   // Dynamic helper to resolve fundamental data for ANY symbol (FX, Indices, Metals, Crypto)
   // LIVE fundamentals engine (/api/macro) — replaces the static directory wherever a live pair exists.
@@ -2078,7 +1953,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
         favoredAction: 'NEUTRAL' as const,
       };
     },
-    [pairDifferentials, masterIntelligenceReport, multiAssetFundamentals, livePairs, liveSent, liveAssets]
+    [livePairs, liveSent, liveAssets]
   );
 
   const activeInstrumentFundamental = useMemo(() => {
@@ -2104,8 +1979,8 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
         pair: clean,
         baseCurrency: baseCode,
         quoteCurrency: quoteCode,
-        baseScore: currencyScores[baseCode]?.finalCompositeScore || fund.score,
-        quoteScore: currencyScores[quoteCode]?.finalCompositeScore || 0,
+        baseScore: fund.score,
+        quoteScore: 0,
         differential: fund.score,
         netDifferential: fund.score,
         fundamentalBias: fund.bias,
@@ -2122,7 +1997,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
         reasoningNarrative: fund.rationale,
       });
     }
-  }, [isSubscriber, onRequireSubscription, pairDifferentials, currencyScores, getFundamentalForSymbol]);
+  }, [isSubscriber, onRequireSubscription, getFundamentalForSymbol]);
 
   // One-click Auto-Align projection lines to the fundamental bias of the pair
   const handleAutoAlignProjectionToFundamental = () => {
@@ -2174,22 +2049,13 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   const handleSyncLiveFundamentals = async () => {
     setIsSyncingLiveFundamental(true);
     try {
-      const res = await syncFundamentalMarketData({ action: 'SYNC' });
-      if (res.observations?.length) {
-        setFundamentalObservations(res.observations);
-      }
-      if (res.multiAssets?.length) {
-        setMultiAssetFundamentals(res.multiAssets);
-      }
-      setOrderToast({
-        message: `✓ Synchronized verified macroeconomic indicators, interest rates, and multi-asset fundamentals!`,
-        isSuccess: true,
-      });
+      const ov = await fetch('/api/macro/overview?refresh=1').then((r) => (r.ok ? r.json() : null));
+      if (!ov?.ok) throw new Error('feed');
+      setLivePairs(Object.fromEntries((ov.data.pairs || []).map((p: any) => [p.symbol, p])));
+      setLiveAssets(Object.fromEntries((ov.data.assets || []).map((a: any) => [a.symbol, a])));
+      setOrderToast({ message: '✓ Live fundamentals refreshed from the macro engine.', isSuccess: true });
     } catch {
-      setOrderToast({
-        message: `Fundamental data up to date with verified macroeconomic baselines.`,
-        isSuccess: true,
-      });
+      setOrderToast({ message: 'Live fundamental feed is not reachable right now. Showing the last live reading; it retries automatically.', isSuccess: false });
     } finally {
       setIsSyncingLiveFundamental(false);
     }
@@ -5134,19 +5000,25 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
       {/* ========================================================================= */}
       {/* 6. PAIR DEEP-DIVE MODAL                                                   */}
       {/* ========================================================================= */}
-      {activePairModal && (
-        <PairDeepDiveModal
-          pairResult={activePairModal}
-          currencyScores={currencyScores}
-          onClose={() => setActivePairModal(null)}
-          onRequestAiThesis={(pair) => {
-            setOrderToast({
-              message: `🤖 AI Fundamental Thesis for ${pair}: Institutional bias aligns with macro drivers.`,
-              isSuccess: true,
-            });
-          }}
-          onSelectCurrency={() => {}}
-        />
+      {activePairModal && createPortal(
+        <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md" onClick={() => setActivePairModal(null)}>
+          <div className="w-full max-w-lg rounded-2xl border border-cyan-500/30 bg-slate-950 p-5 text-slate-200" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-lg font-black text-white">{activePairModal.pair} · Live Fundamental Reading</div>
+                <div className="text-[11px] text-slate-400">From the live macro engine, refreshed every minute. No stored or sample figures.</div>
+              </div>
+              <button onClick={() => setActivePairModal(null)} className="rounded-lg border border-slate-700 px-2 py-1 text-xs text-slate-300 hover:bg-slate-800">Close</button>
+            </div>
+            <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-lg bg-slate-900 p-2"><div className="text-[10px] text-slate-400">Bias</div><div className="text-sm font-bold">{String(activePairModal.biasLabel)}</div></div>
+              <div className="rounded-lg bg-slate-900 p-2"><div className="text-[10px] text-slate-400">Score</div><div className="text-sm font-bold">{activePairModal.netDifferential > 0 ? '+' : ''}{activePairModal.netDifferential}</div></div>
+              <div className="rounded-lg bg-slate-900 p-2"><div className="text-[10px] text-slate-400">Confidence</div><div className="text-sm font-bold">{activePairModal.confidenceScore}%</div></div>
+            </div>
+            <p className="mt-4 text-xs leading-relaxed text-slate-300">{activePairModal.reasoningNarrative}</p>
+          </div>
+        </div>,
+        document.body
       )}
 
     </div>
