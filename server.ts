@@ -279,6 +279,30 @@ import { stream as motivationStream, similar as motivationSimilar, trending as m
 import { privateListUpdate as secListUpdate } from './server/durableStore.js';
 
 const app = express();
+// Speed: the front end is compressed once at build time (scripts/precompress.mjs); this serves those ready-made .br/.gz files
+// directly, so the small server spends no CPU compressing the app on every visit. Registered before the on-the-fly compressor.
+if (process.env.NODE_ENV === 'production') {
+  const dist = path.join(process.cwd(), 'dist');
+  const TYPES: Record<string, string> = { '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json; charset=utf-8', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8' };
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    if (req.path.startsWith('/api/')) return next();
+    const ext = path.extname(req.path).toLowerCase();
+    const type = TYPES[ext]; if (!type) return next();
+    const ae = String(req.headers['accept-encoding'] || '');
+    const enc = /\bbr\b/.test(ae) ? 'br' : /\bgzip\b/.test(ae) ? 'gz' : '';
+    if (!enc) return next();
+    const file = path.normalize(path.join(dist, req.path));
+    if (!file.startsWith(dist + path.sep)) return next();
+    const gz = file + '.' + enc;
+    if (!fs.existsSync(gz)) return next();
+    res.setHeader('Content-Type', type);
+    res.setHeader('Content-Encoding', enc === 'br' ? 'br' : 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.setHeader('Cache-Control', /[\\/]assets[\\/]/.test(file) ? 'public, max-age=31536000, immutable' : 'no-cache');
+    fs.createReadStream(gz).pipe(res);
+  });
+}
 // Speed: gzip every text reply (the app bundle, API JSON) — the biggest files shrink about 3-4x. Live streams are left alone.
 app.use(compression({ threshold: 1024, filter: (req, res) => (String(res.getHeader('Content-Type') || '').includes('text/event-stream') ? false : compression.filter(req, res)) }));
 // Wait (once, ≤2.5 s on a cold start) for the Supabase reachability check so no request races it.

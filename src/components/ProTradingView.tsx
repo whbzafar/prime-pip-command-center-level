@@ -9,7 +9,6 @@ import { LiveBiasStrip, chartSymbolFor } from './fundamentalAnalysis/LiveBiasStr
 import { CATALOG } from './chartAnalysis/fullHistoryDatafeed';
 const PinePanelLazy = React.lazy(() => import('./pine/PinePanel'));
 const PineMainChartLazy = React.lazy(() => import('./pine/PineMainChart'));
-void import('./pine/PineMainChart'); // start downloading the chart code as soon as Premium TradingView is opened
 import { pineLib, loadLibrary as loadPineLibrary, hideAll as hideAllPine } from './pine/pineLibrary';
 import { catalogFor } from './pine/pineData';
 import { TvChartTools } from './pine/TvChartTools';
