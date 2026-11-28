@@ -9,7 +9,7 @@ const rnd = () => Math.random().toString(36).slice(2, 14);
 
 export type Bar = { date: string; close: number };
 
-export async function tvDailyBars(symbol: string, count = 260, timeoutMs = 25_000): Promise<Bar[]> {
+export async function tvDailyBars(symbol: string, count = 260, timeoutMs = 25_000, tf = '1D'): Promise<Bar[]> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket('wss://data.tradingview.com/socket.io/websocket', { headers: { Origin: 'https://www.tradingview.com', 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36' } });
     const cs = `cs_${rnd()}`; let buf = ''; let done = false;
@@ -20,7 +20,7 @@ export async function tvDailyBars(symbol: string, count = 260, timeoutMs = 25_00
       send('set_auth_token', ['unauthorized_user_token']);
       send('chart_create_session', [cs, '']);
       send('resolve_symbol', [cs, 'sds_sym_1', `={"symbol":"${symbol}","adjustment":"splits"}`]);
-      send('create_series', [cs, 'sds_1', 's1', 'sds_sym_1', '1D', count, '']);
+      send('create_series', [cs, 'sds_1', 's1', 'sds_sym_1', tf, count, '']);
     });
     ws.on('error', (e) => finish(e instanceof Error ? e : new Error(String(e))));
     ws.on('message', (raw) => {
