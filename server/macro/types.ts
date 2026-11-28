@@ -145,7 +145,7 @@ export interface SourceHealth {
   id: string;
   name: string;
   url: string;
-  status: 'ok' | 'degraded' | 'down' | 'not_configured';
+  status: 'ok' | 'degraded' | 'down' | 'not_configured' | 'retired';
   lastSuccess: string | null;
   lastAttempt: string | null;
   lastError: string | null;

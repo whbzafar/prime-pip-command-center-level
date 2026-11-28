@@ -4,7 +4,7 @@
  * keyless CSV download and injected as calendar-shaped events so the normal scoring path applies.
  * Nothing is estimated: if the download fails, the indicator simply stays "missing".
  */
-import { fetchText, markFailure, markSuccess, registerSource, setSourceNote } from './http.js';
+import { fetchText, markFailure, markRetired, markSuccess, registerSource, setSourceNote } from './http.js';
 import type { TvEvent } from './tvCalendar.js';
 
 export const SUPP_SOURCE_ID = 'oecd_supplemental';
@@ -33,13 +33,13 @@ export function parseCsv(csv: string): Array<{ date: string; value: number }> {
 
 export async function refreshSupplemental(): Promise<void> {
   const since = new Date(Date.now() - 900 * 86_400_000).toISOString().slice(0, 10);
-  const notes: string[] = []; let ok = 0;
+  const notes: string[] = []; let ok = 0; let stale = 0;
   await Promise.all(SPECS.map(async (s) => {
     try {
       const pts = parseCsv(await fetchText(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${s.id}&cosd=${since}`, { timeoutMs: 15_000, retries: 1 }));
       if (pts.length < 3) throw new Error(`only ${pts.length} points`);
       const ageDays = (Date.now() - Date.parse(pts[pts.length - 1].date)) / 86_400_000;
-      if (ageDays > 200) throw new Error(`OECD series stale (last ${pts[pts.length - 1].date}); not used`);
+      if (ageDays > 200) { stale++; throw new Error(`OECD series stale (last ${pts[pts.length - 1].date}); not used`); }
       for (let i = 0; i < pts.length; i++) {
         const p = pts[i]; const span = s.period === 'Q' ? 92 : 31;
         const ts = Math.min(Date.parse(p.date) + (span + s.lagDays) * 86_400_000, Date.now());
@@ -55,5 +55,7 @@ export async function refreshSupplemental(): Promise<void> {
     } catch (e: any) { notes.push(`${s.currency} failed: ${String(e?.message || e).slice(0, 80)}`); }
   }));
   setSourceNote(SUPP_SOURCE_ID, notes.join(' | '));
-  if (ok) markSuccess(SUPP_SOURCE_ID, store.size); else markFailure(SUPP_SOURCE_ID, notes.join(' | '));
+  if (ok) markSuccess(SUPP_SOURCE_ID, store.size);
+  else if (stale === SPECS.length) markRetired(SUPP_SOURCE_ID, 'The OECD stopped publishing these series (last values 2025), so Swiss and New Zealand CORE inflation has no free live feed. Their headline inflation (from the economic calendar) is still scored; core is left out, never estimated.');
+  else markFailure(SUPP_SOURCE_ID, notes.join(' | '));
 }

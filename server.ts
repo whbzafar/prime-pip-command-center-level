@@ -7511,12 +7511,12 @@ async function startServer() {
     startCommandCenter();
     console.log("[EvolutionEngine] Autonomous safe-sandbox scheduler started (5 minute interval)");
     void verifyCftcDatasetAtBoot();
-    // Keep the gold level scan warm: one real scan about 90 s after boot, then once per hour (the cache is per
+    // Keep the gold level scan warm: one real scan 8 min after boot (after the data feeds have warmed), then once per hour (the cache is per
     // hourly bar), so the Trade Copilot opens instantly on XAUUSD instead of waiting ~2 min. One pair only,
     // because the 0.15 CPU host can only afford a single scan at a time.
     if (process.env.PPFX_SBT_PREWARM !== '0') {
       const warm = () => { import('./server/sbt/sbtScanner.js').then((m) => m.scanSymbol('XAUUSD')).catch(() => undefined); };
-      setTimeout(warm, 90_000).unref?.();
+      setTimeout(warm, 8 * 60_000).unref?.();
       setInterval(warm, 3_600_000).unref?.();
     }
   });

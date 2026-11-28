@@ -394,9 +394,9 @@ const SourcesPanel: React.FC<{ ov: Overview }> = ({ ov }) => {
   {!admin ? <LockedCard title="Data sources &amp; method" /> : (
     <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 space-y-2">
       <div className="flex items-center gap-2 mb-1"><Activity className="w-4 h-4 text-cyan-400" /><span className="text-[11px] font-mono-code uppercase tracking-widest text-cyan-300">Live data sources (all free, no paid subscriptions)</span></div>
-      <div className="text-[10.5px] text-slate-500 leading-relaxed">Working = fresh data · Partly working = some of it missing · Out of date / Not available = that provider is not answering, so the indicators that depend on it are left out of the score (never guessed) · Needs setup = an optional source that is not connected.</div>
+      <div className="text-[10.5px] text-slate-500 leading-relaxed">Working = fresh data · Partly working = some of it missing · Out of date / Not available = that provider is not answering, so the indicators that depend on it are left out of the score (never guessed) · Retired = the publisher stopped the feed for good · Needs setup = an optional source that is not connected.</div>
       {ov.sources.map((s) => {
-        const st = String(s.status); const label = ({ ok: 'Working', live: 'Working', degraded: 'Partly working', stale: 'Out of date', down: 'Not available', not_configured: 'Needs setup', missing: 'No data' } as Record<string, string>)[st] || st.replace('_', ' ');
+        const st = String(s.status); const label = ({ ok: 'Working', live: 'Working', degraded: 'Partly working', stale: 'Out of date', down: 'Not available', retired: 'Retired by publisher', not_configured: 'Needs setup', missing: 'No data' } as Record<string, string>)[st] || st.replace('_', ' ');
         const err = s.lastError ? Array.from(new Set(String(s.lastError).split(/\s*[|·]\s*/).map((x) => x.trim()).filter(Boolean))).join(' · ').slice(0, 160) : '';
         return (
         <div key={s.id} className="rounded-xl bg-slate-900/60 border border-slate-800 px-3 py-2">
@@ -406,7 +406,7 @@ const SourcesPanel: React.FC<{ ov: Overview }> = ({ ov }) => {
             <span className="ml-auto text-[10px] font-mono-code uppercase text-slate-400">{label}</span>
           </div>
           <div className="text-[10.5px] font-mono-code text-slate-500 mt-0.5">
-            {s.lastSuccess ? `Last updated ${timeAgo(s.lastSuccess)}` : 'No update received yet'}{s.itemCount ? ` · ${s.itemCount.toLocaleString()} records` : ''}
+            {s.status === 'retired' ? 'Feed ended — no longer updated by its publisher' : s.lastSuccess ? `Last updated ${timeAgo(s.lastSuccess)}` : s.lastAttempt ? 'No successful update yet' : 'Starting up — first update in progress'}{s.itemCount ? ` · ${s.itemCount.toLocaleString()} records` : ''}
           </div>
           {err && <div className="text-[10.5px] text-amber-300/80 mt-0.5">Problem: {err}</div>}
           {s.note && <div className="text-[10.5px] text-slate-400 mt-0.5">{s.note}</div>}

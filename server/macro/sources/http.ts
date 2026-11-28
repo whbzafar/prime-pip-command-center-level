@@ -50,6 +50,16 @@ export function markNotConfigured(id: string, note: string): void {
   h.note = note;
 }
 
+/** A feed its publisher has permanently stopped updating: shown as retired (not as an outage) and never scored. */
+export function markRetired(id: string, note: string): void {
+  const h = health.get(id);
+  if (!h) return;
+  h.lastAttempt = new Date().toISOString();
+  h.status = 'retired';
+  h.lastError = null;
+  h.note = note;
+}
+
 export function getSourceHealth(): SourceHealth[] {
   return Array.from(health.values()).map((h) => ({ ...h }));
 }
