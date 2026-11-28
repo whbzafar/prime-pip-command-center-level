@@ -183,11 +183,21 @@ export async function archiveBefore(ticker: string, tf: Tf, before: number, coun
   if (fillRecent && lastArchived && before > now - 5 * 86_400_000) {
     try {
       const nativeMs = TF_MS[family];
-      const fresh = (await fillRecent(family, lastArchived, Math.min(before, now + MIN)))
+      const all = (await fillRecent(family, lastArchived, Math.min(before, now + MIN)))
         .map((c) => ({ ...c, timestamp: family === 'd1'
           ? Math.floor((c.timestamp + 6 * 3600_000) / 86_400_000) * 86_400_000 // Yahoo dates its daily bars at the local session open
-          : c.timestamp - (c.timestamp % nativeMs) }))
-        .filter((c) => c.timestamp > lastArchived && c.timestamp < before);
+          : c.timestamp - (c.timestamp % nativeMs) }));
+      let fresh = all.filter((c) => c.timestamp > lastArchived && c.timestamp < before);
+      // The live edge may come from a backup that prices a slightly different instrument (futures vs spot gold).
+      // Align it to the archive at the join so the chart never jumps; refuse it if the gap is implausible.
+      const archLast = acc[acc.length - 1];
+      const ov = all.find((c) => c.timestamp === lastArchived) || all.filter((c) => c.timestamp <= lastArchived).pop();
+      if (archLast && ov && fresh.length && Math.abs(ov.close - archLast.close) / archLast.close > 0.0015) {
+        if (Math.abs(ov.close - archLast.close) / archLast.close < 0.02) {
+          const off = archLast.close - ov.close;
+          fresh = fresh.map((c) => ({ ...c, open: c.open + off, high: c.high + off, low: c.low + off, close: c.close + off }));
+        } else fresh = [];
+      }
       const merged = bucket(fresh, nativeMs);
       live = merged.length;
       acc = acc.concat(merged);

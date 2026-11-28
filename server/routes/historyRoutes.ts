@@ -52,7 +52,15 @@ historyRouter.get('/candles', async (req: Request, res: Response) => {
           // Only stitch the backup feed on when it prices the same market (futures vs spot would jump the chart).
           const ref = y.filter((c: any) => c.timestamp <= last.timestamp).pop();
           const same = ref && Math.abs(ref.close - last.close) / last.close < 0.0015;
-          return same ? d.concat(tailY) : d;
+          if (same) return d.concat(tailY);
+          // The backup prices a different instrument (e.g. a futures contract vs spot gold). Never mix the two
+          // as-is, but when both overlap, shift the newest bars by the exact gap at the join so the chart
+          // keeps moving live instead of freezing at the last archive build.
+          if (ref && tailY.length && Math.abs(ref.close - last.close) / last.close < 0.02) {
+            const off = last.close - ref.close;
+            return d.concat(tailY.map((c: any) => ({ ...c, open: c.open + off, high: c.high + off, low: c.low + off, close: c.close + off })));
+          }
+          return d;
         });
         if (a && a.candles.length) {
           const historicA = before < Date.now() - 3 * 86_400_000;
