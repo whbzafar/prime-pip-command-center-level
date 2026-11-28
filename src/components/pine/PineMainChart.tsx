@@ -186,6 +186,8 @@ export const PineMainChart: React.FC<{
   const [lib, setLib] = useState(() => ({ ...pineLib.get() }));
   const entry = useMemo(() => catalogFor(symbol), [symbol]);
   const digits = entry?.pricePrecision ?? 2;
+  // the chart library's legend rounds prices >= 1 to 2 decimals; give it the symbol's real precision (see scripts/patch-vela.mjs)
+  (globalThis as any).__velaDp = digits;
   const tf = velaTf(interval);
   const cbs = useRef({ onSymbolChange, onIntervalChange, onToggleFullscreen });
   cbs.current = { onSymbolChange, onIntervalChange, onToggleFullscreen };
