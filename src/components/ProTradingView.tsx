@@ -3942,6 +3942,12 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
               </div>
 
               {chartEngine === 'tv' && (
+                <button type="button" onClick={() => setChartEngine('pro')} data-testid="tv-switch-pro" title="Drawings made on the TradingView feed live inside TradingView's frame and cannot be saved or shared by the app. The Pro chart auto-saves every drawing to your account and shares them."
+                  className="rounded-xl border border-amber-400/50 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-200 cursor-pointer hover:bg-amber-500/20">
+                  Auto-save &amp; share drawings → Pro chart
+                </button>
+              )}
+              {chartEngine === 'tv' && (
                 <button type="button" onClick={() => { tvInitialInterval.current = ''; setTvKeep((v) => !v); }} data-testid="tv-keep-drawings" title="ON: switch timeframe with TradingView's own bar and your drawings stay. OFF: the app's timeframe buttons drive the chart (and the bar-close countdown), but the chart reloads and clears drawings."
                   className={`rounded-xl border px-2.5 py-1 text-[11px] font-bold cursor-pointer ${tvKeep ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-100' : 'border-slate-700 bg-slate-950 text-slate-400'}`}>
                   Keep drawings {tvKeep ? 'ON' : 'OFF'}

@@ -55,3 +55,35 @@ export function registerChartShareRoutes(app: Express, requireMember: RequestHan
     } catch { res.status(500).json({ error: "Could not load the chart" }); }
   });
 }
+
+/**
+ * Per-student drawing auto-save: every member's chart drawings (one document per symbol) follow the account, so they
+ * come back on any device and after the browser cache is cleared. One private-store list per member.
+ */
+const DRAW_MAX_DOC = 400_000, DRAW_MAX_ALL = 2_000_000;
+const userKey = (req: any) => { const id = String(req?.currentUser?.id || ""); return /^[A-Za-z0-9_-]{3,64}$/.test(id) ? `drw${id.replace(/[^A-Za-z0-9]/g, "")}` : ""; };
+const TICKER = /^[A-Z0-9._-]{1,24}$/;
+export function registerDrawingSyncRoutes(app: Express, requireMember: RequestHandler) {
+  app.get("/api/charts/drawings", requireMember, async (req, res) => {
+    const k = userKey(req); if (!k) return res.status(401).json({ ok: false, error: "Please sign in." });
+    try { const l = await privateListGet(k); res.setHeader("Cache-Control", "private, no-store"); res.json({ ok: true, docs: (l && l[0]) || {} }); }
+    catch { res.status(500).json({ ok: false, error: "Could not load your drawings" }); }
+  });
+  app.put("/api/charts/drawings/:ticker", requireMember, async (req, res) => {
+    const k = userKey(req); if (!k) return res.status(401).json({ ok: false, error: "Please sign in." });
+    const t = String(req.params.ticker || "").toUpperCase(); if (!TICKER.test(t)) return res.status(400).json({ ok: false, error: "Bad symbol" });
+    const doc = req.body?.doc; const at = Number(req.body?.at) || Date.now();
+    if (!doc || typeof doc !== "object") return res.status(400).json({ ok: false, error: "Missing drawings" });
+    if (JSON.stringify(doc).length > DRAW_MAX_DOC) return res.status(413).json({ ok: false, error: "Too many drawings on this chart" });
+    try {
+      await privateListUpdate(k, (list) => {
+        const all = { ...((list && list[0]) || {}) } as Record<string, { doc: unknown; at: number }>;
+        if (all[t] && all[t].at > at) return [all]; // a newer save from another device wins
+        all[t] = { doc, at };
+        while (JSON.stringify(all).length > DRAW_MAX_ALL && Object.keys(all).length > 1) { const old = Object.entries(all).sort((a, b) => a[1].at - b[1].at)[0][0]; if (old === t) break; delete all[old]; }
+        return [all];
+      });
+      res.json({ ok: true });
+    } catch { res.status(500).json({ ok: false, error: "Could not save your drawings" }); }
+  });
+}

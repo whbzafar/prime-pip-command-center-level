@@ -41,6 +41,7 @@ export const ShareChartButton: React.FC<{
           {state === 'error' ? <span className="text-rose-300">{msg}</span> : (
             <>
               <div className="mb-1 flex items-center gap-1 font-bold text-emerald-300"><Link2 className="w-3.5 h-3.5" /> {msg}</div>
+              {engine === 'tv' && !hasImage && <div className="mb-1 text-amber-300">The markings could not be captured, so the link shows the live chart without them. Switch to the Pro chart to share drawings.</div>}
               <input readOnly value={link} onFocus={(e) => e.currentTarget.select()} className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-white" />
               <div className="mt-1 text-slate-400">{engine === 'pro' ? 'Anyone with this link opens the full live chart — all the live history and every drawing and marking you made. They can zoom, scroll and change timeframe; they cannot change yours. Prime Pip indicators are members-only and are not included in public links.' : (hasImage ? 'Anyone with this link sees a picture of your chart, with a button to open the live TradingView chart.' : 'The picture could not be taken (screen capture was declined or is not supported here), so the link only reopens this pair and timeframe. Click Share again and allow “this tab” to include your markings.')}</div>
             </>

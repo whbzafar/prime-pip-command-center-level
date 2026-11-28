@@ -14,6 +14,7 @@
  * Students' indicators run on the server (RemotePineEngine) — their browser never receives the
  * code. The administrator's scripts and drafts run locally in a worker.
  */
+import { fetchRemote, pushRemote, flushRemote, localAt, markLocal } from '../../lib/drawingSync';
 import { proChartImage } from '../../utils/chartSnapshot';
 import { ShareChartButton } from '../ShareChartButton';
 import { IND_CATS, indCategory } from '../../utils/indicatorCategories';
@@ -229,6 +230,7 @@ export const PineMainChart: React.FC<{
       if (s !== savedJson.current) {
         savedJson.current = s;
         localStorage.setItem(DRAW_KEY(t), s);
+        markLocal(t); pushRemote(t, s);
         lastGood.current = { t, json: s, n: all.length };
         if (all.length === 0) allowEmpty.current = false;
         setSavedAt(Date.now());
@@ -246,6 +248,18 @@ export const PineMainChart: React.FC<{
       lastGood.current = { t, json: savedJson.current, n: (chart.drawings.all?.() || []).length };
     } catch { /* bad document → empty */ }
     loadedFor.current = t;
+    // Student account sync: bring in the newest copy from the server (last session on any device), or upload ours.
+    if (!sharedRef.current && !viewOnlyRef.current) {
+      const mine = savedJson.current; const myAt = localAt(t);
+      void fetchRemote().then((m) => {
+        if (!m || tickerRef.current !== t || loadedFor.current !== t) return;
+        const r = m[t];
+        const c: any = ws.current?.chart;
+        if (r && r.doc && r.at > myAt && c?.drawings && savedJson.current === mine) {
+          try { c.drawings.fromJSON(r.doc); savedJson.current = JSON.stringify(c.drawings.toJSON()); lastGood.current = { t, json: savedJson.current, n: (c.drawings.all?.() || []).length }; localStorage.setItem(DRAW_KEY(t), savedJson.current); markLocal(t, r.at); } catch { /* keep local */ }
+        } else if (mine && (!r || r.at < myAt) && countOf(JSON.parse(mine)) > 0) pushRemote(t, mine);
+      });
+    }
   }, []);
   /** After a timeframe / market switch: if any drawing went missing from the chart, put the saved copy back. */
   const ensureDrawings = useCallback(() => {
@@ -346,14 +360,28 @@ export const PineMainChart: React.FC<{
     });
     const offs = ['drawing:created', 'drawing:edited', 'drawing:removed', 'drawing:defaults'].map((e) => chart.on?.(e, () => { if (e === 'drawing:removed') allowEmpty.current = true; window.setTimeout(saveDrawings, 30); }));
     const autosave = window.setInterval(saveDrawings, 2000); // also catches Undo / Redo
-    const flush = () => saveDrawings();
+    const flush = () => { saveDrawings(); flushRemote(); };
     window.addEventListener('beforeunload', flush);
+    // Ctrl/Cmd+Z = undo, Ctrl+Y or Ctrl/Cmd+Shift+Z = redo — also when the chart itself is not focused (but never while typing).
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || viewOnlyRef.current) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      if (el && host.current?.contains(el)) return; // the chart already handles its own keys
+      const k = e.key.toLowerCase();
+      const d: any = (w as any).chart?.drawings;
+      if (!d) return;
+      if (k === 'z' && !e.shiftKey) { if (d.canUndo?.()) { d.undo(); e.preventDefault(); window.setTimeout(saveDrawings, 30); } }
+      else if (k === 'y' || (k === 'z' && e.shiftKey)) { if (d.canRedo?.()) { d.redo(); e.preventDefault(); window.setTimeout(saveDrawings, 30); } }
+    };
+    window.addEventListener('keydown', onKey);
     return () => {
+      window.removeEventListener('keydown', onKey);
       alive = false;
       window.clearTimeout(slowT);
       window.clearInterval(autosave);
       window.removeEventListener('beforeunload', flush);
-      saveDrawings();
+      saveDrawings(); flushRemote();
       loadedFor.current = '';
       try { offGuard?.(); offGrab?.(); } catch { /* ignore */ }
       try { offMarket?.(); offs.forEach((o: any) => o?.()); offLook?.(); offTheme?.(); } catch { /* ignore */ }

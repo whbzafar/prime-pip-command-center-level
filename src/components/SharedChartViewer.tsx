@@ -15,7 +15,8 @@ export const SharedChartViewer: React.FC<{ id: string }> = ({ id }) => {
     }).catch(() => { if (!off) setErr('Could not load the chart'); });
     return () => { off = true; };
   }, [id]);
-  const [live, setLive] = useState(true); // the live, interactive chart is the default; the picture is only a fallback
+  const [live, setLive] = useState(true); // Pro shares: always the live chart. TradingView shares: the picture (it carries the sender's markings) until a doc says otherwise
+  useEffect(() => { if (doc && doc.engine === 'tv' && doc.image) setLive(false); }, [doc]);
   const tvSrc = doc && doc.engine === 'tv'
     ? `https://s.tradingview.com/widgetembed/?symbol=${encodeURIComponent(doc.symbol)}&interval=${encodeURIComponent(doc.interval || '60')}&theme=dark&style=1&hide_side_toolbar=0&allow_symbol_change=1&withdateranges=1&save_image=1`
     : '';
