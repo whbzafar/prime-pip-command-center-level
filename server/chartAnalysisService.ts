@@ -204,8 +204,14 @@ function mapYahooSymbol(symbol: string): string {
 
   // Major Benchmark Indices
   if (clean === 'US30' || clean === 'DJI' || clean === 'DOW') return '^DJI';
-  if (clean === 'SPX500' || clean === 'SPX' || clean === 'GSPC') return '^GSPC';
-  if (clean === 'NAS100' || clean === 'NDX' || clean === 'IXIC') return '^IXIC';
+  if (clean === 'SPX500' || clean === 'SPX' || clean === 'GSPC' || clean === 'US500') return '^GSPC';
+  // NAS100 / US100 / NDX are the Nasdaq-100 (what brokers quote); ^IXIC is the broader Nasdaq Composite, a different index ~10% away.
+  if (clean === 'NAS100' || clean === 'NDX' || clean === 'US100') return '^NDX';
+  if (clean === 'IXIC' || clean === 'COMP') return '^IXIC';
+  if (clean === 'RUT' || clean === 'US2000' || clean === 'RUSSELL') return '^RUT';
+  if (clean === 'VIX') return '^VIX';
+  if (clean === 'DXY' || clean === 'USDX') return 'DX-Y.NYB';
+  if (clean === 'UKOIL') return 'BZ=F';
   if (clean === 'GER40' || clean === 'DAX') return '^GDAXI';
   if (clean === 'UK100' || clean === 'FTSE') return '^FTSE';
   if (clean === 'JP225' || clean === 'N225') return '^N225';

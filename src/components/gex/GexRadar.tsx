@@ -11,11 +11,11 @@ interface Res {
   rows: Row[]; profile: { spot: number; net: number }[]; callWall: number | null; putWall: number | null; flip: number | null; magnet: number | null; maxPain: number | null;
   pcrOi: number; callOi: number; putOi: number; expectedMove: { pct: number; abs: number; dte: number } | null; nearTermShare: number; regime: 'positive' | 'negative' | 'neutral'; ivAtm: number | null;
 }
-interface Payload { ok: true; symbol: string; name: string; note: string; group: string; spot: number; spotAt: string; marketOpen: boolean; source: string; model: string; fetchedAt: number; stale?: boolean; usedFallback?: string; sourceNote?: string; convert: { to: string } | null; parts?: { sym: string; spot: number }[]; result: Res; read: { headline: string; bias: string; lines: string[] } }
-interface SymInfo { sym: string; name: string; group?: string; feed?: string; native?: boolean; note: string }
+interface Payload { ok: true; symbol: string; name: string; note: string; group: string; spot: number; spotAt: string; marketOpen: boolean; source: string; model: string; fetchedAt: number; stale?: boolean; usedFallback?: string; sourceNote?: string; convert: { to: string; inverse?: boolean } | null; parts?: { sym: string; spot: number }[]; result: Res; read: { headline: string; bias: string; lines: string[] } }
+interface SymInfo { sym: string; name: string; group?: string; feed?: string; native?: boolean; inverse?: boolean; note: string }
 
 const FALLBACK: SymInfo[] = [{ sym: 'SPX', name: 'S&P 500 index', group: 'Indices', feed: 'SPX', native: true, note: '' }, { sym: 'NDX', name: 'NASDAQ-100 index', group: 'Indices', feed: 'NDX', native: true, note: '' }, { sym: 'GOLD', name: 'Gold (all gold ETFs)', group: 'Gold & Silver', feed: 'XAUUSD', note: '' }];
-const GROUPS = ['Indices', 'Gold & Silver', 'ETFs', 'Stocks'];
+const GROUPS = ['Indices', 'Gold & Silver', 'Forex', 'Commodities', 'Crypto', 'ETFs', 'Sectors', 'Stocks'];
 const money = (n: number) => { const a = Math.abs(n); const s = a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(1)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(0)}K` : a.toFixed(0); return `${n < 0 ? '-' : ''}$${s}`; };
 const px = (n: number | null | undefined) => (n === null || n === undefined ? '—' : Math.abs(n) >= 1000 ? n.toLocaleString(undefined, { maximumFractionDigits: 0 }) : n.toFixed(2));
 const ago = (ms: number) => { const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 45 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`; };
@@ -71,10 +71,10 @@ const GexRadar: React.FC = () => {
   }, [feed]);
   const factor = useMemo(() => {
     if (!data) return null; if (!data.convert) return 1; if (!live) return factorFor.current && factorFor.current.at === data.fetchedAt ? factorFor.current.f : null;
-    if (!factorFor.current || factorFor.current.at !== data.fetchedAt) factorFor.current = { at: data.fetchedAt, f: live / data.spot };
+    if (!factorFor.current || factorFor.current.at !== data.fetchedAt) factorFor.current = { at: data.fetchedAt, f: data.convert.inverse ? live * data.spot : live / data.spot };
     return factorFor.current.f;
   }, [data, live]);
-  const conv = (v: number | null) => (v === null || !factor ? null : v * factor);
+  const conv = (v: number | null) => (v === null || !factor ? null : data?.convert?.inverse ? (v > 0 ? factor / v : null) : v * factor);
   const unit = data?.convert?.to || (info?.native ? info.feed : '') || data?.symbol || '';
   const g = data && data.symbol === sym ? data.result : null; const d = g ? data : null;
   const age = d ? Date.now() - d.fetchedAt : 0; const stale = !!d && (d.stale || age > (d.marketOpen ? 6 : 40) * 60_000);
@@ -142,8 +142,15 @@ const GexRadar: React.FC = () => {
               ))}
             </div>
           ))}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] uppercase tracking-widest text-slate-500 w-24 shrink-0">Any US ticker</span>
+            <input data-testid="gex-custom" aria-label="Any US-listed ticker" placeholder="e.g. XLV, ARKK, HYG, MSFT — press Enter" maxLength={5}
+              onKeyDown={(e) => { if (e.key === 'Enter') { const v = e.currentTarget.value.trim().toUpperCase(); if (/^[A-Z]{1,5}$/.test(v)) { setSym(v); e.currentTarget.value = ''; } } }}
+              className="px-3 py-1.5 rounded-xl text-xs bg-slate-900/60 border border-slate-700 text-slate-200 placeholder:text-slate-600 w-72 max-w-full uppercase focus:border-cyan-500 outline-none" />
+          </div>
         </div>
         {info?.note && <p className="mt-2 text-[11px] text-slate-400">{d?.note || info.note}</p>}
+        {d?.convert?.inverse && <p className="mt-1 text-[11px] text-amber-300/90">Mirrored view: this ETF moves opposite to {d.convert.to}, so a level the ETF would meet as resistance (call wall above its price) is a level <b>below</b> {d.convert.to}, and an ETF put wall is a level <b>above</b>. The numbers are already converted.</p>}
       </div>
 
       {err && (
@@ -220,7 +227,7 @@ const GexRadar: React.FC = () => {
             <div className="flex items-center gap-2 text-slate-200 font-bold"><Info className="w-4 h-4 text-cyan-400" />Read this before trading it</div>
             <p>Data: {d.source}{d.parts ? ` (${d.parts.map((p) => `${p.sym} ${px(p.spot)}`).join(', ')})` : ''}. Computed {new Date(d.fetchedAt).toLocaleTimeString()}{d.stale ? ' — source is not answering, showing the last good reading' : ''}. {g.used.toLocaleString()} priced contracts used.</p>
             <p>Model: {d.model}. Open interest does not say who holds which side, so call/put gamma signs follow the standard dealer assumption (dealers long calls, short puts). These are estimates of hedging pressure, not dealer inventory.</p>
-            <p>Forex: spot FX has no single options book, so GEX on EURUSD or GBPUSD does not exist. Gold uses the gold ETF options (GLD and IAU together in the Gold view), converted to XAUUSD with the live price; the conversion can differ from your broker by a few dollars. COMEX gold futures options are not published free anywhere, so ETF options are the best free view. Index views use the real SPX / NDX / RUT options.</p>
+            <p>Forex: spot FX has no single exchange options book, so the Forex row uses the currency ETF options (FXE, FXB, FXA, FXY, FXC, FXF and UUP for the dollar), converted to the pair with the live price. They are real but much thinner than index options, so check the contract count; the yen, Canadian-dollar and franc ETFs move opposite to their pairs and are mirrored. Gold uses the gold ETF options (GLD and IAU together in the Gold view), converted to XAUUSD with the live price; the conversion can differ from your broker by a few dollars. COMEX gold futures options are not published free anywhere, so ETF options are the best free view. Index views use the real SPX / NDX / RUT options.</p>
             <button type="button" onClick={() => setShowEdu((v) => !v)} className="text-cyan-300 hover:underline pt-1">{showEdu ? 'Hide' : 'Show'} the 60-second GEX guide</button>
             {showEdu && <Guide />}
           </div>

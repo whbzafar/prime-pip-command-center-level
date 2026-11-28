@@ -8,12 +8,13 @@ import { computeGex, mergeGex, readout, RATE, type Contract, type GexResult } fr
 
 type Provider = "nasdaq" | "yahoo" | "cboe";
 export interface SymbolDef {
-  sym: string; name: string; group: "Indices" | "ETFs" | "Gold & Silver" | "Stocks"; note: string;
+  sym: string; name: string; group: "Indices" | "Gold & Silver" | "Forex" | "Commodities" | "Crypto" | "ETFs" | "Sectors" | "Stocks"; note: string;
   /** primary source and the symbol to ask it for */ src: Provider; q: string; cls?: "etf" | "stocks";
   /** same market through another chain, used when the primary source is unreachable */ fallback?: string;
   /** live price symbol in the app feed that the levels convert to (ETF -> index / spot metal); absent when levels are already in market units */ feed?: string;
   /** several chains merged into one picture (base is the first) */ parts?: string[];
   /** true when the chain is in the same units as the feed (real index options) */ native?: boolean;
+  /** the ETF moves opposite to the market it is converted to (FXY vs USDJPY): levels convert as 1/price and mirror */ inverse?: boolean;
   /** Cboe delayed-quotes symbol for the same index, tried when Yahoo does not answer */ cboe?: string;
 }
 export const SYMBOLS: SymbolDef[] = [
@@ -26,16 +27,39 @@ export const SYMBOLS: SymbolDef[] = [
   { sym: "SLV", name: "Silver · SLV", group: "Gold & Silver", src: "nasdaq", q: "SLV", cls: "etf", feed: "XAGUSD", note: "Silver ETF options, converted to XAGUSD." },
   { sym: "SPY", name: "S&P 500 · SPY", group: "ETFs", src: "nasdaq", q: "SPY", cls: "etf", feed: "SPX", note: "Most liquid ETF options; converted to S&P 500 index points." },
   { sym: "QQQ", name: "NASDAQ-100 · QQQ", group: "ETFs", src: "nasdaq", q: "QQQ", cls: "etf", feed: "NDX", note: "Converted to NASDAQ-100 index points." },
-  { sym: "IWM", name: "Russell 2000 · IWM", group: "ETFs", src: "nasdaq", q: "IWM", cls: "etf", note: "Small caps." },
-  { sym: "DIA", name: "Dow 30 · DIA", group: "ETFs", src: "nasdaq", q: "DIA", cls: "etf", note: "Dow Jones." },
+  { sym: "IWM", name: "Russell 2000 · IWM", group: "ETFs", src: "nasdaq", q: "IWM", cls: "etf", feed: "RUT", note: "Small caps, converted to Russell 2000 index points." },
+  { sym: "DIA", name: "Dow 30 · DIA", group: "ETFs", src: "nasdaq", q: "DIA", cls: "etf", feed: "US30", note: "Dow Jones, converted to US30 index points." },
   { sym: "TLT", name: "20Y Treasuries · TLT", group: "ETFs", src: "nasdaq", q: "TLT", cls: "etf", note: "Rates / bond-market positioning." },
-  { sym: "UUP", name: "US Dollar · UUP", group: "ETFs", src: "nasdaq", q: "UUP", cls: "etf", note: "Dollar-index ETF; thin options, treat with care." },
-  { sym: "USO", name: "Crude oil · USO", group: "ETFs", src: "nasdaq", q: "USO", cls: "etf", note: "Oil ETF options." },
+  { sym: "FXE", name: "EURUSD · FXE", group: "Forex", src: "nasdaq", q: "FXE", cls: "etf", feed: "EURUSD", note: "Euro currency ETF options, converted to EURUSD. Thinner than index options: check the contract count." },
+  { sym: "FXB", name: "GBPUSD · FXB", group: "Forex", src: "nasdaq", q: "FXB", cls: "etf", feed: "GBPUSD", note: "British pound ETF options, converted to GBPUSD. Thin market." },
+  { sym: "FXA", name: "AUDUSD · FXA", group: "Forex", src: "nasdaq", q: "FXA", cls: "etf", feed: "AUDUSD", note: "Australian dollar ETF options, converted to AUDUSD. Thin market." },
+  { sym: "FXY", name: "USDJPY · FXY", group: "Forex", src: "nasdaq", q: "FXY", cls: "etf", feed: "USDJPY", inverse: true, note: "Japanese yen ETF options. The yen ETF rises when USDJPY falls, so levels are converted and mirrored: a call wall above the ETF price sits BELOW USDJPY." },
+  { sym: "FXC", name: "USDCAD · FXC", group: "Forex", src: "nasdaq", q: "FXC", cls: "etf", feed: "USDCAD", inverse: true, note: "Canadian dollar ETF options, converted and mirrored to USDCAD (the ETF moves opposite to the pair). Thin market." },
+  { sym: "FXF", name: "USDCHF · FXF", group: "Forex", src: "nasdaq", q: "FXF", cls: "etf", feed: "USDCHF", inverse: true, note: "Swiss franc ETF options, converted and mirrored to USDCHF. Very thin market." },
+  { sym: "UUP", name: "US Dollar index · UUP", group: "Forex", src: "nasdaq", q: "UUP", cls: "etf", feed: "DXY", note: "Dollar-index ETF options converted to DXY; thin, treat with care." },
+  { sym: "USO", name: "Crude oil · USO", group: "Commodities", src: "nasdaq", q: "USO", cls: "etf", feed: "USOIL", note: "Oil ETF options, converted to WTI crude (USOIL)." },
+  { sym: "UNG", name: "Natural gas · UNG", group: "Commodities", src: "nasdaq", q: "UNG", cls: "etf", feed: "NATGAS", note: "Natural-gas ETF options, converted to NATGAS." },
+  { sym: "CPER", name: "Copper · CPER", group: "Commodities", src: "nasdaq", q: "CPER", cls: "etf", feed: "COPPER", note: "Copper ETF options (thin), converted to COPPER." },
+  { sym: "GDX", name: "Gold miners · GDX", group: "Gold & Silver", src: "nasdaq", q: "GDX", cls: "etf", note: "Gold-mining stocks: shows how options traders are positioned on the gold trade's leverage." },
+  { sym: "IBIT", name: "Bitcoin · IBIT", group: "Crypto", src: "nasdaq", q: "IBIT", cls: "etf", feed: "BTCUSD", note: "The largest spot-Bitcoin ETF options, converted to BTCUSD." },
+  { sym: "ETHA", name: "Ethereum · ETHA", group: "Crypto", src: "nasdaq", q: "ETHA", cls: "etf", feed: "ETHUSD", note: "Spot-Ether ETF options, converted to ETHUSD." },
+  { sym: "MSTR", name: "Strategy (MSTR)", group: "Crypto", src: "nasdaq", q: "MSTR", cls: "stocks", note: "The listed Bitcoin proxy; options positioning often leads bitcoin swings." },
+  { sym: "COIN", name: "Coinbase", group: "Crypto", src: "nasdaq", q: "COIN", cls: "stocks", note: "Crypto-exchange stock options." },
+  { sym: "XLF", name: "Financials · XLF", group: "Sectors", src: "nasdaq", q: "XLF", cls: "etf", note: "US banks and insurers." },
+  { sym: "XLK", name: "Technology · XLK", group: "Sectors", src: "nasdaq", q: "XLK", cls: "etf", note: "US technology sector." },
+  { sym: "XLE", name: "Energy · XLE", group: "Sectors", src: "nasdaq", q: "XLE", cls: "etf", note: "US energy producers; moves with oil." },
+  { sym: "SMH", name: "Semiconductors · SMH", group: "Sectors", src: "nasdaq", q: "SMH", cls: "etf", note: "Chip stocks, the engine of the Nasdaq." },
+  { sym: "MSFT", name: "Microsoft", group: "Stocks", src: "nasdaq", q: "MSFT", cls: "stocks", note: "Mega-cap." },
+  { sym: "AMZN", name: "Amazon", group: "Stocks", src: "nasdaq", q: "AMZN", cls: "stocks", note: "Mega-cap." },
+  { sym: "META", name: "Meta", group: "Stocks", src: "nasdaq", q: "META", cls: "stocks", note: "Mega-cap." },
+  { sym: "GOOGL", name: "Alphabet", group: "Stocks", src: "nasdaq", q: "GOOGL", cls: "stocks", note: "Mega-cap." },
+  { sym: "AMD", name: "AMD", group: "Stocks", src: "nasdaq", q: "AMD", cls: "stocks", note: "Chip leader with heavy options flow." },
+  { sym: "PLTR", name: "Palantir", group: "Stocks", src: "nasdaq", q: "PLTR", cls: "stocks", note: "Retail-heavy options flow." },
   { sym: "NVDA", name: "NVIDIA", group: "Stocks", src: "nasdaq", q: "NVDA", cls: "stocks", note: "Largest single-stock options market." },
   { sym: "TSLA", name: "Tesla", group: "Stocks", src: "nasdaq", q: "TSLA", cls: "stocks", note: "Retail-heavy options flow." },
   { sym: "AAPL", name: "Apple", group: "Stocks", src: "nasdaq", q: "AAPL", cls: "stocks", note: "Mega-cap." },
 ];
-const ETF_SET = new Set(["SPY", "QQQ", "IWM", "DIA", "TLT", "UUP", "USO", "GLD", "IAU", "SLV", "GDX", "XLF", "XLE", "XLK", "SMH", "TQQQ", "SQQQ"]);
+const ETF_SET = new Set(["SPY", "QQQ", "IWM", "DIA", "TLT", "UUP", "USO", "UNG", "CPER", "GLD", "IAU", "SLV", "GDX", "GDXJ", "XLF", "XLE", "XLK", "XLV", "XLY", "XLP", "XLU", "SMH", "TQQQ", "SQQQ", "FXE", "FXB", "FXA", "FXY", "FXC", "FXF", "IBIT", "ETHA", "BITO", "ARKK", "EEM", "EFA", "HYG", "VXX", "SOXL"]);
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 const NASDAQ_HEAD = { "User-Agent": UA, Accept: "application/json, text/plain, */*", Origin: "https://www.nasdaq.com", Referer: "https://www.nasdaq.com/" };
 const MONTHS: Record<string, number> = { january: 0, february: 1, march: 2, april: 3, may: 4, june: 5, july: 6, august: 7, september: 8, october: 9, november: 10, december: 11 };
@@ -156,7 +180,7 @@ async function cboeChain(sym: string, now: number): Promise<{ spot: number; at: 
 
 export interface GexPayload {
   ok: true; symbol: string; name: string; note: string; group: string; spot: number; spotAt: string; marketOpen: boolean; source: string; model: string; fetchedAt: number; stale?: boolean; usedFallback?: string; sourceNote?: string;
-  /** feed symbol the levels convert to (null when the chain is already in market units) */ convert: { to: string } | null; parts?: { sym: string; spot: number }[]; result: GexResult; read: ReturnType<typeof readout>;
+  /** feed symbol the levels convert to (null when the chain is already in market units) */ convert: { to: string; inverse?: boolean } | null; parts?: { sym: string; spot: number }[]; result: GexResult; read: ReturnType<typeof readout>;
 }
 
 async function chainFor(src: Provider, q: string, cls: "etf" | "stocks", now: number) { return src === "yahoo" ? yahooChain(q, now) : src === "cboe" ? cboeChain(q, now) : nasdaqChain(q, cls, now); }
@@ -177,7 +201,7 @@ async function build(def: SymbolDef): Promise<GexPayload> {
     const ok = got.map((g, i) => (g.status === "fulfilled" ? { sym: def.parts![i], ...g.value } : null)).filter(Boolean) as { sym: string; res: GexResult; spot: number; at: string; open: boolean }[];
     if (!ok.length) throw new Error((got[0] as PromiseRejectedResult).reason?.message || "Options source unavailable");
     const base = ok[0]; const merged = ok.length > 1 ? mergeGex(ok.map((o) => o.res), base.spot) : base.res;
-    return { ok: true, symbol: def.sym, name: def.name, note: def.note, group: def.group, spot: base.spot, spotAt: base.at, marketOpen: base.open, source: `${label("nasdaq")}: ${ok.map((o) => o.sym).join(" + ")}`, model, fetchedAt: now, convert: def.feed ? { to: def.feed } : null, parts: ok.map((o) => ({ sym: o.sym, spot: o.spot })), result: merged, read: readout(merged) };
+    return { ok: true, symbol: def.sym, name: def.name, note: def.note, group: def.group, spot: base.spot, spotAt: base.at, marketOpen: base.open, source: `${label("nasdaq")}: ${ok.map((o) => o.sym).join(" + ")}`, model, fetchedAt: now, convert: def.feed ? { to: def.feed, ...(def.inverse ? { inverse: true } : {}) } : null, parts: ok.map((o) => ({ sym: o.sym, spot: o.spot })), result: merged, read: readout(merged) };
   }
   let r: Awaited<ReturnType<typeof one>> | undefined; let src: Provider = def.src; const notes: string[] = [];
   const attempts: { src: Provider; q: string; cls: "etf" | "stocks"; fb?: boolean }[] = []; // Cboe answers from the server reliably; Yahoo often rate-limits data-centre addresses, so it goes second
@@ -187,7 +211,7 @@ async function build(def: SymbolDef): Promise<GexPayload> {
   for (const a of attempts) { try { r = await one(a.src, a.q, a.cls, now); src = a.src; if (a.fb) usedFallback = a.q; break; } catch (e: any) { notes.push(`${a.src}: ${String(e?.message || e).slice(0, 90)}`); } }
   if (!r) throw new Error(notes.join(" | ") || "Options source unavailable");
   const native = !!def.native && !usedFallback;
-  return { ok: true, symbol: def.sym, name: usedFallback ? `${def.name} (via ${usedFallback})` : def.name, note: usedFallback ? `${def.note} The index options source did not answer, so this uses ${usedFallback}, which tracks it.` : def.note, group: def.group, spot: r.spot, spotAt: r.at, marketOpen: r.open, source: label(src), model, fetchedAt: now, usedFallback, sourceNote: usedFallback ? notes.join(" | ") : undefined, convert: def.feed && !native ? { to: def.feed } : null, result: r.res, read: readout(r.res) };
+  return { ok: true, symbol: def.sym, name: usedFallback ? `${def.name} (via ${usedFallback})` : def.name, note: usedFallback ? `${def.note} The index options source did not answer, so this uses ${usedFallback}, which tracks it.` : def.note, group: def.group, spot: r.spot, spotAt: r.at, marketOpen: r.open, source: label(src), model, fetchedAt: now, usedFallback, sourceNote: usedFallback ? notes.join(" | ") : undefined, convert: def.feed && !native ? { to: def.feed, ...(def.inverse ? { inverse: true } : {}) } : null, result: r.res, read: readout(r.res) };
 }
 
 /** Fresh for 2 minutes while the US market trades, 20 minutes otherwise (the numbers cannot change when it is closed). */
@@ -218,7 +242,7 @@ export function startGexWarmer(): void {
 }
 
 export function registerGexRoutes(app: Express): void {
-  app.get("/api/gex/symbols", (_req, res) => { res.set("Cache-Control", "public, max-age=300"); res.json({ ok: true, symbols: SYMBOLS.map(({ sym, name, group, feed, native, note }) => ({ sym, name, group, feed, native, note })) }); });
+  app.get("/api/gex/symbols", (_req, res) => { res.set("Cache-Control", "public, max-age=300"); res.json({ ok: true, symbols: SYMBOLS.map(({ sym, name, group, feed, native, inverse, note }) => ({ sym, name, group, feed, native, inverse, note })) }); });
   app.get("/api/gex/:symbol", async (req, res) => {
     try { const d = await gexFor(String(req.params.symbol), req.query.fresh === "1"); res.set("Cache-Control", "public, max-age=30, stale-while-revalidate=90"); res.json(d); }
     catch (e: any) { res.set("Cache-Control", "no-store"); res.status(502).json({ ok: false, error: String(e?.message || e).slice(0, 200), hint: "The free options source did not answer. Nothing is shown rather than made-up numbers; try again in a minute." }); }
