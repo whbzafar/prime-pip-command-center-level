@@ -276,8 +276,11 @@ macroRouter.get('/rankings', async (_req: Request, res: Response) => {
     });
     const ok = (k: 'longTerm' | 'shortTerm') => rows.filter((r) => r[k] !== null && r.confidence >= 25);
     const top = (k: 'longTerm' | 'shortTerm', dir: 1 | -1) => ok(k).filter((r) => (r[k] as number) * dir > 0).sort((a, b) => ((b[k] as number) - (a[k] as number)) * dir).slice(0, 12);
-    cacheHeaders(res, s);
+    const empty = !top('longTerm', 1).length && !top('longTerm', -1).length && !top('shortTerm', 1).length && !top('shortTerm', -1).length;
+    // Right after a restart the scores exist but their confidence is still low (prices / COT not loaded yet): say so instead of showing "no pairs".
+    if (empty) res.setHeader('Cache-Control', 'no-store'); else cacheHeaders(res, s);
     res.json({ ok: true, data: {
+      warming: empty || warming(s),
       longTerm: { bullish: top('longTerm', 1), bearish: top('longTerm', -1) },
       shortTerm: { bullish: top('shortTerm', 1), bearish: top('shortTerm', -1) },
       // Every scored pair (for watchlists: any pair the user adds shows its fundamentals).

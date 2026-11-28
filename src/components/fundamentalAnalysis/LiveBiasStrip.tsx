@@ -4,7 +4,7 @@ import { fetchJsonSafe, peekJson, fmtScore } from './ui';
 import { LevelBadge } from '../sbt/LevelAlerts';
 
 export interface RankedPair { symbol: string; display: string; assetClass: string; shortTerm: number | null; longTerm: number | null; confidence: number; basis?: string[] }
-export interface Rankings { longTerm: { bullish: RankedPair[]; bearish: RankedPair[] }; shortTerm: { bullish: RankedPair[]; bearish: RankedPair[] }; method: string; generatedAt: string }
+export interface Rankings { longTerm: { bullish: RankedPair[]; bearish: RankedPair[] }; shortTerm: { bullish: RankedPair[]; bearish: RankedPair[] }; method: string; generatedAt: string; warming?: boolean }
 
 /** Engine pair symbol → chart symbol used by the TradingView workspace. */
 export function chartSymbolFor(engineSymbol: string): string {
@@ -33,8 +33,9 @@ export function useRankings(pollMs = 60_000) {
       } catch (e: any) { if (live) setError(e?.message || 'Rankings unavailable'); }
     };
     if (!cache || Date.now() - cache.at > pollMs) load();
-    const id = setInterval(load, pollMs);
-    return () => { live = false; clearInterval(id); };
+    const id = setInterval(() => { load(); }, pollMs);
+    const fast = setInterval(() => { if (cache?.data?.warming) load(); }, 8_000); // while the engine is still warming up, check again every few seconds
+    return () => { live = false; clearInterval(id); clearInterval(fast); };
   }, [pollMs]);
   return { data, error };
 }
@@ -80,7 +81,7 @@ export const LiveBiasStrip: React.FC<{ onSelect: (engineSymbol: string) => void;
               <span className={`shrink-0 w-14 text-[10px] font-mono-code uppercase ${label === 'Bullish' ? 'text-emerald-400' : 'text-rose-400'}`}>{label}</span>
               <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:thin]">
                 {list.length ? list.map((p) => <Chip key={p.symbol} p={p} horizon={horizon} onSelect={onSelect} active={chartSymbolFor(p.symbol) === active || p.symbol === active} />)
-                  : <span className="text-[11px] text-slate-500">No strong {label.toLowerCase()} pairs right now.</span>}
+                  : data?.warming ? <span className="text-[11px] text-cyan-300/80 inline-flex items-center gap-1"><RefreshCw className="w-3 h-3 animate-spin" /> Connecting to live sources…</span> : <span className="text-[11px] text-slate-500">No strong {label.toLowerCase()} pairs right now.</span>}
               </div>
             </div>
           ))}
