@@ -3385,6 +3385,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   // SHARE AUTHENTIC TRADINGVIEW LINK
   // --------------------------------------------------------------------------
   const handleOpenShareModal = () => {
+    if (pineOnChart) { window.dispatchEvent(new Event('ppfx:share-pro-chart')); return; } // Pro chart: share the live chart with all your markings
     const tvDirectUrl = `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tradingViewSymbol)}&interval=${selectedInterval}`;
     setShareTvDirectUrl(tvDirectUrl);
     setShowShareModal(true);
@@ -4285,7 +4286,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
                 type="button"
                 onClick={handleOpenShareModal}
                 className="p-1.5 rounded-xl bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25 transition cursor-pointer flex items-center gap-1 text-xs font-mono-code font-bold"
-                title="Share Authentic TradingView Chart"
+                title={pineOnChart ? "Share this chart — a link that opens the full live chart with all your drawings" : "Share Authentic TradingView Chart"}
               >
                 <Share2 className="w-4 h-4 text-cyan-400" />
                 <span className="hidden lg:inline">Share</span>

@@ -544,7 +544,7 @@ export const PineMainChart: React.FC<{
         </>
       )}
       {ready && !viewOnly && (
-        <div className="absolute right-2 top-2 z-30"><ShareChartButton symbol={symbol} interval={interval} engine="pro" compact capture={async () => { const w: any = ws.current; const st = w?.getState?.(); const c0 = st?.charts?.[0]; return { state: c0 ? { version: 1, layout: st.layout, charts: [c0] } : null, image: await proChartImage(w?.chart) }; }} /></div>
+        <div className="absolute right-2 top-2 z-30"><ShareChartButton symbol={symbol} interval={interval} engine="pro" compact capture={async () => { const w: any = ws.current; const st = w?.getState?.(); const c0 = st?.charts?.[0]; let dr: any = null; try { dr = w?.chart?.drawings?.toJSON?.() ?? null; } catch { /* ignore */ } return { state: c0 ? { version: 1, layout: st.layout, charts: [{ ...c0, drawings: dr ?? c0.drawings }] } : null, drawings: dr, image: null }; }} /></div>
       )}
       {ready && viewOnly && <div className="pointer-events-none absolute bottom-1.5 right-20 z-20 rounded px-1.5 py-0.5 text-[10px] font-semibold text-cyan-300">Shared chart · view only</div>}
       {ready && !viewOnly && (

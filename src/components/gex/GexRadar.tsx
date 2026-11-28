@@ -119,10 +119,10 @@ const GexRadar: React.FC = () => {
             <p className="text-xs text-slate-400 mt-0.5">Built from the real options chain. Free, about 15 minutes delayed, refreshed automatically.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {d && <span className={`text-[10px] font-mono-code px-2 py-1 rounded border ${stale ? 'text-amber-300 border-amber-500/40' : d.marketOpen ? 'text-emerald-300 border-emerald-500/40' : 'text-slate-400 border-slate-700'}`}>{stale ? 'STALE · ' : d.marketOpen ? '● LIVE · ' : 'MARKET CLOSED · last session · '}updated {ago(d.fetchedAt)}</span>}
-            <button type="button" onClick={openTour} data-testid="gex-tour-btn" className="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-1.5 rounded-lg bg-cyan-500 text-slate-950 hover:bg-cyan-400 shadow-lg shadow-cyan-500/30"><GraduationCap className="w-4 h-4" />Take the tour</button>
+            {d && <span data-gex="status" className={`text-[10px] font-mono-code px-2 py-1 rounded border ${stale ? 'text-amber-300 border-amber-500/40' : d.marketOpen ? 'text-emerald-300 border-emerald-500/40' : 'text-slate-400 border-slate-700'}`}>{stale ? 'STALE · ' : d.marketOpen ? '● LIVE · ' : 'MARKET CLOSED · last session · '}updated {ago(d.fetchedAt)}</span>}
+            <span data-gex="actions" className="inline-flex flex-wrap items-center gap-2"><button type="button" onClick={openTour} data-testid="gex-tour-btn" className="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-1.5 rounded-lg bg-cyan-500 text-slate-950 hover:bg-cyan-400 shadow-lg shadow-cyan-500/30"><GraduationCap className="w-4 h-4" />Take the tour</button>
             <button type="button" onClick={copyLevels} disabled={!g} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-slate-700 text-slate-200 hover:border-cyan-500/60 disabled:opacity-40">{copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}{copied ? 'Copied' : 'Copy levels'}</button>
-            <button type="button" onClick={() => load(true)} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-slate-700 text-slate-200 hover:border-cyan-500/60"><RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />Refresh</button>
+            <button type="button" onClick={() => load(true)} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-slate-700 text-slate-200 hover:border-cyan-500/60"><RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />Refresh</button></span>
           </div>
         </div>
         {offerTour && !tour && (
@@ -131,7 +131,7 @@ const GexRadar: React.FC = () => {
             <div className="flex gap-2"><button type="button" onClick={openTour} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-cyan-500 text-slate-950">Start the tour</button><button type="button" onClick={() => { setOfferTour(false); try { localStorage.setItem('ppfx_gex_tour_seen', '1'); } catch { /* ignore */ } }} className="text-xs px-3 py-1.5 rounded-lg border border-slate-600 text-slate-300">Not now</button></div>
           </div>
         )}
-        <div className="mt-3 space-y-2" role="tablist" aria-label="GEX markets">
+        <div data-gex="markets" className="mt-3 space-y-2" role="tablist" aria-label="GEX markets">
           {grouped.map(({ gr, list }) => (
             <div key={gr} className="flex flex-wrap items-center gap-1.5">
               <span className="text-[10px] uppercase tracking-widest text-slate-500 w-24 shrink-0">{gr}</span>
@@ -167,7 +167,7 @@ const GexRadar: React.FC = () => {
                 {d.convert && <div className="text-[11px] text-slate-400 font-mono-code">{d.symbol} {px(d.spot)} · delayed</div>}
               </div>
             </div>
-            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div data-gex="stats" className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
               <Stat label="Net gamma (per 1% move)" value={money(g.totalNet)} tone={g.totalNet >= 0 ? 'text-emerald-300' : 'text-rose-300'} />
               <Stat label="Put / Call open interest" value={g.pcrOi.toFixed(2)} />
               <Stat label={g.expectedMove ? `Implied move · ${g.expectedMove.dte}d` : 'Implied move'} value={g.expectedMove ? `±${(g.expectedMove.pct * 100).toFixed(2)}%` : '—'} />
@@ -191,14 +191,14 @@ const GexRadar: React.FC = () => {
           </div>
 
           <div className="grid lg:grid-cols-3 gap-5">
-            <Panel title="How to read it now" className="lg:col-span-2">
+            <div data-gex="read" className="lg:col-span-2"><Panel title="How to read it now">
               <ul className="space-y-2 text-sm text-slate-200">{d.read.lines.map((l, i) => <li key={i} className="flex gap-2"><span className="text-cyan-400">▸</span><span>{convertLine(l, d, shown)}</span></li>)}</ul>
               <div className="mt-4 grid sm:grid-cols-3 gap-2 text-xs">
                 <Scn t="Price runs into the Call Wall" b={`Watch for a stall or rejection near ${px(shown(g.callWall))}. Only a close through it with momentum suggests acceleration.`} />
                 <Scn t="Price falls below the Gamma Flip" b={`Below ${px(shown(g.flip))} hedging can add to selling. Expect larger candles and faster moves.`} />
                 <Scn t="Price reaches the Put Wall" b={`Near ${px(shown(g.putWall))} look for buyers stepping in, or a clean break that can run.`} />
               </div>
-            </Panel>
+            </Panel></div>
             <div data-gex="ladder">
               <Panel title="Live level ladder" sub={livePx ? `Live price in ${unit || 'market'} terms between your levels` : 'Waiting for the live price'}>
                 <ol className="space-y-1">{ladder.map((x, i) => (
@@ -209,13 +209,13 @@ const GexRadar: React.FC = () => {
             </div>
           </div>
 
-          <Panel title="Gamma by expiry" sub="Where the exposure expires">
+          <div data-gex="expiry"><Panel title="Gamma by expiry" sub="Where the exposure expires">
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-1.5">{g.expiries.slice(0, 12).map((e) => { const m = Math.max(...g.expiries.map((x) => x.abs)) || 1; return (
               <div key={e.exp} className="text-[11px]"><div className="flex justify-between text-slate-300"><span>{new Date(e.exp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · {e.dte}d</span><span className={e.net >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{money(e.net)}</span></div>
                 <div className="h-1.5 rounded bg-slate-800 overflow-hidden"><div className={`h-full ${e.net >= 0 ? 'bg-emerald-500' : 'bg-rose-500'}`} style={{ width: `${Math.max(3, (e.abs / m) * 100)}%` }} /></div></div>); })}</div>
-          </Panel>
+          </Panel></div>
 
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-4 text-xs text-slate-400 space-y-1.5">
+          <div data-gex="notes" className="rounded-2xl border border-slate-800 bg-slate-900/40 p-4 text-xs text-slate-400 space-y-1.5">
             <div className="flex items-center gap-2 text-slate-200 font-bold"><Info className="w-4 h-4 text-cyan-400" />Read this before trading it</div>
             <p>Data: {d.source}{d.parts ? ` (${d.parts.map((p) => `${p.sym} ${px(p.spot)}`).join(', ')})` : ''}. Computed {new Date(d.fetchedAt).toLocaleTimeString()}{d.stale ? ' — source is not answering, showing the last good reading' : ''}. {g.used.toLocaleString()} priced contracts used.</p>
             <p>Model: {d.model}. Open interest does not say who holds which side, so call/put gamma signs follow the standard dealer assumption (dealers long calls, short puts). These are estimates of hedging pressure, not dealer inventory.</p>
