@@ -1583,7 +1583,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   // the bar-close countdown under the price and auto-saved drawings. The raw TradingView feed stays one click away.
   const [chartEngine, setChartEngine] = useState<'pro' | 'tv' | 'tvs'>(() => {
     // Opening Premium TradingView shows the TradingView chart whose markings are auto-saved ('tvs'); a one-time reset moves everyone onto it.
-    try { if (localStorage.getItem('ppfx_engine_default_v3') !== '1') { localStorage.setItem('ppfx_engine_default_v3', '1'); localStorage.setItem('ppfx_premium_engine', 'tvs'); return 'tvs'; } const v = localStorage.getItem('ppfx_premium_engine'); return v === 'tv' || v === 'pro' ? v : 'tvs'; } catch { return 'tvs'; }
+    try { if (localStorage.getItem('ppfx_engine_default_v3') !== '1') { localStorage.setItem('ppfx_engine_default_v3', '1'); localStorage.setItem('ppfx_premium_engine', 'tvs'); return 'tvs'; } const v = localStorage.getItem('ppfx_premium_engine'); return v === 'pro' ? 'pro' : 'tvs'; } catch { return 'tvs'; }
   });
   useEffect(() => { try { localStorage.setItem('ppfx_premium_engine', chartEngine); } catch {} }, [chartEngine]);
   // Switching an indicator ON brings the Pro chart (indicators only draw there) — but a reload keeps the user's choice.
@@ -3945,10 +3945,6 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
                   className={`px-3 py-1 rounded-[10px] cursor-pointer transition font-extrabold ${chartEngine === 'tvs' ? 'bg-gradient-to-r from-emerald-500/50 to-cyan-500/50 text-white ring-2 ring-emerald-400/70 shadow-[0_0_14px_rgba(52,211,153,0.55)]' : 'text-emerald-300 hover:text-white ring-1 ring-emerald-500/40'}`}>TradingView</button>
               </div>
 
-              {chartEngine === 'tvs' && (
-                <button type="button" onClick={() => setChartEngine('tv')} data-testid="tv-raw-frame" title="TradingView's own embedded frame (keeps its own tools). Markings made inside that frame cannot be saved or shared."
-                  className="rounded-xl border border-slate-700 bg-slate-950 px-2 py-1 text-[10px] font-bold text-slate-400 cursor-pointer hover:text-white">Raw frame</button>
-              )}
               {chartEngine === 'tv' && (
                 <button type="button" onClick={() => setChartEngine('tvs')} data-testid="tv-switch-pro" title="Drawings made on the TradingView feed live inside TradingView's frame and cannot be saved or shared by the app. The Pro chart auto-saves every drawing to your account and shares them."
                   className="rounded-xl border border-amber-400/50 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-200 cursor-pointer hover:bg-amber-500/20">
