@@ -1,22 +1,45 @@
 /**
- * Collects the Australian 2Y / 10Y government bond yields from the RBA (table F2) and writes one JSON file.
+ * Collects the yields that the small production host cannot fetch itself and writes one JSON file:
+ *   AUD 2Y/10Y  Reserve Bank of Australia table F2 (blocks the production host)
+ *   CHF, NZD    TradingView daily government-bond closes (SNB's daily cube ended in 2025; RBNZ blocks bots)
  *   npx tsx scripts/collect-yields.ts out/yields.json
- * The RBA blocks the small production host but answers GitHub's runners, so a scheduled Action runs this and
- * publishes the file to the `yields-data` branch (see .github/workflows/yields-data.yml).
+ * A scheduled Action runs this and publishes the file to the `yields-data` branch (see .github/workflows/yields-data.yml).
+ * Each currency is collected on its own; the file is published when at least one of them succeeds.
  */
 import fs from 'fs';
 import { parseRba } from '../server/macro/sources/yields.js';
+import { tvDailyBars } from './tvHistory.js';
 
 const out = process.argv[2] || 'yields.json';
-const res = await fetch('https://www.rba.gov.au/statistics/tables/csv/f2-data.csv', { headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36' } });
-if (!res.ok) { console.error(`RBA answered ${res.status}`); process.exit(1); }
-const { two, ten } = parseRba(await res.text());
-const cut = new Date(Date.now() - 260 * 86_400_000).toISOString().slice(0, 10);
-const arr = (m: Map<string, number>) => [...m].filter(([d]) => d >= cut).sort((a, b) => a[0].localeCompare(b[0]));
-const series = { AUD_2Y: arr(two), AUD_10Y: arr(ten) };
-console.log(`AUD 2Y ${series.AUD_2Y.length} pts (last ${series.AUD_2Y.at(-1)}), 10Y ${series.AUD_10Y.length} pts (last ${series.AUD_10Y.at(-1)})`);
-if (series.AUD_10Y.length < 30 || series.AUD_2Y.length < 30) { console.error('Too few points — not publishing.'); process.exit(1); }
-const last = series.AUD_10Y.at(-1)![0];
-if ((Date.now() - Date.parse(last)) / 86_400_000 > 10) { console.error(`Latest RBA print ${last} is too old — not publishing.`); process.exit(1); }
+const DAY = 86_400_000;
+const cut = new Date(Date.now() - 260 * DAY).toISOString().slice(0, 10);
+const series: Record<string, Array<[string, number]>> = {};
+const sources: Record<string, string> = {};
+const problems: string[] = [];
+const fresh = (a: Array<[string, number]>, maxDays: number) => a.length >= 30 && (Date.now() - Date.parse(a.at(-1)![0])) / DAY <= maxDays;
+
+try {
+  const res = await fetch('https://www.rba.gov.au/statistics/tables/csv/f2-data.csv', { headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36' } });
+  if (!res.ok) throw new Error(`RBA answered ${res.status}`);
+  const { two, ten } = parseRba(await res.text());
+  const arr = (m: Map<string, number>) => [...m].filter(([d]) => d >= cut).sort((a, b) => a[0].localeCompare(b[0]));
+  const a2 = arr(two); const a10 = arr(ten);
+  if (!fresh(a2, 10) || !fresh(a10, 10)) throw new Error('RBA series too short or too old');
+  series.AUD_2Y = a2; series.AUD_10Y = a10; sources.AUD = 'Reserve Bank of Australia table F2';
+} catch (e: any) { problems.push(`AUD: ${e.message}`); }
+
+const TV: Record<string, [string, string]> = { CHF: ['TVC:CH02Y', 'TVC:CH10Y'], NZD: ['TVC:NZ02Y', 'TVC:NZ10Y'] };
+for (const [ccy, [s2, s10]] of Object.entries(TV)) {
+  try {
+    const [b2, b10] = await Promise.all([tvDailyBars(s2, 260), tvDailyBars(s10, 260)]);
+    const a2 = b2.map((b) => [b.date, b.close] as [string, number]); const a10 = b10.map((b) => [b.date, b.close] as [string, number]);
+    if (!fresh(a2, 8) || !fresh(a10, 8)) throw new Error(`TradingView series too short or too old (2Y ${a2.length}, 10Y ${a10.length})`);
+    series[`${ccy}_2Y`] = a2; series[`${ccy}_10Y`] = a10; sources[ccy] = `TradingView daily ${ccy === 'CHF' ? 'Swiss Confederation' : 'New Zealand government'} bond yield`;
+  } catch (e: any) { problems.push(`${ccy}: ${e.message}`); }
+}
+
+for (const [k, v] of Object.entries(series)) console.log(`${k} ${v.length} pts, last ${JSON.stringify(v.at(-1))}`);
+if (problems.length) console.warn('Problems:', problems.join(' | '));
+if (!Object.keys(series).length) { console.error('Nothing collected — not publishing.'); process.exit(1); }
 fs.mkdirSync(out.split('/').slice(0, -1).join('/') || '.', { recursive: true });
-fs.writeFileSync(out, JSON.stringify({ generatedAt: new Date().toISOString(), source: 'Reserve Bank of Australia table F2', series }));
+fs.writeFileSync(out, JSON.stringify({ generatedAt: new Date().toISOString(), source: 'RBA table F2 + TradingView', sources, series }));

@@ -1,9 +1,9 @@
 name: yields-data
 # Collects Australian government bond yields (RBA table F2, which blocks the small production host) and publishes
-# one JSON file to the `yields-data` branch. The app reads it as a fallback. Runs every 6 hours.
+# one JSON file to the `yields-data` branch. The app reads it as a fallback. Runs every 3 hours.
 on:
   schedule:
-    - cron: '17 */6 * * *'
+    - cron: '17 */3 * * *'
   workflow_dispatch: {}
 permissions:
   contents: write

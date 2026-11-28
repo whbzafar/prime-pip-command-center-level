@@ -174,17 +174,24 @@ export function parseRba(csv: string): { two: Map<string, number>; ten: Map<stri
 const YIELDS_SNAPSHOT_URL = process.env.PPFX_YIELDS_SNAPSHOT_URL
   || 'https://raw.githubusercontent.com/whbzafar/prime-pip-command-center-level/yields-data/yields.json';
 
-/** The RBA blocks the production host, but not GitHub: a scheduled Action downloads table F2 and publishes it (see yields-data.yml). */
-async function loadAudFromSnapshot(): Promise<void> {
+/** The RBA and TradingView answer GitHub's runners but not every small host: a scheduled Action collects the series and publishes them (see yields-data.yml). */
+async function loadFromSnapshot(ccy: 'AUD' | 'CHF' | 'NZD', label: string): Promise<void> {
   const j: any = await fetchJson<any>(YIELDS_SNAPSHOT_URL, { timeoutMs: 20_000, retries: 1, headers: { Accept: 'application/json' } });
   const age = (Date.now() - Date.parse(j?.generatedAt || '')) / 86_400_000;
-  if (!(age < 4)) throw new Error('AUD yield snapshot is older than 4 days; not used');
+  if (!(age < 4)) throw new Error(`${ccy} yield snapshot is older than 4 days; not used`);
   const cut = sinceIso();
   const m = (a: Array<[string, number]> | undefined) => new Map<string, number>((a || []).filter(([d, v]) => d >= cut && plausible(v)));
-  put('AUD', '2Y', m(j?.series?.AUD_2Y), 'Reserve Bank of Australia table F2 (via GitHub snapshot)');
-  put('AUD', '10Y', m(j?.series?.AUD_10Y), 'Reserve Bank of Australia table F2 (via GitHub snapshot)');
-  if (!store.has('AUD_10Y') && !store.has('AUD_2Y')) throw new Error('AUD yield snapshot had too few points');
+  const from = j?.sources?.[ccy] || label;
+  const two = m(j?.series?.[`${ccy}_2Y`]); const ten = m(j?.series?.[`${ccy}_10Y`]);
+  const fresh = (mm: Map<string, number>) => { const last = [...mm.keys()].sort().at(-1); return !!last && (Date.now() - Date.parse(last)) / 86_400_000 < 8; };
+  if (fresh(two)) put(ccy, '2Y', two, `${from} (via GitHub snapshot)`);
+  if (fresh(ten)) put(ccy, '10Y', ten, `${from} (via GitHub snapshot)`);
+  if (!store.has(`${ccy}_10Y`) && !store.has(`${ccy}_2Y`)) throw new Error(`${ccy} yield snapshot had no fresh series`);
 }
+const loadAudFromSnapshot = () => loadFromSnapshot('AUD', 'Reserve Bank of Australia table F2');
+/** CHF and NZD: the SNB daily cube ended in 2025 and the RBNZ blocks bots, so the daily government-bond closes come from TradingView's public chart feed. */
+export const loadChfFromSnapshot = () => loadFromSnapshot('CHF', 'TradingView daily Swiss Confederation bond yield');
+export const loadNzdFromSnapshot = () => loadFromSnapshot('NZD', 'TradingView daily New Zealand government bond yield');
 
 export async function loadAud(): Promise<void> {
   try {
@@ -273,8 +280,8 @@ function stooqLoader(ccy: 'AUD' | 'CHF' | 'NZD', official?: () => Promise<void>)
   };
 }
 
-const LOADERS: Array<[string, () => Promise<void>]> = [['CAD', loadCad], ['EUR', loadEur], ['JPY', loadJpy], ['GBP', loadGbp], ['AUD', loadAud]];
-// AUD: RBA direct, else the GitHub-collected snapshot. CHF (SNB cube ended in 2025) and NZD (RBNZ blocks bots) have no free live daily feed: left unscored.
+const LOADERS: Array<[string, () => Promise<void>]> = [['CAD', loadCad], ['EUR', loadEur], ['JPY', loadJpy], ['GBP', loadGbp], ['AUD', loadAud], ['CHF', loadChfFromSnapshot], ['NZD', loadNzdFromSnapshot]];
+// AUD: RBA direct, else the GitHub-collected snapshot. CHF and NZD: GitHub-collected TradingView daily closes.
 export const OPTIONAL_LOADERS = { AUD: stooqLoader('AUD', loadAud), CHF: stooqLoader('CHF', loadChf), NZD: stooqLoader('NZD') };
 
 export async function refreshYields(force = false): Promise<void> {
@@ -284,7 +291,7 @@ export async function refreshYields(force = false): Promise<void> {
   await Promise.all(LOADERS.map(async ([ccy, fn]) => { try { await fn(); } catch (e: any) { failed.push(`${ccy}: ${e?.message || e}`); } }));
   const have = new Set([...store.keys()].map((k) => k.split('_')[0]));
   const missing = LOADERS.map(([c]) => c).filter((c) => !have.has(c));
-  setSourceNote(YIELDS_SOURCE_ID, `Live for ${[...have].sort().join(', ') || 'none'}${missing.length ? `; unavailable right now: ${missing.join(', ')}` : ''}${failed.length ? ` [${failed.map((f) => f.slice(0, 90)).join(' | ')}]` : ''}. CHF/NZD: the SNB stopped updating its yield cube and the RBNZ blocks automated access, so these two yields are left unscored rather than estimated. ${jpyInfo}`);
+  setSourceNote(YIELDS_SOURCE_ID, `Live for ${[...have].sort().join(', ') || 'none'}${missing.length ? `; unavailable right now: ${missing.join(', ')}` : ''}${failed.length ? ` [${failed.map((f) => f.slice(0, 90)).join(' | ')}]` : ''}. AUD, CHF and NZD arrive through a GitHub collector (RBA table F2 and TradingView daily closes) because those publishers block the small production host. ${jpyInfo}`);
   if (have.size) markSuccess(YIELDS_SOURCE_ID, store.size);
   else markFailure(YIELDS_SOURCE_ID, failed.join(' | ') || 'no data');
 }
