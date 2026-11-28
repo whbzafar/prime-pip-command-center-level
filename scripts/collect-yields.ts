@@ -38,6 +38,20 @@ for (const [ccy, [s2, s10]] of Object.entries(TV)) {
   } catch (e: any) { problems.push(`${ccy}: ${e.message}`); }
 }
 
+// Core inflation (YoY) that neither the OECD feed (retired) nor the calendar carries: Swiss monthly, New Zealand quarterly.
+const CORE: Record<string, { sym: string; tf: string; maxAgeDays: number; label: string }> = {
+  CH: { sym: 'ECONOMICS:CHCIR', tf: '1M', maxAgeDays: 75, label: 'Swiss Federal Statistical Office core inflation (via TradingView)' },
+  NZ: { sym: 'ECONOMICS:NZCIR', tf: '3M', maxAgeDays: 140, label: 'Stats NZ core inflation (via TradingView)' },
+};
+for (const [c, { sym, tf, maxAgeDays, label }] of Object.entries(CORE)) {
+  try {
+    const bars = await tvDailyBars(sym, 40, 25_000, tf);
+    const a = bars.map((b) => [b.date, b.close] as [string, number]);
+    if (a.length < 6 || (Date.now() - Date.parse(a.at(-1)![0])) / DAY > maxAgeDays) throw new Error(`core inflation series too short or too old (${a.length} pts, last ${a.at(-1)?.[0]})`);
+    series[`${c}_CORE`] = a; sources[`${c}_CORE`] = label;
+  } catch (e: any) { problems.push(`${c} core: ${e.message}`); }
+}
+
 for (const [k, v] of Object.entries(series)) console.log(`${k} ${v.length} pts, last ${JSON.stringify(v.at(-1))}`);
 if (problems.length) console.warn('Problems:', problems.join(' | '));
 if (!Object.keys(series).length) { console.error('Nothing collected — not publishing.'); process.exit(1); }
