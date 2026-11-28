@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, Copy, Check, Info, ShieldAlert, TrendingUp, TrendingDown, Target, Magnet, Waves, GraduationCap } from 'lucide-react';
 import type { TourFacts } from './GexTour';
@@ -226,7 +227,7 @@ const GexRadar: React.FC = () => {
         </>
       )}
       {tour && facts && <Suspense fallback={null}><GexTour facts={facts} onClose={() => setTour(false)} /></Suspense>}
-      {tour && !facts && <div className="fixed bottom-4 inset-x-4 mx-auto max-w-sm z-[90] rounded-2xl border border-cyan-500/40 bg-slate-950/95 p-4 text-sm text-slate-200">Loading today's numbers for the tour… <button type="button" onClick={() => setTour(false)} className="ml-2 text-cyan-300 underline">close</button></div>}
+      {tour && !facts && createPortal(<div className="fixed bottom-4 inset-x-4 mx-auto max-w-sm z-[90] rounded-2xl border border-cyan-500/40 bg-slate-950/95 p-4 text-sm text-slate-200">Loading today's numbers for the tour… <button type="button" onClick={() => setTour(false)} className="ml-2 text-cyan-300 underline">close</button></div>, document.body)}
     </div>
   );
 };

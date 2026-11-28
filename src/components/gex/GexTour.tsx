@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, ChevronLeft, ChevronRight, Languages, ListOrdered } from 'lucide-react';
 
 /* A complete guided tour of the GEX page for students. Every control and every card gets three short parts:
@@ -106,7 +107,7 @@ const GexTour: React.FC<Props> = ({ facts, onClose, initialLang }) => {
     </div>
   );
 
-  return (
+  const card = (
     <div role="dialog" aria-modal="false" aria-label="GEX tour" className="fixed inset-x-3 bottom-3 sm:bottom-5 z-[90] mx-auto max-w-2xl" data-testid="gex-tour">
       <div className="rounded-3xl border border-cyan-400/50 bg-slate-950/97 backdrop-blur-xl shadow-2xl shadow-cyan-500/20 p-4 sm:p-5">
         <div className="flex items-center justify-between gap-2 mb-2" dir="ltr">
@@ -150,5 +151,7 @@ const GexTour: React.FC<Props> = ({ facts, onClose, initialLang }) => {
       </div>
     </div>
   );
+  // Rendered on <body>: inside the page an animated ancestor would make "fixed" relative to it and push the card off screen.
+  return typeof document !== 'undefined' ? createPortal(card, document.body) : card;
 };
 export default GexTour;
