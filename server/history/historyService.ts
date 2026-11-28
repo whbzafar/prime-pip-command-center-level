@@ -236,3 +236,34 @@ export async function yahooAny(symbol: string, tf: Tf, before: number, count: nu
   const candles = data.filter((c) => c.timestamp < before).slice(-count);
   return { candles, reachedStart: from <= earliest };
 }
+
+/* ── Gold gap filler ───────────────────────────────────────────────────────────────────────────────────────────
+   Gold futures (GC=F) pause for holidays and the daily break while spot gold keeps trading. PAXG (a gold-backed token that
+   trades 24/7 on Binance, public market-data mirror, free) tracks spot, so the holes are filled with PAXG bars that are
+   shifted to meet the real bars on both sides of the hole — no jump, and no invented prices. */
+const PAXG_INTERVAL: Partial<Record<Tf, { i: string; ms: number }>> = { m1: { i: '1m', ms: 60_000 }, m5: { i: '5m', ms: 300_000 }, m15: { i: '15m', ms: 900_000 }, m30: { i: '30m', ms: 1_800_000 }, h1: { i: '1h', ms: 3_600_000 } };
+async function paxgKlines(tf: Tf, from: number, to: number): Promise<Candle[]> {
+  const s = PAXG_INTERVAL[tf]; if (!s) return [];
+  const key = `paxg|${tf}|${Math.floor(from / s.ms)}|${Math.floor(to / s.ms)}`; const hit = cacheGet(key, 60_000); if (hit) return hit;
+  const res = await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval=${s.i}&startTime=${Math.floor(from)}&endTime=${Math.floor(to)}&limit=1000`, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(8_000) });
+  if (!res.ok) throw new Error(`PAXG HTTP ${res.status}`);
+  const rows: any[] = await res.json();
+  const out = clean(rows.map((k) => ({ timestamp: Number(k[0]), open: Number(k[1]), high: Number(k[2]), low: Number(k[3]), close: Number(k[4]), volume: 0 })));
+  cacheSet(key, out); return out;
+}
+/** Returns the candles with every market-closed hole (more than 2.5 bars wide) filled from PAXG; unchanged when nothing can be filled. */
+export async function fillGoldGaps(candles: Candle[], tf: Tf): Promise<Candle[]> {
+  const s = PAXG_INTERVAL[tf]; if (!s || candles.length < 3) return candles;
+  const added: Candle[] = []; let used = 0;
+  for (let k = candles.length - 1; k > 0 && used < 4; k--) {
+    const a = candles[k - 1], b = candles[k]; const gap = b.timestamp - a.timestamp; if (gap <= s.ms * 2.5 || gap / s.ms > 900) continue;
+    used++;
+    try {
+      const ks = await paxgKlines(tf, a.timestamp, b.timestamp);
+      const pa = ks.find((x) => x.timestamp === a.timestamp), pb = ks.find((x) => x.timestamp === b.timestamp); if (!pa || !pb) continue;
+      const o0 = a.close - pa.close, o1 = b.open - pb.open; const span = b.timestamp - a.timestamp;
+      for (const x of ks) { if (x.timestamp <= a.timestamp || x.timestamp >= b.timestamp) continue; const o = o0 + (o1 - o0) * ((x.timestamp - a.timestamp) / span); added.push({ ...x, open: x.open + o, high: x.high + o, low: x.low + o, close: x.close + o }); }
+    } catch { /* a hole stays a hole when PAXG is unreachable */ }
+  }
+  return added.length ? candles.concat(added).sort((p, q) => p.timestamp - q.timestamp) : candles;
+}

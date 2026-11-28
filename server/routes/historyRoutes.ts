@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { archiveBefore, getManifest } from '../history/archive.js';
 import { forexcomBefore, forexcomStatus } from '../history/forexcom.js';
 import { oandaBefore, oandaStatus } from '../history/oanda.js';
-import { TF_LIST, dukaBefore, listDukaInstruments, yahooAny, yahooBefore, type Tf } from '../history/historyService.js';
+import { TF_LIST, dukaBefore, fillGoldGaps, listDukaInstruments, yahooAny, yahooBefore, type Tf } from '../history/historyService.js';
 
 export const historyRouter = Router();
 
@@ -80,6 +80,7 @@ historyRouter.get('/candles', async (req: Request, res: Response) => {
       try { r = await yahooAny(alt, tf, before, count); used = 'yahoo'; }
       catch (err: any) { if (primaryError) throw new Error(`${primaryError} · Yahoo: ${err?.message || err}`); }
     } else if (primaryError) throw new Error(primaryError);
+    if (used === 'yahoo' && /^xauusd$/i.test(id) && r.candles.length) { try { r = { ...r, candles: (await fillGoldGaps(r.candles, tf)).slice(-count) }; } catch { /* unfilled holes are still honest */ } }
     const historic = before < Date.now() - 3 * 86_400_000;
     // Completed past ranges never change: cache them at the edge. Backup-source answers are cached
     // briefly only, so deeper archive history replaces them as soon as it is available.
