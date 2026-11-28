@@ -171,13 +171,30 @@ export function parseRba(csv: string): { two: Map<string, number>; ten: Map<stri
   }
   return { two, ten };
 }
-export async function loadAud(): Promise<void> {
-  const csv = await fetchText('https://www.rba.gov.au/statistics/tables/csv/f2-data.csv', { timeoutMs: 20_000, retries: 1, headers: BROWSER_HEADERS });
-  const { two, ten } = parseRba(csv);
+const YIELDS_SNAPSHOT_URL = process.env.PPFX_YIELDS_SNAPSHOT_URL
+  || 'https://raw.githubusercontent.com/whbzafar/prime-pip-command-center-level/yields-data/yields.json';
+
+/** The RBA blocks the production host, but not GitHub: a scheduled Action downloads table F2 and publishes it (see yields-data.yml). */
+async function loadAudFromSnapshot(): Promise<void> {
+  const j: any = await fetchJson<any>(YIELDS_SNAPSHOT_URL, { timeoutMs: 20_000, retries: 1, headers: { Accept: 'application/json' } });
+  const age = (Date.now() - Date.parse(j?.generatedAt || '')) / 86_400_000;
+  if (!(age < 4)) throw new Error('AUD yield snapshot is older than 4 days; not used');
   const cut = sinceIso();
-  const trim = (m: Map<string, number>) => new Map([...m].filter(([d]) => d >= cut));
-  if (!two.size && !ten.size) throw new Error(`RBA CSV parsed 0 rows (len ${csv.length}, head: ${JSON.stringify(csv.slice(0, 80))})`);
-  put('AUD', '2Y', trim(two), 'Reserve Bank of Australia table F2'); put('AUD', '10Y', trim(ten), 'Reserve Bank of Australia table F2');
+  const m = (a: Array<[string, number]> | undefined) => new Map<string, number>((a || []).filter(([d, v]) => d >= cut && plausible(v)));
+  put('AUD', '2Y', m(j?.series?.AUD_2Y), 'Reserve Bank of Australia table F2 (via GitHub snapshot)');
+  put('AUD', '10Y', m(j?.series?.AUD_10Y), 'Reserve Bank of Australia table F2 (via GitHub snapshot)');
+  if (!store.has('AUD_10Y') && !store.has('AUD_2Y')) throw new Error('AUD yield snapshot had too few points');
+}
+
+export async function loadAud(): Promise<void> {
+  try {
+    const csv = await fetchText('https://www.rba.gov.au/statistics/tables/csv/f2-data.csv', { timeoutMs: 12_000, retries: 0, headers: BROWSER_HEADERS });
+    const { two, ten } = parseRba(csv);
+    const cut = sinceIso();
+    const trim = (m: Map<string, number>) => new Map([...m].filter(([d]) => d >= cut));
+    if (!two.size && !ten.size) throw new Error(`RBA CSV parsed 0 rows (len ${csv.length})`);
+    put('AUD', '2Y', trim(two), 'Reserve Bank of Australia table F2'); put('AUD', '10Y', trim(ten), 'Reserve Bank of Australia table F2');
+  } catch { await loadAudFromSnapshot(); }
 }
 
 // ───────────────────────────────────────── Switzerland
@@ -256,8 +273,8 @@ function stooqLoader(ccy: 'AUD' | 'CHF' | 'NZD', official?: () => Promise<void>)
   };
 }
 
-const LOADERS: Array<[string, () => Promise<void>]> = [['CAD', loadCad], ['EUR', loadEur], ['JPY', loadJpy], ['GBP', loadGbp]];
-// AUD/CHF/NZD: Stooq + RBA + SNB were all unreachable from the production host when tested, so they are not scored (honest gap).
+const LOADERS: Array<[string, () => Promise<void>]> = [['CAD', loadCad], ['EUR', loadEur], ['JPY', loadJpy], ['GBP', loadGbp], ['AUD', loadAud]];
+// AUD: RBA direct, else the GitHub-collected snapshot. CHF (SNB cube ended in 2025) and NZD (RBNZ blocks bots) have no free live daily feed: left unscored.
 export const OPTIONAL_LOADERS = { AUD: stooqLoader('AUD', loadAud), CHF: stooqLoader('CHF', loadChf), NZD: stooqLoader('NZD') };
 
 export async function refreshYields(force = false): Promise<void> {
@@ -267,7 +284,7 @@ export async function refreshYields(force = false): Promise<void> {
   await Promise.all(LOADERS.map(async ([ccy, fn]) => { try { await fn(); } catch (e: any) { failed.push(`${ccy}: ${e?.message || e}`); } }));
   const have = new Set([...store.keys()].map((k) => k.split('_')[0]));
   const missing = LOADERS.map(([c]) => c).filter((c) => !have.has(c));
-  setSourceNote(YIELDS_SOURCE_ID, `Live for ${[...have].sort().join(', ') || 'none'}${missing.length ? `; unavailable right now: ${missing.join(', ')}` : ''}${failed.length ? ` [${failed.map((f) => f.slice(0, 90)).join(' | ')}]` : ''}. AUD/CHF/NZD: RBA, SNB and Stooq are not reachable from the host, so these yields are left unscored rather than estimated. ${jpyInfo}`);
+  setSourceNote(YIELDS_SOURCE_ID, `Live for ${[...have].sort().join(', ') || 'none'}${missing.length ? `; unavailable right now: ${missing.join(', ')}` : ''}${failed.length ? ` [${failed.map((f) => f.slice(0, 90)).join(' | ')}]` : ''}. CHF/NZD: the SNB stopped updating its yield cube and the RBNZ blocks automated access, so these two yields are left unscored rather than estimated. ${jpyInfo}`);
   if (have.size) markSuccess(YIELDS_SOURCE_ID, store.size);
   else markFailure(YIELDS_SOURCE_ID, failed.join(' | ') || 'no data');
 }
