@@ -251,14 +251,16 @@ export const PineMainChart: React.FC<{
     // Student account sync: bring in the newest copy from the server (last session on any device), or upload ours.
     if (!sharedRef.current && !viewOnlyRef.current) {
       const mine = savedJson.current; const myAt = localAt(t);
-      void fetchRemote().then((m) => {
-        if (!m || tickerRef.current !== t || loadedFor.current !== t) return;
+      const tryRemote = (left: number) => void fetchRemote().then((m) => {
+        if (tickerRef.current !== t || loadedFor.current !== t) return;
+        if (!m) { if (left > 0) window.setTimeout(() => tryRemote(left - 1), 4000); return; }
         const r = m[t];
         const c: any = ws.current?.chart;
         if (r && r.doc && r.at > myAt && c?.drawings && savedJson.current === mine) {
           try { c.drawings.fromJSON(r.doc); savedJson.current = JSON.stringify(c.drawings.toJSON()); lastGood.current = { t, json: savedJson.current, n: (c.drawings.all?.() || []).length }; localStorage.setItem(DRAW_KEY(t), savedJson.current); markLocal(t, r.at); } catch { /* keep local */ }
         } else if (mine && (!r || r.at < myAt) && countOf(JSON.parse(mine)) > 0) pushRemote(t, mine);
       });
+      tryRemote(4);
     }
   }, []);
   /** After a timeframe / market switch: if any drawing went missing from the chart, put the saved copy back. */

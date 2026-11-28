@@ -16,7 +16,8 @@ export const markLocal = (t: string, at = Date.now()) => { try { localStorage.se
 export function fetchRemote(force = false): Promise<Remote | null> {
   if (!remote || force) {
     remote = fetch('/api/charts/drawings', { credentials: 'include', cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null)).then((j) => (j?.ok ? (j.docs as Remote) : null)).catch(() => null);
+      .then((r) => (r.ok ? r.json() : null)).then((j) => (j?.ok ? (j.docs as Remote) : null)).catch(() => null)
+      .then((m) => { if (!m) remote = null; return m; }); // never cache a failure (e.g. signed-in state not ready yet)
   }
   return remote;
 }
