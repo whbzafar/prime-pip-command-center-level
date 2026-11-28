@@ -1580,16 +1580,16 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   }, []);
   // ONE main chart: the Pro chart (TradingView-style, own live feed) shows indicators, strategies, price alerts,
   // the bar-close countdown under the price and auto-saved drawings. The raw TradingView feed stays one click away.
-  const [chartEngine, setChartEngine] = useState<'pro' | 'tv'>(() => {
+  const [chartEngine, setChartEngine] = useState<'pro' | 'tv' | 'tvs'>(() => {
     // One-time move to the Pro chart for everyone: it is the engine that auto-saves every drawing to the student's account (the TradingView frame cannot).
-    try { if (localStorage.getItem('ppfx_engine_autosave_v1') !== '1') { localStorage.setItem('ppfx_engine_autosave_v1', '1'); localStorage.setItem('ppfx_premium_engine', 'pro'); return 'pro'; } return localStorage.getItem('ppfx_premium_engine') === 'tv' ? 'tv' : 'pro'; } catch { return 'pro'; }
+    try { if (localStorage.getItem('ppfx_engine_autosave_v1') !== '1') { localStorage.setItem('ppfx_engine_autosave_v1', '1'); localStorage.setItem('ppfx_premium_engine', 'pro'); return 'pro'; } { const v = localStorage.getItem('ppfx_premium_engine'); return v === 'tv' || v === 'tvs' ? v : 'pro'; } } catch { return 'pro'; }
   });
   useEffect(() => { try { localStorage.setItem('ppfx_premium_engine', chartEngine); } catch {} }, [chartEngine]);
   // Switching an indicator ON brings the Pro chart (indicators only draw there) — but a reload keeps the user's choice.
   const prevShown = useRef(pineShownCount);
   useEffect(() => { if (pineShownCount > prevShown.current) setChartEngine('pro'); prevShown.current = pineShownCount; }, [pineShownCount]);
   void preferTvChart; void setPreferTvChart;
-  const pineOnChart = chartEngine === 'pro' && Boolean(catalogFor(selectedSymbol));
+  const pineOnChart = (chartEngine === 'pro' || chartEngine === 'tvs') && Boolean(catalogFor(selectedSymbol));
   // TradingView feed: volume on/off is remembered for every pair (TradingView itself forgets it on each load).
   // Keep drawings on the TradingView chart: its own timeframe bar switches timeframe INSIDE the chart (drawings stay);
   // the app's buttons reload the chart, which wipes anything drawn (the free embed cannot be saved from outside).
@@ -3942,12 +3942,14 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
                   className={`px-2.5 py-1 rounded-[10px] cursor-pointer transition ${chartEngine === 'pro' ? 'bg-gradient-to-r from-cyan-500/30 to-violet-500/30 text-white' : 'text-slate-400 hover:text-white'}`}>Pro chart · auto-save</button>
                 <button type="button" onClick={() => setChartEngine('tv')} title="TradingView's own chart feed (indicators and alerts are not available on it)"
                   className={`px-2.5 py-1 rounded-[10px] cursor-pointer transition ${chartEngine === 'tv' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'}`}>TradingView</button>
+                <button type="button" onClick={() => setChartEngine('tvs')} data-testid="tv-saving-chart" title="TradingView broker prices (pick the broker below) with markings that are auto-saved for you: every pair, every time frame, any device, and visible to anyone you share the chart with."
+                  className={`px-2.5 py-1 rounded-[10px] cursor-pointer transition ${chartEngine === 'tvs' ? 'bg-gradient-to-r from-emerald-500/30 to-cyan-500/30 text-white' : 'text-slate-400 hover:text-white'}`}>TradingView · saves markings</button>
               </div>
 
               {chartEngine === 'tv' && (
-                <button type="button" onClick={() => setChartEngine('pro')} data-testid="tv-switch-pro" title="Drawings made on the TradingView feed live inside TradingView's frame and cannot be saved or shared by the app. The Pro chart auto-saves every drawing to your account and shares them."
+                <button type="button" onClick={() => setChartEngine('tvs')} data-testid="tv-switch-pro" title="Drawings made on the TradingView feed live inside TradingView's frame and cannot be saved or shared by the app. The Pro chart auto-saves every drawing to your account and shares them."
                   className="rounded-xl border border-amber-400/50 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-200 cursor-pointer hover:bg-amber-500/20">
-                  Auto-save &amp; share drawings → Pro chart
+                  Auto-save &amp; share markings → TradingView · saves
                 </button>
               )}
               {chartEngine === 'tv' && (
@@ -3965,11 +3967,11 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
               {/* BROKER — which broker's prices the TradingView chart shows (the Pro chart has its own feed) */}
               <label className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 pl-2 pr-1 py-1 text-[11px] font-bold text-slate-300" title="Open this pair with another broker's prices. Broker feeds are shown on the TradingView chart; the Pro chart uses its own institutional feed.">
                 <Building2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                <select data-testid="broker-select" aria-label="Broker" value={chartEngine === 'tv' ? selectedBroker : ''} onChange={(e) => { const v = e.target.value; if (!v) { setChartEngine('pro'); return; } setSelectedBroker(v); setChartEngine('tv'); }}
+                <select data-testid="broker-select" aria-label="Broker" value={chartEngine === 'tv' || chartEngine === 'tvs' ? selectedBroker : ''} onChange={(e) => { const v = e.target.value; if (!v) { setChartEngine('pro'); return; } setSelectedBroker(v); if (chartEngine !== 'tvs') setChartEngine('tv'); }}
                   className="bg-transparent text-slate-100 outline-none cursor-pointer max-w-[150px]">
                   <option value="" className="bg-slate-900">Broker: Pro feed</option>
                   {BROKERS.map((b) => <option key={b.id} value={b.prefix} className="bg-slate-900">{b.label}</option>)}
-                  {chartEngine === 'tv' && !FX_BROKER_PREFIXES.has(selectedBroker) && <option value={selectedBroker} className="bg-slate-900">{selectedBroker}</option>}
+                  {(chartEngine === 'tv' || chartEngine === 'tvs') && !FX_BROKER_PREFIXES.has(selectedBroker) && <option value={selectedBroker} className="bg-slate-900">{selectedBroker}</option>}
                 </select>
               </label>
 
@@ -4100,7 +4102,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
           {pineOnChart && (
             <div className="w-full flex-1 min-h-0 relative z-10">
               <React.Suspense fallback={<div className="p-4 text-[12px] text-slate-400">Loading chart…</div>}>
-                <PineMainChartLazy symbol={selectedSymbol} interval={selectedInterval} onSymbolChange={(sym) => handleSelectSymbol(sym)} onIntervalChange={(iv) => { if (normalizeInterval(iv) !== selectedInterval) handleIntervalChange(iv); }} onToggleFullscreen={toggleFullscreen} />
+                <PineMainChartLazy key={chartEngine === 'tvs' ? `tvs-${selectedBroker}` : 'pro'} tvFeed={chartEngine === 'tvs' ? ((t: string) => resolveTradingViewSymbol(t, selectedBroker)) : undefined} symbol={selectedSymbol} interval={selectedInterval} onSymbolChange={(sym) => handleSelectSymbol(sym)} onIntervalChange={(iv) => { if (normalizeInterval(iv) !== selectedInterval) handleIntervalChange(iv); }} onToggleFullscreen={toggleFullscreen} />
               </React.Suspense>
             </div>
           )}

@@ -25,7 +25,7 @@ import { VelaWorkspace } from '@luxalgo/vela/workspace';
 import { TvLeftToolbar } from './TvLeftToolbar';
 import { registerIcon, registerRendererLayer, registerWidgetAction } from '@luxalgo/vela/plugin';
 import { PineWorkerEngine } from '@luxalgo/vela-pinets';
-import { catalogFor, makeProvider, normTf, prewarmPopular, velaTf, venueSymbol } from './pineData';
+import { catalogFor, makeProvider, makeTvProvider, normTf, prewarmPopular, velaTf, venueSymbol as dataVenueSymbol } from './pineData';
 import { DRAFT_ID, hideIndicator, indicatorStatus, loadLibrary, pineLib, setIndicatorStatus, showIndicator, type LibraryScript } from './pineLibrary';
 import { RemotePineEngine, REMOTE_LANG, remoteRef, withoutStatsPanels } from './remoteEngine';
 import { markOnScreen, priceAlerts, type AlertCondition, type PriceAlert } from './priceAlerts';
@@ -170,7 +170,10 @@ export const PineMainChart: React.FC<{
   onSymbolChange?: (sym: string) => void; onIntervalChange?: (iv: string) => void; onToggleFullscreen?: () => void;
   /** Shared-link viewing: show this drawings document instead of the viewer's own and never write anything back. */
   sharedDoc?: any; sharedState?: any; viewOnly?: boolean;
-}> = ({ symbol, interval, height = '100%', onSymbolChange, onIntervalChange, onToggleFullscreen, sharedDoc, sharedState, viewOnly }) => {
+  /** TradingView mode: candles come from this broker feed (ticker → TradingView symbol); markings are still saved per pair. */
+  tvFeed?: (ticker: string) => string;
+}> = ({ symbol, interval, height = '100%', onSymbolChange, onIntervalChange, onToggleFullscreen, sharedDoc, sharedState, viewOnly, tvFeed }) => {
+  const venueSymbol = (t: string) => (tvFeed ? `TRADINGVIEW:${t}` : dataVenueSymbol(t));
   const sharedRef = useRef<any>(sharedDoc); sharedRef.current = sharedDoc;
   const sharedStateRef = useRef<any>(sharedState); sharedStateRef.current = sharedState;
   const viewOnlyRef = useRef(!!viewOnly); viewOnlyRef.current = !!viewOnly;
@@ -302,7 +305,7 @@ export const PineMainChart: React.FC<{
       topbar: { left: ['symbol', 'timeframes', 'style', 'indicators', 'undo-redo'], right: ['alerts', 'panels', 'screenshot'] },
       drawings: { toolbar: false }, volume: false,
       timeframes: ['1', '3', '5', '15', '30', '60', '120', '240', 'D', 'W', 'M'],
-      providers: { dukascopy: () => makeProvider('dukascopy'), binance: () => makeProvider('binance') },
+      providers: { dukascopy: () => makeProvider('dukascopy'), binance: () => makeProvider('binance'), tradingview: () => makeTvProvider((t) => (tvFeed ? tvFeed(t) : t)) },
       engines: { pine: () => { const e: any = new PineWorkerEngine(); const ex = e.execute.bind(e); e.execute = (req: any, h: any) => ex(req, withoutStatsPanels(h)); return e; }, [REMOTE_LANG]: () => new RemotePineEngine() },
     } as any);
     ws.current = w;
@@ -399,6 +402,7 @@ export const PineMainChart: React.FC<{
   // ── speed: once the chart is up, quietly pre-load the most-used pairs for this timeframe
   useEffect(() => {
     if (!ready || !entry) return;
+    if (tvFeed) return () => {};
     return prewarmPopular(entry.ticker, tf, HISTORY_BARS);
   }, [ready, entry?.ticker, tf]);
 

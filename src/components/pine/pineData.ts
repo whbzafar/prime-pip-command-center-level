@@ -128,3 +128,47 @@ export function makeProvider(source: 'dukascopy' | 'binance' = 'dukascopy'): Dat
   } as DataProvider;
 }
 
+
+/**
+ * Data provider for the "TradingView" chart: the broker's own candles from TradingView's public feed (through the app's server),
+ * so the chart can show any broker's prices while every marking is kept by the app's own drawing layer.
+ */
+export function makeTvProvider(feedFor: (ticker: string) => string): DataProvider {
+  const base: any = makeProvider('dukascopy');
+  const get = async (ticker: string, timeframe: string, count: number): Promise<OHLCV[]> => {
+    const t = ticker.replace(/^[A-Z]+:/i, '').toUpperCase();
+    const q = new URLSearchParams({ symbol: feedFor(t), tf: normTf(timeframe), count: String(count) });
+    const r = await fetch(`/api/tv/bars?${q}`, { credentials: 'include' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j?.ok) throw new Error(j?.error || 'TradingView feed unavailable');
+    return (j.bars as OHLCV[]) || [];
+  };
+  const cache = new Map<string, { at: number; bars: OHLCV[] }>();
+  const load = async (ticker: string, timeframe: string, range: any) => {
+    const count = Math.max(50, Math.min(5000, range?.limit || 1500));
+    const key = `${ticker}|${timeframe}|${count}`;
+    const hit = cache.get(key);
+    if (hit && Date.now() - hit.at < 60_000) return [...hit.bars];
+    let bars: OHLCV[] = [];
+    try { bars = await get(ticker, timeframe, count); } catch { try { bars = await get(ticker, timeframe, count); } catch { bars = []; } }
+    if (bars.length) cache.set(key, { at: Date.now(), bars });
+    return bars;
+  };
+  return {
+    ...base,
+    info: () => ({ name: 'tradingview', displayName: 'TradingView', capabilities: {} }) as any,
+    getBars: (ticker: string, timeframe: string, range: any) => load(ticker, timeframe, range),
+    getBarsProgressive: async (ticker: string, timeframe: string, range: any, onBatch: (b: OHLCV[]) => void) => { const b = await load(ticker, timeframe, range); onBatch(b); return b; },
+    subscribe(ticker: string, timeframe: string, onBar: (bar: OHLCV) => void) {
+      const t = ticker.replace(/^[A-Z]+:/i, '').toUpperCase();
+      let stop = false;
+      const tick = async () => {
+        if (stop || document.hidden) return;
+        try { const bars = await get(t, timeframe, 3); for (const b of bars) onBar(b); const last = bars[bars.length - 1]; if (last) { try { priceAlerts.tick(t, last.close); } catch { /* ignore */ } } } catch { /* next poll */ }
+      };
+      void tick();
+      const id = window.setInterval(tick, 4000);
+      return () => { stop = true; window.clearInterval(id); };
+    },
+  } as DataProvider;
+}
