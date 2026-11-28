@@ -135,13 +135,22 @@ export function makeProvider(source: 'dukascopy' | 'binance' = 'dukascopy'): Dat
  */
 export function makeTvProvider(feedFor: (ticker: string) => string): DataProvider {
   const base: any = makeProvider('dukascopy');
+  const good = new Map<string, string>(); // ticker → the venue that answered
   const get = async (ticker: string, timeframe: string, count: number): Promise<OHLCV[]> => {
     const t = ticker.replace(/^[A-Z]+:/i, '').toUpperCase();
-    const q = new URLSearchParams({ symbol: feedFor(t), tf: normTf(timeframe), count: String(count) });
-    const r = await fetch(`/api/tv/bars?${q}`, { credentials: 'include' });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j?.ok) throw new Error(j?.error || 'TradingView feed unavailable');
-    return (j.bars as OHLCV[]) || [];
+    // The chosen broker first; if TradingView no longer carries it for this pair (e.g. FXCM), the same pair on the next-best venues.
+    const first = feedFor(t); const bare = first.includes(':') ? first.split(':')[1] : first;
+    const tries = [first, ...['FOREXCOM', 'FX', 'OANDA', 'PEPPERSTONE', 'BINANCE'].map((v) => `${v}:${bare}`)].filter((x, i, a) => a.indexOf(x) === i);
+    let lastErr = 'TradingView feed unavailable';
+    for (const sym of (good.get(t) ? [good.get(t) as string] : tries.slice(0, 4))) {
+      const q = new URLSearchParams({ symbol: sym, tf: normTf(timeframe), count: String(count) });
+      const r = await fetch(`/api/tv/bars?${q}`, { credentials: 'include' });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j?.ok && j.bars?.length) { good.set(t, sym); return j.bars as OHLCV[]; }
+      lastErr = j?.error || lastErr;
+      if (good.get(t)) good.delete(t);
+    }
+    throw new Error(lastErr);
   };
   const cache = new Map<string, { at: number; bars: OHLCV[] }>();
   const load = async (ticker: string, timeframe: string, range: any) => {
