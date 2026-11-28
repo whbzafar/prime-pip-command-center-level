@@ -2058,262 +2058,24 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
         };
       }
 
-      // 1. Check if it's one of the 28 FX Canonical Pairs (Calculated directly from Fundamental Category)
-      const fxPair = pairDifferentials.find(
-        (p) => p.pair.toUpperCase() === clean || clean === `${p.baseCurrency}${p.quoteCurrency}`
-      );
-
-      if (fxPair) {
-        const canonical = CANONICAL_28_FUNDAMENTALS[clean];
-        const isBull = (fxPair.fundamentalBias || '').includes('BULL');
-        const isBear = (fxPair.fundamentalBias || '').includes('BEAR');
-        const baseRate = typeof (fxPair as any).baseInterestRate === 'number'
-          ? (fxPair as any).baseInterestRate
-          : (interestRates?.find((r: any) => r.currency === fxPair.baseCurrency)?.currentRate ?? (CURRENCY_METADATA[fxPair.baseCurrency]?.defaultCentralBankRate ?? 0));
-        const quoteRate = typeof (fxPair as any).quoteInterestRate === 'number'
-          ? (fxPair as any).quoteInterestRate
-          : (interestRates?.find((r: any) => r.currency === fxPair.quoteCurrency)?.currentRate ?? (CURRENCY_METADATA[fxPair.quoteCurrency]?.defaultCentralBankRate ?? 0));
-        const rateSpread = typeof fxPair.interestRateSpread === 'number'
-          ? fxPair.interestRateSpread
-          : (baseRate - quoteRate);
-        const tenYear = typeof fxPair.tenYearSpread === 'number' ? fxPair.tenYearSpread : 0;
-
-        return {
-          symbol: fxPair.pair,
-          baseCurrency: fxPair.baseCurrency,
-          quoteCurrency: fxPair.quoteCurrency,
-          category: 'Forex Major / Cross',
-          bias: fxPair.fundamentalBias as BiasClassification,
-          biasLabel: `${fxPair.biasLabel || 'NEUTRAL'} (LONG-TERM)`,
-          isBullish: isBull,
-          isBearish: isBear,
-          score: fxPair.netDifferential ?? 0,
-          confidence: (fxPair as any).confidenceScore || 92,
-          rateDiff: `${fxPair.baseCurrency} (${baseRate.toFixed(2)}%) vs ${fxPair.quoteCurrency} (${quoteRate.toFixed(2)}%) Spread: ${rateSpread >= 0 ? '+' : ''}${rateSpread.toFixed(2)}%`,
-          yieldSpread: `10Y Sovereign Yield Spread: ${tenYear >= 0 ? '+' : ''}${tenYear.toFixed(0)} bps`,
-          rationale: (fxPair as any).reasoningNarrative || canonical?.rationale || `Fundamental macro divergence between ${fxPair.baseCurrency} and ${fxPair.quoteCurrency}.`,
-          drivers: fxPair.primaryDrivers?.length
-            ? fxPair.primaryDrivers
-            : canonical?.drivers || [
-                `Base currency ${fxPair.baseCurrency} composite score: ${fxPair.baseScore >= 0 ? '+' : ''}${fxPair.baseScore}`,
-                `Quote currency ${fxPair.quoteCurrency} composite score: ${fxPair.quoteScore >= 0 ? '+' : ''}${fxPair.quoteScore}`,
-                `Central bank policy rate spread: ${rateSpread >= 0 ? '+' : ''}${rateSpread.toFixed(2)}%`,
-              ],
-          tradeSuitability:
-            Math.abs(fxPair.netDifferential ?? 0) >= 20
-              ? 'High-Conviction Fundamental Divergence'
-              : 'Moderate Fundamental Edge',
-          favoredAction: isBull ? ('BUY' as const) : isBear ? ('SELL' as const) : ('NEUTRAL' as const),
-        };
-      }
-
-      if (CANONICAL_28_FUNDAMENTALS[clean]) {
-        const canonical = CANONICAL_28_FUNDAMENTALS[clean];
-        return {
-          symbol: canonical.symbol,
-          baseCurrency: canonical.baseCurrency,
-          quoteCurrency: canonical.quoteCurrency,
-          category: canonical.category,
-          bias: canonical.bias as BiasClassification,
-          biasLabel: canonical.biasLabel,
-          isBullish: canonical.isBullish,
-          isBearish: canonical.isBearish,
-          score: canonical.score,
-          confidence: canonical.confidence,
-          rateDiff: canonical.rateDiff,
-          yieldSpread: canonical.yieldSpread,
-          rationale: canonical.rationale,
-          drivers: canonical.drivers,
-          tradeSuitability: canonical.tradeSuitability,
-          favoredAction: canonical.isBullish ? ('BUY' as const) : canonical.isBearish ? ('SELL' as const) : ('NEUTRAL' as const),
-        };
-      }
-
-      // 2. Check Multi-Asset Fundamentals (Indices, Commodities, Crypto)
-      const multiAsset = multiAssetFundamentals.find((m) => {
-        const symClean = m.symbol.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-        return symClean === clean || clean.includes(symClean) || symClean.includes(clean);
-      });
-
-      if (multiAsset) {
-        const isBull = multiAsset.bias.includes('BULL');
-        const isBear = multiAsset.bias.includes('BEAR');
-        return {
-          symbol: multiAsset.symbol,
-          baseCurrency: multiAsset.symbol,
-          quoteCurrency: 'USD',
-          category:
-            multiAsset.category === 'INDEX'
-              ? 'Equity Benchmark Index'
-              : multiAsset.category === 'CRYPTO'
-              ? 'Digital Asset / Crypto'
-              : 'Precious Metal / Commodity',
-          bias: multiAsset.bias as BiasClassification,
-          biasLabel: `${multiAsset.bias} (LONG-TERM)`,
-          isBullish: isBull,
-          isBearish: isBear,
-          score: multiAsset.score,
-          confidence: multiAsset.confidence,
-          rateDiff: `${multiAsset.keyMetric1Label}: ${multiAsset.keyMetric1Value}`,
-          yieldSpread: `${multiAsset.keyMetric2Label}: ${multiAsset.keyMetric2Value}`,
-          rationale:
-            multiAsset.macroCorrelation ||
-            `Institutional accumulation and verified earnings/economic fundamentals support ${multiAsset.bias} trajectory.`,
-          drivers: multiAsset.drivers,
-          tradeSuitability: 'High-Conviction Institutional Trend',
-          favoredAction: isBull ? ('BUY' as const) : isBear ? ('SELL' as const) : ('NEUTRAL' as const),
-        };
-      }
-
-      // 3. Fallback for Gold / Silver if not matched
-      if (clean === 'XAUUSD' || clean === 'GOLD') {
-        return {
-          symbol: 'XAUUSD',
-          baseCurrency: 'Gold',
-          quoteCurrency: 'USD',
-          category: 'Precious Metals',
-          bias: 'STRONGLY_BULLISH' as BiasClassification,
-          biasLabel: 'STRONGLY BULLISH (LONG-TERM)',
-          isBullish: true,
-          isBearish: false,
-          score: 75,
-          confidence: 94,
-          rateDiff: 'Central Bank Gold Reserve Accumulation: Multi-Decade Highs',
-          yieldSpread: 'US 10Y Real Yield Cooling: Macro Tailwind',
-          rationale:
-            'Global central bank sovereign gold reserve accumulation, geopolitical safe-haven bids, and moderating US 10-year real yields provide powerful secular support.',
-          drivers: [
-            'De-dollarization & central bank sovereign reserve diversification accelerating.',
-            'US Real 10Y Yields cooling removes headwind from non-yielding bullion.',
-            'Robust retail and institutional ETF physical allocations.',
-          ],
-          tradeSuitability: 'High-Conviction Secular Bull Trend',
-          favoredAction: 'BUY' as const,
-        };
-      }
-
-      // 4. USOIL / WTI Crude Oil
-      if (clean === 'USOIL' || clean === 'WTI' || clean === 'OIL' || clean === 'CRUDEOIL') {
-        return {
-          symbol: 'USOIL',
-          baseCurrency: 'WTI Crude',
-          quoteCurrency: 'USD',
-          category: 'Energy & Commodities',
-          bias: 'BULLISH' as BiasClassification,
-          biasLabel: 'BULLISH (LONG-TERM)',
-          isBullish: true,
-          isBearish: false,
-          score: 42,
-          confidence: 88,
-          rateDiff: 'OPEC+ Supply Discipline: High Compliance',
-          yieldSpread: 'Global Demand Growth: +1.2M bpd Expansion',
-          rationale: 'OPEC+ supply discipline, US SPR replenishment, and geopolitical freight route risk premia provide firm underlying support above $70/bbl.',
-          drivers: [
-            'OPEC+ voluntary production quotas maintained through year-end.',
-            'US Strategic Petroleum Reserve replenishment purchase program active.',
-            'Refining throughput remains elevated ahead of peak travel demand.',
-          ],
-          tradeSuitability: 'High-Conviction Commodity Cycle',
-          favoredAction: 'BUY' as const,
-        };
-      }
-
-      // 5. Brent Crude
-      if (clean === 'BRENT' || clean === 'UKOIL') {
-        return {
-          symbol: 'BRENT',
-          baseCurrency: 'Brent Crude',
-          quoteCurrency: 'USD',
-          category: 'Energy & Commodities',
-          bias: 'BULLISH' as BiasClassification,
-          biasLabel: 'BULLISH (LONG-TERM)',
-          isBullish: true,
-          isBearish: false,
-          score: 40,
-          confidence: 86,
-          rateDiff: 'North Sea Physical Market: Tight Prompt Spreads',
-          yieldSpread: 'Geopolitical Tanker Risk: Elevated Freight Premia',
-          rationale: 'Physical market tightness, OPEC+ production caps, and global sea freight rerouting sustain firm bid on international Brent benchmark.',
-          drivers: [
-            'OPEC+ production compliance holds prompt backwardation structure.',
-            'Red Sea freight detours add shipping cost buffer to delivered cargoes.',
-          ],
-          tradeSuitability: 'Macro Trend Trade',
-          favoredAction: 'BUY' as const,
-        };
-      }
-
-      // 6. German DAX 40 (GER40)
-      if (clean === 'GER40' || clean === 'DAX' || clean === 'DE40') {
-        return {
-          symbol: 'GER40',
-          baseCurrency: 'DAX 40',
-          quoteCurrency: 'EUR',
-          category: 'European Equity Benchmark',
-          bias: 'BULLISH' as BiasClassification,
-          biasLabel: 'BULLISH (LONG-TERM)',
-          isBullish: true,
-          isBearish: false,
-          score: 45,
-          confidence: 89,
-          rateDiff: 'ECB Rate Cut Path: Accommodative Policy',
-          yieldSpread: 'German 10Y Bund Yield: Supportive Capital Cost',
-          rationale: 'ECB rate-easing trajectory and export competitiveness from softer euro drive German industrial exporters and multinational earnings.',
-          drivers: [
-            'ECB policy rate reductions ease borrowing and capital investment costs.',
-            'DAX constituent foreign revenue exposure shields against domestic sluggishness.',
-          ],
-          tradeSuitability: 'Moderate-to-High Conviction',
-          favoredAction: 'BUY' as const,
-        };
-      }
-
-      // 7. FTSE 100 (UK100)
-      if (clean === 'UK100' || clean === 'FTSE') {
-        return {
-          symbol: 'UK100',
-          baseCurrency: 'FTSE 100',
-          quoteCurrency: 'GBP',
-          category: 'UK Equity Benchmark',
-          bias: 'BULLISH' as BiasClassification,
-          biasLabel: 'BULLISH (LONG-TERM)',
-          isBullish: true,
-          isBearish: false,
-          score: 38,
-          confidence: 84,
-          rateDiff: 'Bank of England Easing Cycle: Supportive',
-          yieldSpread: 'High Dividend Yield Gap: 3.9% vs Global Peers',
-          rationale: 'Attractive equity valuations, robust energy & healthcare heavyweight cash flows, and prospective Bank of England rate reductions support FTSE 100.',
-          drivers: [
-            'Over 75% of FTSE 100 earnings derived internationally, cushioning UK domestic headwinds.',
-            'Attractive 3.9% average dividend yield attracts institutional income mandates.',
-          ],
-          tradeSuitability: 'Income & Structural Value Trade',
-          favoredAction: 'BUY' as const,
-        };
-      }
-
-      // Default neutral / constructive
+      // No live score for this symbol yet: say so honestly. Never show an invented bias.
       return {
         symbol: clean,
         baseCurrency: clean,
-        quoteCurrency: 'USD',
-        category: 'Market Instrument',
-        bias: 'BULLISH' as BiasClassification,
-        biasLabel: 'BULLISH (LONG-TERM)',
-        isBullish: true,
+        quoteCurrency: '',
+        category: 'Live data pending',
+        bias: 'NEUTRAL' as BiasClassification,
+        biasLabel: 'LIVE DATA UNAVAILABLE',
+        isBullish: false,
         isBearish: false,
-        score: 35,
-        confidence: 85,
-        rateDiff: 'Macroeconomic Trend: Constructive',
-        yieldSpread: 'Sovereign Yield Support: Favorable',
-        rationale: `Macroeconomic conditions and institutional liquidity flow remain constructive for ${clean}.`,
-        drivers: [
-          'Resilient institutional liquidity and risk appetite.',
-          'Technical structure alignment with macroeconomic indicators.',
-        ],
-        tradeSuitability: 'Standard Trend Opportunity',
-        favoredAction: 'BUY' as const,
+        score: 0,
+        confidence: 0,
+        rateDiff: 'Waiting for live fundamental feed',
+        yieldSpread: 'Waiting for live sentiment feed',
+        rationale: `Live fundamental data for ${clean} is not available right now. Nothing is shown rather than a made-up reading; it refreshes automatically every minute.`,
+        drivers: [] as string[],
+        tradeSuitability: 'No live reading',
+        favoredAction: 'NEUTRAL' as const,
       };
     },
     [pairDifferentials, masterIntelligenceReport, multiAssetFundamentals, livePairs, liveSent, liveAssets]
@@ -2330,13 +2092,12 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
       return;
     }
     const clean = sym.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-    const found = pairDifferentials.find(
-      (p) => p.pair.toUpperCase() === clean || clean === `${p.baseCurrency}${p.quoteCurrency}`
-    );
-    if (found) {
-      setActivePairModal(found);
-    } else {
+    {
       const fund = getFundamentalForSymbol(sym);
+      if (fund.category === 'Live data pending') {
+        setOrderToast({ message: `Live fundamental data for ${clean} is not available yet. Try again in a moment.`, isSuccess: false });
+        return;
+      }
       const baseCode = (clean.length === 6 ? clean.slice(0, 3) : 'USD') as CurrencyCode;
       const quoteCode = (clean.length === 6 ? clean.slice(3, 6) : 'USD') as CurrencyCode;
       setActivePairModal({
@@ -2353,9 +2114,9 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
         tenYearSpread: 0,
         baseInterestRate: 0,
         quoteInterestRate: 0,
-        divergenceTier: 'TIER_1',
+        divergenceTier: Math.abs(fund.score) >= 25 ? 'TIER_1' : 'TIER_2',
         confidenceScore: fund.confidence,
-        tradeSuitability: 'HIGH_CONVICTION',
+        tradeSuitability: Math.abs(fund.score) >= 25 ? 'HIGH_CONVICTION' : 'MODERATE',
         primaryDrivers: fund.drivers,
         conflicts: [],
         reasoningNarrative: fund.rationale,

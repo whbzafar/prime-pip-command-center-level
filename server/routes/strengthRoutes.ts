@@ -76,14 +76,19 @@ async function build() {
     sources: ['Dukascopy daily prices (Yahoo Finance fallback)'] };
 }
 
+const TTL = 10 * 60_000;
+/** Rebuild in the background; a visitor never waits for it once a reading exists. */
+function refresh(): Promise<any> {
+  building = building || build().then((body) => { if (body.symbols.length) cache = { at: Date.now(), body }; return body; }).finally(() => { building = null; });
+  return building;
+}
+setTimeout(() => { void refresh().catch(() => {}); }, 5_000); // first visitor gets an instant answer
+setInterval(() => { void refresh().catch(() => {}); }, TTL - 60_000);
+
 strengthRouter.get('/', async (_req: Request, res: Response) => {
   try {
-    if (!cache || Date.now() - cache.at > 10 * 60_000) {
-      building = building || build().finally(() => { building = null; });
-      const body = await building;
-      if (body.symbols.length) cache = { at: Date.now(), body };
-      else if (!cache) return res.status(503).json({ ok: false, error: 'Market data is not reachable right now — try again in a minute.' });
-    }
+    if (!cache) { const body = await refresh(); if (!body.symbols.length) return res.status(503).json({ ok: false, error: 'Market data is not reachable right now — try again in a minute.' }); }
+    else if (Date.now() - cache.at > TTL) void refresh().catch(() => {}); // serve the last good reading now, update behind the scenes
     res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=1800');
     res.json(cache!.body);
   } catch (e: any) { res.status(503).json({ ok: false, error: String(e?.message || 'Unavailable') }); }

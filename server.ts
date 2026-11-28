@@ -5899,60 +5899,10 @@ app.get('/api/market-headlines', async (_req, res) => {
     } catch {}
   }
 
-  // Fallback high quality institutional market headlines if network is blocked
-  if (results.length === 0) {
-    results.push(
-      {
-        id: 'hl_fb_1',
-        title: 'US CPI inflation rises 0.2% m/m; dollar index retains strength near 104.20',
-        source: 'TradingView Real-Time Macro Desk',
-        time: '8m ago',
-        category: 'Macro',
-        impact: 'HIGH',
-        sentiment: 'BULLISH',
-      },
-      {
-        id: 'hl_fb_2',
-        title: 'European Central Bank signals rate path flexibility as growth moderates',
-        source: 'Reuters / TradingView Financial Feed',
-        time: '24m ago',
-        category: 'Forex',
-        impact: 'MED',
-        sentiment: 'BEARISH',
-      },
-      {
-        id: 'hl_fb_3',
-        title: 'Gold tests institutional demand zone near $2,680; central bank buying active',
-        source: 'TradingView Metals Radar',
-        time: '45m ago',
-        category: 'Commodities',
-        impact: 'HIGH',
-        sentiment: 'BULLISH',
-      },
-      {
-        id: 'hl_fb_4',
-        title: 'WTI Crude Oil consolidates around $74.50 amid Middle East supply and OPEC compliance',
-        source: 'Energy Intelligence Wire',
-        time: '1h ago',
-        category: 'Commodities',
-        impact: 'MED',
-        sentiment: 'BULLISH',
-      },
-      {
-        id: 'hl_fb_5',
-        title: 'Nasdaq and S&P 500 futures steady ahead of mega-cap earnings & retail sales release',
-        source: 'MarketWatch Institutional Desk',
-        time: '1h ago',
-        category: 'Equities',
-        impact: 'HIGH',
-        sentiment: 'BULLISH',
-      }
-    );
-  }
-
+  // No invented headlines: when every feed is unreachable the list is empty and the app says so.
   cachedHeadlines = results;
   headlinesFetchedAt = now;
-  return res.json({ ok: true, source: 'LIVE_FEEDS', fetchedAt: new Date(now).toISOString(), items: results });
+  return res.json({ ok: results.length > 0, source: results.length ? 'LIVE_FEEDS' : 'UNAVAILABLE', fetchedAt: new Date(now).toISOString(), items: results });
 });
 
 // ----------------------------------------------------

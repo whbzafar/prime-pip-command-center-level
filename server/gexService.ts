@@ -204,7 +204,7 @@ export async function gexFor(symRaw: string, force = false): Promise<GexPayload>
 }
 
 /** Keeps the busiest markets warm so a visitor gets an instant answer, and the numbers stay current while the US market trades. */
-const WARM = ["GOLD", "SPX", "NDX", "SPY", "QQQ", "GLD"]; let warming = false;
+const WARM = ["GOLD", "SPX", "NDX", "RUT", "SPY", "QQQ", "GLD", "SLV", "IAU"]; let warming = false;
 async function warm(all: boolean) {
   if (warming) return; warming = true;
   try {

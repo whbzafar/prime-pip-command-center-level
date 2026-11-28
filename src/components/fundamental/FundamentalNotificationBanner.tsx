@@ -183,7 +183,7 @@ export const FundamentalNotificationBanner: React.FC<FundamentalNotificationBann
 
   // LIVE: the Long-Term ranking from the Fundamentals section (/api/macro/rankings), refreshed
   // every minute. The local calculation below is only a fallback while it loads.
-  const { data: liveRankings } = useRankings(60_000);
+  const { data: liveRankings, error: liveError } = useRankings(60_000);
   const liveRanked = useMemo(() => {
     if (!liveRankings) return null;
     const toItem = (p: RankedPair) => {
@@ -287,7 +287,10 @@ export const FundamentalNotificationBanner: React.FC<FundamentalNotificationBann
       bestBearish: bearish28[0] || bearishSorted[0] || list[list.length - 1],
     };
   }, [activeCurrencyScores, liveObservations, liveRetail, liveCommodities, showAll28Pairs]);
-  const rankedData: any = liveRanked && liveRanked.all.length ? liveRanked : fallbackRanked;
+  // Never show the built-in 2025 snapshot as if it were current: until the live ranking arrives (or if it cannot be reached) there is nothing to rank.
+  void fallbackRanked;
+  const noLive = !(liveRanked && liveRanked.all.length);
+  const rankedData: any = noLive ? { all: [], all28Pairs: [], bullish28: [], bearish28: [], topBullish: [], topBearish: [], bestBullish: undefined, bestBearish: undefined } : liveRanked;
 
   const todayStr = new Date().toLocaleDateString('en-US', {
     weekday: 'short',
@@ -461,7 +464,10 @@ export const FundamentalNotificationBanner: React.FC<FundamentalNotificationBann
           EXPANDABLE INLINE DASHBOARD CONTENT
           Reveals top long-term Bullish (BUY) pairs and Bearish (SELL) pairs
           ───────────────────────────────────────────────────────────────── */}
-      {!isDemoLocked && isRevealed && (
+      {!isDemoLocked && isRevealed && noLive && (
+        <div className="mt-2.5 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200" role="status">Live fundamental rankings are not available right now{liveError ? ` (${liveError})` : ''}. Nothing is estimated or filled in — this refreshes by itself every minute.</div>
+      )}
+      {!isDemoLocked && isRevealed && !noLive && (
         <div className="mt-2.5 rounded-2xl bg-slate-950/95 border border-cyan-500/35 p-3.5 sm:p-5 shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-top-3 duration-200">
           {/* Subheader */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 mb-4 border-b border-slate-800/80 gap-2">
