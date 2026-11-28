@@ -145,6 +145,7 @@ function withDeadline<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
 const CAL_SNAPSHOT_URL = process.env.PPFX_CAL_SNAPSHOT_URL
   || 'https://raw.githubusercontent.com/whbzafar/prime-pip-command-center-level/calendar-data/calendar.json';
 let lastSnapshotLoad = 0;
+let lastTopUpTry = 0;
 
 /**
  * One small download of the release history that a scheduled GitHub Action collected (see
@@ -187,6 +188,20 @@ export async function refreshCalendar(opts: { force?: boolean; minLiveIntervalMs
         lastHistoryLoad = Date.now();
       })(), 170_000, 'calendar history')
     );
+  }
+
+  // Self-healing top-up: if the start-up snapshot download failed (it times out now and then on the small host) the
+  // history can have a hole between its partial TradingView fill and the live window. Retry the snapshot every
+  // 20 minutes, independently of the 6-hour history cycle; merging is idempotent. If the snapshot stays unreachable,
+  // fill the most recent 75 days straight from TradingView (auto-split by fetchRange) so no release goes missing.
+  if (!tasks.length && now - lastSnapshotLoad > 20 * 60_000 && now - lastTopUpTry > 20 * 60_000) {
+    lastTopUpTry = now;
+    tasks.push((async () => {
+      try { await loadCalendarSnapshot(); return; }
+      catch (e: any) { console.warn('[Calendar] snapshot top-up failed, filling recent window from TradingView:', e?.message || e); }
+      merge(await withDeadline(fetchRange(new Date(now - 75 * 86_400_000), new Date(now + 10 * 86_400_000)), 90_000, 'calendar recent window'));
+      lastSnapshotLoad = Date.now() - 10 * 60_000; // try the snapshot again in ~10 minutes
+    })());
   }
 
   const minLive = opts.minLiveIntervalMs ?? 55_000;
