@@ -3,7 +3,7 @@
  * Free, no key. SEC asks every client to send a descriptive User-Agent with a contact
  * address: set SEC_USER_AGENT="YourApp your-email@domain.com" in .env.
  */
-import { fetchJson, mapLimit, markFailure, markNotConfigured, markSuccess, registerSource } from './http.js';
+import { fetchJson, mapLimit, markFailure, markSuccess, registerSource, setSourceNote } from './http.js';
 import { getSnapshotEdgar } from './snapshot.js';
 
 export const EDGAR_ID = 'sec_edgar';
@@ -112,7 +112,7 @@ export function extractFundamentals(ticker: string, facts: any): StockFundamenta
 export async function refreshEdgar(force = false): Promise<void> {
   if (!force && data.size && Date.now() - lastLoad < TTL) return;
   const ua = process.env.SEC_USER_AGENT;
-  if (!ua) markNotConfigured(EDGAR_ID, 'Optional: set SEC_USER_AGENT="AppName contact@email" (SEC fair-access policy). Using a generic agent until then.');
+  if (!ua) setSourceNote(EDGAR_ID, 'Reading SEC filings with a generic agent. Optional: set SEC_USER_AGENT="AppName contact@email" (SEC fair-access policy).');
   const headers = { 'User-Agent': ua || 'PrimePipFX-CommandCenter/1.0 fundamentals-module', Accept: 'application/json' };
   let ok = 0;
   let lastErr: unknown = null;
@@ -139,7 +139,7 @@ export function loadEdgarTicker(ticker: string): Promise<void> {
   if (data.has(ticker) && Date.now() - (perTickerAt.get(ticker) || 0) < TTL) return Promise.resolve();
   if (inflight.has(ticker)) return inflight.get(ticker)!;
   const ua = process.env.SEC_USER_AGENT;
-  if (!ua && data.size === 0) markNotConfigured(EDGAR_ID, 'Optional: set SEC_USER_AGENT="AppName contact@email" (SEC fair-access policy). Using a generic agent until then.');
+  if (!ua && data.size === 0) setSourceNote(EDGAR_ID, 'Reading SEC filings with a generic agent. Optional: set SEC_USER_AGENT="AppName contact@email" (SEC fair-access policy).');
   const headers = { 'User-Agent': ua || 'PrimePipFX-CommandCenter/1.0 fundamentals-module', Accept: 'application/json' };
   const p = (async () => {
     try {
