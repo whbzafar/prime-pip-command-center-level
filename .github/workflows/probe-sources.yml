@@ -1,0 +1,12 @@
+name: probe-sources
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: probe
+        run: |
+          UA='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36'
+          for s in _SPX SPX _NDX _RUT; do echo "== $s"; curl -s -m 30 -D - -o /tmp/o.json "https://cdn.cboe.com/api/global/delayed_quotes/options/$s.json" -H "User-Agent: $UA" -H "Origin: https://www.cboe.com" -H "Referer: https://www.cboe.com/" | grep -iE "^HTTP|location|content-type"; ls -l /tmp/o.json | awk '{print $5}'; done
+          echo "== -L"; curl -s -L -m 40 -o /tmp/o2.json -w "%{http_code} %{size_download} %{url_effective}\n" "https://cdn.cboe.com/api/global/delayed_quotes/options/_SPX.json" -H "User-Agent: $UA"; head -c 200 /tmp/o2.json; echo
