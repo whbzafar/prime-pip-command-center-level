@@ -26,7 +26,7 @@ import { runScript, seriesKey } from '../pine/pineRunner.js';
 import { guardLoops } from '../../src/utils/pineCompat';
 
 export const H1 = 3_600_000;
-const H1_BARS = Number(process.env.PPFX_SBT_BARS || 2500);
+const H1_BARS = Number(process.env.PPFX_SBT_BARS || 1200);
 export const MODEL_NAMES = ['SBT 1', 'SBT 2', 'SBT 3', 'SBT 4', 'SBT 5', 'SBT 6', 'SBT 7A', 'SBT 7B', 'SBT 8A', 'SBT 8B', 'SBT 9A', 'SBT 9B', 'SBT 10A', 'SBT 10B'];
 const ZONE_SLOTS: Record<number, number[]> = { 1: [1, 2, 4], 2: [0, 3] };
 const LIQ_SLOTS: Record<number, number[]> = { 1: [8, 9, 10, 11], 2: [6, 7, 12, 13] };
@@ -222,7 +222,7 @@ function joinHistory(older: Bar[], built: Bar[]): Bar[] {
   return [...older.filter((b) => b.time < first - 12 * H1), ...built];
 }
 const BROKER_SESSION = new Set(['forex', 'metals', 'energy', 'indices', 'other']);
-const SESSION_H1 = Number(process.env.PPFX_SBT_SESSION_BARS || 8000);
+const SESSION_H1 = Number(process.env.PPFX_SBT_SESSION_BARS || 4000);
 
 function aggregateH4(h1: Bar[]): Bar[] {
   const out: Bar[] = [];
