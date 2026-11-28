@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { VoiceClips } from './VoiceClips';
+import { EditSuite } from './EditSuite';
 import { PublishPanel, type FinishedVideo } from './PublishPanel';
 import { Camera, Copy, Download, Film, Package, RefreshCw, Save, Shuffle, Sparkles, Upload, Wand2 } from 'lucide-react';
 import JSZip from 'jszip';
@@ -280,6 +281,7 @@ export const AutoStudio: React.FC = () => {
             <label className="inline-flex items-center gap-1">category <select value={tid} onChange={(e) => setTid(e.target.value)} className="max-w-[14rem] rounded bg-slate-900 px-1 py-0.5" data-testid="video-category">{topics.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</select></label>
             <details className="w-full rounded-lg border border-slate-700 bg-slate-950/50 p-2"><summary className="cursor-pointer text-xs font-semibold text-slate-200">What this category will show: every sub-category, option and function</summary><div className="mt-2"><CategoryPicker topics={topics} value={tid} onChange={setTid} back="ADMIN" auto={false} /></div></details>
             <label className="inline-flex items-center gap-1">aspect ratio <select value={videoFmt} onChange={(e) => setVideoFmt(e.target.value as VideoFormatId)} className="rounded bg-slate-900 px-1 py-0.5" data-testid="video-format">{(Object.keys(VIDEO_FORMATS) as VideoFormatId[]).map((k) => <option key={k} value={k}>{VIDEO_FORMATS[k].label}</option>)}</select></label>
+            <EditSuite />
             <label className="inline-flex items-center gap-1">language <select value={lang} onChange={(e) => setLang(e.target.value as 'en' | 'roman-urdu')} className="rounded bg-slate-900 px-1 py-0.5"><option value="roman-urdu">Urdu voice + Roman Urdu captions</option><option value="en">English</option></select></label>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">

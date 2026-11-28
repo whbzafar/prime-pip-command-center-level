@@ -1,7 +1,7 @@
 import { FONT, fitText, rr, THEMES } from './postVisuals';
 import { go, grab, lockedNotice, openScreen, shotStore, sleep, SLOW, waitCalm } from './agentCapture';
 import { getStoredToken } from './authClient';
-import { fxBack, fxFront, fxScreen, fxShake, pickSkills, type FxState } from './videoFx';
+import { fxBack, fxFront, fxPunch, fxScreen, fxShake, pickSkills, type FxState } from './videoFx';
 import { startLens, drawLens, stopActiveLens, type Lens } from './actionLens';
 import { type Beat, type Box, bringIntoView, describePart, discoverBeats, discoverTabBeats, findByText, primaryTabs, setSkipTablists, tablists, findScroller, fitCrop, fullCrop, panCrop, scrollToTop, toVideo } from './sectionDirector';
 import { startLiveCaptions, toSrt, type LiveCaptions } from './liveCaptions';
@@ -50,7 +50,7 @@ const easeOut = (t: number) => 1 - Math.pow(1 - clamp01(t), 3);
 const easeBack = (t: number) => { const x = clamp01(t); const c = 1.7; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
 const latin = (s: string) => !/[؀-ۿ]/.test(s);
 const URDU_FONT = '"Noto Nastaliq Urdu","Jameel Noori Nastaleeq","Segoe UI",Tahoma,sans-serif';
-export const RECORD_BITRATE = 6_000_000;
+export const RECORD_BITRATE = 12_000_000;
 /** Output formats the owner can pick. Layout is proportional to the height so every ratio keeps the same structure. */
 export const VIDEO_FORMATS = {
   '9:16': { label: 'Reels, TikTok, YouTube Shorts (9:16)', w: 1080, h: 1920 },
@@ -446,7 +446,8 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
     const capY = land ? Math.round(H * 0.62) : Math.round(BOX.y + BOX.h + (H - BOX.y - BOX.h) * 0.28);
     const textX = land ? BOX.x + BOX.w + M : M; const textW = land ? W - textX - M : W - M * 2; const textCX = textX + textW / 2;
 
-    const music = beatTrack(ac, mix, total + 0.3, MUSIC_BPM[take % MUSIC_BPM.length]);
+    const musicBus = ac.createGain(); musicBus.gain.value = fxPick.edit.music; musicBus.connect(mix);
+    const music = beatTrack(ac, musicBus, total + 0.3, MUSIC_BPM[take % MUSIC_BPM.length]);
     const t0 = ac.currentTime + 0.05;
     // voice polish so the synthetic voice sits like a studio-recorded human one: warmth, presence, soft top end, gentle compression and a hint of room
     const voiceBus = (() => {
@@ -524,7 +525,7 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
         // backdrop: blurred live screen + brand gradient
         const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, th.bg0); g.addColorStop(1, th.bg1); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
         sctx.drawImage(v, 0, 0, 64, 36); ctx.globalAlpha = 0.4; ctx.imageSmoothingQuality = 'low'; ctx.drawImage(small, 0, 0, W, H); ctx.globalAlpha = 1; ctx.imageSmoothingQuality = 'high';
-        const fxs: FxState = { W, H, U, accent: th.a, t, since, i, kind: s.kind, box: BOX, v, shot, take, skills: fxPick.skills, grade: fxPick.grade }; try { fxBack(ctx, fxs); } catch { /* effects never stop a recording */ }
+        const fxs: FxState = { W, H, U, accent: th.a, t, since, i, kind: s.kind, box: BOX, v, shot, take, skills: fxPick.skills, grade: fxPick.grade, edit: fxPick.edit }; try { fxBack(ctx, fxs); } catch { /* effects never stop a recording */ }
         ctx.fillStyle = 'rgba(2,6,23,.58)'; ctx.fillRect(0, 0, W, H);
         const glow = ctx.createRadialGradient(W * 0.5, BOX.y, 0, W * 0.5, BOX.y, W * 0.8); glow.addColorStop(0, th.a + '33'); glow.addColorStop(1, 'transparent'); ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
 
@@ -535,7 +536,7 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
         if (s.kind === 'part') { const lab = `${String(partNo).padStart(2, '0')} / ${String(partTotal).padStart(2, '0')}`; ctx.font = `800 ${26 * U}px ${FONT}`; const lw = ctx.measureText(lab).width; ctx.fillStyle = 'rgba(255,255,255,.1)'; rr(ctx, W - M - lw - 36 * U, M - 6 * U, lw + 36 * U, 46 * U, 23 * U); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(lab, W - M - lw - 18 * U, M + 4 * U); }
 
         // live screen: transition punch + whip on every cut, then the camera shot
-        const punch = Math.max(0, 1 - since / 0.45); const sc = 1 + 0.06 * punch * punch;
+        const sc = fxPunch(fxs);
         ctx.save(); ctx.translate(BOX.x + BOX.w / 2, BOX.y + BOX.h / 2); ctx.scale(sc, sc); ctx.translate(-(BOX.x + BOX.w / 2), -(BOX.y + BOX.h / 2)); { const sk = fxShake(fxs); ctx.translate(sk.x, sk.y); }
         ctx.save(); ctx.shadowColor = th.a + '99'; ctx.shadowBlur = 60 * U; ctx.fillStyle = '#0b1220'; rr(ctx, BOX.x - 8 * U, BOX.y - 8 * U, BOX.w + 16 * U, BOX.h + 16 * U, 34 * U); ctx.fill(); ctx.restore();
         ctx.save(); rr(ctx, BOX.x, BOX.y, BOX.w, BOX.h, 28 * U); ctx.clip();

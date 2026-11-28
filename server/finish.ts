@@ -21,14 +21,17 @@ export function freeMemoryMb(): number | null {
 /** 1080 wide when there is room, 720 wide when memory is tight: a smaller picture is better than a crashed server. */
 export const pickWidth = () => { const f = freeMemoryMb(); return f === null ? 720 : f < 190 ? 540 : f < 330 ? 720 : 1080; };
 
+/** Studio sound for every video: rumble cut, light noise reduction, gentle level control, then short-video loudness (-14 LUFS). */
+export const AUDIO_CHAIN = "highpass=f=70,afftdn=nr=8:nf=-45,acompressor=threshold=-20dB:ratio=2.5:attack=8:release=160:makeup=2,loudnorm=I=-14:TP=-1.5:LRA=11";
+
 export function ffmpegArgs(input: string, output: string, srt?: string, width = pickWidth()): string[] {
   // Memory-lean on purpose: the host has 512 MB in total, shared with the app. One thread, no look-ahead, no B-frames and a single
   // reference frame keep the encoder around 100–150 MB, and the picture is capped at 1080 wide (the most Instagram/Facebook show).
-  const vf = [`scale='min(${width},trunc(iw/2)*2)':-2`, "format=yuv420p"];
+  const vf = [`scale='min(${width},trunc(iw/2)*2)':-2:flags=lanczos`, "unsharp=3:3:0.35:3:3:0.0", "format=yuv420p"];
   if (srt) vf.unshift(`subtitles=${srt.replace(/\\/g, "/").replace(/:/g, "\\:")}:force_style='Fontsize=22,PrimaryColour=&H0000FFFF,Outline=2'`);
-  return ["-y", "-hide_banner", "-loglevel", "error", "-threads", "1", "-filter_threads", "1", "-i", input, "-vf", vf.join(","), "-r", "30", "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-crf", "23", "-profile:v", "high", "-level", "4.1",
-    "-x264-params", "threads=1:rc-lookahead=0:bframes=0:ref=1:sync-lookahead=0", "-maxrate", "9M", "-bufsize", "9M",
-    "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", "48000", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-max_muxing_queue_size", "256", output];
+  return ["-y", "-hide_banner", "-loglevel", "error", "-threads", "1", "-filter_threads", "1", "-i", input, "-vf", vf.join(","), "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-profile:v", "high", "-level", "4.1",
+    "-x264-params", "threads=1:rc-lookahead=0:bframes=0:ref=1:sync-lookahead=0", "-maxrate", "12M", "-bufsize", "12M",
+    "-af", AUDIO_CHAIN, "-ar", "48000", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-max_muxing_queue_size", "256", output];
 }
 
 /** Reads the first video/audio stream of a file from ffmpeg's own banner (ffprobe is not shipped with ffmpeg-static). */
@@ -43,7 +46,7 @@ export function canCopyVideo(p: ReturnType<typeof parseProbe>): boolean {
   return p.vcodec === "h264" && !!p.w && !!p.h && p.w <= 1920 && p.h <= 1920 && (p.fps === undefined || (p.fps >= 20 && p.fps <= 61));
 }
 export function copyArgs(input: string, output: string): string[] {
-  return ["-y", "-hide_banner", "-loglevel", "error", "-threads", "1", "-i", input, "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", "48000", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", output];
+  return ["-y", "-hide_banner", "-loglevel", "error", "-threads", "1", "-i", input, "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", "-af", AUDIO_CHAIN, "-ar", "48000", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", output];
 }
 async function probe(bin: string, file: string): Promise<ReturnType<typeof parseProbe>> {
   return new Promise((resolve) => {
