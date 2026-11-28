@@ -716,6 +716,25 @@ chartAnalysisRouter.get('/price', async (req, res) => {
       }
     }
 
+    // Metals: Yahoo's gold/silver tickers are futures (a few dollars above spot). Use the real interbank
+    // spot quote (Swissquote public feed, mid of bid/ask) and keep Yahoo only for the 24h % change.
+    const metal = cleanSym === 'XAUUSD' || cleanSym === 'GOLD' ? 'XAU' : cleanSym === 'XAGUSD' || cleanSym === 'SILVER' ? 'XAG' : null;
+    if (metal) {
+      try {
+        const sRes = await fetch(`https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/${metal}/USD`, { headers: { Accept: 'application/json', 'User-Agent': UA }, signal: AbortSignal.timeout(6000) });
+        if (sRes.ok) {
+          const arr = await sRes.json();
+          const prof = arr?.[0]?.spreadProfilePrices?.find((x: any) => x.spreadProfile === 'standard') || arr?.[0]?.spreadProfilePrices?.[0];
+          const bid = Number(prof?.bid), ask = Number(prof?.ask);
+          if (bid > 0 && ask >= bid) {
+            const spot = (bid + ask) / 2;
+            const chg = found && found.price > 0 ? found.change24h : 0;
+            found = { price: Number(spot.toFixed(metal === 'XAU' ? 2 : 3)), change24h: chg, source: `swissquote:${metal}/USD spot` };
+          }
+        }
+      } catch { /* keep the Yahoo/Binance quote */ }
+    }
+
     if (found) {
       priceCache.set(cleanSym, { ...found, timestamp: now });
       return res.json({ ok: true, symbol: rawSymbol, price: found.price, change24h: found.change24h, source: found.source, timestamp: now });
