@@ -3938,19 +3938,21 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
 
               {chartEngine === 'tv' && <ShareChartButton symbol={tradingViewSymbol} interval={selectedInterval} engine="tv" capture={async () => ({ image: await screenCropImage(document.getElementById(containerId)) })} />}
               {/* CHART FEED — Pro chart (indicators, alerts, auto-save) or the raw TradingView feed */}
-              <div className="flex items-center rounded-xl border border-slate-700 bg-slate-950 p-0.5 text-[11px] font-bold" role="group" aria-label="Chart feed">
+              <div className={`flex items-center rounded-xl border p-0.5 text-[11px] font-bold bg-slate-950 ${chartEngine === 'tvs' ? 'border-emerald-400/60 shadow-[0_0_12px_rgba(52,211,153,0.25)]' : 'border-slate-700'}`} role="group" aria-label="Chart feed">
                 <button type="button" onClick={() => setChartEngine('pro')} title="Pro chart: indicators & strategies on the chart, price alerts, countdown under the price, auto-saved drawings"
                   className={`px-2.5 py-1 rounded-[10px] cursor-pointer transition ${chartEngine === 'pro' ? 'bg-gradient-to-r from-cyan-500/30 to-violet-500/30 text-white' : 'text-slate-400 hover:text-white'}`}>Pro chart</button>
-                <button type="button" onClick={() => setChartEngine('tv')} title="TradingView's own chart feed (indicators and alerts are not available on it)"
-                  className={`px-2.5 py-1 rounded-[10px] cursor-pointer transition ${chartEngine === 'tv' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'}`}>TradingView</button>
-                <button type="button" onClick={() => setChartEngine('tvs')} data-testid="tv-saving-chart" title="TradingView broker prices (pick the broker below) with markings that are auto-saved for you: every pair, every time frame, any device, and visible to anyone you share the chart with."
-                  className={`px-2.5 py-1 rounded-[10px] cursor-pointer transition ${chartEngine === 'tvs' ? 'bg-gradient-to-r from-emerald-500/30 to-cyan-500/30 text-white' : 'text-slate-400 hover:text-white'}`}>TradingView · saves markings</button>
+                <button type="button" onClick={() => setChartEngine('tvs')} data-testid="tv-saving-chart" title="TradingView with TradingView's broker prices (pick the broker on the right). Every marking you make is auto-saved for you — each pair, each time frame, any device — and shows for anyone you share the chart with."
+                  className={`px-3 py-1 rounded-[10px] cursor-pointer transition font-extrabold ${chartEngine === 'tvs' ? 'bg-gradient-to-r from-emerald-500/50 to-cyan-500/50 text-white ring-2 ring-emerald-400/70 shadow-[0_0_14px_rgba(52,211,153,0.55)]' : 'text-emerald-300 hover:text-white ring-1 ring-emerald-500/40'}`}>TradingView</button>
               </div>
 
+              {chartEngine === 'tvs' && (
+                <button type="button" onClick={() => setChartEngine('tv')} data-testid="tv-raw-frame" title="TradingView's own embedded frame (keeps its own tools). Markings made inside that frame cannot be saved or shared."
+                  className="rounded-xl border border-slate-700 bg-slate-950 px-2 py-1 text-[10px] font-bold text-slate-400 cursor-pointer hover:text-white">Raw frame</button>
+              )}
               {chartEngine === 'tv' && (
                 <button type="button" onClick={() => setChartEngine('tvs')} data-testid="tv-switch-pro" title="Drawings made on the TradingView feed live inside TradingView's frame and cannot be saved or shared by the app. The Pro chart auto-saves every drawing to your account and shares them."
                   className="rounded-xl border border-amber-400/50 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-200 cursor-pointer hover:bg-amber-500/20">
-                  Auto-save &amp; share markings → TradingView · saves
+                  Auto-save &amp; share markings → TradingView
                 </button>
               )}
               {chartEngine === 'tv' && (
