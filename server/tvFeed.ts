@@ -45,7 +45,7 @@ export function registerTvFeedRoutes(app: Express, requireMember: RequestHandler
     const symbol = String(req.query.symbol || "").toUpperCase(); const tf = String(req.query.tf || "60");
     const count = Math.max(2, Math.min(5000, Number(req.query.count) || 1500));
     if (!/^[A-Z0-9_.:!&-]{1,40}$/.test(symbol) || !TF.has(tf)) return res.status(400).json({ ok: false, error: "Bad symbol or timeframe" });
-    const key = `${symbol}|${tf}|${count}`; const ttl = count <= 5 ? 3_000 : 20_000;
+    const key = `${symbol}|${tf}|${count}`; const ttl = count <= 5 ? 3_000 : 120_000;
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < ttl) return res.json({ ok: true, bars: hit.bars });
     try {

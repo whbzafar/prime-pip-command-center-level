@@ -157,7 +157,7 @@ export function makeTvProvider(feedFor: (ticker: string) => string): DataProvide
     const count = Math.max(50, Math.min(5000, range?.limit || 1500));
     const key = `${ticker}|${timeframe}|${count}`;
     const hit = cache.get(key);
-    if (hit && Date.now() - hit.at < 60_000) return [...hit.bars];
+    if (hit && Date.now() - hit.at < 5 * 60_000) return [...hit.bars];
     let bars: OHLCV[] = [];
     try { bars = await get(ticker, timeframe, count); } catch { try { bars = await get(ticker, timeframe, count); } catch { bars = []; } }
     if (bars.length) cache.set(key, { at: Date.now(), bars });
@@ -180,4 +180,18 @@ export function makeTvProvider(feedFor: (ticker: string) => string): DataProvide
       return () => { stop = true; window.clearInterval(id); };
     },
   } as DataProvider;
+}
+
+/** TradingView chart: quietly warms the server's copy of the most-used pairs so switching to them is instant. */
+export function prewarmTvPopular(current: string, timeframe: string, feedFor: (t: string) => string, extra: string[] = []): () => void {
+  const want = [...extra, 'XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'BTCUSD', 'NAS100', 'US30', 'GBPJPY', 'AUDUSD', 'USDCAD']
+    .filter((t, i, a) => a.indexOf(t) === i && t !== current && CATALOG.some((e) => e.ticker === t)).slice(0, 8);
+  let stopped = false; let timer = 0;
+  const next = () => {
+    if (stopped) return; const t = want.shift(); if (!t) return;
+    if (!document.hidden) { const q = new URLSearchParams({ symbol: feedFor(t), tf: normTf(timeframe), count: '5000' }); fetch(`/api/tv/bars?${q}`, { credentials: 'include' }).catch(() => {}); }
+    timer = window.setTimeout(next, 2500);
+  };
+  timer = window.setTimeout(next, 3000);
+  return () => { stopped = true; window.clearTimeout(timer); };
 }

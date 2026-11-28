@@ -25,7 +25,7 @@ import { VelaWorkspace } from '@luxalgo/vela/workspace';
 import { TvLeftToolbar } from './TvLeftToolbar';
 import { registerIcon, registerRendererLayer, registerWidgetAction } from '@luxalgo/vela/plugin';
 import { PineWorkerEngine } from '@luxalgo/vela-pinets';
-import { catalogFor, makeProvider, makeTvProvider, normTf, prewarmPopular, velaTf, venueSymbol as dataVenueSymbol } from './pineData';
+import { catalogFor, makeProvider, makeTvProvider, normTf, prewarmPopular, prewarmTvPopular, velaTf, venueSymbol as dataVenueSymbol } from './pineData';
 import { DRAFT_ID, hideIndicator, indicatorStatus, loadLibrary, pineLib, setIndicatorStatus, showIndicator, type LibraryScript } from './pineLibrary';
 import { RemotePineEngine, REMOTE_LANG, remoteRef, withoutStatsPanels } from './remoteEngine';
 import { markOnScreen, priceAlerts, type AlertCondition, type PriceAlert } from './priceAlerts';
@@ -402,7 +402,7 @@ export const PineMainChart: React.FC<{
   // ── speed: once the chart is up, quietly pre-load the most-used pairs for this timeframe
   useEffect(() => {
     if (!ready || !entry) return;
-    if (tvFeed) return () => {};
+    if (tvFeed) return prewarmTvPopular(entry.ticker, tf, tvFeed);
     return prewarmPopular(entry.ticker, tf, HISTORY_BARS);
   }, [ready, entry?.ticker, tf]);
 

@@ -9,6 +9,7 @@ import { LiveBiasStrip, chartSymbolFor } from './fundamentalAnalysis/LiveBiasStr
 import { CATALOG } from './chartAnalysis/fullHistoryDatafeed';
 const PinePanelLazy = React.lazy(() => import('./pine/PinePanel'));
 const PineMainChartLazy = React.lazy(() => import('./pine/PineMainChart'));
+void import('./pine/PineMainChart'); // start downloading the chart code as soon as Premium TradingView is opened
 import { pineLib, loadLibrary as loadPineLibrary, hideAll as hideAllPine } from './pine/pineLibrary';
 import { catalogFor } from './pine/pineData';
 import { TvChartTools } from './pine/TvChartTools';
@@ -1581,13 +1582,13 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   // ONE main chart: the Pro chart (TradingView-style, own live feed) shows indicators, strategies, price alerts,
   // the bar-close countdown under the price and auto-saved drawings. The raw TradingView feed stays one click away.
   const [chartEngine, setChartEngine] = useState<'pro' | 'tv' | 'tvs'>(() => {
-    // One-time move to the Pro chart for everyone: it is the engine that auto-saves every drawing to the student's account (the TradingView frame cannot).
-    try { if (localStorage.getItem('ppfx_engine_autosave_v1') !== '1') { localStorage.setItem('ppfx_engine_autosave_v1', '1'); localStorage.setItem('ppfx_premium_engine', 'pro'); return 'pro'; } { const v = localStorage.getItem('ppfx_premium_engine'); return v === 'tv' || v === 'tvs' ? v : 'pro'; } } catch { return 'pro'; }
+    // Opening Premium TradingView shows the TradingView chart whose markings are auto-saved ('tvs'); a one-time reset moves everyone onto it.
+    try { if (localStorage.getItem('ppfx_engine_default_v3') !== '1') { localStorage.setItem('ppfx_engine_default_v3', '1'); localStorage.setItem('ppfx_premium_engine', 'tvs'); return 'tvs'; } const v = localStorage.getItem('ppfx_premium_engine'); return v === 'tv' || v === 'pro' ? v : 'tvs'; } catch { return 'tvs'; }
   });
   useEffect(() => { try { localStorage.setItem('ppfx_premium_engine', chartEngine); } catch {} }, [chartEngine]);
   // Switching an indicator ON brings the Pro chart (indicators only draw there) — but a reload keeps the user's choice.
   const prevShown = useRef(pineShownCount);
-  useEffect(() => { if (pineShownCount > prevShown.current) setChartEngine('pro'); prevShown.current = pineShownCount; }, [pineShownCount]);
+  useEffect(() => { if (pineShownCount > prevShown.current) setChartEngine((e) => (e === 'tv' ? 'tvs' : e)); prevShown.current = pineShownCount; }, [pineShownCount]);
   void preferTvChart; void setPreferTvChart;
   const pineOnChart = (chartEngine === 'pro' || chartEngine === 'tvs') && Boolean(catalogFor(selectedSymbol));
   // TradingView feed: volume on/off is remembered for every pair (TradingView itself forgets it on each load).
