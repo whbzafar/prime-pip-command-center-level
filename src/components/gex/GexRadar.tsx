@@ -151,7 +151,7 @@ const GexRadar: React.FC = () => {
           <div>{g ? <><b>Could not refresh.</b> Showing the last real reading from {ago(d!.fetchedAt)}. Retrying automatically.</> : <><b>No data shown.</b> {err} Retrying automatically.</>}
             <div className="text-xs text-amber-300/80 mt-1">Nothing is estimated or filled in when the live source is unavailable.</div></div></div>
       )}
-      {!g && !err && <div className="h-64 rounded-3xl border border-slate-800 bg-slate-900/40 animate-pulse" aria-busy="true" />}
+      {!g && !err && <div className="h-64 rounded-3xl border border-slate-800 bg-slate-900/40 grid place-items-center text-center px-6" aria-busy="true"><div><RefreshCw className="w-6 h-6 mx-auto text-cyan-400 animate-spin" /><div className="mt-3 text-sm text-slate-200 font-semibold">Building today's map from the live options chain…</div><div className="mt-1 text-xs text-slate-400">Thousands of real option contracts are being priced. This takes up to ~20 seconds the first time, then it is instant.</div></div></div>}
 
       {d && g && factors(d)}
       {d && g && (

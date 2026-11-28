@@ -204,13 +204,16 @@ export async function gexFor(symRaw: string, force = false): Promise<GexPayload>
 }
 
 /** Keeps the busiest markets warm so a visitor gets an instant answer, and the numbers stay current while the US market trades. */
-const WARM = ["SPX", "NDX", "GOLD", "SPY", "QQQ", "GLD"]; let warming = false;
+const WARM = ["GOLD", "SPX", "NDX", "SPY", "QQQ", "GLD"]; let warming = false;
 async function warm(all: boolean) {
   if (warming) return; warming = true;
-  try { for (const s of WARM) { const hit = cache.get(s); if (!all && hit && Date.now() - hit.at < freshMs() * 0.9) continue; try { await gexFor(s, true); } catch { /* next */ } await new Promise((r) => setTimeout(r, 1500)); } } finally { warming = false; }
+  try {
+    const one = async (s: string) => { const hit = cache.get(s); if (!all && hit && Date.now() - hit.at < freshMs() * 0.9) return; try { await gexFor(s, true); } catch { /* next */ } };
+    for (let i = 0; i < WARM.length; i += 2) { await Promise.all(WARM.slice(i, i + 2).map(one)); await new Promise((r) => setTimeout(r, 800)); } // two at a time: fast, still gentle on memory and the free sources
+  } finally { warming = false; }
 }
 export function startGexWarmer(): void {
-  setTimeout(() => void warm(true), 40_000);
+  setTimeout(() => void warm(true), 6_000);
   setInterval(() => { if (usMarketOpen()) void warm(false); }, 90_000);
 }
 
