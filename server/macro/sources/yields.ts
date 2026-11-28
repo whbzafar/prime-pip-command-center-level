@@ -16,7 +16,7 @@ import type { SeriesPoint } from './fred.js';
 
 export const YIELDS_SOURCE_ID = 'gov_yields';
 registerSource(YIELDS_SOURCE_ID, 'Government bond yields (central banks / treasuries)', 'https://www.bankofcanada.ca/valet/',
-  'Official daily 2Y / 10Y yields: Bank of Canada, ECB, Japan MoF, RBA, SNB, Bank of England.');
+  'Daily 2Y / 10Y yields: Bank of Canada, ECB, Japan MoF, Bank of England, RBA (AUD) and TradingView daily closes (CHF, NZD).');
 
 export type Tenor = '2Y' | '10Y';
 let jpyInfo = '';
