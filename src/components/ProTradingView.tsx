@@ -1588,7 +1588,9 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   useEffect(() => { try { localStorage.setItem('ppfx_premium_engine', chartEngine); } catch {} }, [chartEngine]);
   // Switching an indicator ON brings the Pro chart (indicators only draw there) — but a reload keeps the user's choice.
   const prevShown = useRef(pineShownCount);
-  useEffect(() => { if (pineShownCount > prevShown.current) setChartEngine('pro'); prevShown.current = pineShownCount; }, [pineShownCount]);
+  const mountedAt = useRef(Date.now());
+  // (the first seconds are ignored: the saved indicators load in by themselves and must not flip the chart the student opened)
+  useEffect(() => { if (pineShownCount > prevShown.current && Date.now() - mountedAt.current > 25_000) setChartEngine('pro'); prevShown.current = pineShownCount; }, [pineShownCount]);
   void preferTvChart; void setPreferTvChart;
   const pineOnChart = (chartEngine === 'pro' || chartEngine === 'tvs') && Boolean(catalogFor(selectedSymbol));
   // TradingView feed: volume on/off is remembered for every pair (TradingView itself forgets it on each load).
