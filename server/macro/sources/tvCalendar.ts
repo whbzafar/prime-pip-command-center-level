@@ -152,7 +152,7 @@ let lastSnapshotLoad = 0;
  * re-downloading ~17 big windows from TradingView.
  */
 export async function loadCalendarSnapshot(): Promise<number> {
-  const j = await fetchJson<any>(CAL_SNAPSHOT_URL, { timeoutMs: 40_000, retries: 1 });
+  const j = await withDeadline(fetchJson<any>(CAL_SNAPSHOT_URL, { timeoutMs: 40_000, retries: 1 }), 75_000, 'calendar snapshot');
   const rows: any[] = Array.isArray(j?.events) ? j.events : [];
   const evs = rows.filter((e) => e && typeof e.id === 'string' && Number.isFinite(e.timestamp) && typeof e.key === 'string') as TvEvent[];
   if (evs.length < 500) throw new Error('Calendar snapshot is empty or malformed');
@@ -167,7 +167,7 @@ export async function refreshCalendar(opts: { force?: boolean; minLiveIntervalMs
 
   if (opts.force || now - lastHistoryLoad > HISTORY_TTL || store.size === 0) {
     tasks.push(
-      (async () => {
+      withDeadline((async () => {
         // 1) the pre-collected history (fast, one request). Refreshed hourly so new prints land quickly.
         if (store.size === 0 || now - lastSnapshotLoad > 60 * 60_000) {
           try { await loadCalendarSnapshot(); lastHistoryLoad = Date.now(); if (store.size > 0 && !opts.force) return; }
@@ -185,7 +185,7 @@ export async function refreshCalendar(opts: { force?: boolean; minLiveIntervalMs
         for (const r of results) if (r.status === 'fulfilled') { merge(r.value); okChunks++; }
         if (okChunks === 0) throw (results[0] as PromiseRejectedResult).reason;
         lastHistoryLoad = Date.now();
-      })()
+      })(), 170_000, 'calendar history')
     );
   }
 

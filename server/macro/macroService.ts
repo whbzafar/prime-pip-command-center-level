@@ -103,7 +103,7 @@ function runJob(name: string, fn: () => Promise<unknown>, sourceId?: string, eve
   if (existing) return existing;
   const started = Date.now();
   const p = (async () => {
-    try { await fn(); } catch { /* source health records the failure */ }
+    try { await Promise.race([fn(), new Promise((_, rej) => setTimeout(() => rej(new Error(`${name} job timed out`)), 200_000))]); } catch { /* source health records the failure */ }
     finally {
       inflight[name] = undefined;
       if (sourceId && everyMs) due[name] = Date.now() + (sourceSucceededSince(sourceId, started) ? everyMs : 60_000);
