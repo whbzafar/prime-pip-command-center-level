@@ -14,6 +14,10 @@ describe('fillGoldGaps', () => {
     expect(mid.length).toBe(6); expect(mid[0].close).toBeGreaterThan(3000); expect(mid[0].close).toBeLessThan(3011);
     expect(out.map((c) => c.timestamp)).toEqual([...out.map((c) => c.timestamp)].sort((a, b) => a - b));
   });
+  it('never fills the weekend close', async () => {
+    const fri = Date.UTC(2026, 10, 27, 21, 55), mon = Date.UTC(2026, 10, 29, 22, 0); const f = vi.fn(async () => ({ ok: true, json: async () => [] })); vi.stubGlobal('fetch', f);
+    const out = await fillGoldGaps([bar(fri - 300_000, 1), bar(fri, 1), bar(mon, 1)], 'm5'); expect(out.length).toBe(3); expect(f).not.toHaveBeenCalled();
+  });
   it('leaves the series alone when PAXG is unreachable', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('down'); }));
     const real = [bar(0, 1), bar(300_000, 1), bar(3_000_000, 1)]; expect((await fillGoldGaps(real, 'm5')).length).toBe(3);

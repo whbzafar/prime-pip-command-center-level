@@ -251,12 +251,14 @@ async function paxgKlines(tf: Tf, from: number, to: number): Promise<Candle[]> {
   const out = clean(rows.map((k) => ({ timestamp: Number(k[0]), open: Number(k[1]), high: Number(k[2]), low: Number(k[3]), close: Number(k[4]), volume: 0 })));
   cacheSet(key, out); return out;
 }
+/** True when the hole contains a Saturday midday (UTC): the normal weekend close, which must stay empty. */
+const spansWeekend = (from: number, to: number): boolean => { for (let t = Math.ceil(from / 86_400_000) * 86_400_000; t < to + 86_400_000; t += 86_400_000) { const sat = t + 12 * 3_600_000; if (new Date(sat).getUTCDay() === 6 && sat > from && sat < to) return true; } return false; };
 /** Returns the candles with every market-closed hole (more than 2.5 bars wide) filled from PAXG; unchanged when nothing can be filled. */
 export async function fillGoldGaps(candles: Candle[], tf: Tf): Promise<Candle[]> {
   const s = PAXG_INTERVAL[tf]; if (!s || candles.length < 3) return candles;
   const added: Candle[] = []; let used = 0;
   for (let k = candles.length - 1; k > 0 && used < 4; k--) {
-    const a = candles[k - 1], b = candles[k]; const gap = b.timestamp - a.timestamp; if (gap <= s.ms * 2.5 || gap / s.ms > 900) continue;
+    const a = candles[k - 1], b = candles[k]; const gap = b.timestamp - a.timestamp; if (gap <= s.ms * 2.5 || gap / s.ms > 900 || spansWeekend(a.timestamp, b.timestamp)) continue; // the weekend close is real: spot gold does not trade then
     used++;
     try {
       const ks = await paxgKlines(tf, a.timestamp, b.timestamp);
