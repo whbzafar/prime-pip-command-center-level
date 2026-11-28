@@ -132,7 +132,9 @@ async function nasdaqQuote(sym: string, cls: string): Promise<{ price: number; a
   } catch { return null; }
 }
 async function nasdaqChain(sym: string, cls: "etf" | "stocks", now: number): Promise<{ spot: number; at: string; open: boolean; contracts: Contract[] }> {
-  const q = await nasdaqQuote(sym, cls); if (!q) throw new Error("Could not read the latest price from the options source");
+  let q = await nasdaqQuote(sym, cls);
+  if (!q) { const alt = cls === "etf" ? "stocks" : "etf"; const q2 = await nasdaqQuote(sym, alt); if (q2) { q = q2; cls = alt; } } // some funds are filed under the other asset class
+  if (!q) throw new Error("Could not read the latest price from the options source");
   const from = isoDay(now - DAY), to = isoDay(now + WINDOW_DAYS * DAY); const rows: any[] = [];
   const url = (off: number) => `https://api.nasdaq.com/api/quote/${sym}/option-chain?assetclass=${cls}&limit=1500&offset=${off}&fromdate=${from}&todate=${to}&callput=callput&money=all&type=all`;
   const first = await getJson(url(0), NASDAQ_HEAD); rows.push(...(first?.data?.table?.rows || []));
