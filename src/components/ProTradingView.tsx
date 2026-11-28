@@ -3939,7 +3939,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
               {/* CHART FEED — Pro chart (indicators, alerts, auto-save) or the raw TradingView feed */}
               <div className="flex items-center rounded-xl border border-slate-700 bg-slate-950 p-0.5 text-[11px] font-bold" role="group" aria-label="Chart feed">
                 <button type="button" onClick={() => setChartEngine('pro')} title="Pro chart: indicators & strategies on the chart, price alerts, countdown under the price, auto-saved drawings"
-                  className={`px-2.5 py-1 rounded-[10px] cursor-pointer transition ${chartEngine === 'pro' ? 'bg-gradient-to-r from-cyan-500/30 to-violet-500/30 text-white' : 'text-slate-400 hover:text-white'}`}>Pro chart</button>
+                  className={`px-2.5 py-1 rounded-[10px] cursor-pointer transition ${chartEngine === 'pro' ? 'bg-gradient-to-r from-cyan-500/30 to-violet-500/30 text-white' : 'text-slate-400 hover:text-white'}`}>Pro chart · auto-save</button>
                 <button type="button" onClick={() => setChartEngine('tv')} title="TradingView's own chart feed (indicators and alerts are not available on it)"
                   className={`px-2.5 py-1 rounded-[10px] cursor-pointer transition ${chartEngine === 'tv' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'}`}>TradingView</button>
               </div>
