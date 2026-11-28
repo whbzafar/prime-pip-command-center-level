@@ -4,6 +4,8 @@
  * (NFP, CPI, PMI, rate decisions...) arrives with actual / forecast / previous
  * as soon as TradingView publishes it.
  */
+import fs from 'fs';
+import path from 'path';
 import { fetchJson, markFailure, markSuccess, registerSource, toNum } from './http.js';
 
 export const TV_SOURCE_ID = 'tradingview_calendar';
@@ -152,6 +154,21 @@ let lastTopUpTry = 0;
  * .github/workflows/calendar-data.yml). It makes a restart on a small free server instant instead of
  * re-downloading ~17 big windows from TradingView.
  */
+/** The newest snapshot is also baked into every deploy (data/calendar_seed.json), so a slow download never leaves a restart empty. */
+export function loadCalendarSeed(): number {
+  for (const p of [path.join(process.cwd(), 'data', 'calendar_seed.json'), path.join(process.cwd(), 'dist', 'calendar_seed.json')]) {
+    try {
+      if (!fs.existsSync(p)) continue;
+      const j = JSON.parse(fs.readFileSync(p, 'utf8'));
+      const evs = (Array.isArray(j?.events) ? j.events : []).filter((e: any) => e && typeof e.id === 'string' && Number.isFinite(e.timestamp) && typeof e.key === 'string') as TvEvent[];
+      if (evs.length < 500) continue;
+      merge(evs);
+      return evs.length;
+    } catch { /* try next */ }
+  }
+  return 0;
+}
+
 export async function loadCalendarSnapshot(): Promise<number> {
   const j = await withDeadline(fetchJson<any>(CAL_SNAPSHOT_URL, { timeoutMs: 40_000, retries: 1 }), 75_000, 'calendar snapshot');
   const rows: any[] = Array.isArray(j?.events) ? j.events : [];
@@ -172,7 +189,7 @@ export async function refreshCalendar(opts: { force?: boolean; minLiveIntervalMs
         // 1) the pre-collected history (fast, one request). Refreshed hourly so new prints land quickly.
         if (store.size === 0 || now - lastSnapshotLoad > 60 * 60_000) {
           try { await loadCalendarSnapshot(); lastHistoryLoad = Date.now(); if (store.size > 0 && !opts.force) return; }
-          catch (e: any) { console.warn('[Calendar] snapshot unavailable:', e?.message || e); }
+          catch (e: any) { console.warn('[Calendar] snapshot unavailable:', e?.message || e); if (store.size === 0) { const n = loadCalendarSeed(); if (n) { console.warn(`[Calendar] using the ${n}-event seed shipped with this deploy`); lastHistoryLoad = Date.now(); return; } } }
         }
         if (store.size > 0 && !opts.force && now - lastHistoryLoad <= HISTORY_TTL) return;
         // 2) otherwise download the history window by window from TradingView.

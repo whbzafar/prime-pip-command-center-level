@@ -24,6 +24,9 @@ jobs:
       - run: npm run build
         env:
           NODE_OPTIONS: --max-old-space-size=4096
+      - name: Ship the latest calendar snapshot inside the bundle
+        run: |
+          git fetch --depth=1 origin calendar-data && git show FETCH_HEAD:calendar.json > data/calendar_seed.json || echo "no calendar snapshot yet"
       - name: Publish bundle
         run: |
           set -e
