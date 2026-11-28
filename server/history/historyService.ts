@@ -124,7 +124,16 @@ export async function dukaRange(id: string, tf: Tf, from: number, to: number): P
 }
 
 /** Up to `count` bars strictly before `before`, walking back over gaps until inception. */
+/** When Dukascopy refuses us (403/429/503) every chart request would wait for that refusal before using the backup feed.
+ *  After one refusal it is skipped for 10 minutes, so charts open straight from the backup, then it is tried again. */
+let dukaBlockedUntil = 0;
+export const dukaIsBlocked = () => Date.now() < dukaBlockedUntil;
 export async function dukaBefore(id: string, tf: Tf, before: number, count: number, budgetMs = 7_000): Promise<{ candles: Candle[]; reachedStart: boolean }> {
+  if (dukaIsBlocked()) throw new Error('Dukascopy is refusing access right now (retrying in a few minutes)');
+  try { return await dukaBeforeRaw(id, tf, before, count, budgetMs); }
+  catch (e: any) { if (/\b(403|429|503)\b/.test(String(e?.message || e))) dukaBlockedUntil = Date.now() + 10 * 60_000; throw e; }
+}
+async function dukaBeforeRaw(id: string, tf: Tf, before: number, count: number, budgetMs: number): Promise<{ candles: Candle[]; reachedStart: boolean }> {
   if (!meta[id]) throw new Error(`Unknown Dukascopy instrument ${id}`);
   const native: Tf = tf === 'w1' || tf === 'mn1' ? 'd1' : tf;
   const inception = dukaInception(id, native);
