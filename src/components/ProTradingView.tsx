@@ -1582,13 +1582,13 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   // ONE main chart: the Pro chart (TradingView-style, own live feed) shows indicators, strategies, price alerts,
   // the bar-close countdown under the price and auto-saved drawings. The raw TradingView feed stays one click away.
   const [chartEngine, setChartEngine] = useState<'pro' | 'tv' | 'tvs'>(() => {
-    // Opening Premium TradingView shows the TradingView chart whose markings are auto-saved ('tvs'); a one-time reset moves everyone onto it.
-    try { if (localStorage.getItem('ppfx_engine_default_v3') !== '1') { localStorage.setItem('ppfx_engine_default_v3', '1'); localStorage.setItem('ppfx_premium_engine', 'tvs'); return 'tvs'; } const v = localStorage.getItem('ppfx_premium_engine'); return v === 'pro' ? 'pro' : 'tvs'; } catch { return 'tvs'; }
+    // Two options: Pro chart (auto-saved markings) and the original TradingView chart. Premium TradingView opens on TradingView; a one-time reset moves everyone there.
+    try { if (localStorage.getItem('ppfx_engine_default_v4') !== '1') { localStorage.setItem('ppfx_engine_default_v4', '1'); localStorage.setItem('ppfx_premium_engine', 'tv'); return 'tv'; } return localStorage.getItem('ppfx_premium_engine') === 'pro' ? 'pro' : 'tv'; } catch { return 'tv'; }
   });
   useEffect(() => { try { localStorage.setItem('ppfx_premium_engine', chartEngine); } catch {} }, [chartEngine]);
   // Switching an indicator ON brings the Pro chart (indicators only draw there) — but a reload keeps the user's choice.
   const prevShown = useRef(pineShownCount);
-  useEffect(() => { if (pineShownCount > prevShown.current) setChartEngine((e) => (e === 'tv' ? 'tvs' : e)); prevShown.current = pineShownCount; }, [pineShownCount]);
+  useEffect(() => { if (pineShownCount > prevShown.current) setChartEngine('pro'); prevShown.current = pineShownCount; }, [pineShownCount]);
   void preferTvChart; void setPreferTvChart;
   const pineOnChart = (chartEngine === 'pro' || chartEngine === 'tvs') && Boolean(catalogFor(selectedSymbol));
   // TradingView feed: volume on/off is remembered for every pair (TradingView itself forgets it on each load).
@@ -3938,17 +3938,17 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
 
               {chartEngine === 'tv' && <ShareChartButton symbol={tradingViewSymbol} interval={selectedInterval} engine="tv" capture={async () => ({ image: await screenCropImage(document.getElementById(containerId)) })} />}
               {/* CHART FEED — Pro chart (indicators, alerts, auto-save) or the raw TradingView feed */}
-              <div className={`flex items-center rounded-xl border p-0.5 text-[11px] font-bold bg-slate-950 ${chartEngine === 'tvs' ? 'border-emerald-400/60 shadow-[0_0_12px_rgba(52,211,153,0.25)]' : 'border-slate-700'}`} role="group" aria-label="Chart feed">
+              <div className={`flex items-center rounded-xl border p-0.5 text-[11px] font-bold bg-slate-950 ${chartEngine === 'tv' ? 'border-emerald-400/60 shadow-[0_0_12px_rgba(52,211,153,0.25)]' : 'border-slate-700'}`} role="group" aria-label="Chart feed">
                 <button type="button" onClick={() => setChartEngine('pro')} title="Pro chart: indicators & strategies on the chart, price alerts, countdown under the price, auto-saved drawings"
                   className={`px-2.5 py-1 rounded-[10px] cursor-pointer transition ${chartEngine === 'pro' ? 'bg-gradient-to-r from-cyan-500/30 to-violet-500/30 text-white' : 'text-slate-400 hover:text-white'}`}>Pro chart</button>
-                <button type="button" onClick={() => setChartEngine('tvs')} data-testid="tv-saving-chart" title="TradingView with TradingView's broker prices (pick the broker on the right). Every marking you make is auto-saved for you — each pair, each time frame, any device — and shows for anyone you share the chart with."
-                  className={`px-3 py-1 rounded-[10px] cursor-pointer transition font-extrabold ${chartEngine === 'tvs' ? 'bg-gradient-to-r from-emerald-500/50 to-cyan-500/50 text-white ring-2 ring-emerald-400/70 shadow-[0_0_14px_rgba(52,211,153,0.55)]' : 'text-emerald-300 hover:text-white ring-1 ring-emerald-500/40'}`}>TradingView</button>
+                <button type="button" onClick={() => setChartEngine('tv')} data-testid="tv-saving-chart" title="The real TradingView chart with your broker's prices (pick the broker on the right). For markings that are auto-saved and shareable, use Pro chart."
+                  className={`px-3 py-1 rounded-[10px] cursor-pointer transition font-extrabold ${chartEngine === 'tv' ? 'bg-gradient-to-r from-emerald-500/50 to-cyan-500/50 text-white ring-2 ring-emerald-400/70 shadow-[0_0_14px_rgba(52,211,153,0.55)]' : 'text-emerald-300 hover:text-white ring-1 ring-emerald-500/40'}`}>TradingView</button>
               </div>
 
               {chartEngine === 'tv' && (
-                <button type="button" onClick={() => setChartEngine('tvs')} data-testid="tv-switch-pro" title="Drawings made on the TradingView feed live inside TradingView's frame and cannot be saved or shared by the app. The Pro chart auto-saves every drawing to your account and shares them."
+                <button type="button" onClick={() => setChartEngine('pro')} data-testid="tv-switch-pro" title="Drawings made on the TradingView feed live inside TradingView's frame and cannot be saved or shared by the app. The Pro chart auto-saves every drawing to your account and shares them."
                   className="rounded-xl border border-amber-400/50 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-200 cursor-pointer hover:bg-amber-500/20">
-                  Auto-save &amp; share markings → TradingView
+                  Auto-save &amp; share markings → Pro chart
                 </button>
               )}
               {chartEngine === 'tv' && (
