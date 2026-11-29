@@ -13,7 +13,7 @@ import { privateListGet, privateListUpdate } from "./durableStore.js";
 export const PAY = { fee: 100, monthly: 10, currency: "USD", payeeName: "WAHAB ZAFAR", ownerWhatsapp: "923406671495" } as const;
 export const ACCOUNTS = [
   { id: "jazzcash", label: "JazzCash", kind: "mobile", fields: [{ k: "Account number", v: "03081632893" }, { k: "Account title", v: "WAHAB ZAFAR" }] },
-  { id: "ubl", label: "UBL (United Bank Limited)", kind: "bank", fields: [{ k: "Account number", v: "1036325926689" }, { k: "Account title", v: "WAHAB ZAFAR" }, { k: "Bank", v: "United Bank Limited" }] },
+  { id: "whatsapp", label: "WhatsApp (bank transfer)", kind: "chat", fields: [{ k: "Admin WhatsApp", v: "03406671495" }] },
   { id: "binance", label: "Binance (USDT)", kind: "crypto", fields: [{ k: "Binance ID (Pay ID)", v: "540095937" }, { k: "Network", v: "TRC-20 (TRON) only" }, { k: "TRC-20 address", v: "TAmmWivbuAiugHtdzAw1hdqNNANuWfRYLn" }] },
 ] as const;
 

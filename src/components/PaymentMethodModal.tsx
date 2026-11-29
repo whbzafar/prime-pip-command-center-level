@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Copy, Check, ShieldCheck, ShieldAlert, Upload, MessageCircle, Landmark, Smartphone, Bitcoin, Lock, BadgeCheck, Clock3, XCircle } from 'lucide-react';
+import { X, Copy, Check, ShieldCheck, ShieldAlert, Upload, MessageCircle, Smartphone, Bitcoin, Lock, BadgeCheck, Clock3, XCircle } from 'lucide-react';
 
 type Field = { k: string; v: string };
-type Account = { id: string; label: string; kind: 'mobile' | 'bank' | 'crypto'; fields: Field[] };
+type Account = { id: string; label: string; kind: 'mobile' | 'chat' | 'crypto'; fields: Field[] };
 type Terms = { pay: { fee: number; monthly: number; payeeName: string; ownerWhatsapp: string }; accounts: Account[]; ref: string };
 const LS = 'ppfx_payreq_v1';
-const ICON = { mobile: Smartphone, bank: Landmark, crypto: Bitcoin } as const;
+const ICON = { mobile: Smartphone, chat: MessageCircle, crypto: Bitcoin } as const;
 const inp = 'w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-400';
 const wa = (n: string, t: string) => `https://wa.me/${n}?text=${encodeURIComponent(t)}`;
 
@@ -92,8 +92,8 @@ export const PaymentMethodModal: React.FC<{ onClose: () => void }> = ({ onClose 
             <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-[12px] text-amber-100">
               <div className="mb-1 flex items-center gap-1.5 font-bold"><ShieldAlert className="h-4 w-4" /> Anti-scam: pay only after you are 100% sure</div>
               <ul className="list-disc space-y-0.5 pl-4 text-amber-100/90">
-                <li>Pay only to the accounts shown on this screen, and only when the account title reads <b>{t.pay.payeeName}</b>.</li>
-                <li>The admin never asks for your password, PIN or an OTP, and never sends different account numbers on chat. If someone does, it is a scam.</li>
+                <li>Pay only to the accounts shown on this screen or sent by the admin on that WhatsApp number, and only when the account title reads <b>{t.pay.payeeName}</b>.</li>
+                <li>The admin never asks for your password, PIN or an OTP. Bank details are valid only from the admin WhatsApp 03406671495 shown here; any other number is a scam.</li>
                 <li>Not sure? Tap the button below and ask the admin on WhatsApp <b>before</b> you pay.</li>
               </ul>
               <a href={wa(t.pay.ownerWhatsapp, buyMsg)} onClick={() => interest('whatsapp')} target="_blank" rel="noreferrer" className="mt-2 flex items-center justify-center gap-2 rounded-xl bg-emerald-500 py-2.5 text-sm font-black text-slate-950 hover:bg-emerald-400"><MessageCircle className="h-4 w-4" /> I would like to purchase: confirm on WhatsApp</a>
@@ -102,10 +102,21 @@ export const PaymentMethodModal: React.FC<{ onClose: () => void }> = ({ onClose 
               <div className="mb-2 text-[11px] font-bold uppercase tracking-widest text-slate-400">1 · Choose how you will pay</div>
               <div className="grid grid-cols-3 gap-2">
                 {t.accounts.map((a) => { const I = ICON[a.kind]; const on = method === a.id; return (
-                  <button key={a.id} type="button" data-testid={`pay-method-${a.id}`} onClick={() => { setMethod(a.id); interest(a.id); }} className={`flex flex-col items-center gap-1 rounded-xl border p-3 text-center text-[12px] font-bold cursor-pointer transition ${on ? 'border-emerald-400 bg-emerald-500/15 text-white shadow-[0_0_20px_rgba(16,185,129,0.25)]' : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'}`}><I className="h-5 w-5" />{a.label.split(' ')[0]}</button>); })}
+                  <button key={a.id} type="button" data-testid={`pay-method-${a.id}`} onClick={() => { setMethod(a.id); interest(a.id); }} className={`flex flex-col items-center gap-1 rounded-xl border p-3 text-center text-[12px] font-bold cursor-pointer transition ${on ? 'border-emerald-400 bg-emerald-500/15 text-white shadow-[0_0_20px_rgba(16,185,129,0.25)]' : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'}`}><I className="h-5 w-5" />{a.id === 'whatsapp' ? 'WhatsApp' : a.label.split(' ')[0]}</button>); })}
               </div>
             </div>
-            {acct && (
+            {acct && acct.kind === 'chat' && (
+              <div className="space-y-3 rounded-2xl border border-emerald-500/40 bg-gradient-to-br from-emerald-500/15 to-slate-900 p-4">
+                <div className="flex items-center gap-1.5 text-[12px] font-bold text-emerald-300"><ShieldCheck className="h-4 w-4" /> Pay safely through the admin on WhatsApp</div>
+                <ol className="space-y-2 text-[12.5px] text-slate-200">
+                  {['Tap the button and send the message to the admin.', 'The admin replies in that chat with the bank details for your payment.', 'You pay, then upload the screenshot below with your reference.'].map((x, i) => (<li key={i} className="flex gap-2"><span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-[11px] font-black text-slate-950">{i + 1}</span><span>{x}</span></li>))}
+                </ol>
+                <a href={wa(t.pay.ownerWhatsapp, `${buyMsg} My payment reference is ${t.ref}.`)} onClick={() => interest('whatsapp')} target="_blank" rel="noreferrer" data-testid="pay-whatsapp-open" className="flex items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-sm font-black text-slate-950 shadow-[0_0_24px_rgba(16,185,129,0.35)] hover:bg-emerald-400"><MessageCircle className="h-5 w-5" /> Message admin on WhatsApp · {acct.fields[0].v}</a>
+                <Row f={{ k: 'Your payment reference: put it in your message / transfer note', v: t.ref }} />
+                <p className="text-[11.5px] text-slate-400">Amount: <b className="text-white">${t.pay.fee}</b>. Only pay to bank details the admin sends you from <b>{acct.fields[0].v}</b> inside this chat, with the title <b>{t.pay.payeeName}</b>.</p>
+              </div>
+            )}
+            {acct && acct.kind !== 'chat' && (
               <div className="space-y-2 rounded-2xl border border-slate-700 bg-slate-900/70 p-3">
                 <div className="flex items-center gap-1.5 text-[12px] font-bold text-emerald-300"><ShieldCheck className="h-4 w-4" /> Official {acct.label} account</div>
                 {acct.fields.map((fl) => <Row key={fl.k} f={fl} />)}
@@ -116,7 +127,7 @@ export const PaymentMethodModal: React.FC<{ onClose: () => void }> = ({ onClose 
             )}
             {acct && (
               <div className="space-y-1.5 rounded-xl border border-slate-800 p-3 text-[12px]">
-                {['The account title matches WAHAB ZAFAR (or the Binance/TRC-20 details match exactly).', 'I am on the real PrimePipFX app, and nobody sent me different payment details.', 'I will upload the real screenshot of my own payment below.'].map((c, i) => (
+                {['The account title matches WAHAB ZAFAR (or the Binance/TRC-20 details match exactly, or the admin sent them on WhatsApp).', 'I am on the real PrimePipFX app, and nobody sent me different payment details.', 'I will upload the real screenshot of my own payment below.'].map((c, i) => (
                   <label key={i} className="flex cursor-pointer items-start gap-2"><input type="checkbox" className="mt-0.5 accent-emerald-500" checked={checks[i]} onChange={(e) => setChecks(checks.map((x, j) => (j === i ? e.target.checked : x)))} /><span>{c}</span></label>))}
               </div>
             )}
