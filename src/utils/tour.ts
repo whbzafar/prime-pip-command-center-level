@@ -1,3 +1,4 @@
+import { demoFreehand } from './chartDemo';
 import { FONT, fitText, rr, THEMES } from './postVisuals';
 import { go, grab, lockedNotice, openScreen, shotStore, sleep, SLOW, waitCalm } from './agentCapture';
 import { getStoredToken } from './authClient';
@@ -9,9 +10,10 @@ import { loadClipBuffer } from './voiceClips';
 import { HOOK_OPENERS, MUSIC_BPM, OUTRO_VARIANTS, OVERVIEW_VARIANTS, PACKS } from '../data/urduPack';
 
 /** How many videos have been made for this category (kept in this browser): drives a different hook, order, outro, look and music each time. */
+const rotBy = <T,>(a: T[], k: number): T[] => (a.length ? [...a.slice(k % a.length), ...a.slice(0, k % a.length)] : a);
 function nextTake(tab: string): number { try { const k = `pp_take_${tab}`; const n = Number(localStorage.getItem(k) || '0'); localStorage.setItem(k, String(n + 1)); return n; } catch { return Math.floor(Math.random() * 50); } }
 import { stageVideo } from './publishClient';
-import { noFree } from './noFree';
+import { noFree, noPrice } from './noFree';
 import { DANGEROUS } from './sectionDirector';
 import { chunkCaption, pickFeature, planTimeline, titleCase, type Item } from './timeline';
 
@@ -94,17 +96,19 @@ export async function finishOnServer(blob: Blob): Promise<Blob> {
   } catch { return blob; }
 }
 
-let serverVoiceDown = false;
-/** Voice-over. Urdu: server voice (Azure/Edge/Google) first; if it is unreachable, the Urdu female voice that runs inside the browser. English: server voice. */
+let serverVoiceDown = false; let serverFails = 0;
+/** Voice-over. Urdu: server voice (Azure/Edge/Google) first; if it is unreachable, the Urdu female voice that runs inside the browser. English: server voice.
+    A busy or briefly failing server is retried with a pause; only several failures in a row mark it as down, so one hiccup can no longer silence a whole video. */
 async function voiceFor(ac: AudioContext, text: string, lang: 'ur' | 'en', note?: (m: string) => void): Promise<AudioBuffer | null> {
   const real = await loadClipBuffer(ac, text); if (real) return real; // a real recorded voice always wins
-  if (!serverVoiceDown) {
+  for (let attempt = 0; attempt < 3 && !serverVoiceDown; attempt++) {
     try {
       const t = getStoredToken();
       const r = await fetch('/api/admin/social-brain/tts', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) }, body: JSON.stringify({ text, lang, gender: (() => { try { return localStorage.getItem('ppfx_voice_gender') === 'female' ? 'female' : 'male'; } catch { return 'male'; } })() }) });
-      if (r.ok) return await ac.decodeAudioData(await r.arrayBuffer());
-      serverVoiceDown = true; // do not wait for the failing server again for every line
-    } catch { serverVoiceDown = true; }
+      if (r.ok) { const buf = await ac.decodeAudioData(await r.arrayBuffer()); serverFails = 0; return buf; }
+    } catch { /* retry below */ }
+    serverFails++; if (serverFails >= 8) serverVoiceDown = true;
+    await new Promise((res) => setTimeout(res, 500 * (attempt + 1) ** 2));
   }
   if (lang === 'ur' && /[\u0600-\u06FF]/.test(text)) {
     try { const uv = await import('./urduVoice'); return uv.toAudioBuffer(ac, await uv.speakUrdu(text, note)); } catch (e) { note?.(`Browser Urdu voice failed: ${String((e as Error)?.message || e).slice(0, 120)}`); }
@@ -237,14 +241,17 @@ type SubTabLike = { el: HTMLElement; label: string; hint: string; active?: boole
 /** Walks every tab and nested tab of the open category and reads what is really on each screen. */
 async function walkViews(v: HTMLVideoElement | null, title: string, onP: (m: string) => void): Promise<View[]> {
   const out: View[] = []; const prim0 = primaryTabs(); if (!prim0 || prim0.tabs.length < 2) return out;
+  const globalSeen = new Set<string>(); const viewSeen = new Set<string>(); // every function, pair or sub-category is shown once per category
   const sections = prim0.tabs.map((t) => ({ label: t.label, hint: t.hint })); const tabNames = new Set<string>(sections.map((s) => s.label.toLowerCase()));
   const read = async (path: string[], section: string, label: string, hint: string, first: boolean) => {
     await sleep(850); const scroller = findScroller();
     const heads = discoverBeats(scroller, label, 18).filter((b) => !b.click);
     const root = (tablists().slice(-1)[0]?.list.parentElement) || (document.querySelector('main') as HTMLElement) || document.body;
     const items: string[] = []; const seen = new Set<string>(tabNames); seen.add(label.toLowerCase()); seen.add(title.toLowerCase());
-    heads.forEach((b) => { const l = b.label.replace(/\s+/g, ' ').trim(); const k = l.toLowerCase(); if (!goodItem(l) || seen.has(k)) return; seen.add(k); items.push(l); });
-    const details = heads.slice(0, 6).map((b) => ({ label: b.label, say: proseOf(b.el) })).filter((d) => goodItem(d.label) && !tabNames.has(d.label.toLowerCase()) && d.label.toLowerCase() !== title.toLowerCase());
+    const norm = (t: string) => t.replace(/\s+/g, ' ').trim().toLowerCase();
+    heads.forEach((b) => { const l = b.label.replace(/\s+/g, ' ').trim(); const k = l.toLowerCase(); if (!goodItem(l) || seen.has(k) || globalSeen.has(k)) return; seen.add(k); globalSeen.add(k); items.push(l); });
+    const used = new Set<string>(); const details = heads.slice(0, 6).map((b) => ({ label: b.label, say: proseOf(b.el) })).filter((d) => { const k = norm(d.label); if (!goodItem(d.label) || tabNames.has(k) || k === title.toLowerCase() || used.has(k)) return false; if (globalSeen.has(k) && !items.some((x) => norm(x) === k)) return false; used.add(k); return true; });
+    const vk = norm(label); if (viewSeen.has(vk) && path.length > 1) return; viewSeen.add(vk);
     out.push({ path, section, label, hint, prose: proseOf(root), items, details, first });
   };
   for (const s of sections) {
@@ -332,9 +339,9 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
     const useUrdu = mode === 'ai' && lang === 'ur';
     if (mode === 'mic') {
       // the owner narrates: one shot per real part, no generated speech
-      segs.push({ kind: 'intro', headline: o.script.hook, label: o.title, say: '', voice: null, seconds: 3.4 });
+      segs.push({ kind: 'intro', headline: noPrice(noFree(o.script.hook)), label: o.title, say: '', voice: null, seconds: 3.4 });
       (grand ? views.map((vw): Beat => ({ el: (document.querySelector('main') as HTMLElement) || document.body, label: vw.label, path: vw.path })) : beats.length ? beats : [undefined]).forEach((bt, i) => segs.push({ kind: 'part', beat: bt, headline: bt?.label || o.script.scenes[i]?.caption || o.title, label: bt?.label || o.title, say: '', voice: null, seconds: per }));
-      segs.push({ kind: 'outro', headline: o.script.cta, label: 'primepipfx.site', say: '', voice: null, seconds: 3.4 });
+      segs.push({ kind: 'outro', headline: noPrice(noFree(o.script.cta)), label: 'primepipfx.site', say: '', voice: null, seconds: 3.4 });
     } else {
       // what is said about each real part: its name plus the best matching feature of the category
       const used = new Set<number>();
@@ -366,13 +373,13 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
         src.push({ kind: 'intro', headline: o.title, label: o.title, en: `${opener[0]} ${pk ? pk.hook[0] : o.script.hook}`.trim(), urdu: pk ? `${opener[1]} ${pk.hook[1]}`.trim() : undefined });
         src.push({ kind: 'overview', headline: `Inside ${o.title}`, label: o.title, en: `${o.title} has ${secNames.length} sections: ${join(secNames)}. We open every one of them and show the options inside.`, feats: secNames });
         const LEADS = ['Next, ', 'Then ', 'Also ', 'And ']; const VERBS = ['You get', 'It shows', 'Inside are', 'Options include'];
-        const chosen = new Set(views.map((x, i) => ({ i, n: x.details.filter((d) => d.say.length >= 25).length })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).slice(0, extra).map((x) => x.i));
+        const chosen = new Set(views.map((x, i) => ({ i, n: x.details.filter((d) => d.say.length >= 25).length })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n || ((a.i + take) % 7) - ((b.i + take) % 7)).slice(0, extra).map((x) => x.i));
         views.forEach((vw, i) => {
           const head = vw.first ? (vw.section === vw.label ? `${vw.label}. ${sentence(vw.hint, 100)} ` : `${vw.section}. ${sentence(vw.hint, 100)} First, ${vw.label}. `) : `${LEADS[(i + take) % LEADS.length]}${vw.label}. `;
-          const mk = (prose: boolean, n: number) => `${head}${prose ? vw.prose + ' ' : ''}${n > 0 ? `${VERBS[(i + take) % VERBS.length]} ${join(vw.items.slice(0, n))}.` : ''}`.replace(/\s+/g, ' ').trim();
+          const mk = (prose: boolean, n: number) => `${head}${prose ? vw.prose + ' ' : ''}${n > 0 ? `${VERBS[(i + take) % VERBS.length]} ${join(rotBy(vw.items, take + i).slice(0, n))}.` : ''}`.replace(/\s+/g, ' ').trim();
           const tries = [mk(true, 6), mk(false, 6), mk(true, 4), mk(false, 4), mk(false, 3), mk(false, 2), mk(false, 0)]; const en = tries.find((t) => wc(t) <= maxW) || tries[tries.length - 1];
           src.push({ kind: 'part', headline: vw.label, label: vw.section === vw.label ? vw.label : `${vw.section} › ${vw.label}`, en, beat: { el: mainEl(), label: vw.label, path: vw.path } });
-          if (chosen.has(i)) { const d = vw.details.find((x) => x.say.length >= 25); if (d) src.push({ kind: 'part', headline: d.label, label: `${vw.label} › ${d.label}`, en: `${d.label}. ${d.say}`, beat: { el: mainEl(), label: d.label, path: vw.path, focus: d.label } }); }
+          if (chosen.has(i)) { const dl = vw.details.filter((x) => x.say.length >= 25); const d = dl.length ? dl[take % dl.length] : undefined; if (d) src.push({ kind: 'part', headline: d.label, label: `${vw.label} › ${d.label}`, en: `${d.label}. ${d.say}`, beat: { el: mainEl(), label: d.label, path: vw.path, focus: d.label } }); }
         });
         src.push({ kind: 'outro', headline: o.script.cta, label: 'primepipfx.site', en: ou[0], rm: ou[0], urdu: ou[1] });
       } else if (o.sub) {
@@ -394,8 +401,8 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
       src.push({ kind: 'outro', headline: o.script.cta, label: 'primepipfx.site', en: o.script.cta, urdu: o.script.ctaUrdu });
       }
       // the offer is never described as free or at no cost; viewers are sent to the link in the bio instead
-      const nofree = noFree;
-      src.forEach((x) => { x.en = nofree(x.en); if (x.rm) x.rm = nofree(x.rm); if (x.urdu) x.urdu = nofree(x.urdu); if (x.feats) x.feats = x.feats.map((f) => nofree(f)); });
+      const nofree = (t?: string) => noPrice(noFree(t));
+      src.forEach((x) => { x.headline = x.headline ? nofree(x.headline) : x.headline; x.label = x.label ? nofree(x.label) : x.label; x.en = nofree(x.en); if (x.rm) x.rm = nofree(x.rm); if (x.urdu) x.urdu = nofree(x.urdu); if (x.feats) x.feats = x.feats.map((f) => nofree(f)); });
       let urdu: string[] = src.map((x) => x.urdu || '');
       if (useUrdu) {
         o.onProgress?.(0, 'Writing the Urdu narration');
@@ -407,7 +414,9 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
       if (mode === 'ai') {
         let next = 0; let done = 0;
         const worker = async () => { while (next < src.length) { const i = next++; const line = useUrdu ? urdu[i] : src[i].en; if (!line) continue; wanted++; voices[i] = await voiceFor(ac, line, useUrdu && urdu[i] ? 'ur' : 'en', (m) => o.onProgress?.(0, m)); if (!voices[i]) silent++; o.onProgress?.(0, `Voice-over ${++done}/${src.length}`); } };
-        serverVoiceDown = false; await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+        serverVoiceDown = false; serverFails = 0; await Promise.all([worker(), worker(), worker(), worker()]);
+        // a second pass for any line that failed, one at a time, before deciding the server voice is really unavailable
+        for (let i = 0; i < src.length; i++) { if (voices[i]) continue; const line = useUrdu ? urdu[i] : src[i].en; if (!line) continue; serverVoiceDown = false; const b = await voiceFor(ac, line, useUrdu && urdu[i] ? 'ur' : 'en'); if (b) { voices[i] = b; silent = Math.max(0, silent - 1); } }
         if (wanted && silent === wanted) {
           // the server voices are unreachable: the browser speaks instead and its sound is captured from the shared tab
           const ts = (v.srcObject as MediaStream | null)?.getAudioTracks?.() || [];
@@ -479,10 +488,15 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
     const lens: Lens = startLens(); const stopLens = () => lens.stop();
     rec.start(250); if (mode === 'mic') captions = startLiveCaptions(lang === 'ur' ? 'ur-PK' : 'en-US');
     const start = performance.now();
+    let chartDemoDone = false;
     const enter = (i: number) => {
       const s = segs[i];
       try { sfx(ac, mix, i === 0 ? 'hit' : 'whoosh'); if (s.kind === 'part') window.setTimeout(() => { try { sfx(ac, mix, 'pop'); } catch { /* ignore */ } }, 380); } catch { /* ignore */ }
       if (s.spoken) { try { window.speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(s.spoken); const bv = browserVoice(s.spokenLang || 'en'); if (bv) u.voice = bv; u.lang = bv?.lang || (s.spokenLang === 'ur' ? 'ur-PK' : 'en-US'); u.rate = Math.min(1.35, Math.max(0.85, (s.spoken.split(/\s+/).length / 2.6) / Math.max(1, s.seconds - 0.4))); window.speechSynthesis.speak(u); } catch { /* speech unavailable */ } }
+      if (s.kind === 'part' && o.tab === 'FREEHAND_WORKSPACE' && !chartDemoDone && i >= 1) {
+        chartDemoDone = true; const mine0 = i;
+        window.setTimeout(() => { void demoFreehand(() => segIdx === mine0 || segIdx === mine0 + 1).catch(() => false); }, 1400);
+      }
       if (s.kind === 'part' && s.beat) {
         if (s.beat.path) {
           const bt = s.beat; const mine = i;

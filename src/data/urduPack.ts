@@ -222,6 +222,8 @@ export const OVERVIEW_VARIANTS: [string, string][] = [
 ];
 export const OUTRO_VARIANTS: [string, string][] = [
   OUTRO_LINE,
+  ['Abhi ek khaas offer chal raha hai. Link bio mein hai, dekh lein.', 'ابھی ایک خاص آفر چل رہا ہے۔ لنک بائیو میں ہے، دیکھ لیں۔'],
+  ['Major offer abhi available hai. Details ke liye link bio mein hai.', 'میجر آفر ابھی دستیاب ہے۔ تفصیل کے لیے لنک بائیو میں ہے۔'],
   ['Ye sab ek hi jagah milta hai. Link bio mein hai. Follow zaroor karein.', 'یہ سب ایک ہی جگہ ملتا ہے۔ لنک بائیو میں ہے۔ فالو ضرور کریں۔'],
   ['Pasand aaye to comment mein batayein, aur primepipfx.site abhi try karein.', 'پسند آئے تو کمنٹ میں بتائیں، اور پرائم پپ ایف ایکس ڈاٹ سائٹ ابھی آزمائیں۔'],
   ['Apne trader dost ko ye zaroor bhejein. Link bio mein hai.', 'اپنے ٹریڈر دوست کو یہ ضرور بھیجیں۔ لنک بائیو میں ہے۔'],
