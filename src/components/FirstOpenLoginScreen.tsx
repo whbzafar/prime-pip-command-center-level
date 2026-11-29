@@ -718,12 +718,12 @@ export const FirstOpenLoginScreen: React.FC<FirstOpenLoginScreenProps> = ({
             {/* HERO — "You can do it" at golden hour */}
             <div className="relative -mx-5 sm:-mx-7 -mt-5 sm:-mt-7 mb-4 overflow-hidden" data-testid="login-hero">
               <picture>
-                <source type="image/webp" srcSet="/assets/you-can-do-it-720.webp 720w, /assets/you-can-do-it-1280.webp 1280w" sizes="(min-width: 640px) 448px, 100vw" />
+                <source type="image/webp" srcSet="/assets/you-can-do-it-1280.webp 1280w" sizes="(min-width: 640px) 448px, 100vw" />
                 <img src="/assets/you-can-do-it-1280.jpg" alt="You can do it" width={1280} height={716} decoding="async" fetchPriority="high"
                   className="block w-full aspect-[16/9] max-h-[34vh] sm:max-h-[38vh] object-cover object-top ppfx-hero-drift" />
               </picture>
               {/* motion: sun rays, flare, the rising soul, golden motes */}
-              <HeroMotion src="/assets/you-can-do-it-720.webp" />
+              <HeroMotion src="/assets/you-can-do-it-1280.webp" />
               {/* light sweep + fade into the card */}
               <div className="absolute inset-0 pointer-events-none ppfx-hero-sheen" />
               <div className="absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-[#070a12] via-[#070a12]/70 to-transparent pointer-events-none" />
