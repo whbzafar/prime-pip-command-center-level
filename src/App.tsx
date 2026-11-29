@@ -45,6 +45,7 @@ import { TrialBanner, TrialReviewModal } from './components/subscription/TrialEx
 import {
   getAllAccounts,
   saveAccount,
+  saveActiveAccountToServer,
   deleteAccount,
   getTradesForAccount,
   saveTrade,
@@ -559,6 +560,18 @@ export default function App() {
     try {
       let loadedAccounts = await getAllAccounts();
 
+      // A signed-in student on a new device/browser: fetch their saved accounts from the cloud BEFORE deciding
+      // there is nothing here, so the "choose account type" screen is not shown again.
+      if (loadedAccounts.length === 0 && currentUser && currentUser.role !== 'DEVELOPER') {
+        const tk = getStoredToken();
+        if (tk) {
+          try {
+            await Promise.race([syncUserDataFromServer(tk), new Promise((r) => setTimeout(r, 8000))]);
+            loadedAccounts = await getAllAccounts();
+          } catch { /* fall through to onboarding */ }
+        }
+      }
+
       // Legacy fallback: check if there was an account saved in localStorage (demo user only)
       if (loadedAccounts.length === 0 && !currentUser) {
         try {
@@ -661,6 +674,7 @@ export default function App() {
     setActiveAccount(target);
     const currentUserId = currentUser?.id || 'demo-user';
     localStorage.setItem(`primepipfx_active_account_id_${currentUserId}`, target.id);
+    { const tk = getStoredToken(); if (tk && currentUser && currentUser.role !== 'DEVELOPER') void saveActiveAccountToServer(tk, target.id); }
     await loadAccountData(target);
   };
 

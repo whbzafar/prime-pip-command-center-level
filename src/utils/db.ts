@@ -553,9 +553,13 @@ export async function syncUserDataFromServer(token: string): Promise<boolean> {
     if (!res.ok) return false;
     const json = await res.json();
     if (json.ok && json.data) {
-      const { accounts, trades, rules, goals } = json.data;
+      const { accounts, trades, rules, goals, activeAccountId } = json.data;
       const user = getStoredUser();
       const userId = user?.id || 'demo-user';
+      // The account the student chose last (on any device) opens first here too.
+      if (typeof activeAccountId === 'string' && activeAccountId) {
+        try { localStorage.setItem(`primepipfx_active_account_id_${userId}`, activeAccountId); } catch { /* ignore */ }
+      }
 
       if (Array.isArray(accounts) && accounts.length > 0) {
         for (const acc of accounts) {
@@ -601,11 +605,14 @@ export async function syncUserDataToServer(token: string): Promise<boolean> {
       allGoals.push(...g);
     }
 
+    let activeAccountId: string | undefined;
+    try { activeAccountId = localStorage.getItem(`primepipfx_active_account_id_${user.id}`) || undefined; } catch { /* ignore */ }
     const data = {
       accounts,
       trades,
       rules: allRules,
       goals: allGoals,
+      activeAccountId,
     };
 
     const res = await fetch('/api/customer/data', {
@@ -621,6 +628,18 @@ export async function syncUserDataToServer(token: string): Promise<boolean> {
     console.warn('Sync to server error:', err);
     return false;
   }
+}
+
+/** Light call: remember which account the student picked, so every device opens straight into it. */
+export async function saveActiveAccountToServer(token: string, activeAccountId: string): Promise<boolean> {
+  try {
+    const res = await fetch('/api/customer/data', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ data: { activeAccountId } }),
+    });
+    return res.ok;
+  } catch { return false; }
 }
 
 // ----------------------------------------------------

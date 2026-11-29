@@ -4986,7 +4986,16 @@ app.post('/api/customer/data', (req, res) => {
     return res.status(403).json({ error: 'Active subscription required to save data' });
   }
 
-  const success = saveCustomerData(user.id, req.body?.data || {});
+  // Merge into the stored record (it also holds psychology / screenshot data) and never let an empty
+  // list from a fresh device wipe what is already saved in the cloud.
+  const incoming = (req.body?.data && typeof req.body.data === 'object') ? req.body.data : {};
+  const existing = getCustomerData(user.id);
+  const merged: any = { ...existing, ...incoming };
+  for (const k of ['accounts', 'trades', 'rules', 'goals']) {
+    if (Array.isArray(existing[k]) && existing[k].length > 0 && Array.isArray(incoming[k]) && incoming[k].length === 0) merged[k] = existing[k];
+  }
+  if (typeof incoming.activeAccountId !== 'string' || !incoming.activeAccountId) merged.activeAccountId = existing.activeAccountId;
+  const success = saveCustomerData(user.id, merged);
   return res.json({ ok: success });
 });
 
