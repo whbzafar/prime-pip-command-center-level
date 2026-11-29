@@ -7,7 +7,7 @@ export interface Box { x: number; y: number; w: number; h: number }
 export interface Beat { el: HTMLElement; label: string; click?: HTMLElement; /** tabs to open, in order, before this shot (resolved live by name) */ path?: string[]; /** a heading inside the opened view to frame */ focus?: string }
 
 /** Inner tabs the agent may click to show more of a section. Anything that could trade, pay or delete is never clicked. */
-export const DANGEROUS = /\b(buy|sell|close|delete|remove|log ?out|sign ?out|place|order|execute|pay|subscribe|purchase|reset|clear|cancel|confirm|submit|send|withdraw|deposit)\b/i;
+export const DANGEROUS = /\b(buy|sell|close|delete|remove|log ?out|sign ?out|place|order|execute|pay|subscribe|purchase|reset|clear|cancel|confirm|submit|send|withdraw|deposit)\b|reviews?\b|feedback|testimonial|community|trader feed|rate us|announcement|notification|help|support/i;
 
 const clean = (s: string | null | undefined, max = 46) => {
   const t = (s || '').replace(/\s+/g, ' ').trim();
@@ -97,7 +97,7 @@ export function tablists(exclude: HTMLElement[] = []): { list: HTMLElement; tabs
   if (!out.length) out.push(...pseudoTablists(root, exclude));
   return out;
 }
-const PSEUDO_BAD = /delete|remove|clear|reset|log ?out|sign ?out|disconnect|post|publish|send|submit|save|pay|buy|upgrade|subscribe|confirm|record|stop|download|export|import|upload|connect|invite|ban|block|approve|reject|withdraw|deposit|new trade|place|order|edit|add |create|apply|generate|admin|account|password|cancel|refresh|reload|scan|share|copy|close|full ?screen|minimi[sz]e|maximi[sz]e|expand|collapse|hide|show all|mute|volume|dark|light/i;
+const PSEUDO_BAD = /review|feedback|community|testimonial|trader feed|delete|remove|clear|reset|log ?out|sign ?out|disconnect|post|publish|send|submit|save|pay|buy|upgrade|subscribe|confirm|record|stop|download|export|import|upload|connect|invite|ban|block|approve|reject|withdraw|deposit|new trade|place|order|edit|add |create|apply|generate|admin|account|password|cancel|refresh|reload|scan|share|copy|close|full ?screen|minimi[sz]e|maximi[sz]e|expand|collapse|hide|show all|mute|volume|dark|light/i;
 const TIMEFRAME = /^(\d+\s?[smhdw]|[mhdw]\d+|\d+\s?(min|hour|day|week|month)s?|all|live)$/i;
 /** A row of 2-9 plain buttons where exactly one looks selected (aria state, or a different class than all the others). */
 function pseudoTablists(root: HTMLElement, exclude: HTMLElement[]): { list: HTMLElement; tabs: SubTab[] }[] {

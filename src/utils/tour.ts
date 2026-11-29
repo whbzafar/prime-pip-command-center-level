@@ -193,7 +193,7 @@ async function openPath(path: string[]) {
   return true;
 }
 
-const RISKY = /delete|remove|clear|reset|log ?out|sign ?out|disconnect|post|publish|send|submit|save|pay|buy|upgrade|subscribe|confirm|record|stop|download|export|import|upload|connect|invite|ban|block|approve|reject|withdraw|deposit|new trade|enter|place|order|edit|add |create|apply|generate|admin|account|password|delete|cancel/i;
+const RISKY = /review|feedback|community|testimonial|announce|notif|delete|remove|clear|reset|log ?out|sign ?out|disconnect|post|publish|send|submit|save|pay|buy|upgrade|subscribe|confirm|record|stop|download|export|import|upload|connect|invite|ban|block|approve|reject|withdraw|deposit|new trade|enter|place|order|edit|add |create|apply|generate|admin|account|password|delete|cancel/i;
 /** Operates the screen like a person would: toggles, tabs, chips and drop-downs that only change what is shown. Never anything that saves, sends, pays, deletes or posts. The action lens draws each click on the video. */
 async function safeInteract(alive: () => boolean, max = 3) {
   const root = (document.querySelector('main') as HTMLElement) || document.body; let done = 0; const used = new Set<HTMLElement>();
@@ -215,6 +215,22 @@ async function safeInteract(alive: () => boolean, max = 3) {
     } catch { /* a control that cannot be used is skipped */ }
     done++; await sleep(1300);
   }
+}
+
+
+/** Closes anything that opens on top of the screen while recording (a review window, a pop-up, a notice), so the video only ever shows the section being explained. */
+function startOverlayGuard(): () => void {
+  const isOurs = (el: Element) => !!el.closest('[data-testid^="student-record"], [data-testid^="studio"], [data-recorder]');
+  const base = new Set<Element>(Array.from(document.querySelectorAll('.fixed.inset-0, [role=dialog]')));
+  const tick = () => {
+    document.querySelectorAll('.fixed.inset-0, [role=dialog]').forEach((el) => {
+      if (base.has(el) || isOurs(el)) return;
+      const r = el.getBoundingClientRect(); if (r.width < window.innerWidth * 0.5 || r.height < window.innerHeight * 0.4) return;
+      const x = Array.from(el.querySelectorAll<HTMLElement>('button, [role=button]')).find((b) => /^(close|×|✕|x|cancel|dismiss)$/i.test(((b.getAttribute('aria-label') || b.getAttribute('title') || b.innerText || '') + '').trim()));
+      try { if (x) x.click(); else { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); } } catch { /* ignore */ }
+    });
+  };
+  const id = window.setInterval(tick, 350); return () => window.clearInterval(id);
 }
 
 const PERSONAL = /name|e-?mail|phone|pass|token|secret|key|otp|code|address|user|search|card|account no|iban/i;
@@ -251,7 +267,7 @@ async function walkViews(v: HTMLVideoElement | null, title: string, onP: (m: str
     const norm = (t: string) => t.replace(/\s+/g, ' ').trim().toLowerCase();
     heads.forEach((b) => { const l = b.label.replace(/\s+/g, ' ').trim(); const k = l.toLowerCase(); if (!goodItem(l) || seen.has(k) || globalSeen.has(k)) return; seen.add(k); globalSeen.add(k); items.push(l); });
     const used = new Set<string>(); const details = heads.slice(0, 6).map((b) => ({ label: b.label, say: proseOf(b.el) })).filter((d) => { const k = norm(d.label); if (!goodItem(d.label) || tabNames.has(k) || k === title.toLowerCase() || used.has(k)) return false; if (globalSeen.has(k) && !items.some((x) => norm(x) === k)) return false; used.add(k); return true; });
-    const vk = norm(label); if (viewSeen.has(vk) && path.length > 1) return; viewSeen.add(vk);
+    const vk = norm(label); if (viewSeen.has(vk)) return; viewSeen.add(vk);
     out.push({ path, section, label, hint, prose: proseOf(root), items, details, first });
   };
   for (const s of sections) {
@@ -373,7 +389,7 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
         src.push({ kind: 'intro', headline: o.title, label: o.title, en: `${opener[0]} ${pk ? pk.hook[0] : o.script.hook}`.trim(), urdu: pk ? `${opener[1]} ${pk.hook[1]}`.trim() : undefined });
         src.push({ kind: 'overview', headline: `Inside ${o.title}`, label: o.title, en: `${o.title} has ${secNames.length} sections: ${join(secNames)}. We open every one of them and show the options inside.`, feats: secNames });
         const LEADS = ['Next, ', 'Then ', 'Also ', 'And ']; const VERBS = ['You get', 'It shows', 'Inside are', 'Options include'];
-        const chosen = new Set(views.map((x, i) => ({ i, n: x.details.filter((d) => d.say.length >= 25).length })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n || ((a.i + take) % 7) - ((b.i + take) % 7)).slice(0, extra).map((x) => x.i));
+        const chosen = new Set<number>(); void new Set(views.map((x, i) => ({ i, n: x.details.filter((d) => d.say.length >= 25).length })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n || ((a.i + take) % 7) - ((b.i + take) % 7)).slice(0, extra).map((x) => x.i));
         views.forEach((vw, i) => {
           const head = vw.first ? (vw.section === vw.label ? `${vw.label}. ${sentence(vw.hint, 100)} ` : `${vw.section}. ${sentence(vw.hint, 100)} First, ${vw.label}. `) : `${LEADS[(i + take) % LEADS.length]}${vw.label}. `;
           const mk = (prose: boolean, n: number) => `${head}${prose ? vw.prose + ' ' : ''}${n > 0 ? `${VERBS[(i + take) % VERBS.length]} ${join(rotBy(vw.items, take + i).slice(0, n))}.` : ''}`.replace(/\s+/g, ' ').trim();
@@ -485,7 +501,7 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
     // 4. live render loop; the director moves the real page while the camera follows
     const vw = () => v.videoWidth || 1280; const vh = () => v.videoHeight || 720;
     let cam = fullCrop(aspect, vw(), vh()); let segIdx = -1; let segAt = 0; let lastT = 0; let spot: Box | null = null;
-    const lens: Lens = startLens(); const stopLens = () => lens.stop();
+    const lens: Lens = startLens(); const stopGuard = startOverlayGuard(); const stopLens = () => { stopGuard(); lens.stop(); };
     rec.start(250); if (mode === 'mic') captions = startLiveCaptions(lang === 'ur' ? 'ur-PK' : 'en-US');
     const start = performance.now();
     let chartDemoDone = false;
