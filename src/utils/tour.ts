@@ -184,7 +184,7 @@ async function openPath(path: string[]) {
     let hit: SubTabLike | undefined;
     for (let tries = 0; tries < 8 && !hit; tries++) { for (const c of tablists()) { const f = c.tabs.find((x) => x.label === step); if (f) { hit = f; break; } } if (!hit) await sleep(400); }
     if (!hit) return false;
-    if (hit.el.getAttribute('aria-selected') !== 'true') { try { hit.el.click(); } catch { /* ignore */ } await sleep(450); }
+    if ((hit.active ?? hit.el.getAttribute('aria-selected') === 'true') === false) { try { hit.el.click(); } catch { /* ignore */ } await sleep(450); }
   }
   return true;
 }
@@ -233,7 +233,7 @@ async function demoCalculate(alive: () => boolean) {
   if (alive()) { try { calc.scrollIntoView({ block: 'center', behavior: 'smooth' }); await sleep(450); calc.click(); } catch { /* skipped */ } await sleep(2600); }
   for (const el of touched) { try { setter.call(el, ''); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); } catch { /* ignore */ } }
 }
-type SubTabLike = { el: HTMLElement; label: string; hint: string };
+type SubTabLike = { el: HTMLElement; label: string; hint: string; active?: boolean };
 /** Walks every tab and nested tab of the open category and reads what is really on each screen. */
 async function walkViews(v: HTMLVideoElement | null, title: string, onP: (m: string) => void): Promise<View[]> {
   const out: View[] = []; const prim0 = primaryTabs(); if (!prim0 || prim0.tabs.length < 2) return out;
@@ -491,8 +491,15 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
             if (bt.focus) { const f = findByText(new RegExp(esc(bt.focus), 'i')); if (f) { bt.el = (f.el.closest('section, article, [class*="rounded"]') as HTMLElement | null) || f.el; bringIntoView(sc, bt.el); } return; }
             scrollToTop(sc);
             if (grand) window.setTimeout(() => { void (async () => { await safeInteract(() => segIdx === mine, 2); if (segIdx === mine) await demoCalculate(() => segIdx === mine); })(); }, 1500);
-            // a tall screen is scrolled once, so the options further down are shown too
-            window.setTimeout(() => { try { if (segIdx === mine && sc.scrollHeight > sc.clientHeight * 1.25) sc.scrollBy({ top: sc.clientHeight * 0.75, behavior: 'smooth' }); } catch { /* ignore */ } }, Math.max(2600, s.seconds * 520));
+            // a tall screen is swept from top to bottom over the whole shot, so every option on it is actually shown, not only named
+            if (sc.scrollHeight > sc.clientHeight * 1.12) {
+              const t1 = performance.now(); const from = 1300; const to = Math.max(from + 1500, s.seconds * 1000 * 0.88);
+              const sweep = window.setInterval(() => {
+                if (segIdx !== mine) { window.clearInterval(sweep); return; }
+                const k = Math.min(1, Math.max(0, (performance.now() - t1 - from) / (to - from))); const max = Math.max(0, sc.scrollHeight - sc.clientHeight);
+                try { sc.scrollTo({ top: max * k, behavior: 'smooth' }); } catch { /* ignore */ } if (k >= 1) window.clearInterval(sweep);
+              }, 600);
+            }
           })();
         } else {
           if (s.beat.click) { try { s.beat.click.click(); } catch { /* ignore */ } }

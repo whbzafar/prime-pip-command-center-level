@@ -79,7 +79,7 @@ let skipLists: HTMLElement[] = [];
 /** While a sub-category video is recorded, no tab row is treated as extra shots (its tabs are clicked on purpose, never as a shot). */
 export const setSkipTablists = (l: HTMLElement[]) => { skipLists = l; };
 const skipped = (t: HTMLElement) => skipLists.some((l) => l.contains(t));
-export interface SubTab { el: HTMLElement; label: string; hint: string }
+export interface SubTab { el: HTMLElement; label: string; hint: string; /** Set for button groups that are not marked up as tabs: whether this one is the open one. */ active?: boolean }
 /** Every visible row of tabs on the open section (two or more tabs), top to bottom, apart from the rows given. */
 export function tablists(exclude: HTMLElement[] = []): { list: HTMLElement; tabs: SubTab[] }[] {
   const root = (document.querySelector('main') as HTMLElement | null) || document.body; const out: { list: HTMLElement; tabs: SubTab[] }[] = [];
@@ -92,7 +92,34 @@ export function tablists(exclude: HTMLElement[] = []): { list: HTMLElement; tabs
     });
     if (tabs.length >= 2) out.push({ list, tabs });
   }
+  // Many screens build their sub-sections from plain buttons (a row of pills, a segmented control) instead of marked-up tabs.
+  // When a screen has no real tab row, such a row is treated as one, so every sub-section is still opened and shown on video.
+  if (!out.length) out.push(...pseudoTablists(root, exclude));
   return out;
+}
+const PSEUDO_BAD = /delete|remove|clear|reset|log ?out|sign ?out|disconnect|post|publish|send|submit|save|pay|buy|upgrade|subscribe|confirm|record|stop|download|export|import|upload|connect|invite|ban|block|approve|reject|withdraw|deposit|new trade|place|order|edit|add |create|apply|generate|admin|account|password|cancel|refresh|reload|scan|share|copy|close|fullscreen/i;
+const TIMEFRAME = /^(\d+\s?[smhdw]|[mhdw]\d+|\d+\s?(min|hour|day|week|month)s?|all|live)$/i;
+/** A row of 2-9 plain buttons where exactly one looks selected (aria state, or a different class than all the others). */
+function pseudoTablists(root: HTMLElement, exclude: HTMLElement[]): { list: HTMLElement; tabs: SubTab[] }[] {
+  const out: { list: HTMLElement; tabs: SubTab[] }[] = []; const seenLists = new Set<HTMLElement>();
+  root.querySelectorAll<HTMLElement>('div, nav, ul, section').forEach((list) => {
+    if (seenLists.has(list) || exclude.includes(list) || outside(list) || list.closest('form, [role="tablist"], .fixed, [data-tour-skip]') || !visible(list)) return;
+    const kids = Array.from(list.children).filter((c): c is HTMLElement => c instanceof HTMLElement);
+    if (kids.length < 2 || kids.length > 9 || !kids.every((k) => k.tagName === 'BUTTON' && !(k as HTMLButtonElement).disabled && (k as HTMLButtonElement).type !== 'submit')) return;
+    const tabs: SubTab[] = []; const seen = new Set<string>();
+    for (const k of kids) {
+      if (!tabVisible(k)) return; const lines = (k.innerText || '').split('\n').map((x) => x.trim()).filter(Boolean); const label = lines[0] || '';
+      if (label.length < 3 || label.length > 32 || seen.has(label.toLowerCase()) || DANGEROUS.test(label) || PSEUDO_BAD.test(label) || TIMEFRAME.test(label) || /^[\d\s.,%+\-$]+$/.test(label)) return;
+      seen.add(label.toLowerCase()); tabs.push({ el: k, label, hint: lines.slice(1).join(' ').slice(0, 120) });
+    }
+    const rects = kids.map((k) => k.getBoundingClientRect()); if (Math.max(...rects.map((r) => r.top)) - Math.min(...rects.map((r) => r.top)) > 70) return;
+    const aria = kids.map((k) => k.getAttribute('aria-pressed') === 'true' || k.getAttribute('aria-selected') === 'true' || k.getAttribute('aria-current') === 'page' || k.getAttribute('aria-current') === 'true');
+    let active: boolean[] | null = aria.filter(Boolean).length === 1 ? aria : null;
+    if (!active) { const cls = kids.map((k) => String(k.className)); const counts = new Map<string, number>(); cls.forEach((c) => counts.set(c, (counts.get(c) || 0) + 1)); if (counts.size === 2) { const lone = [...counts.entries()].find(([, n]) => n === 1); if (lone && kids.length >= 3 || (lone && kids.length === 2)) active = cls.map((c) => c === lone![0]); } }
+    if (!active) return;
+    tabs.forEach((t, i) => { t.active = active![i]; }); kids.forEach(() => undefined); seenLists.add(list); out.push({ list, tabs });
+  });
+  return out.slice(0, 3);
 }
 /** The main row of tabs of the open section (the sub-categories), with each tab's name and one-line description. */
 export const primaryTabs = (): { list: HTMLElement; tabs: SubTab[] } | null => tablists()[0] || null;
