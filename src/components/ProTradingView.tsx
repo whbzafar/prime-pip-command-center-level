@@ -3183,6 +3183,17 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
           <Minimize2 className="w-3.5 h-3.5" />Exit
         </button>
       )}
+      {!isFullscreen && (
+        <div className="px-1 pt-1 flex flex-wrap items-center gap-2" data-testid="chart-engine-top">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Chart</span>
+          <div className="flex items-center rounded-xl border border-slate-700 p-0.5 text-[12px] font-bold bg-slate-950" role="group" aria-label="Chart type">
+            <button type="button" onClick={() => setChartEngine('pro')} data-testid="top-pro-chart" title="Pro chart: indicators & strategies on the chart (SBT), price alerts, auto-saved drawings"
+              className={`px-3.5 py-1.5 rounded-[10px] cursor-pointer transition ${chartEngine !== 'tv' ? 'bg-gradient-to-r from-cyan-500/40 to-violet-500/40 text-white ring-1 ring-cyan-400/60' : 'text-slate-300 hover:text-white'}`}>Pro Chart</button>
+            <button type="button" onClick={() => setChartEngine('tv')} data-testid="top-tv-chart" title="The TradingView chart with your broker's prices"
+              className={`px-3.5 py-1.5 rounded-[10px] cursor-pointer transition ${chartEngine === 'tv' ? 'bg-gradient-to-r from-emerald-500/40 to-cyan-500/40 text-white ring-1 ring-emerald-400/60' : 'text-slate-300 hover:text-white'}`}>TradingView</button>
+          </div>
+        </div>
+      )}
       {/* Full-screen header for the TradingView feed (the Pro chart's own top bar is the header there) */}
       {isFullscreen && !pineOnChart && (
         <div className="h-12 px-3 bg-[#0B0F19] border-b border-slate-800 flex items-center justify-between shrink-0 select-none z-50 gap-2">
@@ -4105,17 +4116,6 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
       )}
 
       {/* ONE-CLICK INDICATORS (all users): click = apply on the chart, click again = hide */}
-      {!isFullscreen && (
-        <div className="px-1 flex flex-wrap items-center gap-2" data-testid="chart-engine-top">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Chart</span>
-          <div className="flex items-center rounded-xl border border-slate-700 p-0.5 text-[12px] font-bold bg-slate-950" role="group" aria-label="Chart type">
-            <button type="button" onClick={() => setChartEngine('pro')} data-testid="top-pro-chart" title="Pro chart: indicators & strategies on the chart (SBT), price alerts, auto-saved drawings"
-              className={`px-3.5 py-1.5 rounded-[10px] cursor-pointer transition ${chartEngine !== 'tv' ? 'bg-gradient-to-r from-cyan-500/40 to-violet-500/40 text-white ring-1 ring-cyan-400/60' : 'text-slate-300 hover:text-white'}`}>Pro Chart</button>
-            <button type="button" onClick={() => setChartEngine('tv')} data-testid="top-tv-chart" title="The TradingView chart with your broker's prices"
-              className={`px-3.5 py-1.5 rounded-[10px] cursor-pointer transition ${chartEngine === 'tv' ? 'bg-gradient-to-r from-emerald-500/40 to-cyan-500/40 text-white ring-1 ring-emerald-400/60' : 'text-slate-300 hover:text-white'}`}>TradingView</button>
-          </div>
-        </div>
-      )}
       {!(isFullscreen && pineOnChart) && <div className="px-1"><PineIndicatorChips /></div>}
 
       {/* ========================================================================= */}
