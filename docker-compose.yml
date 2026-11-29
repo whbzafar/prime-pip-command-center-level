@@ -1,0 +1,22 @@
+# Production stack: the app plus Caddy, which gets and renews the HTTPS certificate by itself.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - appdata:/app/data
+    expose: ["3000"]
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      - SITE_DOMAIN=${SITE_DOMAIN:-primepipfx.site}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on: [app]
+volumes: { appdata: {}, caddydata: {}, caddyconfig: {} }

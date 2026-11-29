@@ -1,0 +1,11 @@
+{$SITE_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:3000 {
+		health_uri /api/health
+		health_interval 15s
+		flush_interval -1
+	}
+}
+www.{$SITE_DOMAIN} {
+	redir https://{$SITE_DOMAIN}{uri} permanent
+}

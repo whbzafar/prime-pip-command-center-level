@@ -280,6 +280,7 @@ import { stream as motivationStream, similar as motivationSimilar, trending as m
 import { privateListUpdate as secListUpdate } from './server/durableStore.js';
 
 const app = express();
+app.set("trust proxy", 1); // one proxy hop (Caddy / Cloudflare / Render): real visitor IPs for rate limits
 // Speed: the front end is compressed once at build time (scripts/precompress.mjs); this serves those ready-made .br/.gz files
 // directly, so the small server spends no CPU compressing the app on every visit. Registered before the on-the-fly compressor.
 if (process.env.NODE_ENV === 'production') {

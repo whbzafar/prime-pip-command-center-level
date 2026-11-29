@@ -1,0 +1,17 @@
+name: deploy-to-own-server
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+jobs:
+  deploy:
+    if: ${{ vars.VM_HOST != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update the server
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ vars.VM_HOST }}
+          username: ${{ vars.VM_USER || 'ubuntu' }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          script: |
+            cd /opt/primepipfx && sudo git pull --ff-only && sudo docker compose up -d --build && sudo docker image prune -f
