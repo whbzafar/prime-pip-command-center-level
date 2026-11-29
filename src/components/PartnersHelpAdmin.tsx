@@ -53,3 +53,45 @@ export const HelpInboxAdmin: React.FC = () => {
     </div>
   );
 };
+
+export const PaymentsAdmin: React.FC = () => {
+  const [d, setD] = useState<any>(null); const [err, setErr] = useState(''); const [shots, setShots] = useState<Record<string, string>>({}); const [filter, setFilter] = useState<'pending' | 'all'>('pending');
+  const load = useCallback(() => api('/api/admin/payments').then(setD).catch((e) => setErr(e.message)), []);
+  useEffect(() => { void load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, [load]);
+  const view = async (id: string) => { try { const j = await api(`/api/admin/payments/${id}/screenshot`); setShots((s) => ({ ...s, [id]: j.data })); } catch (e: any) { setErr(e.message); } };
+  const decide = async (r: any, what: 'approve' | 'reject') => {
+    const note = what === 'reject' ? prompt('Reason shown to the payer (optional):') : '';
+    if (note === null) return;
+    if (what === 'approve' && !confirm(`Confirm the money (${r.method.toUpperCase()}, ref ${r.ref}) really reached your account?`)) return;
+    try { await api(`/api/admin/payments/${r.id}/${what}`, 'POST', { note }); await load(); } catch (e: any) { setErr(e.message); }
+  };
+  if (!d) return <div className="p-4 text-sm text-slate-400">{err || 'Loading payments…'}</div>;
+  const list = d.requests.filter((r: any) => filter === 'all' || r.status === 'pending');
+  const approvedMsg = (r: any) => `Hello ${r.name}, your PrimePipFX payment (ref ${r.ref}) is verified and approved. Welcome! Here are your access details:`;
+  return (
+    <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-950/80 p-4 text-slate-200">
+      <div className="flex flex-wrap items-center gap-3 text-sm"><b>Payment requests</b><span className="text-slate-400">${d.pay.fee} + ${d.pay.monthly}/month</span>
+        <span className="rounded bg-amber-500/15 px-2 py-1 text-amber-200">{d.requests.filter((r: any) => r.status === 'pending').length} waiting</span>
+        <span className="ml-auto flex gap-1">{(['pending', 'all'] as const).map((k) => <button key={k} className={`${btn} ${filter === k ? 'border-cyan-400 text-cyan-200' : 'border-slate-600 text-slate-400'}`} onClick={() => setFilter(k)}>{k === 'pending' ? 'Waiting' : 'All'}</button>)}</span></div>
+      {err && <div className="text-xs text-rose-300">{err}</div>}
+      {list.map((r: any) => (
+        <div key={r.id} className={`rounded-xl border p-3 text-[13px] ${r.status === 'pending' ? 'border-emerald-500/40 bg-emerald-500/5' : 'border-slate-800 opacity-70'}`}>
+          <div className="flex flex-wrap items-center gap-2"><b>{r.name}</b><span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[11px]">{r.ref}</span><span className="uppercase text-cyan-300">{r.method}</span><span className="text-slate-500">{new Date(r.at).toLocaleString()}</span>
+            <span className={`ml-auto font-bold ${r.status === 'approved' ? 'text-emerald-300' : r.status === 'rejected' ? 'text-rose-300' : 'text-amber-300'}`}>{r.status.toUpperCase()}</span></div>
+          <div className="mt-1 grid gap-x-4 gap-y-0.5 text-[12px] text-slate-300 sm:grid-cols-2">
+            <div>Phone: <b>{r.phone}</b></div>
+            <div>WhatsApp: <a className="font-bold text-emerald-300 underline" target="_blank" rel="noreferrer" href={`https://wa.me/${r.wa}?text=${encodeURIComponent(r.status === 'approved' ? approvedMsg(r) : `Hello ${r.name}, this is PrimePipFX about your payment (ref ${r.ref}).`)}`}>{r.whatsapp}</a> (message came from this number)</div>
+            <div>Transaction ID: <b>{r.txnId || '—'}</b></div><div>Amount claimed: <b>{r.amount || '—'}</b></div>
+          </div>
+          {r.flags?.length > 0 && <div className="mt-1 rounded bg-rose-500/10 px-2 py-1 text-[12px] text-rose-200">⚠ {r.flags.join(' · ')}</div>}
+          <div className="mt-2 flex flex-wrap items-start gap-2">
+            {!shots[r.id] ? <button className={`${btn} border-slate-500 text-slate-200`} onClick={() => view(r.id)}>View screenshot</button> : <a href={shots[r.id]} target="_blank" rel="noreferrer"><img src={shots[r.id]} alt="payment proof" className="max-h-60 rounded border border-slate-700" /></a>}
+            {r.status === 'pending' && <><button className={`${btn} border-emerald-500 text-emerald-300`} onClick={() => decide(r, 'approve')}>Approve</button><button className={`${btn} border-rose-500 text-rose-300`} onClick={() => decide(r, 'reject')}>Reject</button></>}
+          </div>
+        </div>))}
+      {!list.length && <div className="text-sm text-slate-500">No payment requests {filter === 'pending' ? 'waiting' : 'yet'}.</div>}
+      <div><div className="mb-1 text-sm font-bold">Interest (people who opened Payment Method) · {d.interests.length}</div>
+        <ul className="max-h-44 space-y-1 overflow-y-auto text-[12px]">{d.interests.slice(0, 60).map((i: any) => <li key={i.id} className="flex flex-wrap gap-2 rounded bg-slate-900 px-2 py-1"><span className="text-slate-400">{new Date(i.at).toLocaleString()}</span><span className="uppercase text-cyan-300">{i.method}</span>{i.name && <b>{i.name}</b>}{i.whatsapp && <span>{i.whatsapp}</span>}</li>)}</ul></div>
+    </div>
+  );
+};

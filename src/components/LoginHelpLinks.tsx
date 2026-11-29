@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { X, Copy, Check, LifeBuoy, Handshake } from 'lucide-react';
+import { X, Copy, Check, LifeBuoy, Handshake, CreditCard } from 'lucide-react';
+import { PaymentMethodModal } from './PaymentMethodModal';
 
 const SITE = () => location.origin;
 const LS_PARTNER = 'ppfx_partner_v1';
@@ -90,15 +91,17 @@ const PartnerForm: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 };
 
 export const LoginHelpLinks: React.FC = () => {
-  const [open, setOpen] = useState<'' | 'help' | 'partner'>('');
+  const [open, setOpen] = useState<'' | 'help' | 'partner' | 'pay'>('');
   return (
     <>
-      <div className="mt-4 flex items-center justify-center gap-5 text-[12px] relative z-10">
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[12px] relative z-10">
         <button type="button" data-testid="login-partner-link" onClick={() => setOpen('partner')} className="flex items-center gap-1.5 text-emerald-300 hover:text-emerald-200 underline-offset-2 hover:underline cursor-pointer"><Handshake className="w-3.5 h-3.5" /> Earn $50 · Partner Program</button>
+        <button type="button" data-testid="login-payment-link" onClick={() => setOpen('pay')} className="flex items-center gap-1.5 text-amber-300 hover:text-amber-200 underline-offset-2 hover:underline cursor-pointer"><CreditCard className="w-3.5 h-3.5" /> Payment Method</button>
         <button type="button" data-testid="login-help-link" onClick={() => setOpen('help')} className="flex items-center gap-1.5 text-cyan-300 hover:text-cyan-200 underline-offset-2 hover:underline cursor-pointer"><LifeBuoy className="w-3.5 h-3.5" /> Help</button>
       </div>
       {open === 'help' && <HelpForm onClose={() => setOpen('')} />}
       {open === 'partner' && <PartnerForm onClose={() => setOpen('')} />}
+      {open === 'pay' && <PaymentMethodModal onClose={() => setOpen('')} />}
     </>
   );
 };
