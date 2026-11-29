@@ -53,7 +53,7 @@ export function stripStatsTables(model: any) {
   return { ...model, tables: keep };
 }
 const resultCache = new Map<string, { at: number; out: RunOutput }>();
-export const clearPineCaches = () => { resultCache.clear(); preparedCache.clear(); };
+export const clearPineCaches = () => { resultCache.clear(); preparedCache.clear(); safePrepared.clear(); };
 const RESULT_TTL = 45_000;
 const runKey = (input: RunInput, bars: any[]) => {
   const h = createHash('sha1');
@@ -98,10 +98,13 @@ const cleanBars = (bars: any[]) =>
     .slice(-MAX_BARS);
 
 /** Prepare (parse) a script and return its schema WITHOUT the source-bearing token. */
+const safePrepared = new Map<string, any>();
 export async function prepareScript(source: string, instanceId: string) {
+  const k = sourceKey(source); const hit = safePrepared.get(k); if (hit) return hit; // parsing the script is slow; the answer never changes for the same source
   const engine0 = await newEngine();
   const prepared: any = await engine0.prepare(pineCompat(source), instanceId);
   const { token: _token, ...safe } = prepared;
+  safePrepared.set(k, safe); if (safePrepared.size > 12) safePrepared.delete(safePrepared.keys().next().value as string);
   return safe;
 }
 
@@ -186,38 +189,73 @@ export async function runScriptInProcess(input: RunInput): Promise<RunOutput> {
 }
 
 
-// ── Worker thread: Pine runs never block the web server (other users, charts, data keep answering).
+// ── Worker threads: Pine runs never block the web server (other users, charts, data keep answering).
+// A small pool (one worker per spare CPU core) lets several students load the indicator at the same time instead of queueing.
 import { Worker } from 'worker_threads';
 import fs from 'fs';
-let worker: Worker | null = null; let seq = 0;
-const pending = new Map<number, (o: RunOutput) => void>();
-function getWorker(): Worker | null {
-  if (worker) return worker;
+import os from 'os';
+const POOL_SIZE = Math.max(1, Math.min(3, Number(process.env.PPFX_PINE_WORKERS) || os.cpus().length - 1));
+type Slot = { w: Worker; busy: number };
+const pool: (Slot | null)[] = Array.from({ length: POOL_SIZE }, () => null);
+let seq = 0;
+const pending = new Map<number, { slot: number; done: (o: RunOutput) => void }>();
+function slotFor(i: number): Slot | null {
+  if (pool[i]) return pool[i];
   const file = path.join(process.cwd(), 'dist', 'pine-worker.cjs');
   if (!fs.existsSync(file)) return null;
   try {
-    worker = new Worker(file, { resourceLimits: { maxOldGenerationSizeMb: 160 } });
-    worker.on('message', (m: { id: number; out: RunOutput }) => { const f = pending.get(m.id); if (f) { pending.delete(m.id); f(m.out); } });
-    const fail = (why: string) => { for (const f of pending.values()) f({ ok: false, error: why, ms: 0 }); pending.clear(); worker = null; };
-    worker.on('error', (e) => fail(`Indicator worker error: ${e?.message || e}`));
-    worker.on('exit', () => fail('The indicator worker restarted — please try again.'));
-    worker.unref();
-  } catch { worker = null; }
-  return worker;
+    const w = new Worker(file, { resourceLimits: { maxOldGenerationSizeMb: 160 } }); const slot: Slot = { w, busy: 0 };
+    w.on('message', (m: { id: number; out: RunOutput }) => { const f = pending.get(m.id); if (f) { pending.delete(m.id); slot.busy = Math.max(0, slot.busy - 1); f.done(m.out); } });
+    const fail = (why: string) => { for (const [id, f] of pending) if (f.slot === i) { pending.delete(id); f.done({ ok: false, error: why, ms: 0 }); } if (pool[i] === slot) pool[i] = null; };
+    w.on('error', (e) => fail(`Indicator worker error: ${e?.message || e}`));
+    w.on('exit', () => fail('The indicator worker restarted — please try again.'));
+    w.unref(); pool[i] = slot; return slot;
+  } catch { return null; }
 }
+/** The least busy worker, started on demand. */
+function pickWorker(): { slot: Slot; i: number } | null {
+  let best = -1; let load = Infinity;
+  for (let i = 0; i < POOL_SIZE; i++) { const l = pool[i] ? pool[i]!.busy : -1; if (l < load) { load = l; best = i; } }
+  const s = slotFor(best); return s ? { slot: s, i: best } : null;
+}
+// Shared across all students: an identical request is answered from memory, and identical requests that arrive together share one run.
+const sharedCache = new Map<string, { at: number; out: RunOutput }>();
+const inflight = new Map<string, Promise<RunOutput>>();
+const SHARED_TTL = 15 * 60_000;
 export async function runScript(input: RunInput): Promise<RunOutput> {
-  const w = getWorker();
-  if (!w) return runScriptInProcess(input);
+  let key = ''; try { key = runKey(input, cleanBars(input.bars)); } catch { key = ''; }
+  if (key) {
+    const hit = sharedCache.get(key); if (hit && Date.now() - hit.at < SHARED_TTL) return { ...hit.out, ms: 0 };
+    const run = inflight.get(key); if (run) return run;
+  }
+  const p = runScriptUncached(input).then((out) => { if (key && out.ok && !out.need) { sharedCache.set(key, { at: Date.now(), out }); if (sharedCache.size > 40) sharedCache.delete(sharedCache.keys().next().value as string); } return out; }).finally(() => { if (key) inflight.delete(key); });
+  if (key) inflight.set(key, p);
+  return p;
+}
+async function runScriptUncached(input: RunInput): Promise<RunOutput> {
+  const pw = pickWorker();
+  if (!pw) return runScriptInProcess(input);
+  const { slot, i } = pw; const w = slot.w;
   const t0 = Date.now();
-  // Watchdog: a script that hogs the worker's thread cannot time itself out, so the main thread ends the worker
+  // Watchdog: a script that hogs a worker's thread cannot time itself out, so the main thread ends that worker
   // after 100 s (the next run starts a fresh one) — otherwise one stuck run would block every later run.
   const out = await new Promise<RunOutput>((resolve) => {
-    const id = ++seq;
+    const id = ++seq; slot.busy++;
     const dog = setTimeout(() => { if (pending.has(id)) { console.log(`[Pine] watchdog: ${input.market?.symbol} ${input.market?.timeframe} did not finish in 100 s — worker restarted`); try { void w.terminate(); } catch { /* ignore */ } } }, 100_000);
-    pending.set(id, (o) => { clearTimeout(dog); resolve(o); });
+    pending.set(id, { slot: i, done: (o) => { clearTimeout(dog); resolve(o); } });
     w.postMessage({ id, input });
   });
   const ms = Date.now() - t0;
   if (ms > 1500) console.log(`[Pine] ${input.market?.symbol} ${input.market?.timeframe} · ${Array.isArray(input.bars) ? input.bars.length : 0} bars · ${ms} ms${out.need ? ' (needs series)' : ''}${out.ok ? '' : ' · ' + out.error}`);
   return out;
+}
+/** At boot: every worker loads the engine and compiles the published indicators, so the first student does not wait for it. */
+export async function prewarmPine(sources: string[]) {
+  const bars = Array.from({ length: 60 }, (_, k) => ({ time: 1_700_000_000 + k * 3600, open: 2000 + k, high: 2003 + k, low: 1997 + k, close: 2001 + k, volume: 100 }));
+  for (let i = 0; i < POOL_SIZE; i++) {
+    const slot = slotFor(i); if (!slot) break;
+    for (const source of sources) {
+      await new Promise<void>((resolve) => { const id = ++seq; slot.busy++; pending.set(id, { slot: i, done: () => resolve() }); slot.w.postMessage({ id, input: { source, market: { symbol: 'XAUUSD', timeframe: '60' }, bars: bars.map((b) => ({ ...b, volume: b.volume + i })) } }); setTimeout(() => { if (pending.delete(id)) { slot.busy = Math.max(0, slot.busy - 1); resolve(); } }, 30_000); });
+    }
+  }
 }
