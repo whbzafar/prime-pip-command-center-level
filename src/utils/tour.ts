@@ -1,4 +1,4 @@
-import { demoFreehand } from './chartDemo';
+import { demoChartGeneric, demoFreehand } from './chartDemo';
 import { FONT, fitText, rr, THEMES } from './postVisuals';
 import { go, grab, lockedNotice, openScreen, shotStore, sleep, SLOW, waitCalm } from './agentCapture';
 import { getStoredToken } from './authClient';
@@ -504,14 +504,14 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
     const lens: Lens = startLens(); const stopGuard = startOverlayGuard(); const stopLens = () => { stopGuard(); lens.stop(); };
     rec.start(250); if (mode === 'mic') captions = startLiveCaptions(lang === 'ur' ? 'ur-PK' : 'en-US');
     const start = performance.now();
-    let chartDemoDone = false;
+    let chartDemoCount = 0;
     const enter = (i: number) => {
       const s = segs[i];
       try { sfx(ac, mix, i === 0 ? 'hit' : 'whoosh'); if (s.kind === 'part') window.setTimeout(() => { try { sfx(ac, mix, 'pop'); } catch { /* ignore */ } }, 380); } catch { /* ignore */ }
       if (s.spoken) { try { window.speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(s.spoken); const bv = browserVoice(s.spokenLang || 'en'); if (bv) u.voice = bv; u.lang = bv?.lang || (s.spokenLang === 'ur' ? 'ur-PK' : 'en-US'); u.rate = Math.min(1.35, Math.max(0.85, (s.spoken.split(/\s+/).length / 2.6) / Math.max(1, s.seconds - 0.4))); window.speechSynthesis.speak(u); } catch { /* speech unavailable */ } }
-      if (s.kind === 'part' && o.tab === 'FREEHAND_WORKSPACE' && !chartDemoDone && i >= 1) {
-        chartDemoDone = true; const mine0 = i;
-        window.setTimeout(() => { void demoFreehand(() => segIdx === mine0 || segIdx === mine0 + 1).catch(() => false); }, 1400);
+      if (s.kind === 'part' && chartDemoCount < 3 && i >= 1) {
+        const mine0 = i; const free = o.tab === 'FREEHAND_WORKSPACE';
+        window.setTimeout(() => { void (free ? demoFreehand : demoChartGeneric)(() => segIdx === mine0).then((ok) => { if (ok) chartDemoCount++; }).catch(() => false); }, 2200);
       }
       if (s.kind === 'part' && s.beat) {
         if (s.beat.path) {
@@ -534,6 +534,7 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
         } else {
           if (s.beat.click) { try { s.beat.click.click(); } catch { /* ignore */ } }
           bringIntoView(scroller, s.beat.el);
+          if (!grand) { const mine1 = i; window.setTimeout(() => { void (async () => { if (segIdx !== mine1) return; await safeInteract(() => segIdx === mine1, 1); if (segIdx === mine1 && mine1 % 3 === 0) await demoCalculate(() => segIdx === mine1); })(); }, 1700); }
         }
       } else if (s.kind === 'part') {
         const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight); const frac = (i - 1) / Math.max(1, segs.length - 3);

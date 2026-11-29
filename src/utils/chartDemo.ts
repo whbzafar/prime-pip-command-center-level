@@ -47,3 +47,24 @@ export async function demoFreehand(alive: () => boolean): Promise<boolean> {
   await tool(/^Cursor \/ Pointer/i, () => true);
   return acts > 0;
 }
+
+/** Any other chart screen (Pro chart, Chart Analysis, Backtesting, Replay, SBT, MT5): the agent moves the crosshair across the candles, zooms in and out, pans, and uses the drawing tools it finds (trend line, horizontal line, zone, Fibonacci), then removes what it drew. Best effort: a screen without a chart is left alone. */
+export async function demoChartGeneric(alive: () => boolean): Promise<boolean> {
+  let c = bigCanvas(); if (!c) { const f = Array.from(document.querySelectorAll<HTMLElement>('main iframe')).sort((a, b) => b.getBoundingClientRect().width * b.getBoundingClientRect().height - a.getBoundingClientRect().width * a.getBoundingClientRect().height)[0]; if (!f) return false; f.scrollIntoView({ block: 'center' }); await sleep(600); return false; }
+  c.scrollIntoView({ block: 'center' }); await sleep(700); c = bigCanvas() || c; const r = c.getBoundingClientRect();
+  const X = (f: number) => r.left + r.width * f; const Y = (f: number) => r.top + r.height * f; let drawn = 0;
+  // 1. crosshair sweep over the candles
+  for (let i = 0; i <= 40 && alive(); i++) { const k = i / 40; ptr(c, 'pointermove', X(0.12 + 0.76 * k), Y(0.5 + 0.18 * Math.sin(k * 6.28)), false); await sleep(45); }
+  // 2. zoom in then out, like a trader inspecting price
+  const wheel = (dy: number) => c!.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: X(0.6), clientY: Y(0.5), deltaY: dy }));
+  for (let i = 0; i < 6 && alive(); i++) { wheel(-180); await sleep(140); } await sleep(500);
+  for (let i = 0; i < 6 && alive(); i++) { wheel(180); await sleep(140); } await sleep(400);
+  // 3. pan left and right with a drag
+  if (alive()) { await drag(c, X(0.7), Y(0.55), X(0.4), Y(0.55), alive, 18); await drag(c, X(0.4), Y(0.55), X(0.7), Y(0.55), alive, 18); }
+  // 4. drawing tools, when the screen offers them
+  const tools: [RegExp, [number, number, number, number]][] = [[/trend ?line/i, [0.25, 0.7, 0.7, 0.35]], [/horizontal ?(line|ray)/i, [0.2, 0.5, 0.8, 0.5]], [/rectangle|zone|box/i, [0.4, 0.3, 0.65, 0.6]], [/fib/i, [0.3, 0.7, 0.6, 0.3]]];
+  for (const [re, [a, b, d, e]] of tools) { if (!alive()) break; const bt = Array.from(document.querySelectorAll<HTMLElement>('button, [role=button]')).find((x) => re.test(`${x.getAttribute('title') || ''} ${x.getAttribute('aria-label') || ''} ${x.getAttribute('data-tooltip') || ''}`) && x.getBoundingClientRect().width > 10 && !/delete|remove|clear/i.test(x.getAttribute('title') || '')); if (!bt) continue; bt.click(); await sleep(500); await drag(c, X(a), Y(b), X(d), Y(e), alive); drawn++; }
+  await sleep(1500);
+  const undo = btn(/^Undo/i); for (let i = 0; i < drawn + 1 && undo; i++) { undo.click(); await sleep(80); }
+  return true;
+}
