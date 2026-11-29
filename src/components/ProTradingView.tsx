@@ -9,6 +9,27 @@ import { LiveBiasStrip, chartSymbolFor } from './fundamentalAnalysis/LiveBiasStr
 import { CATALOG } from './chartAnalysis/fullHistoryDatafeed';
 const PinePanelLazy = React.lazy(() => import('./pine/PinePanel'));
 const PineMainChartLazy = React.lazy(() => import('./pine/PineMainChart'));
+/** If the Pro chart cannot start on a device (older Chromebook / low memory / blocked storage), show a clear retry card instead of a blank or crashed tab. */
+class ProChartGuard extends React.Component<{ children: React.ReactNode; onFallback: () => void }, { err: string | null }> {
+  declare props: { children: React.ReactNode; onFallback: () => void };
+  declare setState: (u: { err: string | null }) => void;
+  state = { err: null as string | null };
+  static getDerivedStateFromError(e: any) { return { err: String(e?.message || e || 'Pro Chart could not start') }; }
+  componentDidCatch(e: any) { console.error('[ProChart] failed to start', e); }
+  render() {
+    if (!this.state.err) return this.props.children;
+    return (
+      <div className="m-3 p-4 rounded-xl border border-amber-500/40 bg-slate-950 text-[12px] text-slate-200" data-testid="pro-chart-error">
+        <div className="font-bold text-amber-300 mb-1">Pro Chart could not start on this device</div>
+        <div className="text-slate-400 mb-3">Your account is fine. Tap Retry, or use the TradingView chart meanwhile.</div>
+        <div className="flex gap-2">
+          <button type="button" className="px-3 py-1.5 rounded-lg bg-cyan-500/30 border border-cyan-400/50 font-bold" onClick={() => this.setState({ err: null })}>Retry</button>
+          <button type="button" className="px-3 py-1.5 rounded-lg bg-emerald-500/30 border border-emerald-400/50 font-bold" onClick={() => { this.setState({ err: null }); this.props.onFallback(); }}>Use TradingView</button>
+        </div>
+      </div>
+    );
+  }
+}
 import { pineLib, loadLibrary as loadPineLibrary, hideAll as hideAllPine } from './pine/pineLibrary';
 import { catalogFor } from './pine/pineData';
 import { TvChartTools } from './pine/TvChartTools';
@@ -4147,9 +4168,9 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
           {/* PRO MAIN CHART — indicators, strategies, alerts and drawings all on this one chart */}
           {pineOnChart && (
             <div className="w-full flex-1 min-h-0 relative z-10">
-              <React.Suspense fallback={<div className="p-4 text-[12px] text-slate-400">Loading chart…</div>}>
+              <ProChartGuard onFallback={() => setChartEngine('tv')}><React.Suspense fallback={<div className="p-4 text-[12px] text-slate-400">Loading chart…</div>}>
                 <PineMainChartLazy key={chartEngine === 'tvs' ? `tvs-${selectedBroker}` : 'pro'} tvFeed={chartEngine === 'tvs' ? ((t: string) => resolveTradingViewSymbol(t, selectedBroker)) : undefined} symbol={selectedSymbol} interval={selectedInterval} onSymbolChange={(sym) => handleSelectSymbol(sym)} onIntervalChange={(iv) => { if (normalizeInterval(iv) !== selectedInterval) handleIntervalChange(iv); }} onToggleFullscreen={toggleFullscreen} />
-              </React.Suspense>
+              </React.Suspense></ProChartGuard>
             </div>
           )}
 
