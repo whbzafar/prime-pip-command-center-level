@@ -11,7 +11,7 @@
  */
 import { Router, type Request, type Response } from 'express';
 import { deleteScript, getScript, pineStoreBackend, readScripts, toPublic, upsertScript } from '../pine/pineStore.js';
-import { prepareScript, runScript } from '../pine/pineRunner.js';
+import { needsFor, prepareScript, runScript } from '../pine/pineRunner.js';
 import { isGrantable, sbtGrants, type GrantStore } from '../pine/sbtGrants.js';
 
 type UserLike = { id: string; username?: string; role?: string; isDeveloper?: boolean } | null;
@@ -91,7 +91,7 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
     if (!s) return res.status(404).json({ ok: false, error: 'Indicator not found.' });
     try {
       const prepared = await prepareScript(s.source, String(req.body?.instanceId || s.id));
-      return res.json({ ok: true, prepared, name: s.name, updatedAt: s.updatedAt });
+      return res.json({ ok: true, prepared, name: s.name, updatedAt: s.updatedAt, needs: needsFor(s.source) });
     } catch (err: any) {
       return res.status(422).json({ ok: false, error: isPineAdmin(user) ? err?.message : studentError(err?.message) });
     }

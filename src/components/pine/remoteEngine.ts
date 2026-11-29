@@ -73,6 +73,7 @@ export class RemotePineEngine {
     const r = await fetch('/api/pine/prepare', authInit({ method: 'POST', body: JSON.stringify({ id, instanceId }) }));
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) throw new Error(j.error || `Indicator unavailable (HTTP ${r.status})`);
+    if (Array.isArray(j.needs) && j.needs.length && !needTemplates.has(id)) needTemplates.set(id, j.needs);
     return { ...j.prepared, token: { id, instanceId } };
   }
 

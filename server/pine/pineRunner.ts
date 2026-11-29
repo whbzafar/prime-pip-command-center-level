@@ -99,6 +99,15 @@ const cleanBars = (bars: any[]) =>
 
 /** Prepare (parse) a script and return its schema WITHOUT the source-bearing token. */
 const safePrepared = new Map<string, any>();
+// What the script asked for (other timeframes / symbols) the last time it ran: handed to the browser with the schema, so the very
+// first run already has that data and finishes in one round instead of running the whole script twice.
+const needHints = new Map<string, Array<{ symbol: string; timeframe: string; range?: any }>>();
+export function recordNeeds(source: string, symbol: string, need: SeriesNeed[]) {
+  const k = sourceKey(source); const cur = needHints.get(k) || [];
+  for (const n of need) { const t = { symbol: String(n.symbol).toUpperCase() === String(symbol).toUpperCase() ? '$SYM' : String(n.symbol), timeframe: n.timeframe, range: n.range }; if (!cur.some((c) => c.symbol === t.symbol && c.timeframe === t.timeframe)) cur.push(t); }
+  needHints.set(k, cur);
+}
+export const needsFor = (source: string) => needHints.get(sourceKey(source)) || [];
 export async function prepareScript(source: string, instanceId: string) {
   const k = sourceKey(source); const hit = safePrepared.get(k); if (hit) return hit; // parsing the script is slow; the answer never changes for the same source
   const engine0 = await newEngine();
@@ -246,6 +255,7 @@ async function runScriptUncached(input: RunInput): Promise<RunOutput> {
     w.postMessage({ id, input });
   });
   const ms = Date.now() - t0;
+  if (out.need?.length) recordNeeds(input.source, String(input.market?.symbol || ''), out.need);
   if (ms > 1500) console.log(`[Pine] ${input.market?.symbol} ${input.market?.timeframe} · ${Array.isArray(input.bars) ? input.bars.length : 0} bars · ${ms} ms${out.need ? ' (needs series)' : ''}${out.ok ? '' : ' · ' + out.error}`);
   return out;
 }
@@ -255,7 +265,7 @@ export async function prewarmPine(sources: string[]) {
   for (let i = 0; i < POOL_SIZE; i++) {
     const slot = slotFor(i); if (!slot) break;
     for (const source of sources) {
-      await new Promise<void>((resolve) => { const id = ++seq; slot.busy++; pending.set(id, { slot: i, done: () => resolve() }); slot.w.postMessage({ id, input: { source, market: { symbol: 'XAUUSD', timeframe: '60' }, bars: bars.map((b) => ({ ...b, volume: b.volume + i })) } }); setTimeout(() => { if (pending.delete(id)) { slot.busy = Math.max(0, slot.busy - 1); resolve(); } }, 30_000); });
+      await new Promise<void>((resolve) => { const id = ++seq; slot.busy++; pending.set(id, { slot: i, done: (o) => { if (o?.need?.length) recordNeeds(source, 'XAUUSD', o.need); resolve(); } }); slot.w.postMessage({ id, input: { source, market: { symbol: 'XAUUSD', timeframe: '60' }, bars: bars.map((b) => ({ ...b, volume: b.volume + i })) } }); setTimeout(() => { if (pending.delete(id)) { slot.busy = Math.max(0, slot.busy - 1); resolve(); } }, 30_000); });
     }
   }
 }
