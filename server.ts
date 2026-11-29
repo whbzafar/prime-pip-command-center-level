@@ -7545,7 +7545,7 @@ async function startServer() {
     // hourly bar), so the Trade Copilot opens instantly on XAUUSD instead of waiting ~2 min. One pair only,
     // because the 0.15 CPU host can only afford a single scan at a time.
     // Indicator engine warm-up: load the Vela engine and compile the SBT indicator in every worker before the first student asks.
-    setTimeout(() => { void (async () => { try { const { readScripts } = await import('./server/pine/pineStore.js'); const { prewarmPine } = await import('./server/pine/pineRunner.js'); const rows = await readScripts(); await prewarmPine(rows.slice(0, 4).map((r: any) => r.source).filter(Boolean)); console.log('[Pine] engine warm'); } catch { /* best effort */ } })(); }, 20_000).unref?.();
+    if (process.env.PPFX_PINE_PREWARM !== '0' && (process.env.PPFX_PINE_PREWARM === '1' || require('os').totalmem() > 1.5 * 1024 ** 3)) setTimeout(() => { void (async () => { try { const { readScripts } = await import('./server/pine/pineStore.js'); const { prewarmPine } = await import('./server/pine/pineRunner.js'); const rows = await readScripts(); await prewarmPine(rows.slice(0, 4).map((r: any) => r.source).filter(Boolean)); console.log('[Pine] engine warm'); } catch { /* best effort */ } })(); }, 20_000).unref?.();
     if (process.env.PPFX_SBT_PREWARM !== '0') {
       const warm = () => { import('./server/sbt/sbtScanner.js').then((m) => m.scanSymbol('XAUUSD')).catch(() => undefined); };
       setTimeout(warm, 8 * 60_000).unref?.();
