@@ -97,7 +97,7 @@ export function tablists(exclude: HTMLElement[] = []): { list: HTMLElement; tabs
   if (!out.length) out.push(...pseudoTablists(root, exclude));
   return out;
 }
-const PSEUDO_BAD = /delete|remove|clear|reset|log ?out|sign ?out|disconnect|post|publish|send|submit|save|pay|buy|upgrade|subscribe|confirm|record|stop|download|export|import|upload|connect|invite|ban|block|approve|reject|withdraw|deposit|new trade|place|order|edit|add |create|apply|generate|admin|account|password|cancel|refresh|reload|scan|share|copy|close|fullscreen/i;
+const PSEUDO_BAD = /delete|remove|clear|reset|log ?out|sign ?out|disconnect|post|publish|send|submit|save|pay|buy|upgrade|subscribe|confirm|record|stop|download|export|import|upload|connect|invite|ban|block|approve|reject|withdraw|deposit|new trade|place|order|edit|add |create|apply|generate|admin|account|password|cancel|refresh|reload|scan|share|copy|close|full ?screen|minimi[sz]e|maximi[sz]e|expand|collapse|hide|show all|mute|volume|dark|light/i;
 const TIMEFRAME = /^(\d+\s?[smhdw]|[mhdw]\d+|\d+\s?(min|hour|day|week|month)s?|all|live)$/i;
 /** A row of 2-9 plain buttons where exactly one looks selected (aria state, or a different class than all the others). */
 function pseudoTablists(root: HTMLElement, exclude: HTMLElement[]): { list: HTMLElement; tabs: SubTab[] }[] {
