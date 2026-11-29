@@ -33,8 +33,8 @@ export function useRankings(pollMs = 60_000) {
       } catch (e: any) { if (live) setError(e?.message || 'Rankings unavailable'); }
     };
     if (!cache || Date.now() - cache.at > pollMs) load();
-    const id = setInterval(() => { load(); }, pollMs);
-    const fast = setInterval(() => { if (cache?.data?.warming) load(); }, 8_000); // while the engine is still warming up, check again every few seconds
+    const id = setInterval(() => { if (!document.hidden) load(); }, pollMs);
+    const fast = setInterval(() => { if (!document.hidden && cache?.data?.warming) load(); }, 8_000); // while the engine is still warming up, check again every few seconds
     return () => { live = false; clearInterval(id); clearInterval(fast); };
   }, [pollMs]);
   return { data, error };

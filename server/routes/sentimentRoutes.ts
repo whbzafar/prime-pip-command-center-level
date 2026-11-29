@@ -6,6 +6,7 @@ export const sentimentRouter = Router();
 // GET /api/sentiment - all instruments + provider health + lastUpdated
 sentimentRouter.get('/', (_req: Request, res: Response) => {
   try {
+    sentimentService.touch();
     const data = sentimentService.getSentimentData();
     res.json(data);
   } catch (err: any) {

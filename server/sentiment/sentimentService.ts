@@ -26,13 +26,23 @@ export class SentimentService {
     // 2. Scheduled loops
     // Crypto every 60s
     this.cryptoTimer = setInterval(() => {
+      if (Date.now() - this.lastTouch > 10 * 60_000) return; // nobody is looking — don't burn CPU/network
       this.pollCrypto();
-    }, 60 * 1000);
+    }, 2 * 60 * 1000);
 
     // Myfxbook every 20 min (to respect ~100 req/24h)
     this.myfxbookTimer = setInterval(() => {
+      if (Date.now() - this.lastTouch > 60 * 60_000) return;
       this.pollMyfxbook();
     }, 20 * 60 * 1000);
+  }
+
+  private lastTouch = Date.now();
+  /** Called by the route on every request: polling only runs while someone is actually viewing. */
+  touch(): void {
+    const idle = Date.now() - this.lastTouch > 10 * 60_000;
+    this.lastTouch = Date.now();
+    if (idle && this.isInitialized) void this.pollCrypto();
   }
 
   private async pollCrypto(): Promise<void> {

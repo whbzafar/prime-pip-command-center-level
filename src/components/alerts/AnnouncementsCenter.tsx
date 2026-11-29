@@ -109,7 +109,7 @@ export const AnnouncementsCenter: React.FC = () => {
       arrived([...al.map((x) => `a:${x.id}`), ...hot.map((x) => `n:${x.id}`)], shown ? `Market news · ${shown.source}` : 'PrimePipFX announcement', shown ? shown.title : String(al[0]?.title || ''), newsAllowed);
     };
     load();
-    const t = window.setInterval(load, 120_000);
+    const t = window.setInterval(() => { if (!document.hidden) load(); }, 120_000);
     return () => { live = false; window.clearInterval(t); };
   }, []);
 

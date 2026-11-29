@@ -174,34 +174,54 @@ let cache: { at: number; data: SentimentSnapshot } | null = null;
 export const getCachedSentiment = (): SentimentSnapshot | null => cache?.data ?? null;
 let inflight: Promise<SentimentSnapshot> | null = null;
 
-export async function getSentiment(maxAgeMs = 60_000): Promise<SentimentSnapshot> {
-  if (cache && Date.now() - cache.at < maxAgeMs) return cache.data;
-  if (inflight) return inflight;
-  inflight = (async () => {
-    const now = new Date().toISOString();
-    const sources: SentimentSnapshot['sources'] = [];
-    let fxssiRows: SentimentRow[] = [];
-    try { fxssiRows = await loadFxssi(now); markSuccess('fxssi', fxssiRows.length); sources.push({ id: 'fxssi', name: 'FXSSI · 9 retail brokers', ok: fxssiRows.length > 0, count: fxssiRows.length, at: now }); }
-    catch (e: any) { markFailure('fxssi', e); sources.push({ id: 'fxssi', name: 'FXSSI · 9 retail brokers', ok: false, count: 0, error: e?.message, at: now }); }
-    let cryptoRows: SentimentRow[] = [];
-    try {
-      const c = await loadCrypto(now);
-      cryptoRows = c.rows;
-      for (const [id, name, n] of [['okx-lsr', 'OKX', c.stats.okx], ['gate-lsr', 'Gate.io', c.stats.gate], ['bitget-lsr', 'Bitget', c.stats.bitget]] as const) {
-        if (n > 0) markSuccess(id, n); else markFailure(id, c.stats.errors.find((x) => x.startsWith(name)) || 'no data');
-        sources.push({ id, name, ok: n > 0, count: n, error: n ? undefined : c.stats.errors.find((x) => x.startsWith(name)), at: now });
-      }
-    } catch (e: any) { sources.push({ id: 'crypto', name: 'Crypto exchanges', ok: false, count: 0, error: e?.message, at: now }); }
+import fs from 'node:fs';
+import path from 'node:path';
+const DISK = path.join(process.cwd(), 'data', 'sentiment-cache.json');
+try { const j = JSON.parse(fs.readFileSync(DISK, 'utf8')); if (j?.data?.rows?.length) cache = { at: j.at || 0, data: j.data }; } catch { /* cold start */ }
+const withTimeout = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> => new Promise((res) => { const t = setTimeout(() => res(fallback), ms); p.then((v) => { clearTimeout(t); res(v); }, () => { clearTimeout(t); res(fallback); }); });
 
-    const fx = fxssiRows.filter((r) => r.asset === 'FOREX');
-    const currencies = deriveCurrencies(fx);
-    const rows = [...fxssiRows, ...derivedCrosses(new Set(fx.map((r) => r.symbol)), currencies, now), ...cryptoRows];
-    if (!rows.length && cache) return cache.data; // keep the last good snapshot through a blip
-    const data: SentimentSnapshot = { updatedAt: now, rows, currencies, sources };
-    if (rows.length) cache = { at: Date.now(), data };
+async function build(): Promise<SentimentSnapshot> {
+  const now = new Date().toISOString();
+  const sources: SentimentSnapshot['sources'] = [];
+  // FXSSI and the crypto exchanges load in PARALLEL, each bounded, so one slow host never stalls the board.
+  const [fxssiRows, c] = await Promise.all([
+    withTimeout(loadFxssi(now).then((r) => { markSuccess('fxssi', r.length); sources.push({ id: 'fxssi', name: 'FXSSI · 9 retail brokers', ok: r.length > 0, count: r.length, at: now }); return r; }).catch((e: any) => { markFailure('fxssi', e); sources.push({ id: 'fxssi', name: 'FXSSI · 9 retail brokers', ok: false, count: 0, error: e?.message, at: now }); return [] as SentimentRow[]; }), 12_000, [] as SentimentRow[]),
+    withTimeout(loadCrypto(now).catch(() => null), 10_000, null),
+  ]);
+  let cryptoRows: SentimentRow[] = [];
+  if (c) {
+    cryptoRows = c.rows;
+    for (const [id, name, n] of [['okx-lsr', 'OKX', c.stats.okx], ['gate-lsr', 'Gate.io', c.stats.gate], ['bitget-lsr', 'Bitget', c.stats.bitget]] as const) {
+      if (n > 0) markSuccess(id, n); else markFailure(id, c.stats.errors.find((x) => x.startsWith(name)) || 'no data');
+      sources.push({ id, name, ok: n > 0, count: n, error: n ? undefined : c.stats.errors.find((x) => x.startsWith(name)), at: now });
+    }
+  } else if (cache) cryptoRows = cache.data.rows.filter((r) => r.asset === 'CRYPTO'); // keep last good crypto through a blip
+  const fx = fxssiRows.filter((r) => r.asset === 'FOREX');
+  const currencies = deriveCurrencies(fx);
+  const rows = [...fxssiRows, ...derivedCrosses(new Set(fx.map((r) => r.symbol)), currencies, now), ...cryptoRows];
+  if (!fxssiRows.length && cache) return cache.data; // keep the last good snapshot through a blip
+  return { updatedAt: now, rows, currencies, sources };
+}
+
+function refresh(): Promise<SentimentSnapshot> {
+  if (inflight) return inflight;
+  inflight = build().then((data) => {
+    if (data.rows.length) {
+      if (data !== cache?.data) { cache = { at: Date.now(), data }; try { fs.mkdirSync(path.dirname(DISK), { recursive: true }); fs.writeFileSync(DISK, JSON.stringify(cache)); } catch { /* ephemeral disk */ } }
+      else cache = { at: Date.now(), data };
+    }
     return data;
-  })().finally(() => { inflight = null; });
+  }).finally(() => { inflight = null; });
   return inflight;
+}
+
+/** Stale-while-revalidate: anything cached is returned INSTANTLY; stale data refreshes in the background. Only a truly cold start waits. */
+export async function getSentiment(maxAgeMs = 60_000): Promise<SentimentSnapshot> {
+  if (cache) {
+    if (Date.now() - cache.at >= maxAgeMs) void refresh().catch(() => {});
+    return cache.data;
+  }
+  return refresh();
 }
 
 /** Sentiment for one app ticker (pair or asset), or null. */

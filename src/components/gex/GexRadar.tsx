@@ -67,7 +67,7 @@ const GexRadar: React.FC = () => {
   useEffect(() => {
     setLive(null); if (!feed) return; let off = false;
     const get = () => { if (document.hidden) return; fetch(`/api/charts/price?symbol=${feed}`).then((r) => r.json()).then((j) => { if (!off && j?.ok && Number(j.price) > 0) setLive(Number(j.price)); }).catch(() => {}); };
-    get(); const t = window.setInterval(get, 20_000); return () => { off = true; window.clearInterval(t); };
+    get(); const t = window.setInterval(() => { if (!document.hidden) get(); }, 30_000); return () => { off = true; window.clearInterval(t); };
   }, [feed]);
   const factor = useMemo(() => {
     if (!data) return null; if (!data.convert) return 1; if (!live) return factorFor.current && factorFor.current.at === data.fetchedAt ? factorFor.current.f : null;

@@ -1896,7 +1896,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
     const cycle = async () => { failed = false; await load(); if (!alive) return; if (failed && ri < retries.length) timer = window.setTimeout(cycle, retries[ri++]); };
     let failed = false;
     void cycle();
-    const id = setInterval(load, 60_000);
+    const id = setInterval(() => { if (!document.hidden) load(); }, 60_000);
     return () => { alive = false; clearInterval(id); window.clearTimeout(timer); };
   }, []);
   // Stocks are scored on demand (SEC filings load lazily): fetch any stock whose score is still empty.

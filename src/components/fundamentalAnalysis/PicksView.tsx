@@ -36,7 +36,7 @@ export function usePicks(pollMs = 5 * 60_000) {
       } catch (e: any) { if (live) setError(e?.message || 'Picks unavailable'); }
     };
     if (!cache || Date.now() - cache.at > pollMs) load();
-    const id = setInterval(load, pollMs);
+    const id = setInterval(() => { if (!document.hidden) load(); }, pollMs);
     return () => { live = false; clearInterval(id); };
   }, [pollMs]);
   return { data, error };

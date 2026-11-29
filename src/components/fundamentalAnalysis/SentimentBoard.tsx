@@ -14,25 +14,38 @@ export interface SentSnapshot {
 }
 
 let cache: SentSnapshot | null = null;
-export function useSentiment(pollMs = 60_000) {
+const subs = new Set<(d: SentSnapshot) => void>();
+let timer: ReturnType<typeof setInterval> | null = null;
+let busy = false;
+let lastAt = 0;
+/** ONE shared request for every component that shows sentiment — never one poll per widget. */
+async function pull(force = false) {
+  if (busy || document.hidden || !navigator.onLine) return;
+  if (!force && Date.now() - lastAt < 45_000) return;
+  busy = true;
+  try {
+    const j = await fetchJsonSafe<{ ok: boolean; data: SentSnapshot }>('/api/macro/sentiment');
+    cache = j.data; lastAt = Date.now();
+    subs.forEach((f) => f(j.data));
+  } finally { busy = false; }
+}
+const onVis = () => { if (!document.hidden) void pull().catch(() => {}); };
+
+export function useSentiment(pollMs = 90_000) {
   const [data, setData] = useState<SentSnapshot | null>(cache || peekJson<{ data: SentSnapshot }>('/api/macro/sentiment')?.data || null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(!cache && !peekJson('/api/macro/sentiment'));
   useEffect(() => {
     let live = true;
-    const load = async () => {
-      try {
-        const j = await fetchJsonSafe<{ ok: boolean; data: SentSnapshot }>('/api/macro/sentiment');
-        cache = j.data;
-        if (live) { setData(j.data); setError(null); }
-      } catch (e: any) { if (live) setError(e?.message || 'Sentiment unavailable'); }
-      finally { if (live) setLoading(false); }
+    const f = (d: SentSnapshot) => { if (live) { setData(d); setError(null); setLoading(false); } };
+    subs.add(f);
+    if (cache) f(cache);
+    pull(!cache).catch((e: any) => { if (live) { setError(e?.message || 'Sentiment unavailable'); setLoading(false); } });
+    if (!timer) { timer = setInterval(() => { void pull().catch(() => {}); }, pollMs); document.addEventListener('visibilitychange', onVis); window.addEventListener('online', onVis); }
+    return () => {
+      live = false; subs.delete(f);
+      if (!subs.size && timer) { clearInterval(timer); timer = null; document.removeEventListener('visibilitychange', onVis); window.removeEventListener('online', onVis); }
     };
-    load();
-    const id = setInterval(() => { if (navigator.onLine) load(); }, pollMs);
-    const back = () => load();
-    window.addEventListener('online', back);
-    return () => { live = false; clearInterval(id); window.removeEventListener('online', back); };
   }, [pollMs]);
   return { data, error, loading };
 }

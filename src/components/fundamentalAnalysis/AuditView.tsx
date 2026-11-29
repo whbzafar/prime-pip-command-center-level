@@ -23,7 +23,7 @@ export const AuditView: React.FC = () => {
   const [a, setA] = useState<Audit | null>(() => peekJson<Audit>('/api/macro/audit'));
   const [err, setErr] = useState<string | null>(null);
   const load = () => fetchJsonSafe<Audit>('/api/macro/audit').then(setA).catch((e) => setErr(e?.message || 'Audit unavailable'));
-  useEffect(() => { load(); const id = setInterval(load, 120_000); return () => clearInterval(id); }, []);
+  useEffect(() => { load(); const id = setInterval(() => { if (!document.hidden) load(); }, 120_000); return () => clearInterval(id); }, []);
   if (err && !a) return <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-6 text-sm text-rose-300">{err}</div>;
   if (!a) return <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-8 text-center text-sm text-slate-500" data-testid="audit-loading">Auditing every indicator…</div>;
   const groups = ['FOREX', 'COMMODITIES', 'INDICES', 'CRYPTO'].map((c) => ({ c, rows: a.assets.filter((r) => r.assetClass === c) }));
