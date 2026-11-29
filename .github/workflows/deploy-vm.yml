@@ -14,4 +14,11 @@ jobs:
           username: ${{ vars.VM_USER || 'ubuntu' }}
           key: ${{ secrets.VM_SSH_KEY }}
           script: |
-            cd /opt/primepipfx && sudo git pull --ff-only && sudo docker compose up -d --build && sudo docker image prune -f
+            set -e
+            cd /opt/primepipfx
+            PREV=$(git rev-parse HEAD)
+            sudo git pull --ff-only
+            sudo docker compose up -d --build
+            ok=0; for i in $(seq 1 30); do if curl -fsS http://127.0.0.1:3000/api/health >/dev/null 2>&1 || sudo docker compose exec -T app curl -fsS http://127.0.0.1:3000/api/health >/dev/null 2>&1; then ok=1; break; fi; sleep 5; done
+            if [ "$ok" != 1 ]; then echo "New version is unhealthy, going back to $PREV"; sudo git reset --hard "$PREV"; sudo docker compose up -d --build; exit 1; fi
+            sudo docker image prune -f
