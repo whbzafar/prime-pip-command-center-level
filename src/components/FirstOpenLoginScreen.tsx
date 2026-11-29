@@ -932,7 +932,7 @@ export const FirstOpenLoginScreen: React.FC<FirstOpenLoginScreenProps> = ({
                   Create a free account for 30 minutes of full access. A subscription (${PRICE_STANDARD}, or ${PRICE_WITH_CODE} with a code) unlocks everything permanently.
                 </p>
               </form>
-              <LoginHelpLinks />
+              <LoginHelpLinks onCreateAccount={() => { setMode('signup'); setError(null); setStep('LOGIN'); }} />
               </>
             ) : step === 'LINK_STORAGE' ? (
               /* Step: Initial Login Google Drive Cloud Linking */

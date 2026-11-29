@@ -90,18 +90,21 @@ const PartnerForm: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   );
 };
 
-export const LoginHelpLinks: React.FC = () => {
+export const LoginHelpLinks: React.FC<{ onCreateAccount?: () => void }> = ({ onCreateAccount }) => {
   const [open, setOpen] = useState<'' | 'help' | 'partner' | 'pay'>('');
   return (
     <>
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[12px] relative z-10">
+      <button type="button" data-testid="login-payment-link" onClick={() => setOpen('pay')} className="relative z-10 mt-4 flex w-full items-center justify-center gap-2.5 rounded-2xl border border-emerald-300/50 bg-gradient-to-r from-emerald-500 via-emerald-400 to-cyan-400 px-4 py-3.5 text-sm font-black uppercase tracking-wider text-slate-950 shadow-[0_6px_28px_rgba(16,185,129,0.5)] transition hover:scale-[1.02] active:scale-[0.99] cursor-pointer">
+        <span className="absolute inset-0 -z-10 animate-pulse rounded-2xl bg-emerald-400/30 blur-md" />
+        <CreditCard className="h-5 w-5" /> Payment Method <span className="rounded-full bg-slate-950/80 px-2 py-0.5 text-[10px] font-bold normal-case tracking-normal text-emerald-300">$100 + $10/mo</span>
+      </button>
+      <div className="mt-3 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[12px] relative z-10">
         <button type="button" data-testid="login-partner-link" onClick={() => setOpen('partner')} className="flex items-center gap-1.5 text-emerald-300 hover:text-emerald-200 underline-offset-2 hover:underline cursor-pointer"><Handshake className="w-3.5 h-3.5" /> Earn $50 · Partner Program</button>
-        <button type="button" data-testid="login-payment-link" onClick={() => setOpen('pay')} className="flex items-center gap-1.5 text-amber-300 hover:text-amber-200 underline-offset-2 hover:underline cursor-pointer"><CreditCard className="w-3.5 h-3.5" /> Payment Method</button>
         <button type="button" data-testid="login-help-link" onClick={() => setOpen('help')} className="flex items-center gap-1.5 text-cyan-300 hover:text-cyan-200 underline-offset-2 hover:underline cursor-pointer"><LifeBuoy className="w-3.5 h-3.5" /> Help</button>
       </div>
       {open === 'help' && <HelpForm onClose={() => setOpen('')} />}
       {open === 'partner' && <PartnerForm onClose={() => setOpen('')} />}
-      {open === 'pay' && <PaymentMethodModal onClose={() => setOpen('')} />}
+      {open === 'pay' && <PaymentMethodModal onClose={() => setOpen('')} onCreateAccount={onCreateAccount} />}
     </>
   );
 };
