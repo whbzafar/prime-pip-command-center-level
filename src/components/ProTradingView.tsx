@@ -1868,8 +1868,10 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
 
   // Dynamic helper to resolve fundamental data for ANY symbol (FX, Indices, Metals, Crypto)
   // LIVE fundamentals engine (/api/macro) — replaces the static directory wherever a live pair exists.
-  const [livePairs, setLivePairs] = useState<Record<string, any>>({});
-  const [liveAssets, setLiveAssets] = useState<Record<string, any>>({});
+  // The last good scores are kept on this device and shown at once, so the pair chips never sit on "… live score" while the server wakes up.
+  const cachedMacro = (() => { try { const j = JSON.parse(localStorage.getItem('ppfx_macro_overview_v1') || 'null'); return j && Date.now() - j.at < 6 * 3600_000 ? j : null; } catch { return null; } })();
+  const [livePairs, setLivePairs] = useState<Record<string, any>>(cachedMacro?.pairs || {});
+  const [liveAssets, setLiveAssets] = useState<Record<string, any>>(cachedMacro?.assets || {});
   const [liveSent, setLiveSent] = useState<Record<string, any>>({});
   useEffect(() => {
     let alive = true;
@@ -1880,16 +1882,22 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
           fetch('/api/macro/sentiment').then((r) => (r.ok ? r.json() : null)).catch(() => null),
         ]);
         if (!alive) return;
+        if (!ov?.ok) { failed = true; }
         if (ov?.ok) {
+          try { localStorage.setItem('ppfx_macro_overview_v1', JSON.stringify({ at: Date.now(), pairs: Object.fromEntries((ov.data.pairs || []).map((p: any) => [p.symbol, p])), assets: Object.fromEntries((ov.data.assets || []).filter((a: any) => a.score != null).map((a: any) => [a.symbol, a])) })); } catch { /* storage full */ }
           setLivePairs(Object.fromEntries((ov.data.pairs || []).map((p: any) => [p.symbol, p])));
           setLiveAssets((prev) => Object.fromEntries((ov.data.assets || []).map((a: any) => [a.symbol, a.score == null && prev[a.symbol]?.score != null ? prev[a.symbol] : a])));
         }
         if (se?.ok) setLiveSent(Object.fromEntries((se.data.rows || []).map((r: any) => [r.symbol, r])));
       } catch { /* keep last */ }
     };
-    load();
+    // a failed or slow first answer is retried after 4 s, 10 s and 20 s instead of waiting a full minute
+    const retries = [4000, 10000, 20000]; let ri = 0; let timer = 0;
+    const cycle = async () => { failed = false; await load(); if (!alive) return; if (failed && ri < retries.length) timer = window.setTimeout(cycle, retries[ri++]); };
+    let failed = false;
+    void cycle();
     const id = setInterval(load, 60_000);
-    return () => { alive = false; clearInterval(id); };
+    return () => { alive = false; clearInterval(id); window.clearTimeout(timer); };
   }, []);
   // Stocks are scored on demand (SEC filings load lazily): fetch any stock whose score is still empty.
   useEffect(() => {
