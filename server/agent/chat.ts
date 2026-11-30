@@ -1,0 +1,63 @@
+import { validateRule, type Rule } from './rule.js';
+
+export type Mode = 'learn' | 'ask' | 'act';
+export interface MemoryNote { id: string; title: string; text: string }
+export interface ChatInput { mode: Mode; message: string; memory: MemoryNote[]; history: { role: 'user' | 'agent'; text: string }[]; imageB64?: string }
+export type Action =
+  | { type: 'save_lesson'; title: string; text: string; tags: string[] }
+  | { type: 'make_rule'; rule: Rule }
+  | { type: 'run_backtest' }
+  | { type: 'build_page'; title: string; html: string };
+export interface ChatOutput { reply: string; actions: Action[]; questions: string[]; usedNotes: string[]; confidence: 'high' | 'medium' | 'low' | null }
+
+const BASE = `You are Prime Agent, a trading apprentice for Wahab, founder of PrimePipFX (he mainly trades XAUUSD, uses Forex.com charts).
+Rules you never break:
+- Never invent prices, market data, results, or things the teacher did not tell you. If you are unsure, say so.
+- You learn ONLY from the memory notes you are given and from what the teacher says now. Do not present general internet trading folklore as the teacher's method.
+- Never place or promise real trades. You may only propose rules for backtesting.
+- Be concise. Reply in English.
+Return ONLY JSON: {"reply": string, "actions": [], "questions": string[], "usedNotes": string[] (ids of memory notes you relied on), "confidence": "high"|"medium"|"low"|null}`;
+
+const MODE: Record<Mode, string> = {
+  learn: `MODE=LEARN. The teacher is teaching you. Understand it, restate it briefly in your own words so he can correct you, then ask 1-3 sharp questions about anything ambiguous or missing (conditions, timeframe, invalidation, context, WHY it works). Store knowledge by emitting {"type":"save_lesson","title":string<=100,"text":string (clear standalone notes in your own words, include exact numbers he gave),"tags":string[]} — one per distinct concept. If a screenshot is attached, describe only what is really visible and tie it to what he is explaining; if you cannot read a value, say so. Do not build anything in this mode.`,
+  ask: `MODE=ASK (exam). Answer ONLY using the memory notes. Cite the ids you used in usedNotes. If the notes do not cover the question, say "I have not been taught that yet" and ask him to teach it. Set confidence: high only if notes fully cover it. If a screenshot is attached, apply the taught method to it step by step and state what you cannot verify. No actions.`,
+  act: `MODE=ACT. The teacher told you to perform. Do the work now using the memory notes. Allowed actions:
+- {"type":"make_rule","rule":{"name","direction":"long"|"short","entry":[conditions],"stop":{"atrPeriod","atrMult"},"targetR","maxBars"}} where each condition is one of: price_above_ema{period}, price_below_ema{period}, ema_cross_up{fast,slow}, ema_cross_down{fast,slow}, rsi_below{period,level}, rsi_above{period,level}, breakout_high{lookback}, breakout_low{lookback}, atr_above_avg{period,mult}, hours_utc{from,to}. Only encode what the notes actually say; put anything you cannot express in "questions".
+- {"type":"run_backtest"} right after make_rule when he asked to test.
+- {"type":"build_page","title","html"}: ONE self-contained HTML document (inline CSS/JS, no external requests, under 60KB) when he asks for a website/tool. It runs in a sandbox.
+If key information is missing, do not guess: ask in "questions" and emit no action.`,
+};
+
+const clip = (s: unknown, n: number) => String(s ?? '').slice(0, n);
+
+export function buildPrompt(i: ChatInput): string {
+  const mem = i.memory.slice(0, 8).map((m) => `[note ${m.id}] ${clip(m.title, 120)}\n${clip(m.text, 1200)}`).join('\n\n') || '(no notes yet)';
+  const hist = i.history.slice(-8).map((h) => `${h.role === 'user' ? 'Teacher' : 'Agent'}: ${clip(h.text, 800)}`).join('\n');
+  return `${BASE}\n\n${MODE[i.mode]}\n\nMEMORY NOTES:\n${mem}\n\nRECENT CONVERSATION:\n${hist || '(start)'}\n\nTeacher now says: ${clip(i.message, 4000)}`;
+}
+
+/** Parse + sanitize model output. Anything unexpected is dropped; rules are re-validated by the strict schema. */
+export function parseOutput(raw: string, mode: Mode, knownIds: Set<string>): ChatOutput {
+  let j: any = null;
+  try { j = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { /* fall through */ }
+  if (!j || typeof j !== 'object') return { reply: clip(raw, 1500) || 'I could not form an answer.', actions: [], questions: [], usedNotes: [], confidence: null };
+  const questions: string[] = Array.isArray(j.questions) ? j.questions.filter((q: any) => typeof q === 'string').slice(0, 5).map((q: string) => clip(q, 300)) : [];
+  const actions: Action[] = [];
+  for (const a of Array.isArray(j.actions) ? j.actions.slice(0, 6) : []) {
+    if (a?.type === 'save_lesson' && mode === 'learn' && typeof a.title === 'string' && typeof a.text === 'string' && a.text.trim()) {
+      actions.push({ type: 'save_lesson', title: clip(a.title, 100), text: clip(a.text, 3000), tags: Array.isArray(a.tags) ? a.tags.filter((t: any) => typeof t === 'string').slice(0, 8).map((t: string) => clip(t, 30)) : [] });
+    } else if (a?.type === 'make_rule' && mode === 'act') {
+      const v = validateRule(a.rule);
+      if ('rule' in v) actions.push({ type: 'make_rule', rule: v.rule }); else v.questions.forEach((q) => questions.push(q.ask));
+    } else if (a?.type === 'run_backtest' && mode === 'act') actions.push({ type: 'run_backtest' });
+    else if (a?.type === 'build_page' && mode === 'act' && typeof a.html === 'string' && a.html.length > 20 && a.html.length < 60_000) {
+      actions.push({ type: 'build_page', title: clip(a.title, 80) || 'Page', html: a.html });
+    }
+  }
+  const conf = ['high', 'medium', 'low'].includes(j.confidence) ? j.confidence : null;
+  return {
+    reply: clip(j.reply, 4000), actions, questions: questions.slice(0, 6),
+    usedNotes: Array.isArray(j.usedNotes) ? j.usedNotes.filter((x: any) => knownIds.has(String(x))).map(String).slice(0, 8) : [],
+    confidence: mode === 'ask' ? conf : null,
+  };
+}

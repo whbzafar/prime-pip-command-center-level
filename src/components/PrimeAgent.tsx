@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PrimeAgentChat } from './PrimeAgentChat';
 
 /**
  * PRIME AGENT — Teach Mode (beta, owner-only).
@@ -44,6 +45,8 @@ export const PrimeAgent: React.FC = () => {
   const [report, setReport] = useState<Report | null>(null);
   const [lessons, setLessons] = useState<Lesson[]>(loadLessons);
   const seq = useRef(0);
+  const [tab, setTab] = useState<'agent' | 'lab'>('agent');
+  const [autoRun, setAutoRun] = useState(0);
 
   // The agent asks about whatever is still missing, live, as the rule is being taught.
   useEffect(() => {
@@ -70,6 +73,8 @@ export const PrimeAgent: React.FC = () => {
     } catch (e: any) { setErr(e?.message || 'Something went wrong.'); }
     setState('idle');
   };
+
+  useEffect(() => { if (autoRun > 0 && ready && state === 'idle') { setTab('lab'); run(); } /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [autoRun]);
 
   const saveLesson = () => {
     const l: Lesson = { id: `${Date.now()}`, savedAt: Date.now(), notes, rule, lastVerdict: report?.verdict.level };
@@ -99,6 +104,16 @@ export const PrimeAgent: React.FC = () => {
         <p className="mt-1 text-sm text-slate-400">Teach a setup. The agent turns it into a strict rule, asks what is missing, and tests it on real XAUUSD history. It never invents data, never trades live, and tells you when a result is not trustworthy.</p>
       </div>
 
+      <div className="flex gap-2">
+        <button onClick={() => setTab('agent')} className={`rounded-full px-4 py-1.5 text-sm ${tab === 'agent' ? 'bg-cyan-500 font-semibold text-black' : 'border border-white/15 text-slate-300'}`}>Agent (teach · exam · act)</button>
+        <button onClick={() => setTab('lab')} className={`rounded-full px-4 py-1.5 text-sm ${tab === 'lab' ? 'bg-cyan-500 font-semibold text-black' : 'border border-white/15 text-slate-300'}`}>Rule lab (backtest)</button>
+      </div>
+
+      <div className={tab === 'agent' ? '' : 'hidden'}>
+        <PrimeAgentChat onRule={(r) => { setRule({ ...EMPTY, ...r }); }} onRunBacktest={() => setTimeout(() => setAutoRun((n) => n + 1), 600)} />
+      </div>
+
+      <div className={tab === 'lab' ? 'space-y-4' : 'hidden'}>
       <div className={card}>
         <h2 className="mb-2 font-semibold">1 · Explain the setup in your own words</h2>
         <textarea className={`${inp} min-h-[80px]`} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. In London session, when gold breaks the recent high with strong volatility and price is above the 50 EMA, I buy. Stop below…" />
@@ -182,6 +197,7 @@ export const PrimeAgent: React.FC = () => {
               <span><b>{l.rule.name || 'Untitled'}</b> <span className="text-xs text-slate-500">{new Date(l.savedAt).toLocaleDateString()} {l.lastVerdict ? `· ${l.lastVerdict}` : ''}</span></span>
               <span className="space-x-2"><button className="text-cyan-300" onClick={() => load(l)}>Open</button><button className="text-rose-300" onClick={() => del(l.id)}>Delete</button></span>
             </li>))}</ul>)}
+      </div>
       </div>
     </div>
   );
