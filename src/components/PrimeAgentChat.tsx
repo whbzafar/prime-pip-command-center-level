@@ -60,7 +60,7 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
       const history = msgs.slice(-8).map((x) => ({ role: x.role, text: x.text }));
       const j = await fetch('/api/agent/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: m, message: cmd ? (cmd === 'act' ? 'Start now: perform what we discussed.' : cmd === 'learn' ? 'Keep learning; just absorb what I show you.' : 'Test me on what I taught you.') : t, memory, history, image }) }).then((r) => r.json());
       if (!j.ok) throw new Error(j.error || 'The agent could not answer.');
-      let reply: string = j.reply || '';
+      let reply: string = (j.notice ? `ℹ ${j.notice}\n\n` : '') + (j.reply || '');
       const saved: Note[] = [];
       for (const a of j.actions || []) {
         if (a.type === 'save_lesson') saved.push({ id: `${Date.now()}-${saved.length}`, title: a.title, text: a.text, tags: a.tags || [], at: Date.now(), source: image ? 'screen' : 'taught' });
@@ -119,7 +119,7 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
 
   return (
     <div className="space-y-4">
-      {brain && !brain.ok && <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-3 text-sm text-amber-200">The agent brain is not connected yet. {brain.hint}</div>}
+      {brain && (!brain.ok || brain.hint) && <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-3 text-sm text-amber-200">{brain.ok ? '' : 'The agent brain is not connected yet. '}{brain.hint}</div>}
 
       <div className={card}>
         <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -158,7 +158,7 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
           <textarea value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input); } }} rows={2} className="flex-1 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none focus:border-cyan-400/60" placeholder={mode === 'learn' ? 'Teach something…' : mode === 'ask' ? 'Ask it a question about what you taught…' : 'Tell it what to build…'} />
           <button disabled={busy || !input.trim()} onClick={() => send(input)} className="rounded-xl bg-cyan-500 px-4 text-sm font-semibold text-black disabled:opacity-40">Send</button>
         </div>
-        {lastAgent?.model && <p className="mt-1 text-xs text-slate-600">answered by {lastAgent.model} (free tier). Lessons and screenshots are processed by Google's AI service when you send them.</p>}
+        {lastAgent?.model && <p className="mt-1 text-xs text-slate-600">answered by {lastAgent.model} (free tier). Lessons and screenshots you send are processed by that AI provider.</p>}
       </div>
 
       {page && (

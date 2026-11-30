@@ -44,18 +44,37 @@ agentRouter.post('/backtest', express.json({ limit: '2mb' }), (req: Request, res
 type Deps = { getAi: () => any | null; requireStaff: (req: any, res: any) => Promise<boolean> };
 let deps: Deps | null = null;
 export function setAgentDeps(d: Deps) { deps = d; }
-const MODELS = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
+const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
 const hits: number[] = [];
+
+/** OpenAI-compatible free tiers (text only). Each is used only if its key exists, and only after Gemini fails or is missing. */
+const COMPAT = [
+  { name: 'groq', key: () => process.env.GROQ_API_KEY, url: 'https://api.groq.com/openai/v1/chat/completions', models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'] },
+  { name: 'openrouter', key: () => process.env.OPENROUTER_API_KEY, url: 'https://openrouter.ai/api/v1/chat/completions', models: ['meta-llama/llama-3.3-70b-instruct:free', 'google/gemma-3-27b-it:free'] },
+];
+const providers = () => ({ gemini: Boolean(deps?.getAi()), groq: Boolean(process.env.GROQ_API_KEY), openrouter: Boolean(process.env.OPENROUTER_API_KEY) });
+
+async function compat(c: typeof COMPAT[number], model: string, prompt: string, temperature: number): Promise<string> {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 40_000);
+  try {
+    const r = await fetch(c.url, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.key()}` },
+      body: JSON.stringify({ model, temperature, response_format: { type: 'json_object' }, messages: [{ role: 'user', content: prompt }] }) });
+    if (!r.ok) throw new Error(`${c.name} ${r.status}`);
+    const j: any = await r.json();
+    return String(j?.choices?.[0]?.message?.content || '').trim();
+  } finally { clearTimeout(t); }
+}
 
 agentRouter.get('/status', async (req, res) => {
   if (!deps || !(await deps.requireStaff(req, res))) return;
-  res.json({ ok: true, brain: Boolean(deps.getAi()), hint: deps.getAi() ? null : 'Add a free GEMINI_API_KEY (aistudio.google.com/apikey) in the server settings to turn the agent brain on.' });
+  const p = providers(); const any = p.gemini || p.groq || p.openrouter;
+  res.json({ ok: true, brain: any, providers: p, vision: p.gemini, hint: any ? (p.gemini ? null : 'Connected without screen-vision. Add a free GEMINI_API_KEY (aistudio.google.com/apikey) so the agent can also read screenshots.') : 'Add ONE free key in the server settings: GEMINI_API_KEY (aistudio.google.com/apikey, also reads screenshots) or GROQ_API_KEY (console.groq.com) or OPENROUTER_API_KEY (openrouter.ai).' });
 });
 
 agentRouter.post('/chat', express.json({ limit: '1mb' }), async (req: Request, res: Response) => {
   if (!deps || !(await deps.requireStaff(req, res))) return;
-  const ai = deps.getAi();
-  if (!ai) return res.status(503).json({ ok: false, error: 'The agent brain is not connected: add a free GEMINI_API_KEY in the server settings. Nothing was answered.' });
+  const ai = deps.getAi(); const p = providers();
+  if (!p.gemini && !p.groq && !p.openrouter) return res.status(503).json({ ok: false, error: 'The agent brain is not connected: add one free AI key in the server settings (see the notice at the top). Nothing was answered.' });
   const now = Date.now();
   while (hits.length && now - hits[0] > 60_000) hits.shift();
   if (hits.length >= 12) return res.status(429).json({ ok: false, error: 'Slow down a little — free AI limits apply. Try again in a few seconds.' });
@@ -67,18 +86,23 @@ agentRouter.post('/chat', express.json({ limit: '1mb' }), async (req: Request, r
   const image = typeof b.image === 'string' && /^data:image\/jpeg;base64,/.test(b.image) && b.image.length < 900_000 ? b.image.split(',')[1] : undefined;
   const input: ChatInput = { mode, message: String(b.message || ''), memory, history, imageB64: image };
   if (!input.message.trim()) return res.status(400).json({ ok: false, error: 'Say something first.' });
-  const contents: any = image ? [{ role: 'user', parts: [{ text: buildPrompt(input) }, { inlineData: { mimeType: 'image/jpeg', data: image } }] }] : buildPrompt(input);
-  let lastErr = '';
-  for (const model of MODELS) {
+  const prompt = buildPrompt(input), temp = mode === 'act' ? 0.2 : 0.4, ids = new Set(memory.map((m: any) => m.id));
+  const contents: any = image ? [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: 'image/jpeg', data: image } }] }] : prompt;
+  const errs: string[] = [];
+  const done = (text: string, model: string, noVision = false) => res.json({ ok: true, model, ...parseOutput(text, mode, ids), ...(noVision ? { notice: 'This answer came from a text-only backup AI, so it did NOT see your screenshot.' } : {}) });
+  if (p.gemini) for (const model of GEMINI_MODELS) {
     try {
-      const r = await Promise.race([
-        ai.models.generateContent({ model, contents, config: { temperature: mode === 'act' ? 0.2 : 0.4, responseMimeType: 'application/json' } }),
-        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 40_000)),
-      ]) as any;
+      const r = await Promise.race([ai.models.generateContent({ model, contents, config: { temperature: temp, responseMimeType: 'application/json' } }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 40_000))]) as any;
       const text = String(r?.text || '').trim();
-      if (!text) { lastErr = 'empty answer'; continue; }
-      return res.json({ ok: true, model, ...parseOutput(text, mode, new Set(memory.map((m: any) => m.id))) });
-    } catch (e: any) { lastErr = String(e?.message || e).slice(0, 160); }
+      if (text) return done(text, model);
+    } catch (e: any) { errs.push(`gemini: ${String(e?.message || e).slice(0, 80)}`); }
   }
-  res.status(502).json({ ok: false, error: `The free AI service did not answer (${lastErr}). Nothing was changed — try again shortly.` });
+  for (const c of COMPAT) {
+    if (!c.key()) continue;
+    for (const model of c.models) {
+      try { const text = await compat(c, model, prompt, temp); if (text) return done(text, `${c.name}/${model}`, !!image); }
+      catch (e: any) { errs.push(String(e?.message || e).slice(0, 80)); }
+    }
+  }
+  res.status(502).json({ ok: false, error: `Every free AI service is busy or out of quota right now (${errs.slice(-2).join('; ') || 'no answer'}). Nothing was changed — try again in a minute.` });
 });
