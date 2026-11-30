@@ -86,7 +86,7 @@ agentRouter.post('/chat', express.json({ limit: '1mb' }), async (req: Request, r
   const image = typeof b.image === 'string' && /^data:image\/jpeg;base64,/.test(b.image) && b.image.length < 900_000 ? b.image.split(',')[1] : undefined;
   const input: ChatInput = { mode, message: String(b.message || ''), memory, history, imageB64: image };
   if (!input.message.trim()) return res.status(400).json({ ok: false, error: 'Say something first.' });
-  const prompt = buildPrompt(input), temp = mode === 'act' ? 0.2 : 0.4, ids = new Set(memory.map((m: any) => m.id));
+  const prompt = buildPrompt(input), temp = mode === 'act' ? 0.2 : 0.4, ids = new Set<string>(memory.map((m: any) => String(m.id)));
   const contents: any = image ? [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: 'image/jpeg', data: image } }] }] : prompt;
   const errs: string[] = [];
   const done = (text: string, model: string, noVision = false) => res.json({ ok: true, model, ...parseOutput(text, mode, ids), ...(noVision ? { notice: 'This answer came from a text-only backup AI, so it did NOT see your screenshot.' } : {}) });
