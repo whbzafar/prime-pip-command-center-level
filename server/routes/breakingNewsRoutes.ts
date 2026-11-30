@@ -94,8 +94,16 @@ async function readFeed(f: Feed): Promise<NewsItem[]> {
 
 const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9 ]/g, '').split(' ').filter((w) => w.length > 3).slice(0, 8).join(' ');
 
-export async function getBreakingNews(force = false) {
+// Speed: a visitor never waits on the ~20 news sites. Fresh (< 60 s) answers come from memory; an older answer is served at once while ONE
+// background refresh updates it (concurrent requests share it); only the very first request after a restart has to wait.
+let inflightNews: Promise<NonNullable<typeof cache>> | null = null;
+export async function getBreakingNews(force = false): Promise<NonNullable<typeof cache>> {
   if (!force && cache && Date.now() - cache.at < 60_000) return cache;
+  if (!inflightNews) inflightNews = buildBreakingNews().finally(() => { inflightNews = null; });
+  if (!force && cache) return cache;
+  return inflightNews;
+}
+async function buildBreakingNews(): Promise<NonNullable<typeof cache>> {
   const sources: Record<string, number | string> = {};
   const results = await Promise.allSettled(FEEDS.map(async (f) => { const items = await readFeed(f); sources[f.source] = items.length; return items; }));
   results.forEach((r, i) => { if (r.status === 'rejected') sources[FEEDS[i].source] = String((r.reason as any)?.message || r.reason).slice(0, 60); });
@@ -162,8 +170,14 @@ export interface PkNewsItem extends Omit<NewsItem, 'tags' | 'market'> { sectors:
 
 let pkCache: { at: number; items: PkNewsItem[]; sources: Record<string, number | string> } | null = null;
 
-export async function getPakistanNews(force = false) {
+let inflightPk: Promise<NonNullable<typeof pkCache>> | null = null;
+export async function getPakistanNews(force = false): Promise<NonNullable<typeof pkCache>> {
   if (!force && pkCache && Date.now() - pkCache.at < 90_000) return pkCache;
+  if (!inflightPk) inflightPk = buildPakistanNews().finally(() => { inflightPk = null; });
+  if (!force && pkCache) return pkCache;
+  return inflightPk;
+}
+async function buildPakistanNews(): Promise<NonNullable<typeof pkCache>> {
   const sources: Record<string, number | string> = {};
   const results = await Promise.allSettled(PK_FEEDS.map(async (f) => {
     const items = await readFeed({ url: f.url, source: f.source, kind: f.kind });

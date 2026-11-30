@@ -7550,6 +7550,7 @@ async function startServer() {
     startCommandCenter();
     console.log("[EvolutionEngine] Autonomous safe-sandbox scheduler started (5 minute interval)");
     void verifyCftcDatasetAtBoot();
+    setTimeout(() => { void import('./server/routes/breakingNewsRoutes.js').then((m) => { void m.getBreakingNews().catch(() => undefined); void m.getPakistanNews().catch(() => undefined); }).catch(() => undefined); }, 6_000).unref?.();
     // Speed: load the calendar window students open first, so the first visitor after a restart gets it from memory instead of waiting on the live feed.
     setTimeout(() => { void fetchWeekEvents(new Date(Date.now() - 3 * 86400000).toISOString(), new Date(Date.now() + 7 * 86400000).toISOString()).catch(() => undefined); }, 4_000).unref?.();
     // Keep the gold level scan warm: one real scan 8 min after boot (after the data feeds have warmed), then once per hour (the cache is per
