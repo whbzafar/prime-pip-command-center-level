@@ -44,7 +44,8 @@ agentRouter.post('/backtest', express.json({ limit: '2mb' }), (req: Request, res
 type Deps = { getAi: () => any | null; requireStaff: (req: any, res: any) => Promise<boolean> };
 let deps: Deps | null = null;
 export function setAgentDeps(d: Deps) { deps = d; }
-const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
+// Order matters: the light model first (it answered reliably in live tests while the larger ones returned 503 "high demand").
+const GEMINI_MODELS = ['gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-3.8-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
 const hits: number[] = [];
 
 /** OpenAI-compatible free tiers (text only). Each is used only if its key exists, and only after Gemini fails or is missing. */
@@ -94,9 +95,9 @@ agentRouter.post('/chat', express.json({ limit: '1mb' }), async (req: Request, r
   const transient = (m: string) => /\b(429|500|502|503|504)\b|overload|high demand|unavailable|timeout/i.test(m);
   const short = (m: string) => { const q = /"message"\s*:\s*"([^"]{0,90})/.exec(m); return (q ? q[1] : m).replace(/\s+/g, ' ').slice(0, 90); };
   if (p.gemini) {
-    // Busy signals from Google are usually momentary: each model gets up to 3 tries with a short pause, inside a 45 s budget.
+    // Busy signals from Google are usually momentary: each model gets up to 2 tries with a short pause, inside a 45 s budget.
     for (const model of GEMINI_MODELS) {
-      for (let attempt = 0; attempt < 3 && Date.now() - started < 45_000; attempt++) {
+      for (let attempt = 0; attempt < 2 && Date.now() - started < 40_000; attempt++) {
         try {
           const r = await Promise.race([ai.models.generateContent({ model, contents, config: { temperature: temp, responseMimeType: 'application/json' } }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25_000))]) as any;
           const text = String(r?.text || '').trim();
