@@ -7,6 +7,7 @@
  * Stories are shown as headline + the feed's own summary with a link to the full article.
  */
 import { Router } from 'express';
+import { readMarketImpact, type MarketRead } from '../news/marketImpact.js';
 
 interface Feed { url: string; source: string; kind: 'markets' | 'forex' | 'world' }
 const FEEDS: Feed[] = [
@@ -25,6 +26,8 @@ const FEEDS: Feed[] = [
 export interface NewsItem {
   id: string; title: string; summary: string; link: string; source: string; kind: Feed['kind'];
   publishedAt: number; impact: 'HIGH' | 'MEDIUM' | 'LOW'; tags: string[]; category: string;
+  /** Plain-language market read: which assets it likely moves up/down and why (rule-based, see news/marketImpact.ts). */
+  market: MarketRead;
 }
 
 const entities = (s: string) => s
@@ -84,7 +87,8 @@ async function readFeed(f: Feed): Promise<NewsItem[]> {
     const source = f.source.startsWith('Google News') ? (decode(tag(it, 'source')) || 'Google News') : f.source;
     // Google News titles end with " - Publisher"; keep the headline clean.
     const cleanTitle = f.source.startsWith('Google News') ? title.replace(/\s+-\s+[^-]+$/, '') : title;
-    return { id: `${publishedAt}-${cleanTitle.slice(0, 40)}`, title: cleanTitle, summary: summary === title || summary.startsWith(cleanTitle.slice(0, 40)) ? '' : summary, link, source, kind: f.kind, publishedAt, impact, tags, category };
+    const cleanSummary = summary === title || summary.startsWith(cleanTitle.slice(0, 40)) ? '' : summary;
+    return { id: `${publishedAt}-${cleanTitle.slice(0, 40)}`, title: cleanTitle, summary: cleanSummary, link, source, kind: f.kind, publishedAt, impact, tags, category, market: readMarketImpact(cleanTitle, cleanSummary) };
   }).filter((x) => x.title && x.link);
 }
 
@@ -154,7 +158,7 @@ const PK_SECTORS: [RegExp, string][] = [
   [/\b(psx|kse-?100|bourse|stocks?|shares?|index|circuit breaker|dividend|earnings)\b/i, 'Stock market'],
 ];
 
-export interface PkNewsItem extends Omit<NewsItem, 'tags'> { sectors: string[]; tone: 'POSITIVE' | 'NEGATIVE' | 'NEUTRAL' }
+export interface PkNewsItem extends Omit<NewsItem, 'tags' | 'market'> { sectors: string[]; tone: 'POSITIVE' | 'NEGATIVE' | 'NEUTRAL' }
 
 let pkCache: { at: number; items: PkNewsItem[]; sources: Record<string, number | string> } | null = null;
 
@@ -178,7 +182,7 @@ export async function getPakistanNews(force = false) {
       const pos = PK_POS.test(x.title), neg = PK_NEG.test(x.title);
       const tone: PkNewsItem['tone'] = pos && !neg ? 'POSITIVE' : neg && !pos ? 'NEGATIVE' : 'NEUTRAL';
       const sectors = PK_SECTORS.filter(([re]) => re.test(text)).map(([, s]) => s).slice(0, 3);
-      const { tags: _t, ...rest } = x;
+      const { tags: _t, market: _m, ...rest } = x;
       return { ...rest, impact, tone, sectors, category: sectors[0] || 'Pakistan' };
     })
     .filter((x) => x.impact !== 'LOW')

@@ -182,7 +182,7 @@ export const INTERFACE_TEMPLATES: InterfaceTemplate[] = [
     description: 'Ultra-bright Google Workspace paper canvas engineered for clear daylight readability with zero glare.',
     accent: '#1a73e8',
     accentSecondary: '#34a853',
-    bg: '#ffffff',
+    bg: '#f3f5f8',
     surface: '#f8f9fa',
     elevated: '#f1f3f4',
     border: '#dadce0',
@@ -691,7 +691,7 @@ export const INTERFACE_TEMPLATES: InterfaceTemplate[] = [
     description: 'Apple macOS retina design system with pristine white canvas, system card elevations, and vibrant SF blue.',
     accent: '#0071e3',
     accentSecondary: '#34c759',
-    bg: '#ffffff',
+    bg: '#f3f5f8',
     surface: '#f5f5f7',
     elevated: '#ffffff',
     border: '#d2d2d7',
@@ -879,10 +879,11 @@ export const adjustColorLuminance = (
     } else if (delta > 0) {
       // Brightening:
       if (isBrightTheme) {
-        // Bright themes: shift towards pure crisp white
-        r = Math.min(255, Math.round(r + (255 - r) * delta * 0.7));
-        g = Math.min(255, Math.round(g + (255 - g) * delta * 0.7));
-        b = Math.min(255, Math.round(b + (255 - b) * delta * 0.7));
+        // Bright themes: brighten gently but NEVER to glaring pure white — cap at a soft paper tone (easier on the eyes).
+        const CAP = 244;
+        r = Math.min(CAP, Math.round(r + (255 - r) * delta * 0.7));
+        g = Math.min(CAP, Math.round(g + (255 - g) * delta * 0.7));
+        b = Math.min(CAP, Math.round(b + (255 - b) * delta * 0.7));
       } else {
         // Dark themes: smoothly illuminate the dark backgrounds and surfaces
         const lift = Math.round(delta * 65);

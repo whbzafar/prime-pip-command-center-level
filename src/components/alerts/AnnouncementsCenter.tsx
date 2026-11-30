@@ -70,6 +70,9 @@ export const AnnouncementsCenter: React.FC = () => {
   const [settings, setSettings] = useState<{ enabled: boolean; muted: boolean; lastAt: number; everyMin?: number; sound?: boolean; soundId?: SoundId; storiesSound?: boolean; newsOn?: boolean; mutedCats?: string[] }>(() => ({ everyMin: 180, sound: true, ...read(K_SETTINGS, { enabled: true, muted: false, lastAt: 0 }) }));
   const [seenAt, setSeenAt] = useState<number>(() => read(K_SEEN, 0));
   const [perm, setPerm] = useState<string>(() => (typeof Notification === 'undefined' ? 'unsupported' : Notification.permission));
+  const bodyRef = useRef<HTMLDivElement>(null);
+  // Always start a new tab / list / story at the TOP (the shared scroll box used to keep its old position, so content opened far down).
+  useEffect(() => { bodyRef.current?.scrollTo({ top: 0 }); }, [tab, newsSub, sel, open]);
   const rankRef = useRef(rankings);
   rankRef.current = rankings;
 
@@ -195,7 +198,7 @@ export const AnnouncementsCenter: React.FC = () => {
       </button>
 
       {open && (
-        <div className="fixed top-[calc(env(safe-area-inset-top,0px)+3.5rem)] right-3 z-[85] w-[min(420px,calc(100vw-1.5rem))] max-h-[min(calc(100dvh-env(safe-area-inset-top,0px)-9rem),680px)] flex flex-col rounded-2xl border border-violet-500/30 bg-[#080c16]/98 backdrop-blur-xl shadow-[0_25px_80px_-20px_rgba(139,92,246,0.45)]">
+        <div className="fixed top-[calc(env(safe-area-inset-top,0px)+3.5rem)] right-3 z-[85] w-[min(420px,calc(100vw-1.5rem))] max-h-[min(calc(100dvh-env(safe-area-inset-top,0px)-9rem),680px)] flex flex-col rounded-2xl border border-violet-500/30 bg-[#080c16]/98 shadow-[0_25px_80px_-20px_rgba(139,92,246,0.45)]">
           <div className="flex items-center gap-2 px-3.5 py-2.5 border-b border-slate-800">
             <Megaphone className="w-4 h-4 text-violet-300" />
             <span className="text-[13px] font-bold text-slate-50">Announcements</span>
@@ -208,7 +211,7 @@ export const AnnouncementsCenter: React.FC = () => {
 
             <button type="button" data-testid="ann-settings" onClick={() => setTab('ALERTS')} title="Alert settings: sounds, interval, notifications" aria-label="Alert settings" className={`ml-auto px-2 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${tab === 'ALERTS' ? 'bg-violet-500/20 border border-violet-400/50 text-violet-100' : 'text-slate-400 hover:text-white border border-transparent'}`}>⚙ Settings{alerts.length ? ` (${alerts.length})` : ''}</button>          </div>
 
-          <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+          <div ref={bodyRef} className="flex-1 overflow-y-auto p-3 space-y-2.5">
             {tab === 'TRADE' && <TradeBoard onOpen={(sym) => { openChart(sym); setOpen(false); }} />}
             {sel && (tab === 'FUNDAMENTALS' || tab === 'PICKS') && <AssetDetail sel={sel} levels={levels} news={news} pk={pkItems || []} onBack={() => setSel(null)} onOpen={(sym) => { openChart(sym); setOpen(false); }} />}
             {!sel && tab === 'FUNDAMENTALS' && (

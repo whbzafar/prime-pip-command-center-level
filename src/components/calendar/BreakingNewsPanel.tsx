@@ -4,9 +4,11 @@
  * summary and open the full article at its source.
  */
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ImpactChip, ImpactChips, type MarketRead } from './MarketImpactChips';
 import { AlertTriangle, ExternalLink, Flame, Loader2, Radio, RefreshCw, Search, X } from 'lucide-react';
 
-interface NewsItem { id: string; title: string; summary: string; link: string; source: string; kind: string; publishedAt: number; impact: 'HIGH' | 'MEDIUM' | 'LOW'; tags: string[]; category: string }
+interface NewsItem { id: string; title: string; summary: string; link: string; source: string; kind: string; publishedAt: number; impact: 'HIGH' | 'MEDIUM' | 'LOW'; tags: string[]; category: string; market?: MarketRead }
 
 const ago = (t: number) => {
   const s = Math.max(0, Math.round((Date.now() - t) / 1000));
@@ -25,6 +27,7 @@ export const BreakingNewsPanel: React.FC<{ initialCat?: string }> = ({ initialCa
   const [error, setError] = useState<string | null>(null);
   const [impact, setImpact] = useState<'ALL' | 'HIGH' | 'MEDIUM'>('ALL');
   const [cat, setCat] = useState(initialCat);
+  const [focus, setFocus] = useState<'ALL' | 'GOLD' | 'USD'>('ALL');
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<NewsItem | null>(null);
   const [, tick] = useState(0);
@@ -48,7 +51,8 @@ export const BreakingNewsPanel: React.FC<{ initialCat?: string }> = ({ initialCa
   const list = useMemo(() => items.filter((x) =>
     (impact === 'ALL' || (impact === 'HIGH' ? x.impact === 'HIGH' : x.impact !== 'LOW')) &&
     (cat === 'All' || x.category === cat) &&
-    (!q.trim() || `${x.title} ${x.summary} ${x.tags.join(' ')}`.toLowerCase().includes(q.trim().toLowerCase()))), [items, impact, cat, q]);
+    (focus === 'ALL' || !!x.market?.assets.some((a) => a.asset === (focus === 'GOLD' ? 'XAUUSD' : 'USD') && a.dir !== 'MIXED')) &&
+    (!q.trim() || `${x.title} ${x.summary} ${x.tags.join(' ')}`.toLowerCase().includes(q.trim().toLowerCase()))), [items, impact, cat, q, focus]);
   const highCount = items.filter((x) => x.impact === 'HIGH' && x.publishedAt > Date.now() - 6 * 3600_000).length;
 
   return (
@@ -59,6 +63,11 @@ export const BreakingNewsPanel: React.FC<{ initialCat?: string }> = ({ initialCa
         <div className="inline-flex rounded-lg border border-slate-700 overflow-hidden text-[11px] font-semibold">
           {(['ALL', 'HIGH', 'MEDIUM'] as const).map((k) => (
             <button key={k} type="button" onClick={() => setImpact(k)} className={`px-2.5 py-1 cursor-pointer ${impact === k ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-white'}`}>{k === 'ALL' ? 'All impact' : k === 'HIGH' ? 'High only' : 'Medium +'}</button>
+          ))}
+        </div>
+        <div className="inline-flex rounded-lg border border-slate-700 overflow-hidden text-[11px] font-semibold" role="group" aria-label="Market focus">
+          {([['ALL', 'All markets'], ['GOLD', 'Moves Gold'], ['USD', 'Moves USD']] as const).map(([k, l]) => (
+            <button key={k} type="button" onClick={() => setFocus(k)} className={`px-2.5 py-1 cursor-pointer ${focus === k ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'}`}>{l}</button>
           ))}
         </div>
         <div className="relative ml-auto">
@@ -87,15 +96,19 @@ export const BreakingNewsPanel: React.FC<{ initialCat?: string }> = ({ initialCa
               <span className="text-slate-500 ml-auto" title={pkt(x.publishedAt)}>{ago(x.publishedAt)}</span>
             </div>
             <div className="mt-1 text-[13.5px] font-semibold text-slate-100 leading-snug">{x.title}</div>
-            {x.tags.length > 0 && <div className="mt-1.5 flex gap-1 flex-wrap">{x.tags.map((t) => <span key={t} className="text-[10px] font-mono-code px-1.5 py-0.5 rounded border border-slate-700 text-slate-300">{t}</span>)}</div>}
+            {(x.summary || x.market?.why[0]) && <div className="mt-1 text-[12px] leading-snug text-slate-400 line-clamp-2" data-testid="news-gist">{x.summary || x.market?.why[0]}</div>}
+            <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+              <ImpactChips read={x.market} limit={4} />
+              {x.market && x.market.assets.length === 0 && x.tags.map((t) => <span key={t} className="text-[10px] font-mono-code px-1.5 py-0.5 rounded border border-slate-700 text-slate-300">{t}</span>)}
+            </div>
           </button>
         ))}
         {!loading && !error && list.length === 0 && <div className="py-8 text-center text-[12px] text-slate-500">No stories match these filters.</div>}
       </div>
-      <div className="text-[10px] text-slate-500">Free public feeds: Investing.com, CNBC, FXEmpire, BBC, Al Jazeera and Google News. Updated {updatedAt ? ago(Date.parse(updatedAt)) : '—'}; refreshes every minute. Impact and affected currencies are rated automatically from the headline.</div>
+      <div className="text-[10px] text-slate-500">Free public feeds: Investing.com, CNBC, FXEmpire, BBC, Al Jazeera and Google News. Updated {updatedAt ? ago(Date.parse(updatedAt)) : '—'}; refreshes every minute. Impact, affected markets and bullish / bearish direction are read automatically from the headline (rule-based guide, not a prediction).</div>
 
-      {open && (
-        <div className="fixed inset-0 z-[200] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setOpen(null)}>
+      {open && createPortal(
+        <div className="fixed inset-0 z-[2147483000] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setOpen(null)}>
           <div className="w-full sm:max-w-2xl max-h-[85vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-slate-700 bg-[#0b1020] p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start gap-3">
               <div className="flex-1">
@@ -109,6 +122,16 @@ export const BreakingNewsPanel: React.FC<{ initialCat?: string }> = ({ initialCa
               <button type="button" onClick={() => setOpen(null)} className="p-1 text-slate-400 hover:text-white cursor-pointer" aria-label="Close"><X className="w-5 h-5" /></button>
             </div>
             {open.summary ? <p className="mt-3 text-[14px] leading-relaxed text-slate-300">{open.summary}</p> : <p className="mt-3 text-[13px] text-slate-500">The source did not include a summary — open the full article below.</p>}
+            {open.market && (
+              <div className="mt-4 rounded-xl border border-amber-400/30 bg-amber-400/[0.05] p-3" data-testid="market-read">
+                <div className="text-[10px] uppercase tracking-widest text-amber-300/80">Market read · {open.impact} impact</div>
+                {open.market.assets.length > 0 ? (<>
+                  <div className="mt-2 flex gap-1.5 flex-wrap">{open.market.assets.map((a) => <ImpactChip key={a.asset} a={a} big />)}</div>
+                  {open.market.why.map((w, i) => <p key={i} className="mt-2 text-[12.5px] leading-relaxed text-slate-200">• {w}</p>)}
+                </>) : <p className="mt-2 text-[12.5px] text-slate-300">{open.market.note}</p>}
+                {open.market.assets.length > 0 && <p className="mt-2 text-[10.5px] text-slate-500">{open.market.note} Always confirm with price action; headlines can already be priced in.</p>}
+              </div>
+            )}
             {open.tags.length > 0 && (
               <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
                 <div className="text-[10px] uppercase tracking-widest text-slate-500">Likely to move</div>
@@ -118,8 +141,7 @@ export const BreakingNewsPanel: React.FC<{ initialCat?: string }> = ({ initialCa
             )}
             <a href={open.link} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-500 text-slate-950 font-bold text-[13px]">Read the full article at {open.source} <ExternalLink className="w-4 h-4" /></a>
           </div>
-        </div>
-      )}
+        </div>, document.body)}
     </div>
   );
 };

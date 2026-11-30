@@ -1,14 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { chartSymbolFor } from '../fundamentalAnalysis/LiveBiasStrip';
-import { Sunrise, X, RefreshCw, TrendingUp, TrendingDown, CalendarClock, Target, ShieldAlert } from 'lucide-react';
+import { Sunrise, X, RefreshCw, TrendingUp, TrendingDown, CalendarClock, Target, ShieldAlert, Download, Copy, Printer, Newspaper, Coins, Check } from 'lucide-react';
+import { ImpactChip } from '../calendar/MarketImpactChips';
+import { downloadBriefingHtml, copyBriefingText, printBriefing, type BriefExport } from '../../utils/briefingExport';
 
 /** DAILY BRIEFING — fundamentals, best set-ups and the day's high-impact news on one page (live data only). */
 interface Pair { symbol: string; display: string; score: number; confidence: number; why: string }
 interface Brief { ok: boolean; error?: string; generatedAt: string; headline: string[]; bullish: Pair[]; bearish: Pair[];
   events: Array<{ currency: string; title: string; at: string; inHours: number; forecast: string | null; previous: string | null }>;
   setups: Array<{ symbol: string; side: 'LONG' | 'SHORT'; regime: string; score: number; alignment: string; fundamentals: number | null; setup: string; nextNewsHours: number | null }>;
-  avoid: string[]; newsSoonCurrencies: string[]; disclaimer: string }
+  avoid: string[]; newsSoonCurrencies: string[]; disclaimer: string;
+  gold?: { score: number | null; confidence: number | null; bias: string | null; why: string; newsTilt: string | null; headlines: Array<{ title: string; source: string; dir: string; why: string }> } | null;
+  topNews?: Array<{ title: string; source: string; impact: string; assets: Array<{ asset: string; label: string; dir: 'BULLISH' | 'BEARISH' | 'MIXED'; strength: 'STRONG' | 'MODERATE' | 'WEAK' }>; why: string }> }
 
 const pkt = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
 
@@ -16,6 +20,8 @@ export const DailyBriefing: React.FC<{ open: boolean; onClose: () => void; onOpe
   const [d, setD] = useState<Brief | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const flash = (m: string) => { setNote(m); window.setTimeout(() => setNote(null), 2600); };
   const load = useCallback(async () => {
     setLoading(true); setErr(null);
     try { const j = await fetch('/api/briefing').then((r) => r.json()).catch(() => null); if (!j?.ok) setErr(j?.error || 'Could not reach the live engines. Please try again in a minute.'); else setD(j); }
@@ -42,6 +48,11 @@ export const DailyBriefing: React.FC<{ open: boolean; onClose: () => void; onOpe
           <div className="flex items-center gap-2 min-w-0"><div className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-400 to-rose-500 flex items-center justify-center shrink-0"><Sunrise className="w-4 h-4 text-white" /></div>
             <div className="min-w-0"><div className="text-sm font-black text-white tracking-wide">DAILY BRIEFING</div><div className="text-[10.5px] text-slate-500 truncate">Your trading day on one page — live fundamentals, best set-ups and the news to respect (Pakistan time)</div></div></div>
           <div className="flex items-center gap-1">
+            {d && (<>
+              <button type="button" onClick={() => { downloadBriefingHtml(d as unknown as BriefExport); flash('Briefing saved — open the file any time, even offline.'); }} className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer" title="Download briefing (opens in any browser)" data-testid="briefing-download"><Download className="w-4 h-4" /></button>
+              <button type="button" onClick={() => void copyBriefingText(d as unknown as BriefExport).then((ok) => flash(ok ? 'Copied — paste it into WhatsApp or Telegram.' : 'Copy was blocked by the browser — use Download instead.'))} className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer" title="Copy as text (WhatsApp / Telegram)" data-testid="briefing-copy"><Copy className="w-4 h-4" /></button>
+              <button type="button" onClick={() => { if (!printBriefing(d as unknown as BriefExport)) flash('Pop-up blocked — allow pop-ups, or use Download.'); }} className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer" title="Print / Save as PDF" data-testid="briefing-print"><Printer className="w-4 h-4" /></button>
+            </>)}
             <button type="button" onClick={() => void load()} disabled={loading} className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer disabled:opacity-50" title="Refresh"><RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /></button>
             <button type="button" onClick={onClose} className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer" aria-label="Close"><X className="w-4 h-4" /></button></div>
         </div>
@@ -50,6 +61,26 @@ export const DailyBriefing: React.FC<{ open: boolean; onClose: () => void; onOpe
           {err && <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-200">{err}</div>}
           {d && (<>
             <div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-3 space-y-1" data-testid="briefing-headline">{d.headline.map((l, i) => <div key={i} className="text-[13px] text-amber-50">• {l}</div>)}</div>
+            {d.gold && (
+              <section className="rounded-xl border border-amber-400/30 p-3" data-testid="briefing-gold">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-1.5"><Coins className="w-3.5 h-3.5" />Gold (XAUUSD) focus</div>
+                {d.gold.score !== null && <div className="text-[13px] text-slate-100"><b>Fundamentals {d.gold.score > 0 ? '+' : ''}{d.gold.score}</b> <span className="text-slate-400 text-[11.5px]">· {d.gold.confidence}% confidence{d.gold.bias ? ` · ${String(d.gold.bias).toLowerCase()}` : ''}</span></div>}
+                {d.gold.why && <div className="text-[11.5px] text-slate-400 mt-0.5">{d.gold.why}</div>}
+                {d.gold.headlines.map((h, i) => (
+                  <div key={i} className="py-1.5 border-t border-slate-800/70 mt-1.5 first:border-0 text-[12.5px] text-slate-200">
+                    <span className={`inline-block mr-1.5 px-1.5 rounded text-[10.5px] font-bold ${h.dir === 'BULLISH' ? 'bg-emerald-500/20 text-emerald-200' : 'bg-rose-500/20 text-rose-200'}`}>Gold {h.dir === 'BULLISH' ? '▲ Bullish' : '▼ Bearish'}</span>{h.title}
+                    {h.why && <div className="text-[11px] text-slate-500">Why: {h.why}</div>}</div>))}
+                {!d.gold.headlines.length && <div className="text-[11.5px] text-slate-500 mt-1">No headline in the last 24 h clearly moves gold.</div>}
+              </section>)}
+            {!!d.topNews?.length && (
+              <section className="rounded-xl border border-slate-800 p-3" data-testid="briefing-topnews">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-300 mb-1.5"><Newspaper className="w-3.5 h-3.5" />Market-moving news — last 12 hours</div>
+                {d.topNews.map((n, i) => (
+                  <div key={i} className="py-1.5 border-t border-slate-800/70 first:border-0">
+                    <div className="text-[12.5px] text-slate-100"><span className={`mr-1.5 text-[10px] font-black px-1.5 rounded ${n.impact === 'HIGH' ? 'bg-rose-500 text-white' : 'bg-amber-500 text-black'}`}>{n.impact}</span>{n.title} <span className="text-[11px] text-slate-500">({n.source})</span></div>
+                    <div className="flex gap-1 flex-wrap mt-1">{n.assets.map((a) => <ImpactChip key={a.asset} a={a as any} />)}</div>
+                    {n.why && <div className="text-[11px] text-slate-500 mt-0.5">Why: {n.why}</div>}</div>))}
+              </section>)}
             <div className="grid sm:grid-cols-2 gap-3">{col('Strongest fundamentals', d.bullish, true)}{col('Weakest fundamentals', d.bearish, false)}</div>
             <section className="rounded-xl border border-slate-800 p-3">
               <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-300 mb-1.5"><Target className="w-3.5 h-3.5" />Best live set-ups</div>
@@ -76,6 +107,7 @@ export const DailyBriefing: React.FC<{ open: boolean; onClose: () => void; onOpe
             <p className="text-[10.5px] text-slate-500">Built from the live fundamentals engine, the Market Regime Radar and the economic calendar. {d.disclaimer}</p>
           </>)}
         </div>
+        {note && <div className="px-4 py-2 border-t border-slate-800 text-[12px] text-emerald-300 flex items-center gap-1.5" role="status"><Check className="w-3.5 h-3.5" />{note}</div>}
       </div>
     </div>, document.body);
 };
