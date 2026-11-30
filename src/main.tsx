@@ -32,6 +32,27 @@ if (typeof window !== 'undefined') {
 }
 
 try { const pc = new URLSearchParams(location.search).get('partner'); if (pc && /^P[A-Z0-9]{7}$/i.test(pc) && !localStorage.getItem('ppfx_partner_ref')) localStorage.setItem('ppfx_partner_ref', pc.toUpperCase()); } catch { /* storage blocked */ }
+// Speed: identical GET /api/* requests fired at the same moment (the app asks for the same news / rankings / announcements from several
+// places while it opens) share ONE network request. Only simple same-origin GETs without an abort signal are shared, and every caller
+// receives its own copy of the response, so nothing else changes.
+try {
+  if (typeof window !== 'undefined' && !(window as any).__ppfxCoalesce) {
+    (window as any).__ppfxCoalesce = true;
+    const orig = window.fetch.bind(window);
+    const inflight = new Map<string, Promise<Response>>();
+    window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        if (typeof input === 'string' && input.startsWith('/api/') && (!init || ((!init.method || init.method.toUpperCase() === 'GET') && !init.signal && !init.body))) {
+          const key = input + '|' + JSON.stringify(init?.headers || null) + '|' + (init?.cache || '');
+          let p = inflight.get(key);
+          if (!p) { p = orig(input, init); inflight.set(key, p); const done = () => { if (inflight.get(key) === p) inflight.delete(key); }; p.then(done, done); }
+          return p.then((r) => r.clone());
+        }
+      } catch { /* fall through to a normal request */ }
+      return orig(input as any, init);
+    }) as typeof window.fetch;
+  }
+} catch { /* never block start-up */ }
 startGovernor();
 import('./utils/cursorLight').then((m) => m.applyCursorLight()).catch(() => undefined);
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startNetBar); else startNetBar();

@@ -306,7 +306,7 @@ if (process.env.NODE_ENV === 'production') {
   });
 }
 // Speed: gzip every text reply (the app bundle, API JSON) — the biggest files shrink about 3-4x. Live streams are left alone.
-app.use(compression({ threshold: 1024, filter: (req, res) => (String(res.getHeader('Content-Type') || '').includes('text/event-stream') ? false : compression.filter(req, res)) }));
+app.use(compression({ threshold: 1024, level: 3, filter: (req, res) => (String(res.getHeader('Content-Type') || '').includes('text/event-stream') ? false : compression.filter(req, res)) }));
 // Wait (once, ≤2.5 s on a cold start) for the Supabase reachability check so no request races it.
 app.use((_req, _res, next) => { supabaseReady.then(() => next(), () => next()); });
 const PORT = Number(process.env.PORT) || 3000;
@@ -7550,6 +7550,8 @@ async function startServer() {
     startCommandCenter();
     console.log("[EvolutionEngine] Autonomous safe-sandbox scheduler started (5 minute interval)");
     void verifyCftcDatasetAtBoot();
+    // Speed: load the calendar window students open first, so the first visitor after a restart gets it from memory instead of waiting on the live feed.
+    setTimeout(() => { void fetchWeekEvents(new Date(Date.now() - 3 * 86400000).toISOString(), new Date(Date.now() + 7 * 86400000).toISOString()).catch(() => undefined); }, 4_000).unref?.();
     // Keep the gold level scan warm: one real scan 8 min after boot (after the data feeds have warmed), then once per hour (the cache is per
     // hourly bar), so the Trade Copilot opens instantly on XAUUSD instead of waiting ~2 min. One pair only,
     // because the 0.15 CPU host can only afford a single scan at a time.

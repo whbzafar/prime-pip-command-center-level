@@ -498,27 +498,44 @@ async function injectCotReleaseEvents(events: CalendarEvent[], from: Date, to: D
   return result;
 }
 
+// Speed: the slow part is the live TradingView fetch (up to 12 s on the small host). Students must never wait for it:
+//  - fresh (< 60 s) answers come straight from memory;
+//  - an older answer (up to 6 h) is served instantly while one background refresh updates it;
+//  - identical requests that arrive together share one fetch;
+//  - with nothing cached at all (right after a restart) we wait at most 3 s, then answer from the stored base events while the live fetch finishes.
+const STALE_MAX_MS = 6 * 3_600_000;
+const COLD_WAIT_MS = 3_000;
+const inflightRange = new Map<string, Promise<CalendarEvent[] | null>>();
+function refreshRange(key: string, from: Date, to: Date): Promise<CalendarEvent[] | null> {
+  const running = inflightRange.get(key); if (running) return running;
+  const p = (async () => {
+    try {
+      const rawEvents = await fetchTradingViewRange(from, to);
+      if (rawEvents.length > 0) {
+        const enriched = await injectCotReleaseEvents(rawEvents, from, to);
+        cache.set(key, { expiresAt: Date.now() + CACHE_TTL_MS, events: enriched });
+        return enriched;
+      }
+    } catch (err: any) {
+      console.warn('[TradingView Calendar] Live fetch warning:', err?.message || err);
+      lastMeta = { ...lastMeta, isOnline: false, error: err?.message || 'TradingView live feed temporarily unreachable' };
+    }
+    return null;
+  })().finally(() => { inflightRange.delete(key); });
+  inflightRange.set(key, p);
+  return p;
+}
 export async function getRange(from: Date, to: Date): Promise<CalendarEvent[]> {
   const key = `${from.toISOString().slice(0, 10)}:${to.toISOString().slice(0, 10)}`;
   const cached = cache.get(key);
-  if (cached && cached.expiresAt > Date.now() && cached.events.length > 0) {
-    return cached.events;
+  const now = Date.now();
+  if (cached && cached.events.length > 0) {
+    if (cached.expiresAt > now) return cached.events;
+    if (cached.expiresAt + STALE_MAX_MS > now) { void refreshRange(key, from, to); return cached.events; }
   }
-  try {
-    const rawEvents = await fetchTradingViewRange(from, to);
-    if (rawEvents.length > 0) {
-      const enriched = await injectCotReleaseEvents(rawEvents, from, to);
-      cache.set(key, { expiresAt: Date.now() + CACHE_TTL_MS, events: enriched });
-      return enriched;
-    }
-  } catch (err: any) {
-    console.warn('[TradingView Calendar] Live fetch warning:', err?.message || err);
-    lastMeta = {
-      ...lastMeta,
-      isOnline: false,
-      error: err?.message || 'TradingView live feed temporarily unreachable',
-    };
-  }
+  const live = refreshRange(key, from, to);
+  const first = await Promise.race([live, new Promise<'late'>((r) => setTimeout(() => r('late'), COLD_WAIT_MS))]);
+  if (first && first !== 'late') return first;
   const base = loadBaseEvents();
   const s = from.getTime();
   const e = to.getTime();
