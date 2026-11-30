@@ -90,12 +90,26 @@ agentRouter.post('/chat', express.json({ limit: '1mb' }), async (req: Request, r
   const contents: any = image ? [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: 'image/jpeg', data: image } }] }] : prompt;
   const errs: string[] = [];
   const done = (text: string, model: string, noVision = false) => res.json({ ok: true, model, ...parseOutput(text, mode, ids), ...(noVision ? { notice: 'This answer came from a text-only backup AI, so it did NOT see your screenshot.' } : {}) });
-  if (p.gemini) for (const model of GEMINI_MODELS) {
-    try {
-      const r = await Promise.race([ai.models.generateContent({ model, contents, config: { temperature: temp, responseMimeType: 'application/json' } }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 40_000))]) as any;
-      const text = String(r?.text || '').trim();
-      if (text) return done(text, model);
-    } catch (e: any) { errs.push(`gemini: ${String(e?.message || e).slice(0, 80)}`); }
+  const started = Date.now();
+  const transient = (m: string) => /\b(429|500|502|503|504)\b|overload|high demand|unavailable|timeout/i.test(m);
+  const short = (m: string) => { const q = /"message"\s*:\s*"([^"]{0,90})/.exec(m); return (q ? q[1] : m).replace(/\s+/g, ' ').slice(0, 90); };
+  if (p.gemini) {
+    // Busy signals from Google are usually momentary: each model gets up to 3 tries with a short pause, inside a 45 s budget.
+    for (const model of GEMINI_MODELS) {
+      for (let attempt = 0; attempt < 3 && Date.now() - started < 45_000; attempt++) {
+        try {
+          const r = await Promise.race([ai.models.generateContent({ model, contents, config: { temperature: temp, responseMimeType: 'application/json' } }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25_000))]) as any;
+          const text = String(r?.text || '').trim();
+          if (text) return done(text, model);
+          break;
+        } catch (e: any) {
+          const m = String(e?.message || e);
+          if (attempt === 0) errs.push(`gemini: ${short(m)}`);
+          if (!transient(m)) break;
+          await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+        }
+      }
+    }
   }
   for (const c of COMPAT) {
     if (!c.key()) continue;
@@ -104,5 +118,5 @@ agentRouter.post('/chat', express.json({ limit: '1mb' }), async (req: Request, r
       catch (e: any) { errs.push(String(e?.message || e).slice(0, 80)); }
     }
   }
-  res.status(502).json({ ok: false, error: `Every free AI service is busy or out of quota right now (${errs.slice(-2).join('; ') || 'no answer'}). Nothing was changed — try again in a minute.` });
+  res.status(502).json({ ok: false, error: `The free AI service is busy right now (${errs[0] || 'no answer'}). Nothing was changed — send it again in a moment. Adding a second free key (Groq or OpenRouter) removes this.` });
 });
