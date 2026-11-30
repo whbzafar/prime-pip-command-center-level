@@ -12,7 +12,7 @@ let lastMemLog = 0;
 setInterval(() => {
   const m = process.memoryUsage();
   const mb = (n: number) => Math.round(n / 1048576);
-  if (m.heapUsed > 240 * 1048576 || m.rss > 485 * 1048576) {
+  if (m.heapUsed > 220 * 1048576 || m.rss > 440 * 1048576) {
     clearArchiveCache(); clearHistoryCache(); clearPineCaches();
     console.warn(`[MemoryGuard] rss ${mb(m.rss)} MB, heap ${mb(m.heapUsed)} MB — caches cleared`);
   } else if (Date.now() - lastMemLog > 10 * 60_000) {

@@ -203,7 +203,9 @@ export async function runScriptInProcess(input: RunInput): Promise<RunOutput> {
 import { Worker } from 'worker_threads';
 import fs from 'fs';
 import os from 'os';
-const POOL_SIZE = Math.max(1, Math.min(3, Number(process.env.PPFX_PINE_WORKERS) || os.cpus().length - 1));
+// One worker by default: each worker is a full extra JS engine (tens of MB each, up to 128 MB under load). On the 512 MB server three of them
+// pushed memory over the limit and the host killed the whole app every hour or two. Bigger servers can set PPFX_PINE_WORKERS=2..3.
+const POOL_SIZE = Math.max(1, Math.min(3, Number(process.env.PPFX_PINE_WORKERS) || 1));
 type Slot = { w: Worker; busy: number };
 const pool: (Slot | null)[] = Array.from({ length: POOL_SIZE }, () => null);
 let seq = 0;
@@ -213,7 +215,7 @@ function slotFor(i: number): Slot | null {
   const file = path.join(process.cwd(), 'dist', 'pine-worker.cjs');
   if (!fs.existsSync(file)) return null;
   try {
-    const w = new Worker(file, { resourceLimits: { maxOldGenerationSizeMb: 160 } }); const slot: Slot = { w, busy: 0 };
+    const w = new Worker(file, { resourceLimits: { maxOldGenerationSizeMb: 128 } }); const slot: Slot = { w, busy: 0 };
     w.on('message', (m: { id: number; out: RunOutput }) => { const f = pending.get(m.id); if (f) { pending.delete(m.id); slot.busy = Math.max(0, slot.busy - 1); f.done(m.out); } });
     const fail = (why: string) => { for (const [id, f] of pending) if (f.slot === i) { pending.delete(id); f.done({ ok: false, error: why, ms: 0 }); } if (pool[i] === slot) pool[i] = null; };
     w.on('error', (e) => fail(`Indicator worker error: ${e?.message || e}`));
