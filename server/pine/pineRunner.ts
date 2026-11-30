@@ -206,7 +206,9 @@ import os from 'os';
 // One worker by default: each worker is a full extra JS engine (tens of MB each, up to 128 MB under load). On the 512 MB server three of them
 // pushed memory over the limit and the host killed the whole app every hour or two. Bigger servers can set PPFX_PINE_WORKERS=2..3.
 const POOL_SIZE = Math.max(1, Math.min(3, Number(process.env.PPFX_PINE_WORKERS) || 1));
-type Slot = { w: Worker; busy: number };
+// An idle worker is ended after this long, which returns its memory (~100+ MB resident) to the 512 MB host; the next run starts a fresh one.
+const WORKER_IDLE_MS = Math.max(10_000, Number(process.env.PPFX_PINE_IDLE_MS) || 45_000);
+type Slot = { w: Worker; busy: number; idle?: ReturnType<typeof setTimeout> };
 const pool: (Slot | null)[] = Array.from({ length: POOL_SIZE }, () => null);
 let seq = 0;
 const pending = new Map<number, { slot: number; done: (o: RunOutput) => void }>();
@@ -215,8 +217,8 @@ function slotFor(i: number): Slot | null {
   const file = path.join(process.cwd(), 'dist', 'pine-worker.cjs');
   if (!fs.existsSync(file)) return null;
   try {
-    const w = new Worker(file, { resourceLimits: { maxOldGenerationSizeMb: 128 } }); const slot: Slot = { w, busy: 0 };
-    w.on('message', (m: { id: number; out: RunOutput }) => { const f = pending.get(m.id); if (f) { pending.delete(m.id); slot.busy = Math.max(0, slot.busy - 1); f.done(m.out); } });
+    const w = new Worker(file, { resourceLimits: { maxOldGenerationSizeMb: 112, maxYoungGenerationSizeMb: 12 } }); const slot: Slot = { w, busy: 0 };
+    w.on('message', (m: { id: number; out: RunOutput }) => { const f = pending.get(m.id); if (f) { pending.delete(m.id); slot.busy = Math.max(0, slot.busy - 1); f.done(m.out); if (slot.busy === 0) { clearTimeout(slot.idle); slot.idle = setTimeout(() => { if (slot.busy === 0) { try { void w.terminate(); } catch { /* ignore */ } } }, WORKER_IDLE_MS); (slot.idle as any)?.unref?.(); } } });
     const fail = (why: string) => { for (const [id, f] of pending) if (f.slot === i) { pending.delete(id); f.done({ ok: false, error: why, ms: 0 }); } if (pool[i] === slot) pool[i] = null; };
     w.on('error', (e) => fail(`Indicator worker error: ${e?.message || e}`));
     w.on('exit', () => fail('The indicator worker restarted — please try again.'));
@@ -251,7 +253,7 @@ async function runScriptUncached(input: RunInput): Promise<RunOutput> {
   // Watchdog: a script that hogs a worker's thread cannot time itself out, so the main thread ends that worker
   // after 100 s (the next run starts a fresh one) — otherwise one stuck run would block every later run.
   const out = await new Promise<RunOutput>((resolve) => {
-    const id = ++seq; slot.busy++;
+    const id = ++seq; slot.busy++; clearTimeout(slot.idle);
     const dog = setTimeout(() => { if (pending.has(id)) { console.log(`[Pine] watchdog: ${input.market?.symbol} ${input.market?.timeframe} did not finish in 100 s — worker restarted`); try { void w.terminate(); } catch { /* ignore */ } } }, 100_000);
     pending.set(id, { slot: i, done: (o) => { clearTimeout(dog); resolve(o); } });
     w.postMessage({ id, input });
@@ -267,7 +269,7 @@ export async function prewarmPine(sources: string[]) {
   for (let i = 0; i < POOL_SIZE; i++) {
     const slot = slotFor(i); if (!slot) break;
     for (const source of sources) {
-      await new Promise<void>((resolve) => { const id = ++seq; slot.busy++; pending.set(id, { slot: i, done: (o) => { if (o?.need?.length) recordNeeds(source, 'XAUUSD', o.need); resolve(); } }); slot.w.postMessage({ id, input: { source, market: { symbol: 'XAUUSD', timeframe: '60' }, bars: bars.map((b) => ({ ...b, volume: b.volume + i })) } }); setTimeout(() => { if (pending.delete(id)) { slot.busy = Math.max(0, slot.busy - 1); resolve(); } }, 30_000); });
+      await new Promise<void>((resolve) => { const id = ++seq; slot.busy++; clearTimeout(slot.idle); pending.set(id, { slot: i, done: (o) => { if (o?.need?.length) recordNeeds(source, 'XAUUSD', o.need); resolve(); } }); slot.w.postMessage({ id, input: { source, market: { symbol: 'XAUUSD', timeframe: '60' }, bars: bars.map((b) => ({ ...b, volume: b.volume + i })) } }); setTimeout(() => { if (pending.delete(id)) { slot.busy = Math.max(0, slot.busy - 1); resolve(); } }, 30_000); });
     }
   }
 }
