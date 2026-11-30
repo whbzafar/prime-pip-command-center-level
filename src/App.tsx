@@ -2031,13 +2031,8 @@ export default function App() {
         />
       )}
 
-      {/* Account Onboarding Modal (if triggered manually) */}
-      {isOnboardingOpen && (
-        <AccountOnboardingModal
-          onAccountCreated={handleAccountCreated}
-          onExploreDemo={handleEnterDemoMode}
-        />
-      )}
+      {/* The account wizard is NOT rendered here: it is a full-page block, so inside the app shell it appeared under every tab.
+          Account creation opens as an overlay (isCreateAccountWizardOpen) from Wallet / Accounts, and the first-time gate renders it above. */}
 
       {/* User Login Modal - Renders authentic first screen in modal mode */}
       {/* Rendered on document.body: inside the app shell it could end up underneath the header / off-screen. */}
