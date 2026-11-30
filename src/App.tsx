@@ -1,6 +1,7 @@
 // Force HMR refresh
 import { startBackupNotice } from './utils/backupNotice';
 import { SecurityWarningModal } from './components/SecurityWarningModal';
+import { StaticStars } from './components/StaticStars';
 import { NewEraWelcome } from './components/welcome/NewEraWelcome';
 import { shouldShowNewEra, markNewEraSeen, welcomeName } from './components/welcome/newEra';
 const FounderExperienceModal = React.lazy(() => import('./components/FounderExperienceModal').then((m) => ({ default: m.FounderExperienceModal })));
@@ -13,11 +14,6 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Header } from './components/Header';
 import { StudentRecorder } from './components/StudentRecorder';
-import { AuroraScene } from './components/AuroraScene';
-import { AppPerimeterGlow } from './components/AppPerimeterGlow';
-import { MarketAura } from './components/MarketAura';
-import { QuantumFx } from './components/QuantumFx';
-import { AmbientThemeRibbon } from './components/AmbientThemeRibbon';
 import { CommandCenterAtmosphere } from './components/CommandCenterAtmosphere';
 import { RiskCenter, TradeLimitAlertSystem } from './components/RiskCenter';
 import { MainNavTab } from './components/Header';
@@ -189,19 +185,6 @@ const startPrefetchWhenReady = (includeHeavy: boolean) => {
   if (typeof window === 'undefined') return;
   const tick = () => { if (document.readyState !== 'complete') return false; if (!getCurrentUser()) return false; prefetchTabBundles(includeHeavy); return true; };
   const iv = window.setInterval(() => { if (tick()) window.clearInterval(iv); }, 1500);
-};
-
-const OceanWaves = React.lazy(() => import('./components/OceanWaves').then((m) => ({ default: m.OceanWaves })));
-// Decorative background: mount only after the first screen has painted and the browser is idle, so it never competes with login/LCP.
-const DeferredOcean: React.FC = () => {
-  const [on, setOn] = React.useState(false);
-  React.useEffect(() => {
-    let t = 0;
-    const go = () => { const ric = (window as any).requestIdleCallback as undefined | ((cb: () => void, o?: { timeout: number }) => number); if (ric) ric(() => setOn(true), { timeout: 4000 }); else t = window.setTimeout(() => setOn(true), 2500); };
-    if (document.readyState === 'complete') t = window.setTimeout(go, 800); else window.addEventListener('load', () => { t = window.setTimeout(go, 800); }, { once: true });
-    return () => window.clearTimeout(t);
-  }, []);
-  return on ? <React.Suspense fallback={null}><OceanWaves /></React.Suspense> : null;
 };
 
 const TabFallback = () => (
@@ -1438,12 +1421,7 @@ export default function App() {
       <div className="fixed inset-0 pointer-events-none z-0 opacity-15" style={{ backgroundImage: 'linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px)', backgroundSize: '30px 30px' }}></div>
 
       {/* Navigation HUD Header */}
-      {!isLightweight && typeof document !== 'undefined' && document.documentElement.classList.contains('ppfx-fx') && <AppPerimeterGlow />}
-      {!isLightweight && <AmbientThemeRibbon />}
-      {!isLightweight && <MarketAura />}
-      {!isLightweight && <QuantumFx />}
-      <AuroraScene />
-      <DeferredOcean />
+      <StaticStars />
       {newEraOpen && currentUser && <NewEraWelcome name={welcomeName(currentUser)} onEnter={() => { markNewEraSeen(currentUser.id); setNewEraOpen(false); }} onFounder={() => { markNewEraSeen(currentUser.id); setNewEraOpen(false); setFounderMin(false); setFounderOpen(true); }} />}
       {founderOpen && <React.Suspense fallback={null}><FounderExperienceModal isOpen isMinimized={founderMin} onClose={() => { setFounderOpen(false); setFounderMin(false); }} onMinimize={() => setFounderMin(true)} onReopen={() => setFounderMin(false)} /></React.Suspense>}
       {currentUser && !isDemoMode && <StudentRecorder />}
