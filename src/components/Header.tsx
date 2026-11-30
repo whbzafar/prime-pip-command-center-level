@@ -95,6 +95,7 @@ export type MainNavTab =
   | 'FREEHAND_WORKSPACE'
   | 'PRE_TRADE_PLAN'
   | 'SBT_MODELS'
+  | 'PRIME_AGENT'
   | 'COMMUNITY'
   | 'BOOK_SESSION'
   | 'ACCOUNTS'
@@ -468,6 +469,7 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'COMMUNITY' as MainNavTab, label: '24. TRADER COMMUNITY FEED', icon: Users, comingSoon: true },
     { id: 'BOOK_SESSION' as MainNavTab, label: '25. BOOK A SESSION', icon: MessageSquare, highlight: true },
     { id: 'SETTINGS' as MainNavTab, label: '26. DATA EXPORT & BACKUP', icon: Settings2 },
+    ...((currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') ? [{ id: 'PRIME_AGENT' as MainNavTab, label: '28. PRIME AGENT (BETA)', icon: Brain, highlight: true }] : []),
     { id: 'ADMIN' as MainNavTab, label: '27. ADMIN PANEL (OWNER)', icon: ShieldCheck, highlight: currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER' },
   ];
 

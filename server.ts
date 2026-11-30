@@ -247,6 +247,7 @@ import { breakingNewsRouter } from "./server/routes/breakingNewsRoutes.js";
 import { startMacroScheduler } from "./server/macro/macroService.js";
 import { sentimentService } from "./server/sentiment/sentimentService.js";
 import { backtestRouter } from "./server/backtestReplayService.js";
+import { agentRouter } from "./server/agent/routes.js";
 import { chartAnalysisRouter } from "./server/chartAnalysisService.js";
 import { dukascopyRouter } from "./server/dukascopyConnectorService.js";
 
@@ -7446,6 +7447,7 @@ app.use('/api/sentiment', sentimentRouter);
 
 // Backtesting Replay Pro Data Service Routes (Dukascopy & Binance historical feeds)
 app.use('/api/backtest', backtestRouter);
+app.use('/api/agent', agentRouter);
 
 // Unlimited Chart Analysis Data Service Routes (Twelve Data / OANDA / Binance)
 app.use('/api/charts', chartAnalysisRouter);

@@ -93,6 +93,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       { id: 'COMMUNITY' as MainNavTab, label: '20. Trader Community Feed', desc: 'Live dispatches & peer sharing', icon: Users, section: 'Community' },
       { id: 'BOOK_SESSION' as MainNavTab, label: '21. Book a Session', desc: '1-on-1 mentorship consultation', icon: MessageSquare, highlight: true, section: 'Community' },
       { id: 'SETTINGS' as MainNavTab, label: '22. Data Export & Backup', desc: 'Export journal & restore state', icon: Settings2, section: 'Operations' },
+      ...((currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') ? [{ id: 'PRIME_AGENT' as MainNavTab, label: '24. Prime Agent (Beta)', desc: 'Teach a setup, test it on real gold history', icon: Brain, highlight: true, section: 'Administration' }] : []),
       { id: 'ADMIN' as MainNavTab, label: '23. Admin Panel (Owner)', desc: 'User access & customer controls', icon: ShieldCheck, highlight: true, section: 'Administration' },
     ];
   }, [currentUser]);

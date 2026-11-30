@@ -109,6 +109,7 @@ const PersonalImprovementHub = React.lazy(() => import('./components/PersonalImp
 const LotSizeCalculator = React.lazy(() => import('./components/LotSizeCalculator').then((m) => ({ default: m.LotSizeCalculator })));
 const DeveloperAdminPanel = React.lazy(() => import('./components/DeveloperAdminPanel').then((m) => ({ default: m.DeveloperAdminPanel })));
 const PreTradePlan = React.lazy(() => import('./components/PreTradePlan').then((m) => ({ default: m.PreTradePlan })));
+const PrimeAgent = React.lazy(() => import('./components/PrimeAgent').then((m) => ({ default: m.PrimeAgent })));
 const SbtModelsHub = React.lazy(() => import('./components/sbt/SbtModelsHub').then((m) => ({ default: m.SbtModelsHub })));
 const FundamentalCalendar = React.lazy(() => import('./components/FundamentalCalendar').then((m) => ({ default: m.FundamentalCalendar })));
 const FundamentalIndicators = React.lazy(() => import('./components/FundamentalIndicators').then((m) => ({ default: m.FundamentalIndicators })));
@@ -1588,6 +1589,8 @@ export default function App() {
             }}
           />
         )}
+
+        {activeTab === 'PRIME_AGENT' && (currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') && <PrimeAgent />}
 
         {activeTab === 'SBT_MODELS' && (
           <SbtModelsHub />
