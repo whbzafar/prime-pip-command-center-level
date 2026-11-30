@@ -138,14 +138,33 @@ export function eventMatches(e: TvEvent, pattern: Pattern, def: ConceptDef): boo
   return ok(e.key) || ok(e.indicatorKey || '');
 }
 
+// Per-array index of released events by country: findLatest runs hundreds of times per snapshot over the same
+// array, so filter once instead of re-scanning (and re-testing country/actual on) every event each time.
+const releasedIndex = new WeakMap<TvEvent[], Map<string, TvEvent[]>>();
+function releasedByCountry(events: TvEvent[], country: string): TvEvent[] {
+  let idx = releasedIndex.get(events);
+  if (!idx) {
+    idx = new Map();
+    for (const e of events) {
+      if (e.actual === null) continue;
+      let a = idx.get(e.country);
+      if (!a) idx.set(e.country, (a = []));
+      a.push(e);
+    }
+    releasedIndex.set(events, idx);
+  }
+  return idx.get(country) ?? [];
+}
+
 /** Most recent RELEASED print for a concept in a country (first pattern with any data wins). */
 export function findLatest(events: TvEvent[], concept: string, country: string, now: number): Match | null {
   const def = CONCEPTS[concept];
   if (!def) return null;
+  const pool = releasedByCountry(events, country);
   for (const pattern of patternsFor(concept, country)) {
     let best: TvEvent | null = null;
-    for (const e of events) {
-      if (e.country !== country || e.actual === null || e.timestamp > now + 60_000) continue;
+    for (const e of pool) {
+      if (e.timestamp > now + 60_000) continue;
       if (!eventMatches(e, pattern, def)) continue;
       if (!best || e.timestamp > best.timestamp) best = e;
     }
