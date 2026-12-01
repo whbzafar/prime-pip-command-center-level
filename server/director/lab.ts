@@ -27,8 +27,8 @@ export function scriptPrompt(o: { topic: string; research?: any; platform: strin
   return `You are the head scriptwriter of ${BRAND}
 Write a ${o.seconds}-second ${o.platform} video script about: "${o.topic}". Tone: ${o.tone || 'confident, warm, expert, no hype'}. Language: ${o.lang || 'English'} (if Urdu, write natural spoken Pakistani Urdu in Roman Urdu so the voice-over reads it well).
 ${o.research ? `Use this verified research (do not add facts beyond it or common knowledge): ${JSON.stringify(o.research).slice(0, 6000)}` : ''}
-Rules: first 2 seconds must stop the scroll; one idea per scene; speakable sentences (about 2.4 words per second); no financial promises, no "guaranteed profit"; end with a clear CTA to PrimePipFX. Spoken length must fit ${o.seconds} seconds.
-Return ONLY JSON: {"hooks": [{"text": string, "type": "question"|"bold claim"|"story"|"stat"|"contrarian", "score": number (1-10, how strongly it stops the scroll), "why": string}] (exactly 5, best first), "script": string (the full narration using the best hook, ready for voice-over), "scenes": [{"line": string, "onScreenText": string, "visual": string, "seconds": number}], "cta": string, "title": string, "thumbnailText": string (max 5 words), "captionLines": string[]}`;
+Rules: never invent statistics, percentages or quotes (no "90% of traders…") unless the number is in the research above; first 2 seconds must stop the scroll; one idea per scene; speakable sentences (about 2.4 words per second); no financial promises, no "guaranteed profit"; end with a clear CTA to PrimePipFX. Spoken length must fit ${o.seconds} seconds.
+Return ONLY JSON: {"hooks": [{"text": string, "type": "question"|"bold claim"|"story"|"contrarian"|"mistake", "score": number (1-10, how strongly it stops the scroll), "why": string}] (exactly 5, best first), "script": string (the full narration using the best hook, ready for voice-over), "scenes": [{"line": string, "onScreenText": string, "visual": string, "seconds": number}], "cta": string, "title": string, "thumbnailText": string (max 5 words), "captionLines": string[]}`;
 }
 export function packPrompt(script: string, topic: string, lang: string) {
   return `Turn this ${BRAND} video script into a posting pack for every platform. Topic: "${topic}". Write in ${lang || 'English'} (hashtags may stay English).
@@ -36,6 +36,27 @@ Platform norms: YouTube (long title <= 70 chars, SEO description with chapters),
 Return ONLY JSON: {"platforms": [{"platform": string, "title": string, "caption": string, "hashtags": string[], "recommendedLength": string, "thumbnailText": string, "firstComment": string}]}
 SCRIPT:
 ${script.slice(0, 6000)}`;
+}
+
+/** Free live sources that need no API key or quota: Google News RSS and Reddit search. */
+const UA = 'Mozilla/5.0 (compatible; PrimePipFX-ContentLab/1.0)';
+export function parseRss(xml: string, max = 12) {
+  const items: { title: string; url: string; date: string; source: string }[] = [];
+  for (const m of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+    const g = (t: string) => (new RegExp(`<${t}[^>]*>([\\s\\S]*?)<\\/${t}>`).exec(m[1])?.[1] || '').replace(/<!\[CDATA\[|\]\]>/g, '').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').trim();
+    const title = g('title'); const url = g('link'); if (title && /^https?:/.test(url)) items.push({ title: title.slice(0, 200), url, date: g('pubDate').slice(0, 40), source: g('source').slice(0, 60) });
+    if (items.length >= max) break;
+  }
+  return items;
+}
+async function freeSources(topic: string) {
+  const out: { title: string; url: string; date?: string; source: string; extra?: string }[] = [];
+  const tasks = [
+    fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(topic)}&hl=en-US&gl=US&ceid=US:en`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(12_000) }).then((r) => (r.ok ? r.text() : '')).then((x) => parseRss(x, 12).forEach((i) => out.push({ ...i, source: `News · ${i.source || 'Google News'}` }))).catch(() => undefined),
+    fetch(`https://www.reddit.com/search.json?q=${encodeURIComponent(topic)}&sort=relevance&t=month&limit=12`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(12_000) }).then((r) => (r.ok ? r.json() : null)).then((j: any) => (j?.data?.children || []).forEach((c: any) => { const d = c.data || {}; if (d.title) out.push({ title: String(d.title).slice(0, 200), url: `https://www.reddit.com${d.permalink}`, source: `Reddit · r/${d.subreddit}`, extra: `${d.score ?? 0} upvotes, ${d.num_comments ?? 0} comments. ${String(d.selftext || '').slice(0, 300)}` }); })).catch(() => undefined),
+  ];
+  await Promise.all(tasks);
+  return out;
 }
 
 export function registerLabRoutes(app: Express, auth: any, getAi: () => any | null) {
@@ -55,8 +76,15 @@ export function registerLabRoutes(app: Express, auth: any, getAi: () => any | nu
         return res.json({ ok: true, model, research: j, sources, searches: (gm?.webSearchQueries || []).slice(0, 8) });
       } catch (e: any) { lastErr = String(e?.message || e).replace(/\s+/g, ' ').slice(0, 120); errs.push(`${model}: ${lastErr}`); }
     }
-    console.warn('[lab/research] all models failed', errs);
-    res.status(502).json({ ok: false, error: `Research failed (${lastErr || 'busy'}). Try again in a moment.` });
+    console.warn('[lab/research] grounded search failed, using free live sources', errs);
+    // Fallback: real items fetched live (Google News + Reddit), summarised strictly from those items.
+    const items = await freeSources(topic);
+    if (!items.length) return res.status(502).json({ ok: false, error: `Live research is unavailable right now (${lastErr || 'busy'}). Try again later.` });
+    const prompt = `${researchPrompt(topic, platforms, clip(req.body?.lang, 30)).replace('using Google Search NOW', 'using ONLY the live items listed below (fetched minutes ago)')}\n\nLIVE ITEMS:\n${items.map((i, k) => `${k + 1}. [${i.source}] ${i.title}${i.date ? ` (${i.date})` : ''}${i.extra ? ` — ${i.extra}` : ''}`).join('\n')}`;
+    const out = await askJson(ai, prompt, 0.3, 40_000).catch(() => null);
+    const j = out && parse(out.text);
+    if (!j) return res.status(502).json({ ok: false, error: 'Live items were found but could not be summarised; try again.' });
+    res.json({ ok: true, model: `${out!.model} + live news/Reddit`, research: j, sources: items.slice(0, 14).map((i) => ({ title: `${i.source}: ${i.title}`, url: i.url })), searches: [topic], note: 'Google Search quota was exhausted, so this used live Google News and Reddit results instead.' });
   });
   app.post(`${A}/script`, auth, express.json({ limit: '40kb' }), async (req: Request, res: Response) => {
     const topic = clip(req.body?.topic, 300).trim(); if (!topic) return res.status(400).json({ ok: false, error: 'Give a topic.' });

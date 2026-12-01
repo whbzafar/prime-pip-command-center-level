@@ -14,3 +14,9 @@ describe('content lab prompts', () => {
     for (const x of ['YouTube', 'TikTok', 'Instagram Reels', 'Facebook', 'LinkedIn', 'X']) expect(p).toContain(x);
   });
 });
+
+import { parseRss } from './lab.js';
+it('reads Google News RSS items with links', () => {
+  const x = '<rss><channel><item><title><![CDATA[Gold jumps before NFP &amp; Fed]]></title><link>https://news.example/a</link><pubDate>Mon, 01 Dec 2026 10:00:00 GMT</pubDate><source url="x">Reuters</source></item></channel></rss>';
+  expect(parseRss(x)).toEqual([{ title: 'Gold jumps before NFP & Fed', url: 'https://news.example/a', date: 'Mon, 01 Dec 2026 10:00:00 GMT', source: 'Reuters' }]);
+});
