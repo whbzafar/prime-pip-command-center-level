@@ -43,7 +43,11 @@ export const ChartStage: React.FC = () => {
     const s = c.addSeries(CandlestickSeries, { upColor: '#10b981', downColor: '#ef4444', wickUpColor: '#10b981', wickDownColor: '#ef4444', borderVisible: false });
     s.setData(d.bars.map((b) => ({ ...b, time: b.time as UTCTimestamp })));
     const hits = d.hits || [];
-    if (hits.length) createSeriesMarkers(s, hits.map((h) => ({ time: h.time as UTCTimestamp, position: h.bias === 'bear' ? 'aboveBar' as const : 'belowBar' as const, color: h.bias === 'bull' ? '#22d3ee' : h.bias === 'bear' ? '#f472b6' : '#facc15', shape: h.bias === 'bull' ? 'arrowUp' as const : h.bias === 'bear' ? 'arrowDown' as const : 'circle' as const, text: PATTERNS[h.key].name })));
+    const focusBar = d.focus ? d.bars.find((b) => b.time >= d.focus!) : undefined;
+    const marks: any[] = hits.map((h) => ({ time: h.time as UTCTimestamp, position: h.bias === 'bear' ? 'aboveBar' as const : 'belowBar' as const, color: h.bias === 'bull' ? '#22d3ee' : h.bias === 'bear' ? '#f472b6' : '#facc15', shape: h.bias === 'bull' ? 'arrowUp' as const : h.bias === 'bear' ? 'arrowDown' as const : 'circle' as const, text: PATTERNS[h.key].name }));
+    if (focusBar) marks.push({ time: focusBar.time as UTCTimestamp, position: 'aboveBar', color: '#f59e0b', shape: 'square', text: `◆ ${new Date(d.focus! * 1000).toISOString().slice(5, 10)} (asked date)` });
+    marks.sort((a, b) => a.time - b.time);
+    if (marks.length) createSeriesMarkers(s, marks);
     const st = d.setup;
     if (st && st.direction !== 'wait') {
       if (st.entry) s.createPriceLine({ price: st.entry, color: '#38bdf8', lineWidth: 2, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: `${st.direction === 'long' ? 'BUY' : 'SELL'} entry` });
@@ -64,7 +68,7 @@ export const ChartStage: React.FC = () => {
   const counts = hits.reduce<Record<string, number>>((m, h) => { m[h.key] = (m[h.key] || 0) + 1; return m; }, {});
   const last = d.bars?.[d.bars.length - 1];
   return createPortal(
-    <div className="fixed inset-x-2 bottom-2 top-16 z-[9985] flex flex-col rounded-2xl border border-cyan-400/40 bg-slate-950/[0.97] text-white shadow-2xl backdrop-blur md:inset-x-6" data-testid="chart-stage">
+    <div className="fixed inset-x-2 bottom-2 top-16 z-[9985] lg:right-[392px] flex flex-col rounded-2xl border border-cyan-400/40 bg-slate-950/[0.97] text-white shadow-2xl backdrop-blur md:inset-x-6" data-testid="chart-stage">
       <div className="flex flex-wrap items-center gap-2 border-b border-white/10 px-3 py-2 text-sm">
         <b className="text-cyan-200">📈 {d.title || `${d.symbol} · ${d.tf.toUpperCase()}`}</b>
         {last && <span className="text-xs text-slate-400">last {last.close.toFixed(last.close > 50 ? 2 : 5)}{d.before ? ` · up to ${new Date(d.before - 1).toUTCString().slice(5, 16)}` : ' · live'}</span>}

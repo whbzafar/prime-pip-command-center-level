@@ -55,7 +55,8 @@ export async function runMarketTool(name: string, args: any, log: (t: string) =>
     }
     if (only) {
       const counts: Record<string, number> = {}; hits.forEach((h) => { counts[h.name] = (counts[h.name] || 0) + 1; });
-      out.patterns = { searched: only.length === 1 ? PATTERNS[only[0]].name : 'all patterns', found: hits.length, counts, latest: hits.slice(-6).reverse().map((h) => ({ pattern: h.name, bias: h.bias, at: when(h.time), price: fmt(h.price) })), meaning: only.length === 1 ? PATTERNS[only[0]].info : undefined };
+      const dayHits = focusSec ? hits.filter((h) => h.time >= focusSec && h.time < focusSec + 86_400) : null;
+      out.patterns = { onThatDay: dayHits ? dayHits.map((h) => ({ pattern: h.name, at: when(h.time), price: fmt(h.price) })) : undefined, searched: only.length === 1 ? PATTERNS[only[0]].name : 'all patterns', found: hits.length, counts, latest: hits.slice(-6).reverse().map((h) => ({ pattern: h.name, bias: h.bias, at: when(h.time), price: fmt(h.price) })), meaning: only.length === 1 ? PATTERNS[only[0]].info : undefined };
     }
     log(`📈 ${out.opened}${only ? ` · ${hits.length} pattern${hits.length === 1 ? '' : 's'} marked` : ''}`);
     return out;

@@ -66,29 +66,30 @@ export function detectPatterns(cs: Candle[], only?: PatternKey[] | null, lookbac
     const upBefore = i >= lookback && cs[i - 1].close > cs[i - lookback].close;
     const hit = (key: PatternKey, price = c.close) => { if (want(key)) out.push({ index: i, time: c.time, key, name: PATTERNS[key].name, bias: PATTERNS[key].bias, price }); };
     const b = body(c), r = range(c);
-    if (b <= 0.1 * r && r > 0.3 * ab) hit('doji');
+    if (b <= 0.08 * r && r > 0.5 * ab) hit('doji');
     const smallBody = b <= 0.35 * r && b > 0;
     if (smallBody && lower(c) >= 2 * b && upper(c) <= 0.6 * b + 0.1 * r) { if (downBefore) hit('hammer', c.low); else if (upBefore) hit('hanging_man', c.high); }
     if (smallBody && upper(c) >= 2 * b && lower(c) <= 0.6 * b + 0.1 * r) { if (upBefore) hit('shooting_star', c.high); else if (downBefore) hit('inverted_hammer', c.low); }
     if (b >= 0.9 * r && b >= 1.3 * ab) hit(up(c) ? 'marubozu_bull' : 'marubozu_bear');
     if (p) {
       const pb = body(p);
-      if (dn(p) && up(c) && c.close >= p.open && c.open <= p.close && b > pb) hit('bull_engulfing', c.low);
-      if (up(p) && dn(c) && c.open >= p.close && c.close <= p.open && b > pb) hit('bear_engulfing', c.high);
-      if (dn(p) && pb >= ab && up(c) && c.open > p.close && c.close < p.open && b < 0.6 * pb) hit('bull_harami', c.low);
-      if (up(p) && pb >= ab && dn(c) && c.open < p.close && c.close > p.open && b < 0.6 * pb) hit('bear_harami', c.high);
-      if (c.high <= p.high && c.low >= p.low && (c.high < p.high || c.low > p.low)) hit('inside_bar');
+      if (downBefore && dn(p) && pb >= 0.3 * ab && up(c) && b >= 0.8 * ab && c.close > p.open && c.open <= p.close && b > 1.05 * pb) hit('bull_engulfing', c.low);
+      if (upBefore && up(p) && pb >= 0.3 * ab && dn(c) && b >= 0.8 * ab && c.open >= p.close && c.close < p.open && b > 1.05 * pb) hit('bear_engulfing', c.high);
+      if (downBefore && dn(p) && pb >= 1.2 * ab && up(c) && c.open > p.close && c.close < p.open && b < 0.5 * pb) hit('bull_harami', c.low);
+      if (upBefore && up(p) && pb >= 1.2 * ab && dn(c) && c.open < p.close && c.close > p.open && b < 0.5 * pb) hit('bear_harami', c.high);
+      if (c.high < p.high && c.low > p.low && range(p) >= 1.2 * ab) hit('inside_bar');
       const tol = 0.05 * Math.max(range(p), r);
       if (up(p) && dn(c) && Math.abs(c.high - p.high) <= tol && upBefore) hit('tweezer_top', c.high);
       if (dn(p) && up(c) && Math.abs(c.low - p.low) <= tol && downBefore) hit('tweezer_bottom', c.low);
       const mid = (p.open + p.close) / 2;
-      if (dn(p) && pb >= ab && up(c) && c.open < p.close && c.close > mid && c.close < p.open) hit('piercing_line', c.low);
-      if (up(p) && pb >= ab && dn(c) && c.open > p.close && c.close < mid && c.close > p.open) hit('dark_cloud_cover', c.high);
+      if (downBefore && dn(p) && pb >= ab && up(c) && c.open < p.close && c.close > mid && c.close < p.open) hit('piercing_line', c.low);
+      if (upBefore && up(p) && pb >= ab && dn(c) && c.open > p.close && c.close < mid && c.close > p.open) hit('dark_cloud_cover', c.high);
     }
     if (p && q) {
       const qb = body(q), qmid = (q.open + q.close) / 2;
-      if (dn(q) && qb >= ab && body(p) <= 0.5 * qb && up(c) && c.close > qmid) hit('morning_star', Math.min(p.low, c.low));
-      if (up(q) && qb >= ab && body(p) <= 0.5 * qb && dn(c) && c.close < qmid) hit('evening_star', Math.max(p.high, c.high));
+      const downQ = i >= lookback + 2 && q.close < cs[i - lookback - 2].close, upQ = i >= lookback + 2 && q.close > cs[i - lookback - 2].close;
+      if (downQ && dn(q) && qb >= ab && body(p) <= 0.4 * qb && up(c) && c.close > qmid) hit('morning_star', Math.min(p.low, c.low));
+      if (upQ && up(q) && qb >= ab && body(p) <= 0.4 * qb && dn(c) && c.close < qmid) hit('evening_star', Math.max(p.high, c.high));
       const strong = (x: Candle) => body(x) >= 0.6 * range(x) && body(x) >= 0.7 * ab;
       if ([q, p, c].every(up) && [q, p, c].every(strong) && p.close > q.close && c.close > p.close && p.open > q.open && c.open > p.open) hit('three_white_soldiers', c.low);
       if ([q, p, c].every(dn) && [q, p, c].every(strong) && p.close < q.close && c.close < p.close && p.open < q.open && c.open < p.open) hit('three_black_crows', c.high);

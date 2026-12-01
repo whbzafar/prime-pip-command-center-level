@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { liveSession, LIVE_VOICES, type Handlers, type Snapshot } from '../../utils/liveSession';
 
 /**
@@ -64,17 +65,18 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
   if (hidden) return null;
   const idle = s.state === 'off' || s.state === 'error';
   if (idle && !s.err) {
-    return (
+    return createPortal(
       <button data-testid="agent-launcher" onClick={() => (locked ? onLocked?.() : void liveSession.start(role, userName))}
         className="fixed bottom-24 right-4 z-[9990] flex items-center gap-2 rounded-full border border-fuchsia-300/50 bg-gradient-to-r from-fuchsia-500 to-cyan-500 px-4 py-2.5 text-sm font-black text-white shadow-[0_0_30px_rgba(217,70,239,0.45)] hover:scale-105">
         <span className="relative flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white/70" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-white" /></span>
         {locked ? '🔒 Prime Agent' : '🎙 Ask Prime Agent'}
-      </button>
+      </button>,
+      document.body,
     );
   }
   const send = () => { if (typed.trim()) { liveSession.sendText(typed); setTyped(''); } };
-  return (
-    <div className="fixed bottom-20 right-3 z-[9990] w-[min(94vw,370px)] rounded-2xl border border-fuchsia-400/40 bg-slate-950/95 p-3 text-white shadow-2xl backdrop-blur" data-testid="live-dock">
+  return createPortal(
+    <div className="fixed bottom-20 right-3 z-[9995] w-[min(94vw,370px)] rounded-2xl border border-fuchsia-400/40 bg-slate-950/95 p-3 text-white shadow-2xl backdrop-blur" data-testid="live-dock">
       <div className="flex items-center gap-1.5 text-xs">
         <span className={`h-2.5 w-2.5 rounded-full ${s.state === 'live' ? (s.speaking ? 'bg-cyan-300 animate-pulse' : 'bg-emerald-400') : s.state === 'error' ? 'bg-rose-500' : 'bg-amber-300 animate-pulse'}`} />
         <b className="mr-auto">Prime Agent {s.state === 'live' ? (s.speaking ? 'speaking' : s.hearing ? 'hearing you' : 'listening') : s.state === 'connecting' ? 'connecting…' : ''}</b>
@@ -97,7 +99,8 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
           <p className="mt-1.5 text-[10px] text-slate-500">Real data from the Command Center. Educational, not financial advice.</p>
         </>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 };
 export default LiveAgent;
