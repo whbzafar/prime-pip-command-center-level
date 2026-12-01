@@ -23,6 +23,7 @@ const DECISION: Record<string, { label: string; cls: string; text: string }> = {
 
 export const DirectorPanel: React.FC = () => {
   const [cat, setCat] = useState<any>(null); const [script, setScript] = useState(''); const [platform, setPlatform] = useState('reels'); const [style, setStyle] = useState('auto'); const [useAi, setUseAi] = useState(true);
+  useEffect(() => { const f = (e: Event) => { const d = (e as CustomEvent).detail || {}; if (d.script) setScript(String(d.script)); if (d.platform) setPlatform(String(d.platform)); }; window.addEventListener('ppfx-director-script', f); return () => window.removeEventListener('ppfx-director-script', f); }, []);
   const [plan, setPlan] = useState<any>(null); const [rec, setRec] = useState<any>(null); const [note, setNote] = useState(''); const [busy, setBusy] = useState(''); const [msg, setMsg] = useState('');
   const [report, setReport] = useState<any>(null); const [file, setFile] = useState<File | null>(null); const [fixedUrl, setFixedUrl] = useState(''); const [jobs, setJobs] = useState<any[]>([]);
   const fileBlob = useRef<Blob | null>(null);
