@@ -22,6 +22,7 @@ const TOOLS = [{ functionDeclarations: [
   { name: 'start_market_watch', description: 'Start live XAUUSD watching of all saved rules with spoken alerts.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'read_market', description: 'Get the live gold price and, for each saved rule, which conditions are met right now with real values.', parameters: { type: 'OBJECT', properties: { timeframe: { type: 'STRING', enum: ['m15', 'h1', 'h4'] } } } },
   { name: 'search_memory', description: 'Search the lessons the teacher taught before.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } }, required: ['query'] } },
+  { name: 'export_mt5', description: 'Generate the MetaTrader 5 Expert Advisor (.mq5) for a saved rule by name, and download it for the teacher.', parameters: { type: 'OBJECT', properties: { rule_name: { type: 'STRING' } }, required: ['rule_name'] } },
   { name: 'build_page', description: 'Build a self-contained HTML page or small tool (inline CSS/JS, under 60KB).', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, html: { type: 'STRING' } }, required: ['title', 'html'] } },
 ] }];
 
@@ -93,7 +94,7 @@ export const LiveAgent: React.FC<Props> = ({ onRule, onRunBacktest, onPage }) =>
     try {
       if (name === 'save_lesson') {
         const n: Note = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, title: String(args.title || 'Lesson').slice(0, 100), text: String(args.text || '').slice(0, 3000), tags: Array.isArray(args.tags) ? args.tags.slice(0, 8) : [], at: Date.now(), source: screen ? 'screen' : 'taught' };
-        const all = [n, ...loadNotes()]; saveNotes(all); queuePush({ notes: all }); add('tool', `💾 Learned: ${n.title}`);
+        const all = [n, ...loadNotes()]; saveNotes(all); queuePush({ notes: all }); window.dispatchEvent(new Event('ppfx-notes-changed')); add('tool', `💾 Learned: ${n.title}`);
         return { saved: true, totalLessons: all.length };
       }
       if (name === 'make_rule') {
@@ -113,6 +114,15 @@ export const LiveAgent: React.FC<Props> = ({ onRule, onRunBacktest, onPage }) =>
         return { price: j.price, timeframe: tf, marketStale: j.stale, setups: (j.scans || []).map((s: any) => ({ name: s.name, met: `${s.met}/${s.total}`, ready: s.ready, checks: s.checks.map((c: any) => `${c.ok ? 'OK' : 'NO'}: ${c.text}`), plan: s.plan, history: s.history })) };
       }
       if (name === 'search_memory') { const r = retrieve(loadNotes(), String(args.query || ''), 6); return { lessons: r.map((n) => ({ title: n.title, text: n.text.slice(0, 800) })) }; }
+      if (name === 'export_mt5') {
+        const r = rulesRef.current.find((x) => String(x.name).toLowerCase() === String(args.rule_name || '').toLowerCase()) || rulesRef.current[0];
+        if (!r) return { error: 'no saved rule yet' };
+        const j = await fetch('/api/agent/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rule: r, target: 'mql5' }) }).then((x) => x.json());
+        if (!j.ok) return { error: 'rule incomplete' };
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([j.code], { type: 'text/plain' })); a.download = j.filename; a.click();
+        add('tool', `🤖 MT5 Expert Advisor downloaded: ${j.filename}`);
+        return { downloaded: j.filename, howToUse: 'Copy into MT5 > File > Open Data Folder > MQL5/Experts, compile in MetaEditor, test in Strategy Tester, then attach to an XAUUSD chart on a demo account.' };
+      }
       if (name === 'build_page') { const p = { title: String(args.title || 'Page').slice(0, 80), html: String(args.html || '').slice(0, 60000) }; onPage?.(p); add('tool', `🌐 Built page: ${p.title}`); return { built: true }; }
       return { error: `unknown tool ${name}` };
     } catch (e: any) { return { error: e?.message || 'tool failed' }; }

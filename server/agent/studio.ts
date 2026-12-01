@@ -270,3 +270,45 @@ studioRouter.post('/live/token', express.json({ limit: '5kb' }), async (req, res
     res.json({ ok: true, token: token.name, model, models: LIVE_MODELS });
   } catch (e: any) { res.status(502).json({ ok: false, error: `Could not start a live session: ${String(e?.message || e).slice(0, 160)}` }); }
 });
+
+// ── 6. Course learning: a class video (YouTube), a page, a PDF/text/image, or pasted notes → structured lesson notes. ──
+export function coursePrompt(label: string) {
+  return `You are Prime Agent studying a trading course class for Wahab (PrimePipFX). Source: ${label}.
+Extract what the instructor ACTUALLY teaches, in clear standalone notes in English, keeping exact numbers, timeframes, conditions, entries, stops, targets, invalidations and the reasons given. One note per distinct concept. Do not add your own trading ideas. If the class teaches a mechanical setup, also describe it as candidate rule text.
+Return ONLY JSON: {"classTitle": string, "summary": string, "notes": [{"title": string, "text": string, "tags": string[]}], "setups": [{"name": string, "direction": "long"|"short"|"both", "conditions": string[], "stop": string, "target": string}], "openQuestions": string[]}`;
+}
+const pageText = (html: string) => html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+studioRouter.post('/course/ingest', express.json({ limit: '28mb' }), async (req, res) => {
+  if (!deps || !(await deps.requireStaff(req, res))) return;
+  if (limited('course', 6)) return res.status(429).json({ ok: false, error: 'Please wait a minute between classes.' });
+  const ai = deps.getAi(); if (!ai) return res.status(503).json({ ok: false, error: 'GEMINI_API_KEY is not set on the server.' });
+  const b = req.body || {}; const url = String(b.url || '').trim(); const label = clip(b.label || url || b.fileName || 'pasted notes', 200);
+  let parts: any[] = [{ text: coursePrompt(label) }];
+  try {
+    if (/^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\//i.test(url)) parts.push({ fileData: { fileUri: url, mimeType: 'video/*' } });
+    else if (/^https?:\/\//i.test(url)) {
+      const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 PrimePipFX-Agent' }, signal: AbortSignal.timeout(20_000) });
+      if (!r.ok) return res.status(400).json({ ok: false, error: `That page answered ${r.status}. If the course needs a login, paste the class text or upload the file instead.` });
+      const t = pageText(await r.text()).slice(0, 120_000);
+      if (t.length < 200) return res.status(400).json({ ok: false, error: 'That page has almost no readable text (it may need a login or be a video player). Paste the text or upload the file.' });
+      parts.push({ text: `CLASS PAGE TEXT:\n${t}` });
+    } else if (typeof b.fileB64 === 'string' && b.fileB64.length > 100) {
+      const mime = String(b.mime || '');
+      if (!/^(application\/pdf|text\/|image\/|audio\/|video\/)/.test(mime)) return res.status(400).json({ ok: false, error: 'Upload a PDF, text, image, audio or short video file.' });
+      if (mime.startsWith('text/')) parts.push({ text: `CLASS FILE:\n${Buffer.from(b.fileB64, 'base64').toString('utf8').slice(0, 150_000)}` });
+      else parts.push({ inlineData: { mimeType: mime, data: b.fileB64 } });
+    } else if (typeof b.text === 'string' && b.text.trim().length > 30) parts.push({ text: `CLASS NOTES / TRANSCRIPT:\n${b.text.slice(0, 150_000)}` });
+    else return res.status(400).json({ ok: false, error: 'Give a YouTube link, a page link, a file, or paste the class text.' });
+    let out: any = null, model = '', lastErr = '';
+    for (const m of GEMINI) {
+      try {
+        const r: any = await Promise.race([ai.models.generateContent({ model: m, contents: [{ role: 'user', parts }], config: { temperature: 0.2, responseMimeType: 'application/json' } }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 150_000))]);
+        out = json(String(r?.text || '')); model = m; if (out?.notes?.length) break;
+      } catch (e: any) { lastErr = String(e?.message || e).slice(0, 160); if (!/429|500|503|overload|unavailable|timeout|not found|404/i.test(lastErr)) break; }
+    }
+    if (!out?.notes?.length) return res.status(502).json({ ok: false, error: `Could not study that class${lastErr ? `: ${lastErr}` : ''}. For private videos, upload the file or paste the transcript.` });
+    const now = Date.now();
+    const notes: Note[] = out.notes.slice(0, 40).map((n: any, i: number) => cleanNote({ id: `${now}-c${i}`, title: `${clip(out.classTitle, 50) ? clip(out.classTitle, 50) + ' · ' : ''}${clip(n.title, 70)}`, text: n.text, tags: [...(n.tags || []), 'course'], at: now - i, source: 'course' })).filter(Boolean) as Note[];
+    res.json({ ok: true, model, classTitle: clip(out.classTitle, 160), summary: clip(out.summary, 2000), notes, setups: (out.setups || []).slice(0, 10), openQuestions: (out.openQuestions || []).slice(0, 10).map((q: any) => clip(q, 300)) });
+  } catch (e: any) { res.status(502).json({ ok: false, error: e?.message || 'Course study failed.' }); }
+});

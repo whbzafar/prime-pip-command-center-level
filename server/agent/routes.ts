@@ -3,6 +3,7 @@ import { validateRule } from './rule.js';
 import { backtest, type Bar } from './backtest.js';
 import { agentSpeech } from '../voice.js';
 import { scanRule, lastClosedIndex } from './scan.js';
+import { ruleToMql5, ruleToPine, setupStats } from './codegen.js';
 import { buildPrompt, parseOutput, type ChatInput, type Mode } from './chat.js';
 
 /**
@@ -36,7 +37,8 @@ agentRouter.post('/backtest', express.json({ limit: '2mb' }), (req: Request, res
   busy = true;
   try {
     const cost = Number(req.body?.costPerTradeR);
-    res.json({ ok: true, rule: v.rule, report: backtest(v.rule, bars, { costPerTradeR: Number.isFinite(cost) ? cost : undefined }) });
+    const report = backtest(v.rule, bars, { costPerTradeR: Number.isFinite(cost) ? cost : undefined });
+    res.json({ ok: true, rule: v.rule, report, stats: setupStats(report.trades) });
   } catch (e: any) {
     res.status(500).json({ ok: false, error: 'Backtest failed.' });
   } finally { busy = false; }
@@ -156,4 +158,13 @@ agentRouter.post('/scan', express.json({ limit: '3mb' }), (req: Request, res: Re
   }
   const last = bars[bars.length - 1];
   res.json({ ok: true, price: last.close, priceTime: last.timestamp, closedBarTime: bars[i].timestamp, stale: Date.now() - last.timestamp > tfMs * 3, scans: out, problems });
+});
+
+// Export a rule as an MT5 Expert Advisor or a TradingView strategy.
+agentRouter.post('/export', express.json({ limit: '50kb' }), (req: Request, res: Response) => {
+  const v = validateRule(req.body?.rule);
+  if (!('rule' in v)) return res.status(400).json({ ok: false, questions: v.questions });
+  const target = req.body?.target === 'pine' ? 'pine' : 'mql5';
+  const base = v.rule.name.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'PrimeAgentRule';
+  res.json({ ok: true, target, filename: `${base}.${target === 'pine' ? 'pine' : 'mq5'}`, code: target === 'pine' ? ruleToPine(v.rule) : ruleToMql5(v.rule) });
 });

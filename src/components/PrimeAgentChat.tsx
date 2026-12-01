@@ -63,6 +63,7 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
 
   const [sync, setSync] = useState('');
   useEffect(() => onSyncStatus(setSync), []);
+  useEffect(() => { const h = () => setNotes(loadNotes()); window.addEventListener('ppfx-notes-changed', h); return () => window.removeEventListener('ppfx-notes-changed', h); }, []);
   useEffect(() => { void pullMemory().then((m) => { if (!m) return; setNotes((local) => { const merged = mergeById(local, m.notes || []); saveNotes(merged); if (merged.length !== (m.notes || []).length) queuePush({ notes: merged }); return merged; }); }); }, []);
   const persist = (n: Note[]) => { const gone = notes.filter((x) => !n.some((y) => y.id === x.id)).map((x) => x.id); markDeleted('note', gone); queuePush({ notes: n }); setNotes(n); if (!saveNotes(n)) setMsgs((m) => [...m, { role: 'agent', mode: 'learn', text: 'Warning: this browser refused to store more notes (storage full). Export your notes and delete old ones.' }]); };
 

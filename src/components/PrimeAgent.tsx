@@ -47,6 +47,7 @@ export const PrimeAgent: React.FC = () => {
   const [state, setState] = useState<'idle' | 'loading' | 'running'>('idle');
   const [err, setErr] = useState('');
   const [report, setReport] = useState<Report | null>(null);
+  const [stats, setStats] = useState<any>(null);
   const [lessons, setLessons] = useState<Lesson[]>(loadLessons);
   const seq = useRef(0);
   const [tab, setTab] = useState<'agent' | 'lab'>('agent');
@@ -70,20 +71,28 @@ export const PrimeAgent: React.FC = () => {
   const ready = questions.length === 0;
 
   const run = async () => {
-    setErr(''); setReport(null); setState('loading');
+    setErr(''); setReport(null); setStats(null); setState('loading');
     try {
       const h = await fetch(`/api/history/candles?src=duka&id=xauusd&tf=${tf}&count=5000&arch=XAUUSD&alt=GC%3DF`).then((r) => r.json());
       if (!h?.ok || !Array.isArray(h.candles) || h.candles.length < 50) throw new Error(h?.error || 'Could not load gold history right now. Nothing was tested — try again in a minute.');
       setState('running');
       const j = await fetch('/api/agent/backtest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rule, candles: h.candles, costPerTradeR: cost }) }).then((r) => r.json());
       if (!j.ok) throw new Error(j.error || (j.questions?.[0]?.ask ?? 'Backtest failed.'));
-      setReport(j.report);
+      setReport(j.report); setStats(j.stats || null);
     } catch (e: any) { setErr(e?.message || 'Something went wrong.'); }
     setState('idle');
   };
 
   useEffect(() => { if (autoRun > 0 && ready && state === 'idle') { setTab('lab'); run(); } /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [autoRun]);
 
+  const exportCode = async (r: RuleDraft, target: 'mql5' | 'pine') => {
+    setErr('');
+    try {
+      const j = await fetch('/api/agent/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rule: r, target }) }).then((x) => x.json());
+      if (!j.ok) throw new Error(j.questions?.[0]?.ask || j.error || 'The rule is not complete yet.');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([j.code], { type: 'text/plain' })); a.download = j.filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    } catch (e: any) { setErr(e?.message || 'Export failed.'); }
+  };
   const saveLesson = () => {
     const l: Lesson = { id: `${Date.now()}`, savedAt: Date.now(), notes, rule, lastVerdict: report?.verdict.level };
     const next = [l, ...lessons]; setLessons(next); saveLessons(next);
@@ -205,7 +214,20 @@ export const PrimeAgent: React.FC = () => {
                 <tbody><StatRow label="Everything" s={report.all} /><StatRow label="First 70% (taught on)" s={report.inSample} /><StatRow label="Last 30% (unseen)" s={report.outOfSample} /></tbody></table>
             </div>
             <p className="text-xs text-slate-500">{report.bars} candles, {fmtDate(report.from)} → {fmtDate(report.to)}. Entries at the next candle open; if stop and target fall in one candle the stop counts first; {report.costPerTradeR}R deducted per trade. Buy-and-hold over the same period: {num(report.buyHoldPct, '%')}. Past results do not guarantee future results — this is research, not financial advice.</p>
-            <button onClick={saveLesson} className="rounded-xl border border-cyan-400/40 px-3 py-1.5 text-sm text-cyan-200 hover:bg-cyan-500/10">Save this lesson</button>
+            {stats && stats.occurrences > 0 && (
+              <div className="rounded-xl border border-white/10 bg-black/20 p-3" data-testid="setup-stats">
+                <div className="mb-2 flex flex-wrap gap-3 text-sm"><b>Setup statistics</b><span>{stats.occurrences} setups</span><span className="text-emerald-300">{stats.wins} wins</span><span className="text-rose-300">{stats.losses} losses</span>{stats.winLossRatio !== null && <span>win:loss {stats.winLossRatio}</span>}{stats.perMonth !== null && <span>≈ {stats.perMonth} per month</span>}</div>
+                <div className="grid gap-2 md:grid-cols-3 text-[12px]">
+                  {[['By session', stats.bySession], ['By weekday', stats.byWeekday], ['How trades ended', stats.exits]].map(([t, g]: any) => (
+                    <div key={t}><div className="mb-1 font-semibold text-slate-300">{t}</div>{g.map((x: any) => <div key={x.key} className="flex justify-between gap-2"><span className="text-slate-400">{x.key}</span><span className={x.totalR >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{x.trades} · {x.winRate}% · {x.totalR}R</span></div>)}</div>))}
+                </div>
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <button onClick={saveLesson} className="rounded-xl border border-cyan-400/40 px-3 py-1.5 text-sm text-cyan-200 hover:bg-cyan-500/10">Save this lesson</button>
+              <button onClick={() => exportCode(rule, 'mql5')} className="rounded-xl border border-amber-400/50 bg-amber-500/10 px-3 py-1.5 text-sm text-amber-100">⬇ MT5 Expert Advisor (.mq5)</button>
+              <button onClick={() => exportCode(rule, 'pine')} className="rounded-xl border border-white/15 px-3 py-1.5 text-sm">⬇ TradingView strategy (.pine)</button>
+            </div>
           </div>
         )}
         {!report && ready && state === 'idle' && <button onClick={saveLesson} className="mt-3 text-xs text-slate-400 underline">Save lesson without testing</button>}
@@ -214,11 +236,11 @@ export const PrimeAgent: React.FC = () => {
       <div className={card}>
         <div className="mb-2 flex items-center justify-between"><h2 className="font-semibold">Agent memory · {lessons.length} lessons</h2>
           {lessons.length > 0 && <button onClick={exportAll} className="text-xs text-cyan-300 underline">Export</button>}</div>
-        {lessons.length === 0 ? <p className="text-sm text-slate-500">Nothing saved yet. Lessons stay in this browser only.</p> : (
+        {lessons.length === 0 ? <p className="text-sm text-slate-500">Nothing saved yet. Lessons are saved to your account.</p> : (
           <ul className="space-y-2">{lessons.map((l) => (
             <li key={l.id} className="flex items-center justify-between rounded-lg border border-white/10 p-2 text-sm">
               <span><b>{l.rule.name || 'Untitled'}</b> <span className="text-xs text-slate-500">{new Date(l.savedAt).toLocaleDateString()} {l.lastVerdict ? `· ${l.lastVerdict}` : ''}</span></span>
-              <span className="space-x-2"><button className="text-cyan-300" onClick={() => load(l)}>Open</button><button className="text-rose-300" onClick={() => del(l.id)}>Delete</button></span>
+              <span className="space-x-2"><button className="text-cyan-300" onClick={() => load(l)}>Open</button><button className="text-amber-300" onClick={() => exportCode(l.rule, 'mql5')}>MT5</button><button className="text-slate-300" onClick={() => exportCode(l.rule, 'pine')}>Pine</button><button className="text-rose-300" onClick={() => del(l.id)}>Delete</button></span>
             </li>))}</ul>)}
       </div>
       </div>

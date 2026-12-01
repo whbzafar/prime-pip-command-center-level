@@ -4,10 +4,11 @@ import { langName, savedLang } from '../../utils/agentVoice';
 import { PlaybookView, type Playbook } from './PlaybookView';
 import { JournalCoach } from './JournalCoach';
 import { StudentTutor } from './StudentTutor';
+import { CourseLearner } from './CourseLearner';
 
 /** Owner studio: write the playbook from everything taught, open the student tutor, and get a voice review of your journal. */
 export const AgentStudio: React.FC = () => {
-  const [tab, setTab] = useState<'book' | 'tutor' | 'coach'>('book');
+  const [tab, setTab] = useState<'course' | 'book' | 'tutor' | 'coach'>('course');
   const [mem, setMem] = useState<{ notes: number; rules: number; playbook: Playbook | null; tutorOn: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -28,7 +29,7 @@ export const AgentStudio: React.FC = () => {
     <div className={card} data-testid="agent-studio">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <h2 className="mr-auto font-semibold">🏛 Agent Studio <span className="ml-1 text-xs font-normal text-slate-400">☁ account memory: {mem ? `${mem.notes} notes · ${mem.rules} rules` : '…'} {sync && `· ${sync}`}</span></h2>
-        {([['book', '📘 Playbook'], ['tutor', '🎓 Student tutor'], ['coach', '🎯 Journal coach']] as const).map(([id, l]) => <button key={id} onClick={() => setTab(id)} className={`rounded-full px-3 py-1 text-sm ${tab === id ? 'bg-amber-400 font-bold text-black' : 'border border-white/15 text-slate-300'}`}>{l}</button>)}
+        {([['course', '📚 Learn a course'], ['book', '📘 Playbook'], ['tutor', '🎓 Student tutor'], ['coach', '🎯 Journal coach']] as const).map(([id, l]) => <button key={id} onClick={() => setTab(id)} className={`rounded-full px-3 py-1 text-sm ${tab === id ? 'bg-amber-400 font-bold text-black' : 'border border-white/15 text-slate-300'}`}>{l}</button>)}
       </div>
       {err && <p className="mb-2 text-sm text-rose-300">{err}</p>}
 
@@ -53,6 +54,7 @@ export const AgentStudio: React.FC = () => {
         </div>
       )}
 
+      {tab === 'course' && <CourseLearner />}
       {tab === 'coach' && <JournalCoach />}
     </div>
   );
