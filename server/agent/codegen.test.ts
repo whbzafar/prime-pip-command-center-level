@@ -19,3 +19,11 @@ describe('code generation', () => {
     expect(s.bySession.find((x) => x.key.startsWith('London'))).toMatchObject({ trades: 2, wins: 2 });
   });
 });
+
+import { robustness } from './codegen.js';
+it('robustness returns a 5x5 grid, a verdict and a Monte Carlo drawdown range', () => {
+  const bars = Array.from({ length: 1500 }, (_, i) => { const c = 2000 + Math.sin(i / 9) * 20 + i * 0.03; return { timestamp: i * 3_600_000, open: c - 0.5, high: c + 3, low: c - 3, close: c }; });
+  const r = robustness({ name: 'x', direction: 'long', entry: [{ type: 'price_above_ema', period: 20 }, { type: 'breakout_high', lookback: 10 }], stop: { atrPeriod: 14, atrMult: 1.5 }, targetR: 2, maxBars: 24 } as any, bars);
+  expect(r.grid).toHaveLength(5); expect(r.grid[0]).toHaveLength(5); expect(typeof r.verdict).toBe('string');
+  if (r.drawdown.median !== null) expect(r.drawdown.worst5pct!).toBeGreaterThanOrEqual(r.drawdown.median);
+});

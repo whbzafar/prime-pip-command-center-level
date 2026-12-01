@@ -3,7 +3,7 @@ import { validateRule } from './rule.js';
 import { backtest, type Bar } from './backtest.js';
 import { agentSpeech } from '../voice.js';
 import { scanRule, lastClosedIndex, auditTrades } from './scan.js';
-import { ruleToMql5, ruleToPine, setupStats } from './codegen.js';
+import { ruleToMql5, ruleToPine, setupStats, robustness } from './codegen.js';
 import { buildPrompt, parseOutput, type ChatInput, type Mode } from './chat.js';
 
 /**
@@ -178,4 +178,16 @@ agentRouter.post('/audit', express.json({ limit: '4mb' }), (req: Request, res: R
   const trades = (Array.isArray(b.trades) ? b.trades : []).slice(0, 1000).map((t: any) => ({ openTime: +t.openTime, direction: t.direction === 'short' ? 'short' : 'long', entry: +t.entry, sl: +t.sl || undefined, exit: +t.exit || undefined, profit: +t.profit || 0, symbol: String(t.symbol || '').slice(0, 16) })).filter((t: any) => Number.isFinite(t.openTime) && Number.isFinite(t.entry));
   if (bars.length < 100 || !trades.length) return res.status(400).json({ ok: false, error: 'Need trades and real candle history.' });
   res.json({ ok: true, ...auditTrades(v.rule, bars, tfMs, trades as any) });
+});
+
+// Robustness test: settings grid + Monte Carlo drawdown range (one at a time, it is the heaviest job here).
+agentRouter.post('/robustness', express.json({ limit: '3mb' }), (req: Request, res: Response) => {
+  const v = validateRule(req.body?.rule);
+  if (!('rule' in v)) return res.status(400).json({ ok: false, error: v.questions[0]?.ask || 'Rule incomplete.' });
+  const bars: Bar[] = (Array.isArray(req.body?.candles) ? req.body.candles : []).slice(-MAX_BARS).map((c: any) => ({ timestamp: +c.timestamp, open: +c.open, high: +c.high, low: +c.low, close: +c.close })).filter((c: Bar) => [c.timestamp, c.open, c.high, c.low, c.close].every(Number.isFinite)).sort((x: Bar, y: Bar) => x.timestamp - y.timestamp);
+  if (bars.length < 200) return res.status(400).json({ ok: false, error: 'Need at least 200 real candles.' });
+  if (busy) return res.status(429).json({ ok: false, error: 'Another heavy test is running — try again in a few seconds.' });
+  busy = true;
+  try { const cost = Number(req.body?.costPerTradeR); res.json({ ok: true, ...robustness(v.rule, bars, Number.isFinite(cost) ? cost : 0.05) }); }
+  catch { res.status(500).json({ ok: false, error: 'Robustness test failed.' }); } finally { busy = false; }
 });

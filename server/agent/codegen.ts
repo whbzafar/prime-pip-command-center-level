@@ -255,3 +255,28 @@ export function setupStats(trades: { entryTime: number; r: number; reason: strin
     byMonth: agg((t) => new Date(t.entryTime).toISOString().slice(0, 7)).sort((a, b) => a.key.localeCompare(b.key)).slice(-18),
   };
 }
+
+/** Robustness: (1) parameter grid around the stop and target, (2) Monte Carlo reshuffles of the trade order for a realistic drawdown range. */
+import { backtest as bt, type Bar as B } from './backtest.js';
+export function robustness(rule: Rule, bars: B[], cost = 0.05) {
+  const stops = [1, 1.5, 2, 2.5, 3], targets = [1, 1.5, 2, 2.5, 3];
+  const grid = stops.map((sm) => targets.map((tr) => { const r = bt({ ...rule, stop: { ...rule.stop, atrMult: sm }, targetR: tr }, bars, { costPerTradeR: cost }); return { atrMult: sm, targetR: tr, trades: r.all.trades, avgR: r.all.avgR, winRate: r.all.winRate, totalR: r.all.totalR }; }));
+  const cells = grid.flat().filter((c) => c.trades >= 10);
+  const positive = cells.filter((c) => (c.avgR ?? 0) > 0).length;
+  const base = bt(rule, bars, { costPerTradeR: cost });
+  const rs = base.trades.map((t) => t.r);
+  let seed = 12345; const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  const dds: number[] = [];
+  if (rs.length >= 10) for (let k = 0; k < 500; k++) {
+    const a = rs.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    let eq = 0, peak = 0, dd = 0; for (const r of a) { eq += r; peak = Math.max(peak, eq); dd = Math.max(dd, peak - eq); } dds.push(dd);
+  }
+  dds.sort((x, y) => x - y);
+  const pct = (p: number) => (dds.length ? Math.round(dds[Math.min(dds.length - 1, Math.floor(p * dds.length))] * 100) / 100 : null);
+  const share = cells.length ? positive / cells.length : 0;
+  return {
+    grid, cellsTested: cells.length, profitableCells: positive,
+    verdict: cells.length < 5 ? 'Not enough trades across the settings to judge robustness.' : share >= 0.7 ? 'Robust: most nearby settings are also profitable, so the result is not one lucky setting.' : share >= 0.4 ? 'Mixed: it only works in part of the settings range. Prefer the middle of the profitable area.' : 'Fragile: most nearby settings lose. The headline result is likely curve-fitted.',
+    drawdown: { actual: base.all.maxDrawdownR, median: pct(0.5), worst5pct: pct(0.95) },
+  };
+}

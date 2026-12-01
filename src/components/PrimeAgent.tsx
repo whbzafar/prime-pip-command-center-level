@@ -69,6 +69,8 @@ export const PrimeAgent: React.FC = () => {
   const [err, setErr] = useState('');
   const [report, setReport] = useState<Report | null>(null);
   const [stats, setStats] = useState<any>(null);
+  const [robust, setRobust] = useState<any>(null);
+  const [robustBusy, setRobustBusy] = useState(false);
   const [lessons, setLessons] = useState<Lesson[]>(loadLessons);
   const seq = useRef(0);
   const [tab, setTab] = useState<'agent' | 'lab'>('agent');
@@ -106,6 +108,16 @@ export const PrimeAgent: React.FC = () => {
 
   useEffect(() => { if (autoRun > 0 && ready && state === 'idle') { setTab('lab'); run(); } /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [autoRun]);
 
+  const runRobust = async () => {
+    setRobustBusy(true); setErr(''); setRobust(null);
+    try {
+      const h = await fetch(`/api/history/candles?src=duka&id=xauusd&tf=${tf}&count=5000&arch=XAUUSD&alt=GC%3DF`).then((r) => r.json());
+      if (!h?.ok) throw new Error('Could not load gold history right now.');
+      const j = await fetch('/api/agent/robustness', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rule, candles: h.candles, costPerTradeR: cost }) }).then((r) => r.json());
+      if (!j.ok) throw new Error(j.error || 'Robustness test failed.'); setRobust(j);
+    } catch (e: any) { setErr(e?.message || 'Robustness test failed.'); }
+    setRobustBusy(false);
+  };
   const exportCode = async (r: RuleDraft, target: 'mql5' | 'pine') => {
     setErr('');
     try {
@@ -248,7 +260,17 @@ export const PrimeAgent: React.FC = () => {
               <button onClick={saveLesson} className="rounded-xl border border-cyan-400/40 px-3 py-1.5 text-sm text-cyan-200 hover:bg-cyan-500/10">Save this lesson</button>
               <button onClick={() => exportCode(rule, 'mql5')} className="rounded-xl border border-amber-400/50 bg-amber-500/10 px-3 py-1.5 text-sm text-amber-100">⬇ MT5 Expert Advisor (.mq5)</button>
               <button onClick={() => exportCode(rule, 'pine')} className="rounded-xl border border-white/15 px-3 py-1.5 text-sm">⬇ TradingView strategy (.pine)</button>
+              <button onClick={runRobust} disabled={robustBusy} className="rounded-xl border border-violet-400/40 bg-violet-500/10 px-3 py-1.5 text-sm text-violet-100 disabled:opacity-50">{robustBusy ? 'Testing 25 settings + 500 reshuffles…' : '🧪 Robustness test'}</button>
             </div>
+            {robust && (
+              <div className="rounded-xl border border-violet-400/30 bg-black/20 p-3 text-sm" data-testid="robustness">
+                <p className="font-semibold">{robust.verdict}</p>
+                <p className="mt-1 text-xs text-slate-400">{robust.profitableCells} of {robust.cellsTested} nearby settings profitable. Max drawdown: actual {robust.drawdown.actual}R · typical {robust.drawdown.median ?? '—'}R · bad case (1 in 20) {robust.drawdown.worst5pct ?? '—'}R.</p>
+                <div className="mt-2 overflow-x-auto"><table className="text-center text-[11.5px]"><thead><tr><th className="px-2 text-slate-500">stop × ATR ↓ / target R →</th>{robust.grid[0].map((c: any) => <th key={c.targetR} className="px-2 text-slate-400">{c.targetR}R</th>)}</tr></thead>
+                  <tbody>{robust.grid.map((row: any[]) => <tr key={row[0].atrMult}><td className="px-2 text-slate-400">{row[0].atrMult}×</td>{row.map((c: any) => <td key={c.targetR} title={`${c.trades} trades, ${c.winRate ?? '—'}% wins`} className={`px-2 py-1 ${c.trades < 10 ? 'text-slate-600' : (c.avgR ?? 0) > 0 ? 'bg-emerald-500/20 text-emerald-200' : 'bg-rose-500/15 text-rose-200'}`}>{c.trades < 10 ? '·' : c.avgR}</td>)}</tr>)}</tbody></table></div>
+                <p className="mt-1 text-[11px] text-slate-500">Each cell is the average R per trade after costs. Green = profitable. A good rule is green across a whole area, not in one lucky cell.</p>
+              </div>
+            )}
           </div>
         )}
         {!report && ready && state === 'idle' && <button onClick={saveLesson} className="mt-3 text-xs text-slate-400 underline">Save lesson without testing</button>}
