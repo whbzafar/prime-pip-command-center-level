@@ -22,3 +22,14 @@ describe('live scan', () => {
     expect(lastClosedIndex(bars, H, 200 * H)).toBe(199);
   });
 });
+
+import { auditTrades } from './scan.js';
+describe('trade audit', () => {
+  it('marks a trade as following the rule only when all conditions held on the candle before entry', () => {
+    const t = [{ openTime: 199 * H + 60_000, direction: 'long' as const, entry: 2109.5, sl: 2100, exit: 2128.5, profit: 50 }, { openTime: 150 * H + 60_000, direction: 'short' as const, entry: 2075, sl: 2080, exit: 2080, profit: -20 }];
+    const a = auditTrades({ ...rule, entry: [{ type: 'price_above_ema', period: 50 }] }, bars, H, t);
+    expect(a.rows[0].followed).toBe(true); expect(a.rows[0].r).toBe(2);
+    expect(a.rows[1].followed).toBe(false); expect(a.rows[1].failed[0]).toMatch(/Traded short/);
+    expect(a.summary.followed.trades).toBe(1); expect(a.summary.broke.profit).toBe(-20);
+  });
+});

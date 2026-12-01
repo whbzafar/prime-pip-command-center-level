@@ -2,7 +2,7 @@ import express, { Router, type Request, type Response } from 'express';
 import { validateRule } from './rule.js';
 import { backtest, type Bar } from './backtest.js';
 import { agentSpeech } from '../voice.js';
-import { scanRule, lastClosedIndex } from './scan.js';
+import { scanRule, lastClosedIndex, auditTrades } from './scan.js';
 import { ruleToMql5, ruleToPine, setupStats } from './codegen.js';
 import { buildPrompt, parseOutput, type ChatInput, type Mode } from './chat.js';
 
@@ -167,4 +167,15 @@ agentRouter.post('/export', express.json({ limit: '50kb' }), (req: Request, res:
   const target = req.body?.target === 'pine' ? 'pine' : 'mql5';
   const base = v.rule.name.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'PrimeAgentRule';
   res.json({ ok: true, target, filename: `${base}.${target === 'pine' ? 'pine' : 'mq5'}`, code: target === 'pine' ? ruleToPine(v.rule) : ruleToMql5(v.rule) });
+});
+
+// Replay real (MT5) trades against a taught rule on the candles at entry time.
+agentRouter.post('/audit', express.json({ limit: '4mb' }), (req: Request, res: Response) => {
+  const b = req.body || {}; const v = validateRule(b.rule);
+  if (!('rule' in v)) return res.status(400).json({ ok: false, error: v.questions[0]?.ask || 'Rule incomplete.' });
+  const tfMs = TF_MS[String(b.tf)] || 3_600_000;
+  const bars: Bar[] = (Array.isArray(b.candles) ? b.candles : []).slice(-MAX_BARS).map((c: any) => ({ timestamp: +c.timestamp, open: +c.open, high: +c.high, low: +c.low, close: +c.close })).filter((c: Bar) => [c.timestamp, c.open, c.high, c.low, c.close].every(Number.isFinite)).sort((x: Bar, y: Bar) => x.timestamp - y.timestamp);
+  const trades = (Array.isArray(b.trades) ? b.trades : []).slice(0, 1000).map((t: any) => ({ openTime: +t.openTime, direction: t.direction === 'short' ? 'short' : 'long', entry: +t.entry, sl: +t.sl || undefined, exit: +t.exit || undefined, profit: +t.profit || 0, symbol: String(t.symbol || '').slice(0, 16) })).filter((t: any) => Number.isFinite(t.openTime) && Number.isFinite(t.entry));
+  if (bars.length < 100 || !trades.length) return res.status(400).json({ ok: false, error: 'Need trades and real candle history.' });
+  res.json({ ok: true, ...auditTrades(v.rule, bars, tfMs, trades as any) });
 });

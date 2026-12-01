@@ -52,3 +52,22 @@ export function lastClosedIndex(bars: Bar[], tfMs: number, now = Date.now()): nu
   while (i > 0 && bars[i].timestamp + tfMs > now) i--;
   return i;
 }
+
+/** Audit real trades against a rule: for each trade, the rule's conditions on the last candle that closed BEFORE the entry. */
+export interface AuditTrade { openTime: number; direction: 'long' | 'short'; entry: number; sl?: number; exit?: number; profit: number; symbol?: string }
+export function auditTrades(rule: Rule, bars: Bar[], tfMs: number, trades: AuditTrade[]) {
+  const rows = trades.map((t) => {
+    let lo = 0, hi = bars.length - 1, i = -1;
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (bars[mid].timestamp + tfMs <= t.openTime) { i = mid; lo = mid + 1; } else hi = mid - 1; }
+    const r = t.sl && t.exit && Math.abs(t.entry - t.sl) > 0 ? Math.round((((t.exit - t.entry) * (t.direction === 'long' ? 1 : -1)) / Math.abs(t.entry - t.sl)) * 100) / 100 : null;
+    if (i < 60) return { ...t, r, covered: false, met: 0, total: rule.entry.length, followed: false, directionMatch: t.direction === rule.direction, failed: ['No candle history for this date'] };
+    const s = scanRule(rule, bars, i);
+    const directionMatch = t.direction === rule.direction;
+    return { ...t, r, covered: true, met: s.met, total: s.total, followed: s.ready && directionMatch, directionMatch, failed: [...(directionMatch ? [] : [`Traded ${t.direction}, the rule is ${rule.direction}`]), ...s.checks.filter((c) => !c.ok).map((c) => c.text)] };
+  });
+  const grp = (xs: typeof rows) => ({ trades: xs.length, wins: xs.filter((x) => x.profit > 0).length, winRate: xs.length ? Math.round((xs.filter((x) => x.profit > 0).length / xs.length) * 1000) / 10 : null, profit: Math.round(xs.reduce((s, x) => s + x.profit, 0) * 100) / 100, avgR: xs.some((x) => x.r !== null) ? Math.round((xs.filter((x) => x.r !== null).reduce((s, x) => s + (x.r as number), 0) / Math.max(1, xs.filter((x) => x.r !== null).length)) * 100) / 100 : null });
+  const cov = rows.filter((x) => x.covered);
+  const reasons = new Map<string, number>();
+  for (const x of cov.filter((x) => x.profit <= 0 && !x.followed)) for (const f of x.failed) { const k = f.replace(/[\d.]+/g, '#').slice(0, 80); reasons.set(k, (reasons.get(k) || 0) + 1); }
+  return { rows, summary: { all: grp(cov), followed: grp(cov.filter((x) => x.followed)), broke: grp(cov.filter((x) => !x.followed)), notCovered: rows.length - cov.length, lossReasons: [...reasons.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([reason, count]) => ({ reason, count })) } };
+}
