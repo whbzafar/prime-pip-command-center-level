@@ -81,9 +81,12 @@ export function registerLabRoutes(app: Express, auth: any, getAi: () => any | nu
     const items = await freeSources(topic);
     if (!items.length) return res.status(502).json({ ok: false, error: `Live research is unavailable right now (${lastErr || 'busy'}). Try again later.` });
     const prompt = `${researchPrompt(topic, platforms, clip(req.body?.lang, 30)).replace('using Google Search NOW', 'using ONLY the live items listed below (fetched minutes ago)')}\n\nLIVE ITEMS:\n${items.map((i, k) => `${k + 1}. [${i.source}] ${i.title}${i.date ? ` (${i.date})` : ''}${i.extra ? ` — ${i.extra}` : ''}`).join('\n')}`;
-    const out = await askJson(ai, prompt, 0.3, 40_000).catch(() => null);
+    const out = await askJson(ai, prompt, 0.3, 30_000).catch(() => null);
     const j = out && parse(out.text);
-    if (!j) return res.status(502).json({ ok: false, error: 'Live items were found but could not be summarised; try again.' });
+    if (!j) { // the AI is busy: still give the real live items, clearly labelled
+      const qs = items.filter((i) => /\?\s*$/.test(i.title)).map((i) => i.title);
+      return res.json({ ok: true, model: 'live news/Reddit (AI summary busy)', research: { summary: `The AI summariser is busy right now, so here are the ${items.length} live items found for "${topic}". Run research again in a minute for the full breakdown.`, audienceQuestions: qs.slice(0, 6), newsHooks: items.filter((i) => i.source.startsWith('News')).slice(0, 6).map((i) => ({ headline: i.title, date: i.date || '' })) }, sources: items.slice(0, 14).map((i) => ({ title: `${i.source}: ${i.title}`, url: i.url })), searches: [topic], note: 'AI summary unavailable; showing the raw live items.' });
+    }
     res.json({ ok: true, model: `${out!.model} + live news/Reddit`, research: j, sources: items.slice(0, 14).map((i) => ({ title: `${i.source}: ${i.title}`, url: i.url })), searches: [topic], note: 'Google Search quota was exhausted, so this used live Google News and Reddit results instead.' });
   });
   app.post(`${A}/script`, auth, express.json({ limit: '40kb' }), async (req: Request, res: Response) => {
