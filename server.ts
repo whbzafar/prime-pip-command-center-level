@@ -272,6 +272,7 @@ import { readState as saState, getConfig as saConfig, setConfig as saSetConfig, 
 import { writeScript } from './server/scriptWriter.js';
 import { translateUrdu, urduSpeech, voiceStatus } from './server/voice.js';
 import { finishVideo } from './server/finish.js';
+import { registerDirectorRoutes } from './server/director/routes.js';
 import { registerPublishRoutes } from './server/publish.js';
 import { readBrain, saveBrand, logPerf, weeklyReport, weeklyPlan, qualityCheck, classifyComments, campaign as socialCampaign, readLibrary, addAsset, moveAsset, removeAsset, queueWeek, type AssetStatus } from './server/socialBrain.js';
 import { trackLogin, applyPreciseLocation, listEvents, listWarnings, summariseUsers, placeOf, FLAG_TEXT, type SecurityWarning } from './server/loginSecurity.js';
@@ -4078,6 +4079,7 @@ registerChartShareRoutes(app, requireActiveMember);
 registerDrawingSyncRoutes(app, requireActiveMember);
 registerTvFeedRoutes(app, requireActiveMember);
 registerPartnerRoutes(app, requireDeveloper);
+registerDirectorRoutes(app, requireDeveloper, () => getGeminiClient());
 registerPaymentRoutes(app, requireDeveloper);
 app.post('/api/admin/social-brain/finish', requireDeveloper, express.raw({ type: () => true, limit: '25mb' }), async (req, res) => {
   const body = req.body as Buffer;
