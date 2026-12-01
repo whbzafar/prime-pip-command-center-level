@@ -31,3 +31,16 @@ describe('buildPrompt', () => {
     expect(p).toContain('Never invent'); expect(p).toContain('[note a1]');
   });
 });
+
+import { buildPrompt as bp, parseOutput as po } from './chat.js';
+import { describe as d2, it as i2, expect as e2 } from 'vitest';
+d2('auto mode + language', () => {
+  i2('prompt carries the reply language and auto-mode rules', () => {
+    const p = bp({ mode: 'auto', message: 'یہ سیکھو', memory: [], history: [], lang: 'Urdu' });
+    e2(p).toContain('MODE=AUTO'); e2(p).toContain('REPLY LANGUAGE: Urdu');
+  });
+  i2('auto mode may save lessons and build pages', () => {
+    const o = po(JSON.stringify({ reply: 'ok', actions: [{ type: 'save_lesson', title: 't', text: 'x', tags: [] }, { type: 'run_backtest' }] }), 'auto', new Set());
+    e2(o.actions.map((a) => a.type)).toEqual(['save_lesson', 'run_backtest']);
+  });
+});

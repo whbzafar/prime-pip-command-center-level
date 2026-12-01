@@ -1303,7 +1303,7 @@ export default function App() {
 
   const subscriptionEl = isSubscriptionModalOpen
     ? createPortal(
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm overflow-y-auto p-4 animate-in fade-in duration-150">
+      <div className="fixed inset-0 z-[100002] flex items-center justify-center bg-black/80 backdrop-blur-sm overflow-y-auto p-4 animate-in fade-in duration-150">
         <div className="relative max-w-4xl w-full max-h-[90vh] flex flex-col bg-slate-950 border border-slate-800 rounded-2xl shadow-2xl overflow-y-auto p-4 sm:p-6 animate-in zoom-in-95 duration-150">
           <SubscriptionPage
             currentUser={currentUser}

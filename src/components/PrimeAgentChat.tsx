@@ -1,20 +1,31 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { loadNotes, saveNotes, retrieve, parseCommand, type Note } from '../utils/agentMemory';
 
-type Mode = 'learn' | 'ask' | 'act';
+type Mode = 'auto' | 'learn' | 'ask' | 'act';
 interface Msg { role: 'user' | 'agent'; text: string; mode: Mode; questions?: string[]; used?: string[]; confidence?: string | null; model?: string; frame?: boolean }
 interface Props { onRule: (rule: any) => void; onRunBacktest: () => void }
 
 const MODES: { id: Mode; label: string; hint: string }[] = [
+  { id: 'auto', label: 'Live', hint: 'Just talk. It decides: learn what you teach, answer questions, or do what you ask, right away.' },
   { id: 'learn', label: 'Learn', hint: 'Teach it. It restates, asks questions and stores notes.' },
   { id: 'ask', label: 'Exam', hint: 'Test it. It answers only from what you taught and admits gaps.' },
   { id: 'act', label: 'Act', hint: 'Tell it to build: a rule to backtest, or a web page.' },
 ];
+const LANGS: { code: string; name: string }[] = [
+  ['en-US', 'English'], ['ur-PK', 'اردو Urdu'], ['hi-IN', 'हिन्दी Hindi'], ['pa-IN', 'ਪੰਜਾਬੀ Punjabi'], ['ar-SA', 'العربية Arabic'], ['fa-IR', 'فارسی Persian'], ['bn-BD', 'বাংলা Bengali'],
+  ['ta-IN', 'தமிழ் Tamil'], ['te-IN', 'తెలుగు Telugu'], ['mr-IN', 'मराठी Marathi'], ['gu-IN', 'ગુજરાતી Gujarati'], ['tr-TR', 'Türkçe Turkish'], ['es-ES', 'Español Spanish'], ['fr-FR', 'Français French'],
+  ['de-DE', 'Deutsch German'], ['it-IT', 'Italiano Italian'], ['pt-BR', 'Português Portuguese'], ['ru-RU', 'Русский Russian'], ['uk-UA', 'Українська Ukrainian'], ['pl-PL', 'Polski Polish'], ['nl-NL', 'Nederlands Dutch'],
+  ['id-ID', 'Indonesia Indonesian'], ['ms-MY', 'Melayu Malay'], ['vi-VN', 'Tiếng Việt Vietnamese'], ['th-TH', 'ไทย Thai'], ['zh-CN', '中文 Chinese'], ['ja-JP', '日本語 Japanese'], ['ko-KR', '한국어 Korean'],
+  ['sw-KE', 'Kiswahili Swahili'], ['he-IL', 'עברית Hebrew'], ['el-GR', 'Ελληνικά Greek'], ['sv-SE', 'Svenska Swedish'], ['ro-RO', 'Română Romanian'], ['fil-PH', 'Filipino'],
+].map(([code, name]) => ({ code, name }));
+const LANG_KEY = 'primepip_agent_lang';
+type Status = 'idle' | 'listening' | 'thinking' | 'speaking';
+interface Step { at: number; icon: string; text: string }
 const AUTO_EVERY_MS = 45_000;
 const AUTO_MAX = 30;
 
 export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
-  const [mode, setMode] = useState<Mode>('learn');
+  const [mode, setMode] = useState<Mode>('auto');
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -26,6 +37,16 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
   const [listening, setListening] = useState(false);
   const [speak, setSpeak] = useState(false);
   const [autoCount, setAutoCount] = useState(0);
+  const [lang, setLang] = useState<string>(() => { try { return localStorage.getItem(LANG_KEY) || 'en-US'; } catch { return 'en-US'; } });
+  const [convo, setConvo] = useState(false);
+  const [status, setStatus] = useState<Status>('idle');
+  const [steps, setSteps] = useState<Step[]>([]);
+  const langRef = useRef(lang); langRef.current = lang;
+  const convoRef = useRef(false);
+  const silence = useRef<any>(null);
+  const noVoiceWarned = useRef(false);
+  const log = (icon: string, text: string) => setSteps((x) => [{ at: Date.now(), icon, text }, ...x].slice(0, 14));
+  const langName = () => (LANGS.find((l) => l.code === langRef.current)?.name || 'English').replace(/^[^A-Za-z]*\s*/, '');
   const video = useRef<HTMLVideoElement | null>(null);
   const stream = useRef<MediaStream | null>(null);
   const rec = useRef<any>(null);
@@ -35,7 +56,7 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
 
   useEffect(() => { fetch('/api/agent/status').then((r) => r.json()).then((j) => setBrain({ ok: !!j.brain, hint: j.hint || j.error })).catch(() => setBrain({ ok: false, hint: 'Could not reach the server.' })); }, []);
   useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }); }, [msgs.length]);
-  useEffect(() => () => { stream.current?.getTracks().forEach((t) => t.stop()); try { rec.current?.stop(); } catch { /* */ } window.speechSynthesis?.cancel(); }, []);
+  useEffect(() => () => { stream.current?.getTracks().forEach((t) => t.stop()); try { rec.current?.stop(); } catch { /* */ } window.speechSynthesis?.cancel(); convoRef.current = false; clearTimeout(silence.current); }, []);
 
   const persist = (n: Note[]) => { setNotes(n); if (!saveNotes(n)) setMsgs((m) => [...m, { role: 'agent', mode: 'learn', text: 'Warning: this browser refused to store more notes (storage full). Export your notes and delete old ones.' }]); };
 
@@ -47,36 +68,79 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
     return c.toDataURL('image/jpeg', 0.6);
   };
 
+  const pickVoice = (): SpeechSynthesisVoice | null => {
+    const vs = window.speechSynthesis?.getVoices?.() || []; const base = langRef.current.split('-')[0].toLowerCase();
+    return vs.find((v) => v.lang.toLowerCase() === langRef.current.toLowerCase()) || vs.find((v) => v.lang.toLowerCase().startsWith(base)) || null;
+  };
+  /** Speak a reply in the chosen language, then (in live talk) go back to listening. */
+  const speakText = (text: string) => {
+    const synth = window.speechSynthesis;
+    if (!synth || !text.trim()) { afterTurn(); return; }
+    const v = pickVoice();
+    if (!v && !noVoiceWarned.current) { noVoiceWarned.current = true; log('🔇', `No ${langName()} voice is installed on this device, so replies stay as text. Add one in your system language settings.`); }
+    if (!v) { afterTurn(); return; }
+    const u = new SpeechSynthesisUtterance(text.slice(0, 700)); u.voice = v; u.lang = v.lang;
+    u.onstart = () => setStatus('speaking'); u.onend = () => afterTurn(); u.onerror = () => afterTurn();
+    synth.cancel(); synth.speak(u);
+  };
+  const afterTurn = () => { if (convoRef.current) listenTurn(); else setStatus('idle'); };
+
+  /** One spoken turn: listen until you pause, send it, speak the answer, listen again. */
+  const listenTurn = () => {
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR || !convoRef.current) return;
+    const r = new SR(); r.continuous = true; r.interimResults = true; r.lang = langRef.current;
+    let text = '', sent = false;
+    const flush = () => { if (sent) return; sent = true; try { r.stop(); } catch { /* */ } const t = text.trim(); if (t) { setListening(false); void sendRef.current(t, { forceMode: undefined }); } };
+    r.onresult = (e: any) => {
+      let interim = ''; text = '';
+      for (let i = 0; i < e.results.length; i++) { const tr = e.results[i][0].transcript; if (e.results[i].isFinal) text += tr + ' '; else interim += tr; }
+      setInput((text + interim).trim()); clearTimeout(silence.current); silence.current = setTimeout(flush, 1800);
+    };
+    r.onerror = (e: any) => { if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed') { convoRef.current = false; setConvo(false); setListening(false); setStatus('idle'); log('🎤', 'Microphone permission was declined.'); } };
+    r.onend = () => { clearTimeout(silence.current); if (!sent && convoRef.current && !busyRef.current) setTimeout(listenTurn, 300); };
+    try { r.start(); rec.current = r; setListening(true); setStatus('listening'); } catch { /* already started */ }
+  };
+  const toggleConvo = () => {
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (convo) { convoRef.current = false; setConvo(false); clearTimeout(silence.current); try { rec.current?.stop(); } catch { /* */ } window.speechSynthesis?.cancel(); setListening(false); setStatus('idle'); log('⏹', 'Live talk ended'); return; }
+    if (!SR) { setMsgs((x) => [...x, { role: 'agent', mode, text: 'Live voice needs Chrome or Edge (on phone: Chrome). Typing works everywhere, in any language.' }]); return; }
+    convoRef.current = true; setConvo(true); setSpeak(true); log('🎙', `Live talk started in ${langName()}`);
+    window.speechSynthesis?.getVoices?.(); listenTurn();
+  };
+
   const send = useCallback(async (text: string, opts: { auto?: boolean; forceMode?: Mode } = {}) => {
     const t = text.trim(); if (!t || busyRef.current) return;
     let m = opts.forceMode ?? mode;
-    const cmd = opts.auto ? null : parseCommand(t);
+    const cmd = opts.auto || m === 'auto' ? null : parseCommand(t);
     if (cmd) { setMode(cmd); m = cmd; }
     const image = sharing ? grab() : undefined;
     setMsgs((x) => [...x, { role: 'user', text: opts.auto ? `(watching your screen) ${t}` : t, mode: m, frame: !!image }]);
-    setInput(''); busyRef.current = true; setBusy(true); heard.current = '';
+    setInput(''); busyRef.current = true; setBusy(true); heard.current = ''; setStatus('thinking'); log('👂', `Heard: ${t.slice(0, 90)}`);
     try {
       const memory = retrieve(notes, `${t} ${msgs.slice(-2).map((x) => x.text).join(' ')}`, 6).map((n) => ({ id: n.id, title: n.title, text: n.text }));
       const history = msgs.slice(-8).map((x) => ({ role: x.role, text: x.text }));
-      const j = await fetch('/api/agent/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: m, message: cmd ? (cmd === 'act' ? 'Start now: perform what we discussed.' : cmd === 'learn' ? 'Keep learning; just absorb what I show you.' : 'Test me on what I taught you.') : t, memory, history, image }) }).then((r) => r.json());
+      const j = await fetch('/api/agent/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: m, message: cmd ? (cmd === 'act' ? 'Start now: perform what we discussed.' : cmd === 'learn' ? 'Keep learning; just absorb what I show you.' : 'Test me on what I taught you.') : t, memory, history, image, lang: langName() }) }).then((r) => r.json());
       if (!j.ok) throw new Error(j.error || 'The agent could not answer.');
       let reply: string = (j.notice ? `ℹ ${j.notice}\n\n` : '') + (j.reply || '');
+      log('🧠', `Understood (${j.model || 'AI'})`);
       const saved: Note[] = [];
       for (const a of j.actions || []) {
         if (a.type === 'save_lesson') saved.push({ id: `${Date.now()}-${saved.length}`, title: a.title, text: a.text, tags: a.tags || [], at: Date.now(), source: image ? 'screen' : 'taught' });
-        else if (a.type === 'make_rule') { onRule(a.rule); reply += `\n\n✔ Rule “${a.rule.name}” loaded in the Rule lab.`; }
-        else if (a.type === 'run_backtest') { onRunBacktest(); reply += '\n✔ Backtest started in the Rule lab.'; }
-        else if (a.type === 'build_page') { setPage({ title: a.title, html: a.html }); reply += `\n\n✔ Built “${a.title}” — preview below.`; }
+        else if (a.type === 'make_rule') { onRule(a.rule); log('⚙️', `Built rule: ${a.rule.name}`); reply += `\n\n✔ Rule “${a.rule.name}” loaded in the Rule lab.`; }
+        else if (a.type === 'run_backtest') { onRunBacktest(); log('▶️', 'Running the backtest in the Rule lab'); reply += '\n✔ Backtest started in the Rule lab.'; }
+        else if (a.type === 'build_page') { setPage({ title: a.title, html: a.html }); log('🌐', `Built page: ${a.title}`); reply += `\n\n✔ Built “${a.title}” — preview below.`; }
       }
-      if (saved.length) { persist([...saved, ...notes]); reply += `\n\n💾 Stored ${saved.length} note${saved.length > 1 ? 's' : ''}: ${saved.map((s) => s.title).join(' · ')}`; }
+      if (saved.length) { log('💾', `Learned: ${saved.map((s) => s.title).join(' · ')}`); persist([...saved, ...notes]); reply += `\n\n💾 Stored ${saved.length} note${saved.length > 1 ? 's' : ''}: ${saved.map((s) => s.title).join(' · ')}`; }
       setMsgs((x) => [...x, { role: 'agent', mode: m, text: reply, questions: j.questions, used: j.usedNotes, confidence: j.confidence, model: j.model }]);
-      if (speak && window.speechSynthesis) { const u = new SpeechSynthesisUtterance(reply.replace(/[✔💾]/g, '').slice(0, 600)); window.speechSynthesis.cancel(); window.speechSynthesis.speak(u); }
+      log('💬', 'Replied');
+      if (speak || convoRef.current) speakText(reply.replace(/[✔💾ℹ]/g, '').replace(/\*+/g, '')); else afterTurn();
     } catch (e: any) {
-      setMsgs((x) => [...x, { role: 'agent', mode: m, text: `⚠ ${e?.message || 'Something failed.'} Nothing was changed.` }]);
+      setMsgs((x) => [...x, { role: 'agent', mode: m, text: `⚠ ${e?.message || 'Something failed.'} Nothing was changed.` }]); log('⚠️', e?.message || 'Something failed'); afterTurn();
     }
-    busyRef.current = false; setBusy(false);
+    busyRef.current = false; setBusy(false); if (!convoRef.current) setStatus('idle');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, notes, msgs, sharing, speak, onRule, onRunBacktest]);
+  }, [mode, notes, msgs, sharing, speak, onRule, onRunBacktest, lang]);
 
   // Live watching: only while sharing + learn mode, and only when you have actually said something (saves the free quota).
   const sendRef = useRef(send); sendRef.current = send;
@@ -102,7 +166,7 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SR) { setMsgs((x) => [...x, { role: 'agent', mode, text: 'Voice input needs Chrome or Edge. Typing works everywhere.' }]); return; }
     if (listening) { try { rec.current?.stop(); } catch { /* */ } setListening(false); return; }
-    const r = new SR(); r.continuous = true; r.interimResults = true; r.lang = 'en-US';
+    const r = new SR(); r.continuous = true; r.interimResults = true; r.lang = langRef.current;
     let finalText = '';
     r.onresult = (e: any) => {
       let interim = '';
@@ -127,6 +191,17 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
           <span className="text-xs text-slate-500">{MODES.find((x) => x.id === mode)!.hint} Say “start” to act, “keep learning” to learn, “quiz me” for the exam.</span>
         </div>
 
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-cyan-400/25 bg-cyan-500/[0.06] p-2.5 text-sm">
+          <button data-testid="agent-live-talk" onClick={toggleConvo} className={`rounded-xl px-4 py-2 font-bold ${convo ? 'bg-rose-500 text-white' : 'bg-gradient-to-r from-cyan-400 to-emerald-400 text-black'}`}>{convo ? '■ End live talk' : '🎙 Start live talk'}</button>
+          <label className="flex items-center gap-1.5 text-xs text-slate-300">Language
+            <select data-testid="agent-lang" value={lang} onChange={(e) => { setLang(e.target.value); try { localStorage.setItem(LANG_KEY, e.target.value); } catch { /* */ } noVoiceWarned.current = false; }} className="rounded-lg border border-white/15 bg-slate-900 px-2 py-1 text-sm text-white">
+              {LANGS.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
+            </select></label>
+          <span data-testid="agent-status" className={`ml-auto rounded-full px-3 py-1 text-xs font-bold ${status === 'listening' ? 'bg-emerald-400/20 text-emerald-300' : status === 'thinking' ? 'bg-amber-400/20 text-amber-200' : status === 'speaking' ? 'bg-cyan-400/20 text-cyan-200' : 'bg-white/5 text-slate-400'}`}>
+            {status === 'listening' ? '● Listening…' : status === 'thinking' ? '◌ Thinking…' : status === 'speaking' ? '🔊 Speaking…' : 'Ready'}</span>
+          <p className="w-full text-[11.5px] text-slate-400">Talk or type in any language. It learns what you teach, answers questions and does what you ask right away. Voice needs Chrome or Edge and a voice for your language installed on the device.</p>
+        </div>
+
         <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
           <button className={btn} onClick={toggleShare}>{sharing ? '■ Stop sharing screen' : '🖥 Share screen'}</button>
           <label className={`flex items-center gap-1 text-xs ${sharing && mode === 'learn' ? 'text-slate-300' : 'text-slate-600'}`}><input type="checkbox" disabled={!sharing || mode !== 'learn'} checked={watch} onChange={(e) => setWatch(e.target.checked)} />Watch live (looks every 45 s while you speak)</label>
@@ -136,11 +211,20 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
         </div>
         {sharing && <video ref={video} muted playsInline className="mb-2 max-h-40 rounded-lg border border-white/10" />}
 
+        {steps.length > 0 && (
+          <div data-testid="agent-activity" className="mb-2 rounded-xl border border-emerald-400/20 bg-emerald-500/[0.05] p-2.5">
+            <div className="mb-1 text-[11px] font-bold uppercase tracking-widest text-emerald-300">Live activity — what the agent is doing</div>
+            <ul className="max-h-36 space-y-0.5 overflow-y-auto text-[12.5px] text-slate-200">
+              {steps.map((st, i) => <li key={st.at + '-' + i} dir="auto"><span className="text-slate-500">{new Date(st.at).toLocaleTimeString()}</span> {st.icon} {st.text}</li>)}
+            </ul>
+          </div>
+        )}
+
         <div className="max-h-[420px] space-y-3 overflow-y-auto rounded-xl bg-black/20 p-3">
           {msgs.length === 0 && <p className="text-sm text-slate-500">Start teaching. For example: “Let me teach you how I read gold at the London open…” The agent will restate it, ask questions, and store what it learned. Open your Freehand Canvas or MT5 on the shared screen and talk while you draw.</p>}
           {msgs.map((x, i) => (
             <div key={i} className={x.role === 'user' ? 'text-right' : ''}>
-              <div className={`inline-block max-w-[92%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-left text-sm ${x.role === 'user' ? 'bg-cyan-500/15 text-cyan-50' : 'bg-white/[0.06] text-slate-100'}`}>
+              <div dir="auto" className={`inline-block max-w-[92%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-left text-sm ${x.role === 'user' ? 'bg-cyan-500/15 text-cyan-50' : 'bg-white/[0.06] text-slate-100'}`}>
                 {x.text}
                 {x.frame && <span className="ml-1 text-xs text-slate-400">📷</span>}
                 {x.questions && x.questions.length > 0 && <ul className="mt-2 list-disc pl-5 text-amber-200">{x.questions.map((q, k) => <li key={k}>{q}</li>)}</ul>}
@@ -155,7 +239,7 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
         </div>
 
         <div className="mt-2 flex gap-2">
-          <textarea value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input); } }} rows={2} className="flex-1 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none focus:border-cyan-400/60" placeholder={mode === 'learn' ? 'Teach something…' : mode === 'ask' ? 'Ask it a question about what you taught…' : 'Tell it what to build…'} />
+          <textarea dir="auto" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input); } }} rows={2} className="flex-1 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none focus:border-cyan-400/60" placeholder={mode === 'learn' ? 'Teach something…' : mode === 'ask' ? 'Ask it a question about what you taught…' : 'Tell it what to build…'} />
           <button disabled={busy || !input.trim()} onClick={() => send(input)} className="rounded-xl bg-cyan-500 px-4 text-sm font-semibold text-black disabled:opacity-40">Send</button>
         </div>
         {lastAgent?.model && <p className="mt-1 text-xs text-slate-600">answered by {lastAgent.model} (free tier). Lessons and screenshots you send are processed by that AI provider.</p>}

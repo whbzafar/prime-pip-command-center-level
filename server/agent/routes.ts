@@ -81,13 +81,13 @@ agentRouter.post('/chat', express.json({ limit: '1mb' }), async (req: Request, r
   if (hits.length >= 12) return res.status(429).json({ ok: false, error: 'Slow down a little — free AI limits apply. Try again in a few seconds.' });
   hits.push(now);
   const b = req.body || {};
-  const mode: Mode = b.mode === 'ask' || b.mode === 'act' ? b.mode : 'learn';
+  const mode: Mode = b.mode === 'ask' || b.mode === 'act' || b.mode === 'auto' ? b.mode : 'learn';
   const memory = (Array.isArray(b.memory) ? b.memory : []).filter((m: any) => m && typeof m.id === 'string').slice(0, 8).map((m: any) => ({ id: String(m.id).slice(0, 40), title: String(m.title || ''), text: String(m.text || '') }));
   const history = (Array.isArray(b.history) ? b.history : []).filter((h: any) => h && (h.role === 'user' || h.role === 'agent')).slice(-8).map((h: any) => ({ role: h.role, text: String(h.text || '') }));
   const image = typeof b.image === 'string' && /^data:image\/jpeg;base64,/.test(b.image) && b.image.length < 900_000 ? b.image.split(',')[1] : undefined;
-  const input: ChatInput = { mode, message: String(b.message || ''), memory, history, imageB64: image };
+  const input: ChatInput = { mode, message: String(b.message || ''), memory, history, imageB64: image, lang: typeof b.lang === 'string' ? b.lang.slice(0, 40) : undefined };
   if (!input.message.trim()) return res.status(400).json({ ok: false, error: 'Say something first.' });
-  const prompt = buildPrompt(input), temp = mode === 'act' ? 0.2 : 0.4, ids = new Set<string>(memory.map((m: any) => String(m.id)));
+  const prompt = buildPrompt(input), temp = mode === 'act' || mode === 'auto' ? 0.2 : 0.4, ids = new Set<string>(memory.map((m: any) => String(m.id)));
   const contents: any = image ? [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: 'image/jpeg', data: image } }] }] : prompt;
   const errs: string[] = [];
   const done = (text: string, model: string, noVision = false) => res.json({ ok: true, model, ...parseOutput(text, mode, ids), ...(noVision ? { notice: 'This answer came from a text-only backup AI, so it did NOT see your screenshot.' } : {}) });

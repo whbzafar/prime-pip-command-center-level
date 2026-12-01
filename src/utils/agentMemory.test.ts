@@ -15,3 +15,10 @@ describe('parseCommand', () => {
   it('reads short commands', () => { expect(parseCommand('Start')).toBe('act'); expect(parseCommand('just keep learning')).toBe('learn'); expect(parseCommand('quiz me')).toBe('ask'); });
   it('ignores teaching sentences', () => expect(parseCommand('when price starts to rise I wait for a pullback')).toBeNull());
 });
+
+import { retrieve as r3, type Note as N3 } from './agentMemory';
+import { it as it3, expect as ex3 } from 'vitest';
+it3('finds Urdu notes (non-Latin scripts are searchable)', () => {
+  const notes: N3[] = [{ id: '1', title: 'لندن اوپن', text: 'لندن کے وقت پر سونا بریک آؤٹ کرتا ہے', tags: [], at: 1, source: 'taught' }, { id: '2', title: 'RSI', text: 'rsi below 30', tags: [], at: 2, source: 'taught' }];
+  ex3(r3(notes, 'لندن بریک آؤٹ')[0]?.id).toBe('1');
+});

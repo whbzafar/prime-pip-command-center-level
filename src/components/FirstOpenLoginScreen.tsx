@@ -784,7 +784,7 @@ export const FirstOpenLoginScreen: React.FC<FirstOpenLoginScreenProps> = ({
             </div>
 
             {/* SBT Indicator announcement */}
-            <SbtIndicatorBanner variant="card" className="mb-4" />
+            <SbtIndicatorBanner variant="card" className="mb-4" onSubscribe={onOpenSubscription} onCreateAccount={() => { setMode('signup'); setError(null); setStep('LOGIN'); }} />
 
             {/* Error Alert Banner */}
             {error && (
@@ -1055,7 +1055,7 @@ export const FirstOpenLoginScreen: React.FC<FirstOpenLoginScreenProps> = ({
                   <>
                     <button
                       type="button"
-                      onClick={() => setShowFooterPay(true)}
+                      onClick={() => (onOpenSubscription ? onOpenSubscription() : setShowFooterPay(true))}
                       className="text-xs font-mono-code text-cyan-400 hover:text-cyan-300 font-bold underline decoration-cyan-500/40 cursor-pointer"
                     >
                       SUBSCRIBE / GET ACCESS

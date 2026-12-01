@@ -7,7 +7,8 @@ export const loadNotes = (): Note[] => { try { return JSON.parse(localStorage.ge
 export const saveNotes = (n: Note[]) => { try { localStorage.setItem(KEY, JSON.stringify(n.slice(0, 500))); return true; } catch { return false; } };
 
 export function tokens(s: string): string[] {
-  return (s.toLowerCase().match(/[a-z0-9]+/g) || []).filter((t) => t.length > 1 && !STOP.has(t)).map((t) => (t.length > 4 && t.endsWith('s') ? t.slice(0, -1) : t));
+  // Unicode-aware so Urdu, Hindi, Arabic and every other script are searchable too.
+  return (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter((t) => t.length > 1 && !STOP.has(t)).map((t) => (t.length > 4 && t.endsWith('s') && /^[a-z]+$/.test(t) ? t.slice(0, -1) : t));
 }
 
 /** Top-k notes for a question: title/tag matches weigh more; rarer words weigh more. Returns [] when nothing matches. */
@@ -28,7 +29,7 @@ export function retrieve(notes: Note[], query: string, k = 6): Note[] {
 export function parseCommand(msg: string): 'act' | 'learn' | 'ask' | null {
   const t = msg.trim().toLowerCase().replace(/[.!]+$/g, '');
   if (t.split(/\s+/).length > 5) return null;
-  if (/^(start|perform|go|do it|begin|start now|perform now)$/.test(t)) return 'act';
+  if (/^(start|perform|go|do it|begin|start now|perform now|shuru karo|shuru kero|ab shuru karo|شروع کرو|شروع کریں|शुरू करो)$/.test(t)) return 'act';
   if (/^(just )?keep learning$|^learn( mode)?$|^just learn$|^keep learning mode$/.test(t)) return 'learn';
   if (/^(test me|quiz me|exam( me)?|ask mode)$/.test(t)) return 'ask';
   return null;

@@ -7,6 +7,7 @@ const KEY = 'ppfx_sbt_indicator_banner_closed_offer1';
 
 interface Props {
   onCreateAccount?: () => void;
+  onSubscribe?: () => void;
   /** 'card' = highlighted announcement on the login screen; 'ticker' = scrolling banner inside the app. */
   variant?: 'card' | 'ticker';
   dismissible?: boolean;
@@ -16,7 +17,7 @@ interface Props {
 }
 
 /** Announcement: the Prime Pip SBT Indicator is available ($500) with a link to the demo video. */
-export const SbtIndicatorBanner: React.FC<Props> = ({ onCreateAccount, variant = 'ticker', dismissible = variant === 'ticker', persistClose = false, className = '' }) => {
+export const SbtIndicatorBanner: React.FC<Props> = ({ onCreateAccount, onSubscribe, variant = 'ticker', dismissible = variant === 'ticker', persistClose = false, className = '' }) => {
   const store = (): Storage => (persistClose ? localStorage : sessionStorage);
   const [closed, setClosed] = useState<boolean>(() => {
     if (!dismissible) return false;
@@ -29,7 +30,7 @@ export const SbtIndicatorBanner: React.FC<Props> = ({ onCreateAccount, variant =
   const close = () => { setClosed(true); try { store().setItem(KEY, '1'); } catch { /* storage blocked */ } };
 
   if (variant === 'card') {
-    return <FoundingOfferCard className={className} onCreateAccount={onCreateAccount} />;
+    return <FoundingOfferCard className={className} onCreateAccount={onCreateAccount} onSubscribe={onSubscribe} />;
   }
 
   const items = (

@@ -1,8 +1,8 @@
 import { validateRule, type Rule } from './rule.js';
 
-export type Mode = 'learn' | 'ask' | 'act';
+export type Mode = 'learn' | 'ask' | 'act' | 'auto';
 export interface MemoryNote { id: string; title: string; text: string }
-export interface ChatInput { mode: Mode; message: string; memory: MemoryNote[]; history: { role: 'user' | 'agent'; text: string }[]; imageB64?: string }
+export interface ChatInput { mode: Mode; message: string; memory: MemoryNote[]; history: { role: 'user' | 'agent'; text: string }[]; imageB64?: string; lang?: string }
 export type Action =
   | { type: 'save_lesson'; title: string; text: string; tags: string[] }
   | { type: 'make_rule'; rule: Rule }
@@ -15,10 +15,11 @@ Rules you never break:
 - Never invent prices, market data, results, or things the teacher did not tell you. If you are unsure, say so.
 - You learn ONLY from the memory notes you are given and from what the teacher says now. Do not present general internet trading folklore as the teacher's method.
 - Never place or promise real trades. You may only propose rules for backtesting.
-- Be concise. Reply in English.
+- Be concise. Reply in the language the teacher speaks or writes (any language: Urdu script, Roman Urdu, Hindi, Arabic, English, ...). If a reply language is given below, use it. Keep the JSON keys and action types in English. Replies may be spoken aloud, so use plain sentences without markdown or emoji.
 Return ONLY JSON: {"reply": string, "actions": [], "questions": string[], "usedNotes": string[] (ids of memory notes you relied on), "confidence": "high"|"medium"|"low"|null}`;
 
 const MODE: Record<Mode, string> = {
+  auto: `MODE=AUTO (live conversation). Decide from what the teacher just said: if he is TEACHING, restate briefly, ask at most 1-2 sharp questions and store each distinct concept with {"type":"save_lesson","title":string<=100,"text":string,"tags":string[]}; if he asks you to BUILD, TEST or DO something, do it now with the actions listed under ACT (make_rule, run_backtest, build_page) using only what the notes and he said, and ask in "questions" if key information is missing instead of guessing; if he asks a QUESTION about what he taught, answer only from the notes and say so when you were not taught it. Keep replies short enough to be spoken.\nACT actions: make_rule{name,direction:'long'|'short',entry:[conditions],stop:{atrPeriod,atrMult},targetR,maxBars} with conditions price_above_ema{period}, price_below_ema{period}, ema_cross_up{fast,slow}, ema_cross_down{fast,slow}, rsi_below{period,level}, rsi_above{period,level}, breakout_high{lookback}, breakout_low{lookback}, atr_above_avg{period,mult}, hours_utc{from,to}; run_backtest right after make_rule when he asked to test; build_page{title,html} one self-contained HTML document under 60KB.`,
   learn: `MODE=LEARN. The teacher is teaching you. Understand it, restate it briefly in your own words so he can correct you, then ask 1-3 sharp questions about anything ambiguous or missing (conditions, timeframe, invalidation, context, WHY it works). Store knowledge by emitting {"type":"save_lesson","title":string<=100,"text":string (clear standalone notes in your own words, include exact numbers he gave),"tags":string[]} — one per distinct concept. If a screenshot is attached, describe only what is really visible and tie it to what he is explaining; if you cannot read a value, say so. Do not build anything in this mode.`,
   ask: `MODE=ASK (exam). Answer ONLY using the memory notes. Cite the ids you used in usedNotes. If the notes do not cover the question, say "I have not been taught that yet" and ask him to teach it. Set confidence: high only if notes fully cover it. If a screenshot is attached, apply the taught method to it step by step and state what you cannot verify. No actions.`,
   act: `MODE=ACT. The teacher told you to perform. Do the work now using the memory notes. Allowed actions:
@@ -33,7 +34,7 @@ const clip = (s: unknown, n: number) => String(s ?? '').slice(0, n);
 export function buildPrompt(i: ChatInput): string {
   const mem = i.memory.slice(0, 8).map((m) => `[note ${m.id}] ${clip(m.title, 120)}\n${clip(m.text, 1200)}`).join('\n\n') || '(no notes yet)';
   const hist = i.history.slice(-8).map((h) => `${h.role === 'user' ? 'Teacher' : 'Agent'}: ${clip(h.text, 800)}`).join('\n');
-  return `${BASE}\n\n${MODE[i.mode]}\n\nMEMORY NOTES:\n${mem}\n\nRECENT CONVERSATION:\n${hist || '(start)'}\n\nTeacher now says: ${clip(i.message, 4000)}`;
+  return `${BASE}\n\n${MODE[i.mode]}\n\nMEMORY NOTES:\n${mem}\n\nRECENT CONVERSATION:\n${hist || '(start)'}\n\n${i.lang ? `\nREPLY LANGUAGE: ${clip(i.lang, 40)}\n` : ''}\nTeacher now says: ${clip(i.message, 4000)}`;
 }
 
 /** Parse + sanitize model output. Anything unexpected is dropped; rules are re-validated by the strict schema. */
@@ -44,13 +45,13 @@ export function parseOutput(raw: string, mode: Mode, knownIds: Set<string>): Cha
   const questions: string[] = Array.isArray(j.questions) ? j.questions.filter((q: any) => typeof q === 'string').slice(0, 5).map((q: string) => clip(q, 300)) : [];
   const actions: Action[] = [];
   for (const a of Array.isArray(j.actions) ? j.actions.slice(0, 6) : []) {
-    if (a?.type === 'save_lesson' && mode === 'learn' && typeof a.title === 'string' && typeof a.text === 'string' && a.text.trim()) {
+    if (a?.type === 'save_lesson' && (mode === 'learn' || mode === 'auto') && typeof a.title === 'string' && typeof a.text === 'string' && a.text.trim()) {
       actions.push({ type: 'save_lesson', title: clip(a.title, 100), text: clip(a.text, 3000), tags: Array.isArray(a.tags) ? a.tags.filter((t: any) => typeof t === 'string').slice(0, 8).map((t: string) => clip(t, 30)) : [] });
-    } else if (a?.type === 'make_rule' && mode === 'act') {
+    } else if (a?.type === 'make_rule' && (mode === 'act' || mode === 'auto')) {
       const v = validateRule(a.rule);
       if ('rule' in v) actions.push({ type: 'make_rule', rule: v.rule }); else v.questions.forEach((q) => questions.push(q.ask));
-    } else if (a?.type === 'run_backtest' && mode === 'act') actions.push({ type: 'run_backtest' });
-    else if (a?.type === 'build_page' && mode === 'act' && typeof a.html === 'string' && a.html.length > 20 && a.html.length < 60_000) {
+    } else if (a?.type === 'run_backtest' && (mode === 'act' || mode === 'auto')) actions.push({ type: 'run_backtest' });
+    else if (a?.type === 'build_page' && (mode === 'act' || mode === 'auto') && typeof a.html === 'string' && a.html.length > 20 && a.html.length < 60_000) {
       actions.push({ type: 'build_page', title: clip(a.title, 80) || 'Page', html: a.html });
     }
   }
