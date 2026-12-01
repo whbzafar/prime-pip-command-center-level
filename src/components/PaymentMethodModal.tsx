@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X, MessageCircle, ShieldCheck, Sparkles, UserPlus, Clock3, Lock, Check } from 'lucide-react';
 
 const OWNER = '923406671495';
@@ -12,8 +13,8 @@ const track = (action: string) => { fetch('/api/public/payment/interest', { meth
 export const PaymentMethodModal: React.FC<{ onClose: () => void; onCreateAccount?: () => void }> = ({ onClose, onCreateAccount }) => {
   const sent = useRef(false);
   useEffect(() => { if (!sent.current) { sent.current = true; track('opened'); } }, []);
-  return (
-    <div className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4 backdrop-blur-md" onClick={onClose}>
+  return createPortal(
+    <div className="fixed inset-0 z-[100002] flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4 backdrop-blur-md" onClick={onClose}>
       <div role="dialog" aria-label="Payment Method" onClick={(e) => e.stopPropagation()} className="relative w-full sm:max-w-md max-h-[94vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-emerald-400/30 bg-slate-950 text-slate-200 shadow-[0_0_80px_rgba(16,185,129,0.22)]">
         <div className="pointer-events-none absolute -top-24 left-1/2 h-56 w-[120%] -translate-x-1/2 rounded-full bg-emerald-500/20 blur-3xl" />
         <button type="button" aria-label="Close" onClick={onClose} className="absolute right-3 top-3 z-20 rounded-full bg-slate-900/80 p-1.5 text-slate-400 hover:text-white cursor-pointer"><X className="h-5 w-5" /></button>
@@ -68,7 +69,8 @@ export const PaymentMethodModal: React.FC<{ onClose: () => void; onCreateAccount
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 export default PaymentMethodModal;

@@ -29,31 +29,7 @@ export const SbtIndicatorBanner: React.FC<Props> = ({ onCreateAccount, variant =
   const close = () => { setClosed(true); try { store().setItem(KEY, '1'); } catch { /* storage blocked */ } };
 
   if (variant === 'card') {
-    return (
-      <div className={className}>
-      <FoundingOfferCard className="mb-3" onCreateAccount={onCreateAccount} />
-      <div data-testid="sbt-indicator-banner" className={`ppfx-sbt-glow relative overflow-hidden rounded-2xl border border-amber-300/60 bg-gradient-to-r from-amber-500/25 via-slate-950/95 to-cyan-500/20 px-3 py-2.5 text-center`}>
-        <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 text-[12px] sm:text-[13px] text-slate-100">
-          <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-extrabold tracking-wider text-slate-950"><Sparkles className="h-3 w-3" /> NEW</span>
-          <span><strong className="text-white">Prime Pip SBT Indicator</strong> is now available — <strong className="text-amber-300 text-sm">${SBT_INDICATOR_PRICE}</strong></span>
-        </div>
-        {offer && (
-          <div className="mt-2 rounded-xl border border-emerald-300/50 bg-emerald-400/10 px-2.5 py-1.5 text-[11.5px] sm:text-xs text-emerald-100" data-testid="bundle-offer">
-            🎁 <strong className="text-emerald-300">LAUNCH OFFER:</strong> buy the indicator for ${SBT_INDICATOR_PRICE} and the <strong className="text-white">full terminal is FREE</strong>
-            <span className="text-emerald-200/80"> · until {BUNDLE_OFFER_END_LABEL}{left <= 30 ? ` (${left} day${left === 1 ? '' : 's'} left)` : ''}</span>
-          </div>
-        )}
-        <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
-          <a href={SBT_INDICATOR_VIDEO} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/60 bg-rose-500/15 px-4 py-1.5 text-xs font-bold text-rose-100 hover:bg-rose-500/30">
-            <Play className="h-3 w-3 fill-current" /> Watch it live on YouTube
-          </a>
-          <a href={buy} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-full border border-amber-400/60 bg-amber-400/15 px-4 py-1.5 text-xs font-bold text-amber-100 hover:bg-amber-400/30">
-            {offer ? 'Claim the offer' : 'Get it on WhatsApp'} <ExternalLink className="h-3 w-3" />
-          </a>
-        </div>
-      </div>
-      </div>
-    );
+    return <FoundingOfferCard className={className} onCreateAccount={onCreateAccount} />;
   }
 
   const items = (

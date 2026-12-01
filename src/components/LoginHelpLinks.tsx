@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Copy, Check, LifeBuoy, Handshake, CreditCard } from 'lucide-react';
 import { PaymentMethodModal } from './PaymentMethodModal';
 
@@ -8,13 +9,14 @@ const post = async (url: string, body: unknown) => {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Something went wrong. Please try again.'); return j;
 };
-const Shell: React.FC<{ title: string; onClose: () => void; children: React.ReactNode }> = ({ title, onClose, children }) => (
-  <div className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center bg-black/70 p-0 sm:p-4" onClick={onClose}>
+const Shell: React.FC<{ title: string; onClose: () => void; children: React.ReactNode }> = ({ title, onClose, children }) => createPortal(
+  <div className="fixed inset-0 z-[100002] flex items-end sm:items-center justify-center bg-black/70 p-0 sm:p-4" onClick={onClose}>
     <div role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()} className="w-full sm:max-w-md max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-slate-700 bg-slate-950 p-5 text-slate-200 shadow-2xl">
       <div className="mb-3 flex items-center justify-between"><h3 className="text-base font-bold text-white">{title}</h3><button type="button" aria-label="Close" onClick={onClose} className="text-slate-400 hover:text-white cursor-pointer"><X className="w-5 h-5" /></button></div>
       {children}
     </div>
-  </div>
+  </div>,
+  document.body
 );
 const inp = 'w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-cyan-400';
 
