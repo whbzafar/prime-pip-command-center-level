@@ -122,3 +122,37 @@ export async function urduSpeech(text: string, lang: 'ur' | 'en' = 'ur', trace?:
   } catch (e: any) { note(`pollinations: ${String(e?.message || e).slice(0, 80)}`); }
   return null;
 }
+
+/** Natural neural voice per spoken language (free Microsoft Edge voices, no key). Used by Prime Agent live talk. */
+export const AGENT_VOICES: Record<string, string> = {
+  'en-US': 'en-US-AvaNeural', 'ur-PK': 'ur-PK-UzmaNeural', 'hi-IN': 'hi-IN-SwaraNeural', 'pa-IN': 'pa-IN-OjasNeural', 'ar-SA': 'ar-SA-ZariyahNeural',
+  'fa-IR': 'fa-IR-DilaraNeural', 'bn-BD': 'bn-BD-NabanitaNeural', 'ta-IN': 'ta-IN-PallaviNeural', 'te-IN': 'te-IN-ShrutiNeural', 'mr-IN': 'mr-IN-AarohiNeural',
+  'gu-IN': 'gu-IN-DhwaniNeural', 'tr-TR': 'tr-TR-EmelNeural', 'es-ES': 'es-ES-ElviraNeural', 'fr-FR': 'fr-FR-DeniseNeural', 'de-DE': 'de-DE-KatjaNeural',
+  'it-IT': 'it-IT-ElsaNeural', 'pt-BR': 'pt-BR-FranciscaNeural', 'ru-RU': 'ru-RU-SvetlanaNeural', 'uk-UA': 'uk-UA-PolinaNeural', 'pl-PL': 'pl-PL-ZofiaNeural',
+  'nl-NL': 'nl-NL-ColetteNeural', 'id-ID': 'id-ID-GadisNeural', 'ms-MY': 'ms-MY-YasminNeural', 'vi-VN': 'vi-VN-HoaiMyNeural', 'th-TH': 'th-TH-PremwadeeNeural',
+  'zh-CN': 'zh-CN-XiaoxiaoNeural', 'ja-JP': 'ja-JP-NanamiNeural', 'ko-KR': 'ko-KR-SunHiNeural', 'sw-KE': 'sw-KE-ZuriNeural', 'he-IL': 'he-IL-HilaNeural',
+  'el-GR': 'el-GR-AthinaNeural', 'sv-SE': 'sv-SE-SofieNeural', 'ro-RO': 'ro-RO-AlinaNeural', 'fil-PH': 'fil-PH-BlessicaNeural',
+};
+export async function agentSpeech(text: string, locale: string): Promise<{ audio: Buffer; engine: string } | null> {
+  const voice = AGENT_VOICES[locale] || AGENT_VOICES['en-US'];
+  const lang = AGENT_VOICES[locale] ? locale : 'en-US';
+  const path = join(tmpdir(), `pp-agent-${randomUUID()}.mp3`);
+  try {
+    const { EdgeTTS } = await import('node-edge-tts');
+    const tts = new EdgeTTS({ voice, lang, outputFormat: 'audio-24khz-48kbitrate-mono-mp3', rate: '+4%' } as any);
+    await timeout(tts.ttsPromise(text, path), 20000);
+    const buf = await readFile(path);
+    if (buf.length > 500) return { audio: buf, engine: voice };
+  } catch { /* fall through to Google */ } finally { unlink(path).catch(() => {}); }
+  // Free fallback: Google Translate speech supports most of these languages.
+  try {
+    const tl = lang.split('-')[0] === 'fil' ? 'tl' : lang.split('-')[0];
+    const parts = splitForTts(text, 180); const bufs: Buffer[] = [];
+    for (const q of parts) {
+      const r = await timeout(fetch(`https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${tl}&q=${encodeURIComponent(q)}`, { headers: { 'User-Agent': UA, Referer: 'https://translate.google.com/' } }), 12000);
+      if (!r.ok || !(r.headers.get('content-type') || '').includes('audio')) return null;
+      bufs.push(Buffer.from(await r.arrayBuffer()));
+    }
+    const all = Buffer.concat(bufs); return all.length > 500 ? { audio: all, engine: `google-${tl}` } : null;
+  } catch { return null; }
+}

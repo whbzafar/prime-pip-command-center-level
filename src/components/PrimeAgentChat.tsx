@@ -35,7 +35,7 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
   const [sharing, setSharing] = useState(false);
   const [watch, setWatch] = useState(false);
   const [listening, setListening] = useState(false);
-  const [speak, setSpeak] = useState(false);
+  const [speak, setSpeak] = useState(true);
   const [autoCount, setAutoCount] = useState(0);
   const [lang, setLang] = useState<string>(() => { try { return localStorage.getItem(LANG_KEY) || 'en-US'; } catch { return 'en-US'; } });
   const [convo, setConvo] = useState(false);
@@ -45,6 +45,8 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
   const convoRef = useRef(false);
   const silence = useRef<any>(null);
   const noVoiceWarned = useRef(false);
+  const audioEl = useRef<HTMLAudioElement | null>(null);
+  const speakId = useRef(0);
   const log = (icon: string, text: string) => setSteps((x) => [{ at: Date.now(), icon, text }, ...x].slice(0, 14));
   const langName = () => (LANGS.find((l) => l.code === langRef.current)?.name || 'English').replace(/^[^A-Za-z]*\s*/, '');
   const video = useRef<HTMLVideoElement | null>(null);
@@ -72,17 +74,34 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
     const vs = window.speechSynthesis?.getVoices?.() || []; const base = langRef.current.split('-')[0].toLowerCase();
     return vs.find((v) => v.lang.toLowerCase() === langRef.current.toLowerCase()) || vs.find((v) => v.lang.toLowerCase().startsWith(base)) || null;
   };
-  /** Speak a reply in the chosen language, then (in live talk) go back to listening. */
-  const speakText = (text: string) => {
-    const synth = window.speechSynthesis;
-    if (!synth || !text.trim()) { afterTurn(); return; }
-    const v = pickVoice();
-    if (!v && !noVoiceWarned.current) { noVoiceWarned.current = true; log('🔇', `No ${langName()} voice is installed on this device, so replies stay as text. Add one in your system language settings.`); }
-    if (!v) { afterTurn(); return; }
+  /** Speak a reply out loud: natural server voice for the chosen language first, the device voice as a backup. */
+  const speakText = async (text: string) => {
+    const clean = text.replace(/https?:\/\/\S+/g, '').replace(/[#*_`>|]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!clean) { afterTurn(); return; }
+    const id = ++speakId.current;
+    setStatus('speaking');
+    try {
+      const r = await fetch('/api/agent/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: clean.slice(0, 900), lang: langRef.current }) });
+      if (id !== speakId.current) return;
+      if (!r.ok) throw new Error(String(r.status));
+      const url = URL.createObjectURL(await r.blob());
+      const a = audioEl.current || new Audio(); audioEl.current = a;
+      a.src = url;
+      a.onended = () => { URL.revokeObjectURL(url); if (id === speakId.current) afterTurn(); };
+      a.onerror = () => { URL.revokeObjectURL(url); if (id === speakId.current) deviceSpeak(clean, id); };
+      await a.play();
+      return;
+    } catch { if (id === speakId.current) deviceSpeak(clean, id); }
+  };
+  const deviceSpeak = (text: string, id: number) => {
+    const synth = window.speechSynthesis; const v = pickVoice();
+    if (!synth || !v) { if (!noVoiceWarned.current) { noVoiceWarned.current = true; log('🔇', 'The voice service did not answer and no device voice exists for this language, so this reply is text only.'); } afterTurn(); return; }
     const u = new SpeechSynthesisUtterance(text.slice(0, 700)); u.voice = v; u.lang = v.lang;
-    u.onstart = () => setStatus('speaking'); u.onend = () => afterTurn(); u.onerror = () => afterTurn();
+    u.onend = () => { if (id === speakId.current) afterTurn(); }; u.onerror = () => { if (id === speakId.current) afterTurn(); };
     synth.cancel(); synth.speak(u);
   };
+  /** Stop talking now (you interrupt it); in live talk it goes straight back to listening. */
+  const interrupt = () => { speakId.current++; try { audioEl.current?.pause(); } catch { /* */ } window.speechSynthesis?.cancel(); afterTurn(); };
   const afterTurn = () => { if (convoRef.current) listenTurn(); else setStatus('idle'); };
 
   /** One spoken turn: listen until you pause, send it, speak the answer, listen again. */
@@ -103,10 +122,14 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
   };
   const toggleConvo = () => {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (convo) { convoRef.current = false; setConvo(false); clearTimeout(silence.current); try { rec.current?.stop(); } catch { /* */ } window.speechSynthesis?.cancel(); setListening(false); setStatus('idle'); log('⏹', 'Live talk ended'); return; }
+    if (convo) { convoRef.current = false; setConvo(false); clearTimeout(silence.current); try { rec.current?.stop(); } catch { /* */ } speakId.current++; try { audioEl.current?.pause(); } catch { /* */ } window.speechSynthesis?.cancel(); setListening(false); setStatus('idle'); log('⏹', 'Live talk ended'); return; }
     if (!SR) { setMsgs((x) => [...x, { role: 'agent', mode, text: 'Live voice needs Chrome or Edge (on phone: Chrome). Typing works everywhere, in any language.' }]); return; }
     convoRef.current = true; setConvo(true); setSpeak(true); log('🎙', `Live talk started in ${langName()}`);
-    window.speechSynthesis?.getVoices?.(); listenTurn();
+    window.speechSynthesis?.getVoices?.();
+    // unlock audio playback inside the click so spoken replies are allowed by the browser
+    try { const a = audioEl.current || new Audio(); audioEl.current = a; a.src = 'data:audio/mp3;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjU4Ljc2LjEwMAAAAAAAAAAAAAAA//tQAAAAAAAAAAAAAAAAAAAAAAAASW5mbwAAAA8AAAACAAABhgC7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7//////////////////////////////////////////////////////////////////8AAAAATGF2YzU4LjEzAAAAAAAAAAAAAAAAJAAAAAAAAAAAAYYoRBqpAAAAAAAAAAAAAAAAAAAA//sQZAAP8AAAaQAAAAgAAA0gAAABAAABpAAAACAAADSAAAAETEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV'; void a.play().catch(() => undefined); } catch { /* */ }
+    if (sharing) log('🖥', 'Your screen is shared: every question you speak includes what is on screen.');
+    listenTurn();
   };
 
   const send = useCallback(async (text: string, opts: { auto?: boolean; forceMode?: Mode } = {}) => {
@@ -199,6 +222,9 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
             </select></label>
           <span data-testid="agent-status" className={`ml-auto rounded-full px-3 py-1 text-xs font-bold ${status === 'listening' ? 'bg-emerald-400/20 text-emerald-300' : status === 'thinking' ? 'bg-amber-400/20 text-amber-200' : status === 'speaking' ? 'bg-cyan-400/20 text-cyan-200' : 'bg-white/5 text-slate-400'}`}>
             {status === 'listening' ? '● Listening…' : status === 'thinking' ? '◌ Thinking…' : status === 'speaking' ? '🔊 Speaking…' : 'Ready'}</span>
+          {status === 'speaking' && <button onClick={interrupt} className="rounded-lg border border-rose-400/50 bg-rose-500/15 px-3 py-1 text-xs font-bold text-rose-100">✋ Interrupt</button>}
+          <button disabled={busy} onClick={() => send(langRef.current.startsWith('ur') ? 'میرا ٹیسٹ لو: جو میں نے سکھایا اس پر مجھ سے ایک سوال پوچھو۔' : 'Quiz me: ask me one question about what I taught you' + (sharing ? ' or about my screen.' : '.'))} className="rounded-lg border border-amber-400/50 bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-100 disabled:opacity-40">🎓 Quiz me</button>
+          {sharing && <button disabled={busy} onClick={() => send(langRef.current.startsWith('ur') ? 'میری اسکرین پر کیا نظر آ رہا ہے؟ مختصر بتاؤ اور پھر مجھ سے ایک سوال پوچھو۔' : 'What do you see on my screen right now? Explain briefly, then ask me one question about it.')} className="rounded-lg border border-cyan-400/50 bg-cyan-500/15 px-3 py-1 text-xs font-bold text-cyan-100 disabled:opacity-40">👁 Explain my screen</button>}
           <p className="w-full text-[11.5px] text-slate-400">Talk or type in any language. It learns what you teach, answers questions and does what you ask right away. Voice needs Chrome or Edge and a voice for your language installed on the device.</p>
         </div>
 

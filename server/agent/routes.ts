@@ -1,6 +1,7 @@
 import express, { Router, type Request, type Response } from 'express';
 import { validateRule } from './rule.js';
 import { backtest, type Bar } from './backtest.js';
+import { agentSpeech } from '../voice.js';
 import { buildPrompt, parseOutput, type ChatInput, type Mode } from './chat.js';
 
 /**
@@ -120,4 +121,20 @@ agentRouter.post('/chat', express.json({ limit: '1mb' }), async (req: Request, r
     }
   }
   res.status(502).json({ ok: false, error: `The free AI service is busy right now (${errs[0] || 'no answer'}). Nothing was changed — send it again in a moment. Adding a second free key (Groq or OpenRouter) removes this.` });
+});
+
+// Spoken replies: natural neural voice for the chosen language. Short texts only; a tiny per-IP limit keeps the free server healthy.
+const ttsHits = new Map<string, number[]>();
+agentRouter.post('/tts', express.json({ limit: '20kb' }), async (req: Request, res: Response) => {
+  const ip = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0];
+  const now = Date.now(); const hits = (ttsHits.get(ip) || []).filter((t) => now - t < 60_000);
+  if (hits.length >= 30) return res.status(429).json({ ok: false, error: 'Too many voice requests; wait a minute.' });
+  hits.push(now); ttsHits.set(ip, hits); if (ttsHits.size > 5000) ttsHits.clear();
+  const text = String(req.body?.text || '').replace(/\s+/g, ' ').trim().slice(0, 900);
+  const lang = String(req.body?.lang || 'en-US').slice(0, 10);
+  if (!text) return res.status(400).json({ ok: false, error: 'No text.' });
+  const out = await agentSpeech(text, lang);
+  if (!out) return res.status(502).json({ ok: false, error: 'Voice service unavailable right now.' });
+  res.setHeader('Content-Type', 'audio/mpeg'); res.setHeader('X-Voice', out.engine); res.setHeader('Cache-Control', 'no-store');
+  res.end(out.audio);
 });
