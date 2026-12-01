@@ -57,13 +57,13 @@ const COMPAT = [
   { name: 'groq', key: () => process.env.GROQ_API_KEY, url: 'https://api.groq.com/openai/v1/chat/completions', models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'] },
   { name: 'openrouter', key: () => process.env.OPENROUTER_API_KEY, url: 'https://openrouter.ai/api/v1/chat/completions', models: ['meta-llama/llama-3.3-70b-instruct:free'] },
 ];
-export async function think(prompt: string, temp = 0.3, budgetMs = 50_000): Promise<{ text: string; model: string }> {
+export async function think(prompt: string, temp = 0.3, budgetMs = 50_000, perCallMs = 30_000): Promise<{ text: string; model: string }> {
   const started = Date.now(); const errs: string[] = [];
   const ai = deps?.getAi();
   if (ai) for (const model of GEMINI) {
-    if (Date.now() - started > budgetMs - 10_000) break;
+    const left = budgetMs - (Date.now() - started); if (left < 5_000) break;
     try {
-      const r: any = await Promise.race([ai.models.generateContent({ model, contents: prompt, config: { temperature: temp, responseMimeType: 'application/json' } }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 30_000))]);
+      const r: any = await Promise.race([ai.models.generateContent({ model, contents: prompt, config: { temperature: temp, responseMimeType: 'application/json' } }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), Math.min(perCallMs, left)))]);
       const text = String(r?.text || '').trim(); if (text) return { text, model };
     } catch (e: any) { errs.push(String(e?.message || e).slice(0, 80)); }
   }
@@ -181,7 +181,7 @@ studioRouter.post('/tutor/ask', express.json({ limit: '30kb' }), async (req, res
   const history = (Array.isArray(req.body?.history) ? req.body.history : []).slice(-6).map((h: any) => ({ role: h?.role === 'user' ? 'user' : 'tutor', text: clip(h?.text, 500) }));
   const ctx = retrieve(m.notes, `${q} ${history.map((h: any) => h.text).join(' ')}`, 8);
   try {
-    const { text, model } = await think(tutorPrompt(q, ctx, m.lessons, history, clip(req.body?.lang, 40)), 0.3, 40_000);
+    const { text, model } = await think(tutorPrompt(q, ctx, m.lessons, history, clip(req.body?.lang, 40)), 0.3, 50_000, 14_000);
     const j = json(text) || { answer: clip(text, 1500) };
     res.json({ ok: true, answer: clip(j.answer, 2500), covered: j.covered !== false, sources: (j.sources || []).slice(0, 5).map((s: any) => clip(s, 120)), followUp: clip(j.followUp, 300), model });
   } catch (e: any) { res.status(502).json({ ok: false, error: e?.message || 'The tutor could not answer.' }); }
@@ -246,7 +246,7 @@ studioRouter.post('/coach', express.json({ limit: '1mb' }), async (req, res) => 
   if (stats.trades < 3) return res.status(400).json({ ok: false, error: 'Log at least 3 closed trades in your journal first.', stats });
   const m = await loadMemory().catch(() => EMPTY);
   try {
-    const { text, model } = await think(coachPrompt(stats, trades, m.notes, m.lessons, clip(req.body?.lang, 40), !!req.body?.student), 0.3, 50_000);
+    const { text, model } = await think(coachPrompt(stats, trades, m.notes, m.lessons, clip(req.body?.lang, 40), !!req.body?.student), 0.3, 55_000, 20_000);
     const j = json(text) || {};
     res.json({ ok: true, stats, model, headline: clip(j.headline, 200), speech: clip(j.speech, 1500),
       findings: (j.findings || []).slice(0, 8).map((f: any) => ({ title: clip(f.title, 120), detail: clip(f.detail, 500), severity: ['high', 'medium', 'good'].includes(f.severity) ? f.severity : 'medium' })),
