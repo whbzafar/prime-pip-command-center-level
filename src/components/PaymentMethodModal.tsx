@@ -53,6 +53,7 @@ export const PaymentMethodModal: React.FC<{ onClose: () => void; onCreateAccount
             <span><b>Stay safe:</b> pay only after you have talked to the admin on <b>{OWNER_DISPLAY}</b>. No account numbers are shown inside this app, and the admin never asks for your password or an OTP. Anyone sending payment details from another number is a scammer.</span>
           </div>
 
+          {onCreateAccount && (
           <div className="relative overflow-hidden rounded-2xl border border-cyan-400/30 bg-gradient-to-br from-cyan-500/15 to-slate-900 p-4">
             <div className="flex items-center gap-2 text-[11px] font-black uppercase tracking-widest text-cyan-300"><Sparkles className="h-4 w-4" /> Not sure yet? Try it free</div>
             <p className="mt-1.5 text-[13px] text-slate-200">Create a free account and explore the <b>entire application for 30 minutes</b>: fundamentals, premium charts, tools and more.</p>
@@ -64,6 +65,7 @@ export const PaymentMethodModal: React.FC<{ onClose: () => void; onCreateAccount
             <button type="button" data-testid="pay-create-account" onClick={() => { track('trial'); onClose(); onCreateAccount?.(); }}
               className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-400 py-3 text-sm font-black text-slate-950 hover:bg-cyan-300 cursor-pointer"><UserPlus className="h-4 w-4" /> Create Account: free 30 minutes</button>
           </div>
+          )}
         </div>
       </div>
     </div>

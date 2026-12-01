@@ -4,7 +4,7 @@ import { apiCheckReferral, getStoredReferral, setStoredReferral } from '../utils
 import { UserAccount } from '../types';
 import { LifetimeOfferCountdown } from './subscription/LifetimeOfferCountdown';
 import {
-  BUNDLE_OFFER_END_LABEL, SBT_INDICATOR_PRICE, bundleOfferDaysLeft, bundleOfferWaLink, isBundleOfferActive, DISCOUNT_PERCENT, OWNER_WHATSAPP_DISPLAY, currentPlanPrice, isLifetimeOfferActive, LIFETIME_OFFER_PRICE, PRICE_STANDARD, PRICE_WITH_CODE, SUBSCRIPTION_INCLUDES, waLink,
+  BUNDLE_OFFER_END_LABEL, SBT_INDICATOR_PRICE, bundleOfferDaysLeft, bundleOfferWaLink, isBundleOfferActive, DISCOUNT_PERCENT, OWNER_WHATSAPP_DISPLAY, currentPlanPrice, MONTHLY_FEE, foundingWaLink, isLifetimeOfferActive, LIFETIME_OFFER_PRICE, PRICE_STANDARD, PRICE_WITH_CODE, SUBSCRIPTION_INCLUDES, waLink,
 } from '../config/pricing';
 
 interface SubscriptionPageProps {
@@ -45,9 +45,9 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({ onOpenLogin,
   const price = currentPlanPrice(applied);
   const showStrike = offerOn || applied; // early-bird $50 (or the coupon price) shown against the regular price
   const who = currentUser?.username ? ` My username is ${currentUser.username}.` : '';
-  const wa = waLink(
-    `Hello PrimePipFX, I want to subscribe to the PRIMEPIPFX Trading Command Center ($${price}${applied ? `, coupon code ${code.trim()}` : ''}).${who}`,
-  );
+  const wa = offerOn
+    ? waLink(`Hello PrimePipFX, I want to subscribe to the PRIMEPIPFX Trading Command Center ($${price}${applied ? `, coupon code ${code.trim()}` : ''}).${who}`)
+    : foundingWaLink(price, `${applied ? ` Coupon code ${code.trim()}.` : ''}${who}`);
 
   return (
     <div className="relative mx-auto w-full max-w-2xl font-mono-code" data-testid="subscription-page">
@@ -82,11 +82,26 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({ onOpenLogin,
       )}
 
       <div className="rounded-3xl border border-amber-400/30 bg-gradient-to-b from-slate-900 to-slate-950 p-5 shadow-2xl sm:p-6">
-        <div className="flex items-end justify-center gap-3">
-          {showStrike && <span className="pb-2 text-lg text-slate-500 line-through" data-testid="price-original">${PRICE_STANDARD}</span>}
-          <span className="text-5xl font-black text-white" data-testid="price-current">${price}</span>
-          <span className="pb-2 text-xs text-slate-400">USD{offerOn ? ' · lifetime' : ''}</span>
-        </div>
+        {offerOn ? (
+          <div className="flex items-end justify-center gap-3">
+            {showStrike && <span className="pb-2 text-lg text-slate-500 line-through" data-testid="price-original">${PRICE_STANDARD}</span>}
+            <span className="text-5xl font-black text-white" data-testid="price-current">${price}</span>
+            <span className="pb-2 text-xs text-slate-400">USD · lifetime</span>
+          </div>
+        ) : (
+          <div className="text-center">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400 px-3 py-0.5 text-[10px] font-extrabold uppercase tracking-widest text-slate-950">👑 Founding offer · live now</div>
+            <div className="mt-3 flex items-end justify-center gap-4">
+              <div>
+                <div className="flex items-end justify-center gap-2">{showStrike && <span className="pb-2 text-lg text-slate-500 line-through" data-testid="price-original">${PRICE_STANDARD}</span>}<span className="bg-gradient-to-b from-white to-emerald-200 bg-clip-text text-6xl font-black leading-none text-transparent" data-testid="price-current">${price}</span></div>
+                <div className="mt-1 text-[11px] font-bold uppercase tracking-wider text-emerald-300">one-time · USD</div>
+              </div>
+              <div className="pb-6 text-2xl font-black text-slate-600">+</div>
+              <div><div className="text-4xl font-black leading-none text-cyan-300" data-testid="price-monthly">${MONTHLY_FEE}</div><div className="mt-1 text-[11px] font-bold uppercase tracking-wider text-cyan-200">per month</div></div>
+            </div>
+            <p className="mt-3 text-[11.5px] text-slate-300">Pay ${price} once to start, then ${MONTHLY_FEE} each month to keep your access. No automatic charge: you renew only if you want to.</p>
+          </div>
+        )}
         {applied && !offerOn && (
           <div className="mt-2 text-center">
             <span className="rounded-full border border-emerald-400/40 bg-emerald-400/10 px-3 py-1 text-[11px] font-bold text-emerald-300">{DISCOUNT_PERCENT}% OFF APPLIED</span>
@@ -147,9 +162,13 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({ onOpenLogin,
           rel="noreferrer"
           className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 py-3.5 text-sm font-bold uppercase tracking-wider text-slate-950 hover:from-emerald-400 hover:to-teal-300"
         >
-          <MessageCircle className="h-4 w-4" /> Subscribe — ${price}
+          <MessageCircle className="h-4 w-4" /> Subscribe — ${price}{offerOn ? '' : ` + $${MONTHLY_FEE}/month`}
         </a>
-        <p className="mt-2 text-center text-[11px] text-slate-500">Pay via WhatsApp ({OWNER_WHATSAPP_DISPLAY}); your account is activated after the payment is verified.</p>
+        <ol className="mt-4 space-y-2 rounded-2xl border border-slate-800 bg-slate-900/60 p-3.5 text-[12px]" data-testid="checkout-steps">
+          {[['Tap Subscribe', `WhatsApp opens with your message already written: $${price} now, $${MONTHLY_FEE} per month.`], ['The admin replies personally', `Payment instructions come in that chat from ${OWNER_WHATSAPP_DISPLAY} only.`], ['Access is activated', 'Once your payment is verified, your full account access is switched on.']].map(([t, d], i) => (
+            <li key={t} className="flex gap-2.5"><span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-[11px] font-black text-slate-950">{i + 1}</span><span><b className="text-white">{t}.</b> <span className="text-slate-400">{d}</span></span></li>))}
+        </ol>
+        <p className="mt-3 text-center text-[11px] text-amber-200/90">Stay safe: pay only after talking to the admin on {OWNER_WHATSAPP_DISPLAY}. The app never shows account numbers, and the admin never asks for your password or an OTP.</p>
       </div>
 
       {(onContinueDemo || (onOpenLogin && !currentUser)) && (

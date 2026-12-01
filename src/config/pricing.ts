@@ -3,6 +3,10 @@ export const PRICE_STANDARD = 100;
 export const PRICE_WITH_CODE = 50;
 export const DISCOUNT_PERCENT = 50;
 export const SBT_INDICATOR_PRICE = 500;
+/** Founding offer: a one-time activation fee, then a monthly fee to keep access. Renewal is manual (no automatic charge). */
+export const ACCESS_FEE = PRICE_STANDARD;
+export const MONTHLY_FEE = 10;
+export const foundingWaLink = (fee = ACCESS_FEE, who = '') => waLink(`Assalam o Alaikum, PrimePipFX Admin.\n\nI want to subscribe to the PrimePipFX Command Center: the one-time fee of $${fee} and then $${MONTHLY_FEE} per month.${who}\n\nKindly guide me on how to pay. Thank you.`);
 export const OWNER_WHATSAPP = '923406671495';
 export const OWNER_WHATSAPP_DISPLAY = '03406671495';
 export const waLink = (text: string) => `https://wa.me/${OWNER_WHATSAPP}?text=${encodeURIComponent(text)}`;
