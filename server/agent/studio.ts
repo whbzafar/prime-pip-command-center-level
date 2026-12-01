@@ -524,6 +524,10 @@ while True:
 
 // ── 9. Close look: a full-resolution capture with a labelled grid (Set-of-Mark prompting) so positions, drawings,
 //      handwriting and the cursor are described precisely. Used by the realtime agent's look_closely tool. ──
+const VISION_COMPAT = [
+  { name: 'groq', key: () => process.env.GROQ_API_KEY, url: 'https://api.groq.com/openai/v1/chat/completions', models: ['meta-llama/llama-4-scout-17b-16e-instruct'] },
+  { name: 'openrouter', key: () => process.env.OPENROUTER_API_KEY, url: 'https://openrouter.ai/api/v1/chat/completions', models: ['qwen/qwen2.5-vl-72b-instruct:free', 'meta-llama/llama-4-scout:free'] },
+];
 const VISION = ['gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-flash-latest', 'gemini-3.8-flash'];
 export function visionPrompt(question: string, context: string) {
   return `You are Prime Agent's eyes. This is a full-resolution capture of Wahab's screen${context ? ` (${context})` : ''}.
@@ -552,9 +556,26 @@ studioRouter.post('/vision', express.json({ limit: '8mb' }), async (req, res) =>
     const text = String(r?.text || '').trim(); if (!text) throw new Error('empty'); console.log(`[vision] ${model} ${Date.now() - t0}ms`); return text;
   };
   // Race two engines at a time: the first good answer wins, so one slow engine never stalls the call.
-  for (let i = 0; i < VISION.length; i += 2) {
-    try { const text = await Promise.any(VISION.slice(i, i + 2).map(one)); return res.json({ ok: true, answer: text.slice(0, 4000) }); }
-    catch (e: any) { lastErr = String(e?.errors?.[0]?.message || e?.message || e).slice(0, 120); }
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < VISION.length; i += 2) {
+      try { const text = await Promise.any(VISION.slice(i, i + 2).map(one)); return res.json({ ok: true, answer: text.slice(0, 4000) }); }
+      catch (e: any) { lastErr = String(e?.errors?.[0]?.message || e?.message || e).slice(0, 120); }
+      if (Date.now() - t0 > 40_000) break;
+    }
+    // Free backup engines (used only when their keys are set).
+    for (const c of VISION_COMPAT) {
+      if (!c.key()) continue;
+      for (const model of c.models) {
+        const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 20_000);
+        try {
+          const r = await fetch(c.url, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.key()}` }, body: JSON.stringify({ model, temperature: 0.1, max_tokens: 900, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: img } }] }] }) });
+          const j: any = await r.json().catch(() => ({})); const text = String(j?.choices?.[0]?.message?.content || '').trim();
+          if (text) { console.log(`[vision] ${c.name}/${model} ${Date.now() - t0}ms`); return res.json({ ok: true, answer: text.slice(0, 4000) }); }
+          lastErr = String(j?.error?.message || r.status).slice(0, 120);
+        } catch (e: any) { lastErr = String(e?.message || e).slice(0, 120); } finally { clearTimeout(tm); }
+      }
+    }
+    if (pass === 0 && Date.now() - t0 < 30_000) await new Promise((r) => setTimeout(r, 2_500)); else break;
   }
-  res.status(502).json({ ok: false, error: `Could not look closely right now (${lastErr || 'busy'}).` });
+  res.status(502).json({ ok: false, error: /503|demand|overload|UNAVAILABLE/i.test(lastErr) ? 'The vision engine is very busy right now. Try again in a few seconds.' : `Could not look closely right now (${lastErr || 'busy'}).` });
 });
