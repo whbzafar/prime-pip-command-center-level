@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { agentApi } from '../../utils/agentCloud';
 
 /**
  * Prime Agent · Live Market Watch.
@@ -39,6 +40,7 @@ export const MarketWatch: React.FC<Props> = ({ rules }) => {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [log, setLog] = useState<{ at: number; text: string; kind: 'ready' | 'near' | 'info' }[]>([]);
+  const [committee, setCommittee] = useState<Record<string, any>>({});
   const alerted = useRef<Set<string>>(new Set());
   const audio = useRef<HTMLAudioElement | null>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
@@ -114,6 +116,13 @@ export const MarketWatch: React.FC<Props> = ({ rules }) => {
     say((ur ? `سونا ابھی ${fx(res.price)} پر ہے۔ ` : `Gold is at ${fx(res.price)}. `) + parts.join(' '));
   };
 
+  const askCommittee = async (s: Scan) => {
+    setCommittee((c) => ({ ...c, [s.name]: { busy: true } }));
+    try {
+      const L = lang(); const j = await agentApi('/committee', { setup: s, price: res?.price, lang: L.startsWith('ur') ? 'Urdu' : L.startsWith('hi') ? 'Hindi' : 'English' });
+      setCommittee((c) => ({ ...c, [s.name]: j })); if (j.speech) say(j.speech);
+    } catch (e: any) { setCommittee((c) => ({ ...c, [s.name]: { error: e.message } })); }
+  };
   const card = 'rounded-2xl border border-white/10 bg-white/[0.03] p-4';
   return (
     <div className={card} data-testid="market-watch">
@@ -147,6 +156,17 @@ export const MarketWatch: React.FC<Props> = ({ rules }) => {
             <div className="mt-2 h-1.5 overflow-hidden rounded bg-white/10"><div className={`h-full ${s.ready ? 'bg-emerald-400' : 'bg-amber-400'}`} style={{ width: `${(s.met / Math.max(1, s.total)) * 100}%` }} /></div>
             <ul className="mt-2 space-y-1 text-[12.5px]">{s.checks.map((c, i) => <li key={i} className={c.ok ? 'text-emerald-200' : 'text-slate-400'}>{c.ok ? '✓' : '✗'} {c.text}</li>)}</ul>
             {s.plan && <p className="mt-2 text-xs text-slate-300">Plan if it triggers: entry ≈ <b>{fx(s.plan.entry)}</b> · stop <b>{fx(s.plan.stop)}</b> · target <b>{fx(s.plan.target)}</b> ({fx(s.plan.riskPts)} pts risk)</p>}
+            <button onClick={() => askCommittee(s)} disabled={committee[s.name]?.busy} className="mt-2 rounded-lg border border-violet-400/40 bg-violet-500/10 px-2.5 py-1 text-xs text-violet-100 disabled:opacity-50">{committee[s.name]?.busy ? 'Committee is meeting…' : '🏛 Ask the committee (bull · bear · risk)'}</button>
+            {committee[s.name]?.error && <p className="mt-1 text-xs text-rose-300">{committee[s.name].error}</p>}
+            {committee[s.name]?.verdict && (
+              <div className="mt-2 space-y-1 rounded-lg border border-violet-400/30 bg-black/30 p-2 text-[12px]" dir="auto">
+                <div className={`font-bold ${committee[s.name].verdict === 'take' ? 'text-emerald-300' : committee[s.name].verdict === 'skip' ? 'text-rose-300' : 'text-amber-200'}`}>Verdict: {String(committee[s.name].verdict).toUpperCase()} — {committee[s.name].reason}</div>
+                <div><b className="text-emerald-300">Bull:</b> {committee[s.name].bull}</div>
+                <div><b className="text-rose-300">Bear:</b> {committee[s.name].bear}</div>
+                <div><b className="text-cyan-300">Risk:</b> {committee[s.name].risk}</div>
+                <div className="text-[10.5px] text-slate-500">Education only. The committee never places trades.</div>
+              </div>
+            )}
             {s.history && <p className="mt-1 text-xs text-slate-500">On these {tfLabel} candles this rule had {s.history.trades} past trades{s.history.winRate !== null ? `, ${s.history.winRate}% wins, avg ${s.history.avgR}R` : ''}. Past results do not promise future ones.</p>}
           </div>
         ))}

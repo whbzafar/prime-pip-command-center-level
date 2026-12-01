@@ -33,3 +33,11 @@ describe('agent studio', () => {
     expect(playbookPrompt(notes, [], 'English')).toContain('Never invent');
   });
 });
+
+import { committeePrompt } from './studio.js';
+describe('committee', () => {
+  it('feeds real condition values and the taught risk rules, and forbids invention', () => {
+    const p = committeePrompt({ name: 'SBT sweep', direction: 'long', met: 2, total: 3, ready: false, checks: [{ ok: false, text: 'No FVG' }], plan: { entry: 1, stop: 0, target: 3 }, history: null }, 3655.4, [{ id: '1', title: 'SBT risk', text: 'Risk 1% at 1:2', tags: [], at: 1 }], 'Urdu');
+    expect(p).toContain('MISSING: No FVG'); expect(p).toContain('3655.4'); expect(p).toContain('Risk 1% at 1:2'); expect(p).toContain('Never invent'); expect(p).toContain('Urdu');
+  });
+});

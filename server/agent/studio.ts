@@ -312,3 +312,34 @@ studioRouter.post('/course/ingest', express.json({ limit: '28mb' }), async (req,
     res.json({ ok: true, model, classTitle: clip(out.classTitle, 160), summary: clip(out.summary, 2000), notes, setups: (out.setups || []).slice(0, 10), openQuestions: (out.openQuestions || []).slice(0, 10).map((q: any) => clip(q, 300)) });
   } catch (e: any) { res.status(502).json({ ok: false, error: e?.message || 'Course study failed.' }); }
 });
+
+// ── 7. Trade committee: before acting on a setup, a bull analyst, a bear analyst and a risk manager argue from
+//      Wahab's rules and the REAL condition values; the chair decides take / wait / skip. Never places a trade. ──
+export function committeePrompt(setup: any, price: number | null, notes: Note[], lang: string) {
+  return `You are the PrimePipFX trade committee for Wahab's gold (XAUUSD) setups. Three members speak, then the chair decides.
+BULL analyst: the strongest honest case FOR taking this setup, using only the facts below and Wahab's rules.
+BEAR analyst: the strongest honest case AGAINST it (missing conditions, weak history, poor location, news risk he taught you about).
+RISK manager: checks Wahab's risk rules (taught: 1% risk per trade, 1:2 reward:risk unless his notes say otherwise), stop placement and whether the plan fits.
+CHAIR: decides "take", "wait" or "skip" with one clear reason. Never invent prices, news or statistics; use only the numbers given. This is education, not financial advice.
+Reply in ${lang || 'English'} (keep JSON keys in English). Each member 1-3 sentences, plain text that can be read aloud.
+Return ONLY JSON: {"bull": string, "bear": string, "risk": string, "verdict": "take"|"wait"|"skip", "reason": string, "speech": string (the chair's 2-3 sentence summary to say aloud)}
+
+SETUP: ${JSON.stringify({ name: setup?.name, direction: setup?.direction, met: `${setup?.met}/${setup?.total}`, ready: setup?.ready, checks: (setup?.checks || []).map((c: any) => `${c.ok ? 'OK' : 'MISSING'}: ${clip(c.text, 200)}`), plan: setup?.plan, history: setup?.history })}
+LIVE PRICE: ${price ?? 'unknown'}
+
+WAHAB'S RULES AND LESSONS:
+${notes.slice(0, 20).map((n) => `- ${clip(n.title, 100)}: ${clip(n.text, 400)}`).join('\n') || '(none taught yet)'}`;
+}
+studioRouter.post('/committee', express.json({ limit: '40kb' }), async (req, res) => {
+  if (!deps || !(await deps.requireStaff(req, res))) return;
+  if (limited(`committee:${who(req)}`, 6)) return res.status(429).json({ ok: false, error: 'Please wait a few seconds.' });
+  const setup = req.body?.setup; if (!setup?.name) return res.status(400).json({ ok: false, error: 'No setup given.' });
+  const m = await loadMemory().catch(() => EMPTY);
+  const notes = retrieve(m.notes, `${setup.name} risk stop target ${(setup.checks || []).map((c: any) => c.text).join(' ')}`, 12);
+  try {
+    const { text, model } = await think(committeePrompt(setup, Number.isFinite(+req.body?.price) ? +req.body.price : null, notes.length ? notes : m.notes, clip(req.body?.lang, 40)), 0.4, 45_000, 18_000);
+    const j = json(text) || {};
+    const verdict = ['take', 'wait', 'skip'].includes(j.verdict) ? j.verdict : 'wait';
+    res.json({ ok: true, model, bull: clip(j.bull, 600), bear: clip(j.bear, 600), risk: clip(j.risk, 600), verdict, reason: clip(j.reason, 400), speech: clip(j.speech, 700) });
+  } catch (e: any) { res.status(502).json({ ok: false, error: e?.message || 'The committee could not meet.' }); }
+});

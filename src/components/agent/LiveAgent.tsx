@@ -21,6 +21,7 @@ const TOOLS = [{ functionDeclarations: [
   { name: 'run_backtest', description: 'Backtest the current rule on real XAUUSD history (results appear in the Rule lab).', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'start_market_watch', description: 'Start live XAUUSD watching of all saved rules with spoken alerts.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'read_market', description: 'Get the live gold price and, for each saved rule, which conditions are met right now with real values.', parameters: { type: 'OBJECT', properties: { timeframe: { type: 'STRING', enum: ['m15', 'h1', 'h4'] } } } },
+  { name: 'committee_review', description: 'Before acting on a setup, convene the trade committee: a bull analyst, a bear analyst and a risk manager argue from the live condition values and the teacher\'s rules; the chair says take, wait or skip. Use when he asks "should I take it", "what do you think of this setup" or before any trade idea.', parameters: { type: 'OBJECT', properties: { rule_name: { type: 'STRING' }, timeframe: { type: 'STRING', enum: ['m15', 'h1', 'h4'] } } } },
   { name: 'search_memory', description: 'Search the lessons the teacher taught before.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } }, required: ['query'] } },
   { name: 'export_mt5', description: 'Generate the MetaTrader 5 Expert Advisor (.mq5) for a saved rule by name, and download it for the teacher.', parameters: { type: 'OBJECT', properties: { rule_name: { type: 'STRING' } }, required: ['rule_name'] } },
   { name: 'build_page', description: 'Build a self-contained HTML page or small tool (inline CSS/JS, under 60KB).', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, html: { type: 'STRING' } }, required: ['title', 'html'] } },
@@ -112,6 +113,17 @@ export const LiveAgent: React.FC<Props> = ({ onRule, onRunBacktest, onPage }) =>
         const j = await fetch('/api/agent/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tf, candles: h.candles, rules: rulesRef.current }) }).then((r) => r.json());
         add('tool', `📈 Read market: gold ${j.price?.toFixed?.(2)}`);
         return { price: j.price, timeframe: tf, marketStale: j.stale, setups: (j.scans || []).map((s: any) => ({ name: s.name, met: `${s.met}/${s.total}`, ready: s.ready, checks: s.checks.map((c: any) => `${c.ok ? 'OK' : 'NO'}: ${c.text}`), plan: s.plan, history: s.history })) };
+      }
+      if (name === 'committee_review') {
+        const tf = ['m15', 'h1', 'h4'].includes(args.timeframe) ? args.timeframe : 'h1';
+        const want = rulesRef.current.filter((r) => !args.rule_name || String(r.name).toLowerCase() === String(args.rule_name).toLowerCase());
+        if (!want.length) return { error: 'no saved rule with that name' };
+        const h = await fetch(`/api/history/candles?src=duka&id=xauusd&tf=${tf}&count=400&arch=XAUUSD&alt=GC%3DF`).then((r) => r.json());
+        const sc = await fetch('/api/agent/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tf, candles: h.candles, rules: want.slice(0, 1) }) }).then((r) => r.json());
+        const setup = sc.scans?.[0]; if (!setup) return { error: 'could not read the setup' };
+        const j = await agentApi('/committee', { setup, price: sc.price, lang: 'the language Wahab is speaking' });
+        add('tool', `🏛 Committee: ${String(j.verdict).toUpperCase()} — ${j.reason}`);
+        return { verdict: j.verdict, reason: j.reason, bull: j.bull, bear: j.bear, risk: j.risk };
       }
       if (name === 'search_memory') { const r = retrieve(loadNotes(), String(args.query || ''), 6); return { lessons: r.map((n) => ({ title: n.title, text: n.text.slice(0, 800) })) }; }
       if (name === 'export_mt5') {
