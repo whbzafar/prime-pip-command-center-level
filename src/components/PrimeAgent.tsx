@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PrimeAgentChat } from './PrimeAgentChat';
 import { MarketWatch } from './agent/MarketWatch';
 import { AgentStudio } from './agent/AgentStudio';
+import { LiveAgent } from './agent/LiveAgent';
 import { pullMemory, queuePush, markDeleted } from '../utils/agentCloud';
 
 /**
@@ -50,6 +51,8 @@ export const PrimeAgent: React.FC = () => {
   const seq = useRef(0);
   const [tab, setTab] = useState<'agent' | 'lab'>('agent');
   const [autoRun, setAutoRun] = useState(0);
+  const agentRule = (r: any) => { const nr = { ...EMPTY, ...r }; setRule(nr); setLessons((ls) => { const next = [{ id: `${Date.now()}`, savedAt: Date.now(), notes: 'Built by Prime Agent from your teaching', rule: nr }, ...ls.filter((l) => l.rule.name !== nr.name)]; saveLessons(next); return next; }); };
+  const [livePage, setLivePage] = useState<{ title: string; html: string } | null>(null);
   // Rules follow the owner to every device: pull the account copy once and merge by rule name (newest wins).
   useEffect(() => { void pullMemory().then((m) => { if (!m?.lessons) return; setLessons((local) => { const by = new Map<string, Lesson>(); for (const l of [...local, ...m.lessons]) { if (!l?.rule?.name) continue; const o = by.get(l.rule.name); if (!o || (l.savedAt || 0) >= (o.savedAt || 0)) by.set(l.rule.name, l); } const out = [...by.values()].sort((a, b) => b.savedAt - a.savedAt); saveLessons(out, out.length !== m.lessons.length); return out; }); }); }, []);
 
@@ -119,11 +122,18 @@ export const PrimeAgent: React.FC = () => {
         <button onClick={() => setTab('lab')} className={`rounded-full px-4 py-1.5 text-sm ${tab === 'lab' ? 'bg-cyan-500 font-semibold text-black' : 'border border-white/15 text-slate-300'}`}>Rule lab (backtest)</button>
       </div>
 
+      <LiveAgent onRule={agentRule} onRunBacktest={() => setTimeout(() => setAutoRun((n) => n + 1), 600)} onPage={setLivePage} />
+      {livePage && (
+        <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+          <div className="mb-2 flex items-center justify-between"><h3 className="font-semibold">{livePage.title}</h3><span className="space-x-3 text-xs"><button className="text-cyan-300 underline" onClick={() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([livePage.html], { type: 'text/html' })); a.download = 'page.html'; a.click(); }}>Download .html</button><button className="text-slate-400 underline" onClick={() => setLivePage(null)}>Close</button></span></div>
+          <iframe title="Built page" sandbox="allow-scripts" srcDoc={livePage.html} className="h-[420px] w-full rounded-lg bg-white" />
+        </div>
+      )}
       <MarketWatch rules={watchRules} />
       <AgentStudio />
 
       <div className={tab === 'agent' ? '' : 'hidden'}>
-        <PrimeAgentChat onRule={(r) => { const nr = { ...EMPTY, ...r }; setRule(nr); setLessons((ls) => { const next = [{ id: `${Date.now()}`, savedAt: Date.now(), notes: 'Built by Prime Agent from your teaching', rule: nr }, ...ls.filter((l) => l.rule.name !== nr.name)]; saveLessons(next); return next; }); }} onRunBacktest={() => setTimeout(() => setAutoRun((n) => n + 1), 600)} />
+        <PrimeAgentChat onRule={agentRule} onRunBacktest={() => setTimeout(() => setAutoRun((n) => n + 1), 600)} />
       </div>
 
       <div className={tab === 'lab' ? 'space-y-4' : 'hidden'}>

@@ -253,3 +253,20 @@ studioRouter.post('/coach', express.json({ limit: '1mb' }), async (req, res) => 
       brokenRules: (j.brokenRules || []).slice(0, 8).map((b: any) => ({ rule: clip(b.rule, 160), evidence: clip(b.evidence, 300) })), nextRule: clip(j.nextRule, 300) });
   } catch (e: any) { res.status(502).json({ ok: false, error: e?.message || 'The coach could not review right now.', stats }); }
 });
+
+// ── 5. Realtime voice + screen (Gemini Live). The browser talks to Google directly with a short-lived token, so answers start in well under a second. ──
+export const LIVE_MODELS = ['gemini-3.1-flash-live-preview', 'gemini-3.8-live', 'gemini-2.5-flash-native-audio-preview-12-2025'];
+const geminiKey = () => process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.VITE_GEMINI_API_KEY || process.env.API_KEY || process.env.GOOGLE_GENAI_API_KEY || '';
+studioRouter.post('/live/token', express.json({ limit: '5kb' }), async (req, res) => {
+  if (!deps || !(await deps.requireStaff(req, res))) return;
+  if (limited(`live:${who(req)}`, 10)) return res.status(429).json({ ok: false, error: 'Too many live sessions started; wait a minute.' });
+  const key = geminiKey(); if (!key) return res.status(503).json({ ok: false, error: 'GEMINI_API_KEY is not set on the server.' });
+  const want = String(req.body?.model || ''); const model = LIVE_MODELS.includes(want) ? want : LIVE_MODELS[0];
+  try {
+    const { GoogleGenAI } = await import('@google/genai');
+    const ai = new GoogleGenAI({ apiKey: key, httpOptions: { apiVersion: 'v1alpha' } });
+    const now = Date.now();
+    const token: any = await (ai as any).authTokens.create({ config: { uses: 1, expireTime: new Date(now + 30 * 60_000).toISOString(), newSessionExpireTime: new Date(now + 2 * 60_000).toISOString(), httpOptions: { apiVersion: 'v1alpha' } } });
+    res.json({ ok: true, token: token.name, model, models: LIVE_MODELS });
+  } catch (e: any) { res.status(502).json({ ok: false, error: `Could not start a live session: ${String(e?.message || e).slice(0, 160)}` }); }
+});
