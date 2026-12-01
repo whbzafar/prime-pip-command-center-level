@@ -14,7 +14,7 @@ export const FoundingOfferCard: React.FC<Props> = ({ className = '', onCreateAcc
   return (
     <div className={className}>
       <button type="button" data-testid="founding-offer" onClick={go} aria-label="Founding offer: $100 one-time plus $10 per month. Tap for details"
-        className="ppfx-sbt-glow relative w-full cursor-pointer overflow-hidden rounded-2xl border border-emerald-300/60 bg-gradient-to-r from-emerald-500/25 via-slate-950/95 to-cyan-500/20 px-3 py-3 text-center transition hover:brightness-110 active:scale-[0.99]">
+        className="relative w-full cursor-pointer overflow-hidden rounded-2xl border border-emerald-300/60 bg-gradient-to-r from-emerald-500/25 via-slate-950/95 to-cyan-500/20 px-3 py-3 text-center transition hover:brightness-110 active:scale-[0.99]">
         <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 text-[12px] text-slate-100 sm:text-[13px]">
           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400 px-2 py-0.5 text-[10px] font-extrabold tracking-wider text-slate-950"><Crown className="h-3 w-3" /> FOUNDING OFFER</span>
           <span><strong className="text-white">Full Command Center</strong> — <strong className="text-sm text-emerald-300">${ACCESS_FEE}</strong> one-time + <strong className="text-sm text-cyan-300">${MONTHLY_FEE}</strong>/month</span>

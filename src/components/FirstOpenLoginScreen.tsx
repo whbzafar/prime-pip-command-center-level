@@ -1,6 +1,7 @@
 import { LoginHelpLinks } from './LoginHelpLinks';
 import React, { useState, useEffect, useRef } from 'react';
-import { PRICE_STANDARD, PRICE_WITH_CODE } from '../config/pricing';
+import { PRICE_STANDARD, PRICE_WITH_CODE, foundingWaLink } from '../config/pricing';
+import { PaymentMethodModal } from './PaymentMethodModal';
 import { motion, AnimatePresence } from 'motion/react';
 import confetti from 'canvas-confetti';
 import {
@@ -119,6 +120,7 @@ export const FirstOpenLoginScreen: React.FC<FirstOpenLoginScreenProps> = ({
   // 3D Tilt State for Desktop Perspective
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
   const [isHovered, setIsHovered] = useState(false);
+  const [showFooterPay, setShowFooterPay] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // When opened as a modal (e.g. the "Login" button from demo mode), bring the sign-in card into
@@ -256,13 +258,8 @@ export const FirstOpenLoginScreen: React.FC<FirstOpenLoginScreenProps> = ({
       .catch(() => {});
   }, []);
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!containerRef.current || window.innerWidth < 1024) return;
-    const rect = containerRef.current.getBoundingClientRect();
-    const x = (e.clientX - rect.left) / rect.width - 0.5;
-    const y = (e.clientY - rect.top) / rect.height - 0.5;
-    setMousePos({ x, y });
-  };
+  // No mouse-driven tilt: it moved the buttons under the cursor (missed clicks) and made scrolling heavy.
+  const handleMouseMove = () => {};
 
   const handleMouseLeave = () => {
     setIsHovered(false);
@@ -441,7 +438,6 @@ export const FirstOpenLoginScreen: React.FC<FirstOpenLoginScreenProps> = ({
           ? 'fixed inset-0 z-[100000] overflow-y-auto bg-[#030712]/95 backdrop-blur-2xl'
           : 'min-h-screen min-h-[100dvh] relative'
       } w-full bg-[#030712] text-slate-100 flex flex-col items-center justify-start sm:[justify-content:safe_center] p-2.5 sm:p-6 pt-3 sm:pt-6 overflow-x-hidden selection:bg-cyan-500/30 selection:text-cyan-200`}
-      style={{ perspective: '1200px' }}
     >
       {/* Modal Dismiss / Close button if rendered as a modal */}
       {isModal && (
@@ -458,7 +454,7 @@ export const FirstOpenLoginScreen: React.FC<FirstOpenLoginScreenProps> = ({
 
       {/* Dynamic Ambient Background Elements */}
       <div className="fixed inset-0 pointer-events-none z-0">
-        <div className="absolute inset-0 bg-cover bg-center opacity-[0.22] blur-3xl scale-110" style={{ backgroundImage: 'url(/assets/you-can-do-it-720.webp)' }} />
+        <div className="absolute inset-0 bg-cover bg-center opacity-[0.18]" style={{ backgroundImage: 'url(/assets/you-can-do-it-720.webp)' }} />
         <div className="absolute inset-0 bg-gradient-to-b from-[#030712]/70 via-[#030712]/85 to-[#030712]" />
         <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-gradient-to-br from-cyan-500/10 via-blue-600/10 to-transparent rounded-full blur-3xl" />
         <div className="absolute bottom-10 left-10 w-96 h-96 bg-amber-500/5 rounded-full blur-3xl" />
@@ -701,12 +697,6 @@ export const FirstOpenLoginScreen: React.FC<FirstOpenLoginScreenProps> = ({
 
         {/* Main Central Terminal Box with Dynamic 3D Tilt */}
         <motion.div
-          animate={{
-            rotateX: isHovered ? mousePos.y * -14 : 0,
-            rotateY: isHovered ? mousePos.x * 14 : 0,
-            translateZ: isHovered ? 20 : 0,
-          }}
-          transition={{ type: 'spring', damping: 20, stiffness: 140 }}
           className="w-full max-w-md mx-auto relative z-10"
         >
           {/* Golden-hour rim: warm gold flowing into the app's cyan */}
@@ -1061,11 +1051,11 @@ export const FirstOpenLoginScreen: React.FC<FirstOpenLoginScreenProps> = ({
                 Need authorized account credentials or enrollment?
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2">
-                {onOpenSubscription && (
+                {(
                   <>
                     <button
                       type="button"
-                      onClick={onOpenSubscription}
+                      onClick={() => setShowFooterPay(true)}
                       className="text-xs font-mono-code text-cyan-400 hover:text-cyan-300 font-bold underline decoration-cyan-500/40 cursor-pointer"
                     >
                       SUBSCRIBE / GET ACCESS
@@ -1074,7 +1064,7 @@ export const FirstOpenLoginScreen: React.FC<FirstOpenLoginScreenProps> = ({
                   </>
                 )}
                 <a
-                  href={whatsappLink}
+                  href={foundingWaLink()}
                   target="_blank"
                   rel="noreferrer"
                   className="text-xs font-mono-code text-emerald-400 hover:text-emerald-300 flex items-center gap-1 font-bold cursor-pointer"
@@ -1087,6 +1077,7 @@ export const FirstOpenLoginScreen: React.FC<FirstOpenLoginScreenProps> = ({
           </div>
         </motion.div>
       </div>
+      {showFooterPay && <PaymentMethodModal onClose={() => setShowFooterPay(false)} onCreateAccount={() => { setShowFooterPay(false); setMode('signup'); setError(null); setStep('LOGIN'); }} />}
 
       {/* CONGRATULATIONS ANIMATED CELEBRATION OVERLAY */}
       <AnimatePresence>
