@@ -2,6 +2,7 @@ import express, { Router, type Request, type Response } from 'express';
 import { validateRule } from './rule.js';
 import { backtest, type Bar } from './backtest.js';
 import { agentSpeech } from '../voice.js';
+import { scanRule, lastClosedIndex } from './scan.js';
 import { buildPrompt, parseOutput, type ChatInput, type Mode } from './chat.js';
 
 /**
@@ -137,4 +138,22 @@ agentRouter.post('/tts', express.json({ limit: '20kb' }), async (req: Request, r
   if (!out) return res.status(502).json({ ok: false, error: 'Voice service unavailable right now.' });
   res.setHeader('Content-Type', 'audio/mpeg'); res.setHeader('X-Voice', out.engine); res.setHeader('Cache-Control', 'no-store');
   res.end(out.audio);
+});
+
+// Live market watch: the client sends real candles (same source as the Rule lab) and the rules it watches.
+const TF_MS: Record<string, number> = { m5: 300_000, m15: 900_000, m30: 1_800_000, h1: 3_600_000, h4: 14_400_000, d1: 86_400_000 };
+agentRouter.post('/scan', express.json({ limit: '3mb' }), (req: Request, res: Response) => {
+  const b = req.body || {}; const tfMs = TF_MS[String(b.tf)] || 3_600_000;
+  const bars: Bar[] = (Array.isArray(b.candles) ? b.candles : []).slice(-MAX_BARS).map((c: any) => ({ timestamp: +c.timestamp, open: +c.open, high: +c.high, low: +c.low, close: +c.close }))
+    .filter((c: Bar) => [c.timestamp, c.open, c.high, c.low, c.close].every(Number.isFinite)).sort((x: Bar, y: Bar) => x.timestamp - y.timestamp);
+  if (bars.length < 60) return res.status(400).json({ ok: false, error: 'Not enough real candles to read the market.' });
+  const i = lastClosedIndex(bars, tfMs);
+  const out = [] as any[]; const problems: string[] = [];
+  for (const r of (Array.isArray(b.rules) ? b.rules : []).slice(0, 12)) {
+    const v = validateRule(r);
+    if (!('rule' in v)) { problems.push(`${String(r?.name || 'A rule')}: ${v.questions[0]?.ask}`); continue; }
+    out.push(scanRule(v.rule, bars, i));
+  }
+  const last = bars[bars.length - 1];
+  res.json({ ok: true, price: last.close, priceTime: last.timestamp, closedBarTime: bars[i].timestamp, stale: Date.now() - last.timestamp > tfMs * 3, scans: out, problems });
 });

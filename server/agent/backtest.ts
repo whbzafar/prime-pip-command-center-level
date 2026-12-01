@@ -43,7 +43,7 @@ export function atr(b: Bar[], p: number): number[] {
   }
   return out;
 }
-function sma(v: number[], p: number): number[] {
+export function sma(v: number[], p: number): number[] {
   const out = new Array(v.length).fill(NaN); let s = 0, n = 0;
   for (let i = 0; i < v.length; i++) {
     if (Number.isFinite(v[i])) { s += v[i]; n++; } 
@@ -54,7 +54,7 @@ function sma(v: number[], p: number): number[] {
 }
 
 
-function compile(c: Condition, bars: Bar[]): (i: number) => boolean {
+export function compile(c: Condition, bars: Bar[]): (i: number) => boolean {
   const close = bars.map((b) => b.close);
   switch (c.type) {
     case 'price_above_ema': { const e = ema(close, c.period); return (i) => Number.isFinite(e[i]) && close[i] > e[i]; }

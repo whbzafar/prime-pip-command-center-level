@@ -155,6 +155,7 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
         if (a.type === 'save_lesson') saved.push({ id: `${Date.now()}-${saved.length}`, title: a.title, text: a.text, tags: a.tags || [], at: Date.now(), source: image ? 'screen' : 'taught' });
         else if (a.type === 'make_rule') { onRule(a.rule); log('⚙️', `Built rule: ${a.rule.name}`); reply += `\n\n✔ Rule “${a.rule.name}” loaded in the Rule lab.`; }
         else if (a.type === 'run_backtest') { onRunBacktest(); log('▶️', 'Running the backtest in the Rule lab'); reply += '\n✔ Backtest started in the Rule lab.'; }
+        else if (a.type === 'start_watch') { window.dispatchEvent(new Event('ppfx-agent-watch')); log('📡', 'Started Live Market Watch'); reply += '\n\n📡 Live Market Watch started.'; }
         else if (a.type === 'build_page') { setPage({ title: a.title, html: a.html }); log('🌐', `Built page: ${a.title}`); reply += `\n\n✔ Built “${a.title}” — preview below.`; }
       }
       if (saved.length) { log('💾', `Learned: ${saved.map((s) => s.title).join(' · ')}`); persist([...saved, ...notes]); reply += `\n\n💾 Stored ${saved.length} note${saved.length > 1 ? 's' : ''}: ${saved.map((s) => s.title).join(' · ')}`; }

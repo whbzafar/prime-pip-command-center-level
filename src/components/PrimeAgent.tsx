@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PrimeAgentChat } from './PrimeAgentChat';
+import { MarketWatch } from './agent/MarketWatch';
 
 /**
  * PRIME AGENT — Teach Mode (beta, owner-only).
@@ -88,6 +89,11 @@ export const PrimeAgent: React.FC = () => {
     a.download = 'prime-agent-lessons.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   };
 
+  // Everything the agent can watch live: the rule on the bench (when complete) plus every saved lesson.
+  const watchRules = useMemo(() => {
+    const all = [...(ready && rule.name && rule.direction ? [rule] : []), ...lessons.map((l) => l.rule)].filter((r) => r && r.name && r.direction && r.entry?.length);
+    const seen = new Set<string>(); return all.filter((r) => (seen.has(r.name) ? false : (seen.add(r.name), true))).slice(0, 12);
+  }, [rule, lessons, ready]);
   const cat = useMemo(() => Object.fromEntries(CATALOG.map((c) => [c.type, c])), []);
   const card = 'rounded-2xl border border-white/10 bg-white/[0.03] p-4';
   const inp = 'w-full rounded-lg border border-white/10 bg-black/30 px-2 py-1.5 text-sm text-white outline-none focus:border-cyan-400/60';
@@ -109,8 +115,10 @@ export const PrimeAgent: React.FC = () => {
         <button onClick={() => setTab('lab')} className={`rounded-full px-4 py-1.5 text-sm ${tab === 'lab' ? 'bg-cyan-500 font-semibold text-black' : 'border border-white/15 text-slate-300'}`}>Rule lab (backtest)</button>
       </div>
 
+      <MarketWatch rules={watchRules} />
+
       <div className={tab === 'agent' ? '' : 'hidden'}>
-        <PrimeAgentChat onRule={(r) => { setRule({ ...EMPTY, ...r }); }} onRunBacktest={() => setTimeout(() => setAutoRun((n) => n + 1), 600)} />
+        <PrimeAgentChat onRule={(r) => { const nr = { ...EMPTY, ...r }; setRule(nr); setLessons((ls) => { const next = [{ id: `${Date.now()}`, savedAt: Date.now(), notes: 'Built by Prime Agent from your teaching', rule: nr }, ...ls.filter((l) => l.rule.name !== nr.name)]; saveLessons(next); return next; }); }} onRunBacktest={() => setTimeout(() => setAutoRun((n) => n + 1), 600)} />
       </div>
 
       <div className={tab === 'lab' ? 'space-y-4' : 'hidden'}>
