@@ -524,7 +524,7 @@ while True:
 
 // ── 9. Close look: a full-resolution capture with a labelled grid (Set-of-Mark prompting) so positions, drawings,
 //      handwriting and the cursor are described precisely. Used by the realtime agent's look_closely tool. ──
-const VISION = ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest'];
+const VISION = ['gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-flash-latest', 'gemini-3.8-flash'];
 export function visionPrompt(question: string, context: string) {
   return `You are Prime Agent's eyes. This is a full-resolution capture of Wahab's screen${context ? ` (${context})` : ''}.
 A labelled grid is drawn on top: columns A-H from left to right, rows 1-6 from top to bottom (cell "C4" = third column, fourth row). Use these cells for every position.
