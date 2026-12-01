@@ -544,12 +544,15 @@ studioRouter.post('/vision', express.json({ limit: '8mb' }), async (req, res) =>
   if (!m || m[2].length > 7_500_000) return res.status(400).json({ ok: false, error: 'Need a screen image.' });
   const ai = deps.getAi(); if (!ai) return res.status(503).json({ ok: false, error: 'The vision engine is not connected.' });
   const prompt = visionPrompt(clip(req.body?.question, 500), clip(req.body?.context, 200));
-  let lastErr = '';
-  for (const model of VISION) {
-    try {
-      const r: any = await Promise.race([ai.models.generateContent({ model, contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: m[1], data: m[2] } }] }], config: { temperature: 0.1 } }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25_000))]);
-      const text = String(r?.text || '').trim(); if (text) return res.json({ ok: true, answer: text.slice(0, 4000) });
-    } catch (e: any) { lastErr = String(e?.message || e).slice(0, 120); if (/429|quota/i.test(lastErr)) continue; }
+  let lastErr = ''; const t0 = Date.now();
+  const one = async (model: string) => {
+    const r: any = await Promise.race([ai.models.generateContent({ model, contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: m[1], data: m[2] } }] }], config: { temperature: 0.1 } }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 22_000))]);
+    const text = String(r?.text || '').trim(); if (!text) throw new Error('empty'); console.log(`[vision] ${model} ${Date.now() - t0}ms`); return text;
+  };
+  // Race two engines at a time: the first good answer wins, so one slow engine never stalls the call.
+  for (let i = 0; i < VISION.length; i += 2) {
+    try { const text = await Promise.any(VISION.slice(i, i + 2).map(one)); return res.json({ ok: true, answer: text.slice(0, 4000) }); }
+    catch (e: any) { lastErr = String(e?.errors?.[0]?.message || e?.message || e).slice(0, 120); }
   }
   res.status(502).json({ ok: false, error: `Could not look closely right now (${lastErr || 'busy'}).` });
 });
