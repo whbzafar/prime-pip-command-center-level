@@ -90,6 +90,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       { id: 'SITUATION_SAVER' as MainNavTab, label: '17. Situation Saver', desc: 'Multi-timeframe market situations & setups vault', icon: FileText, highlight: true, section: 'Research & Tools' },
       { id: 'PAIR_SAVER' as MainNavTab, label: '18. Pair Saver', desc: 'Multi-timeframe direction alignment & Fibonacci scenarios', icon: Compass, highlight: true, section: 'Research & Tools' },
       { id: 'PRO_LEARNING' as MainNavTab, label: '19. Pro Trading Learning', desc: 'Learn trading from zero · institutional trading · SBT bot', icon: GraduationCap, highlight: true, section: 'Research & Tools' },
+      { id: 'PRIME_TUTOR' as MainNavTab, label: '19b. Prime Tutor', desc: "Ask Wahab's AI by voice · playbook · journal review", icon: GraduationCap, highlight: true, section: 'Research & Tools' },
       { id: 'COMMUNITY' as MainNavTab, label: '20. Trader Community Feed', desc: 'Live dispatches & peer sharing', icon: Users, section: 'Community' },
       { id: 'BOOK_SESSION' as MainNavTab, label: '21. Book a Session', desc: '1-on-1 mentorship consultation', icon: MessageSquare, highlight: true, section: 'Community' },
       { id: 'SETTINGS' as MainNavTab, label: '22. Data Export & Backup', desc: 'Export journal & restore state', icon: Settings2, section: 'Operations' },

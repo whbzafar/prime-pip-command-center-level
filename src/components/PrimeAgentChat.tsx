@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { loadNotes, saveNotes, retrieve, parseCommand, type Note } from '../utils/agentMemory';
+import { pullMemory, queuePush, markDeleted, mergeById, onSyncStatus } from '../utils/agentCloud';
 
 type Mode = 'auto' | 'learn' | 'ask' | 'act';
 interface Msg { role: 'user' | 'agent'; text: string; mode: Mode; questions?: string[]; used?: string[]; confidence?: string | null; model?: string; frame?: boolean }
@@ -60,7 +61,10 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
   useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }); }, [msgs.length]);
   useEffect(() => () => { stream.current?.getTracks().forEach((t) => t.stop()); try { rec.current?.stop(); } catch { /* */ } window.speechSynthesis?.cancel(); convoRef.current = false; clearTimeout(silence.current); }, []);
 
-  const persist = (n: Note[]) => { setNotes(n); if (!saveNotes(n)) setMsgs((m) => [...m, { role: 'agent', mode: 'learn', text: 'Warning: this browser refused to store more notes (storage full). Export your notes and delete old ones.' }]); };
+  const [sync, setSync] = useState('');
+  useEffect(() => onSyncStatus(setSync), []);
+  useEffect(() => { void pullMemory().then((m) => { if (!m) return; setNotes((local) => { const merged = mergeById(local, m.notes || []); saveNotes(merged); if (merged.length !== (m.notes || []).length) queuePush({ notes: merged }); return merged; }); }); }, []);
+  const persist = (n: Note[]) => { const gone = notes.filter((x) => !n.some((y) => y.id === x.id)).map((x) => x.id); markDeleted('note', gone); queuePush({ notes: n }); setNotes(n); if (!saveNotes(n)) setMsgs((m) => [...m, { role: 'agent', mode: 'learn', text: 'Warning: this browser refused to store more notes (storage full). Export your notes and delete old ones.' }]); };
 
   const grab = (): string | undefined => {
     const v = video.current; if (!v || !v.videoWidth) return undefined;
@@ -285,12 +289,12 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
       )}
 
       <div className={card}>
-        <div className="mb-2 flex items-center justify-between"><h3 className="font-semibold">What the agent knows · {notes.length} notes</h3>
+        <div className="mb-2 flex items-center justify-between"><h3 className="font-semibold">What the agent knows · {notes.length} notes <span className="ml-1 text-xs font-normal text-slate-500">☁ {sync || 'connecting…'}</span></h3>
           <span className="space-x-3 text-xs">
             {notes.length > 0 && <button className="text-cyan-300 underline" onClick={() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(notes, null, 2)], { type: 'application/json' })); a.download = 'prime-agent-memory.json'; a.click(); }}>Export</button>}
             {notes.length > 0 && <button className="text-rose-300 underline" onClick={() => { if (window.confirm('Delete ALL notes the agent has learned? This cannot be undone.')) persist([]); }}>Forget everything</button>}
           </span></div>
-        {notes.length === 0 ? <p className="text-sm text-slate-500">Nothing learned yet. Notes live only in this browser — you can read, edit, export or delete every one.</p> : (
+        {notes.length === 0 ? <p className="text-sm text-slate-500">Nothing learned yet. Notes are saved to your account (synced across your phone and PC) with a backup in this browser. You can read, export or delete every one.</p> : (
           <ul className="space-y-2">{notes.slice(0, 60).map((n) => (
             <li key={n.id} className="rounded-lg border border-white/10 p-2 text-sm">
               <div className="flex items-start justify-between gap-2"><b>{n.title}</b><button className="text-xs text-rose-300" onClick={() => persist(notes.filter((x) => x.id !== n.id))}>Delete</button></div>

@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PrimeAgentChat } from './PrimeAgentChat';
 import { MarketWatch } from './agent/MarketWatch';
+import { AgentStudio } from './agent/AgentStudio';
+import { pullMemory, queuePush, markDeleted } from '../utils/agentCloud';
 
 /**
  * PRIME AGENT — Teach Mode (beta, owner-only).
@@ -33,7 +35,7 @@ const fmtDate = (t: number | null) => (t ? new Date(t).toISOString().slice(0, 10
 const num = (v: number | null, suf = '') => (v === null || v === undefined ? '—' : `${v}${suf}`);
 
 function loadLessons(): Lesson[] { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; } }
-function saveLessons(l: Lesson[]) { try { localStorage.setItem(KEY, JSON.stringify(l.slice(0, 200))); } catch { /* storage full or blocked */ } }
+function saveLessons(l: Lesson[], push = true) { try { localStorage.setItem(KEY, JSON.stringify(l.slice(0, 200))); } catch { /* storage full or blocked */ } if (push) queuePush({ lessons: l.slice(0, 200) }); }
 
 export const PrimeAgent: React.FC = () => {
   const [notes, setNotes] = useState('');
@@ -48,6 +50,8 @@ export const PrimeAgent: React.FC = () => {
   const seq = useRef(0);
   const [tab, setTab] = useState<'agent' | 'lab'>('agent');
   const [autoRun, setAutoRun] = useState(0);
+  // Rules follow the owner to every device: pull the account copy once and merge by rule name (newest wins).
+  useEffect(() => { void pullMemory().then((m) => { if (!m?.lessons) return; setLessons((local) => { const by = new Map<string, Lesson>(); for (const l of [...local, ...m.lessons]) { if (!l?.rule?.name) continue; const o = by.get(l.rule.name); if (!o || (l.savedAt || 0) >= (o.savedAt || 0)) by.set(l.rule.name, l); } const out = [...by.values()].sort((a, b) => b.savedAt - a.savedAt); saveLessons(out, out.length !== m.lessons.length); return out; }); }); }, []);
 
   // The agent asks about whatever is still missing, live, as the rule is being taught.
   useEffect(() => {
@@ -81,7 +85,7 @@ export const PrimeAgent: React.FC = () => {
     const l: Lesson = { id: `${Date.now()}`, savedAt: Date.now(), notes, rule, lastVerdict: report?.verdict.level };
     const next = [l, ...lessons]; setLessons(next); saveLessons(next);
   };
-  const del = (id: string) => { const n = lessons.filter((l) => l.id !== id); setLessons(n); saveLessons(n); };
+  const del = (id: string) => { const gone = lessons.find((l) => l.id === id); if (gone) markDeleted('rule', [gone.rule.name]); const n = lessons.filter((l) => l.id !== id); setLessons(n); saveLessons(n); };
   const load = (l: Lesson) => { setRule(l.rule); setNotes(l.notes); setReport(null); };
   const exportAll = () => {
     const a = document.createElement('a');
@@ -116,6 +120,7 @@ export const PrimeAgent: React.FC = () => {
       </div>
 
       <MarketWatch rules={watchRules} />
+      <AgentStudio />
 
       <div className={tab === 'agent' ? '' : 'hidden'}>
         <PrimeAgentChat onRule={(r) => { const nr = { ...EMPTY, ...r }; setRule(nr); setLessons((ls) => { const next = [{ id: `${Date.now()}`, savedAt: Date.now(), notes: 'Built by Prime Agent from your teaching', rule: nr }, ...ls.filter((l) => l.rule.name !== nr.name)]; saveLessons(next); return next; }); }} onRunBacktest={() => setTimeout(() => setAutoRun((n) => n + 1), 600)} />

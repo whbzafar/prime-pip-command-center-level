@@ -1,0 +1,255 @@
+import express, { Router, type Request, type Response } from 'express';
+import { privateListGet, privateListUpdate } from '../durableStore.js';
+
+/**
+ * Prime Agent Studio — the owner's teaching becomes shared knowledge:
+ *  1. Cloud memory: notes + rules stored on the server (sealed / Redis), synced to every device of the owner.
+ *  2. Playbook: the AI writes a structured strategy book ONLY from those notes and rules.
+ *  3. Student tutor: paying students ask questions; answers come only from the owner's lessons, in their language.
+ *  4. Journal coach: hard numbers from the trader's own journal first, then the AI explains them against the owner's rules.
+ */
+export interface Note { id: string; title: string; text: string; tags: string[]; at: number; source?: string }
+export interface Memory { notes: Note[]; lessons: any[]; playbook: any | null; tutorOn: boolean; updatedAt: number }
+const EMPTY: Memory = { notes: [], lessons: [], playbook: null, tutorOn: false, updatedAt: 0 };
+const STORE = 'agent_memory_owner';
+
+type Deps = { getAi: () => any | null; requireStaff: (req: any, res: any) => Promise<boolean>; requireMember: (req: any, res: any) => Promise<boolean> };
+let deps: Deps | null = null;
+export function setStudioDeps(d: Deps) { deps = d; }
+export const studioRouter = Router();
+
+// ── storage ──
+let cache: { m: Memory; at: number } | null = null;
+export async function loadMemory(): Promise<Memory> {
+  if (cache && Date.now() - cache.at < 15_000) return cache.m;
+  const list = await privateListGet(STORE);
+  const m: Memory = { ...EMPTY, ...((list && list[0]) || {}) };
+  cache = { m, at: Date.now() }; return m;
+}
+async function saveMemory(fn: (m: Memory) => Memory): Promise<Memory> {
+  const out = await privateListUpdate(STORE, (list) => [fn({ ...EMPTY, ...(list[0] || {}) })]);
+  cache = { m: out[0], at: Date.now() }; return out[0];
+}
+
+/** Union by id; on a clash the newer copy wins. Deleted ids are removed everywhere. */
+export function mergeNotes(a: Note[], b: Note[], deleted: string[] = []): Note[] {
+  const map = new Map<string, Note>();
+  for (const n of [...a, ...b]) { if (!n || typeof n.id !== 'string') continue; const cur = map.get(n.id); if (!cur || (n.at || 0) >= (cur.at || 0)) map.set(n.id, n); }
+  const del = new Set(deleted);
+  return [...map.values()].filter((n) => !del.has(n.id)).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 800);
+}
+const cleanNote = (n: any): Note | null => (n && typeof n.id === 'string' && typeof n.text === 'string' ? { id: n.id.slice(0, 60), title: String(n.title || '').slice(0, 120), text: n.text.slice(0, 4000), tags: Array.isArray(n.tags) ? n.tags.slice(0, 8).map((t: any) => String(t).slice(0, 30)) : [], at: Number(n.at) || Date.now(), source: String(n.source || 'taught').slice(0, 12) } : null);
+
+// ── retrieval (Unicode-aware, same idea as the browser) ──
+const STOP = new Set('the a an and or of to in on at is are was were be it this that for with as by from if then when how what why do does i you we they my your not no can will ka ki ke hai hain ko se me main aur ya kya'.split(' '));
+const toks = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter((t) => t.length > 1 && !STOP.has(t));
+export function retrieve(notes: Note[], q: string, k = 8): Note[] {
+  const qt = [...new Set(toks(q))]; if (!qt.length) return notes.slice(0, Math.min(k, 4));
+  const docs = notes.map((n) => ({ n, head: new Set(toks(`${n.title} ${n.tags.join(' ')}`)), body: new Set(toks(n.text)) }));
+  const df = (t: string) => docs.filter((d) => d.head.has(t) || d.body.has(t)).length;
+  return docs.map((d) => { let s = 0; for (const t of qt) { const idf = Math.log(1 + notes.length / (1 + df(t))); if (d.head.has(t)) s += 3 * idf; if (d.body.has(t)) s += idf; } return { n: d.n, s }; })
+    .filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, k).map((x) => x.n);
+}
+
+// ── AI (Gemini first, then free OpenAI-compatible backups) ──
+const GEMINI = ['gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+const COMPAT = [
+  { name: 'groq', key: () => process.env.GROQ_API_KEY, url: 'https://api.groq.com/openai/v1/chat/completions', models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'] },
+  { name: 'openrouter', key: () => process.env.OPENROUTER_API_KEY, url: 'https://openrouter.ai/api/v1/chat/completions', models: ['meta-llama/llama-3.3-70b-instruct:free'] },
+];
+export async function think(prompt: string, temp = 0.3, budgetMs = 50_000): Promise<{ text: string; model: string }> {
+  const started = Date.now(); const errs: string[] = [];
+  const ai = deps?.getAi();
+  if (ai) for (const model of GEMINI) {
+    if (Date.now() - started > budgetMs - 10_000) break;
+    try {
+      const r: any = await Promise.race([ai.models.generateContent({ model, contents: prompt, config: { temperature: temp, responseMimeType: 'application/json' } }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 30_000))]);
+      const text = String(r?.text || '').trim(); if (text) return { text, model };
+    } catch (e: any) { errs.push(String(e?.message || e).slice(0, 80)); }
+  }
+  for (const c of COMPAT) {
+    if (!c.key()) continue;
+    for (const model of c.models) {
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 40_000);
+      try {
+        const r = await fetch(c.url, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.key()}` }, body: JSON.stringify({ model, temperature: temp, response_format: { type: 'json_object' }, messages: [{ role: 'user', content: prompt }] }) });
+        if (!r.ok) throw new Error(`${c.name} ${r.status}`);
+        const j: any = await r.json(); const text = String(j?.choices?.[0]?.message?.content || '').trim();
+        if (text) return { text, model: `${c.name}/${model}` };
+      } catch (e: any) { errs.push(String(e?.message || e).slice(0, 80)); } finally { clearTimeout(t); }
+    }
+  }
+  throw new Error(`The free AI service is busy (${errs[0] || 'no key configured'}). Try again in a moment.`);
+}
+const json = (t: string): any => { try { return JSON.parse(t.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { const m = /\{[\s\S]*\}/.exec(t); try { return m ? JSON.parse(m[0]) : null; } catch { return null; } } };
+const clip = (s: unknown, n: number) => String(s ?? '').slice(0, n);
+const ruleText = (r: any) => `${clip(r?.name, 80)} (${r?.direction === 'short' ? 'SELL' : 'BUY'}): ${(r?.entry || []).map((c: any) => JSON.stringify(c)).join(' AND ')}; stop ${r?.stop?.atrMult}×ATR(${r?.stop?.atrPeriod}); target ${r?.targetR}R; time stop ${r?.maxBars} candles`;
+
+// Simple per-key rate limit.
+const hits = new Map<string, number[]>();
+const limited = (key: string, max: number) => { const now = Date.now(); const h = (hits.get(key) || []).filter((t) => now - t < 60_000); if (h.length >= max) return true; h.push(now); hits.set(key, h); if (hits.size > 5000) hits.clear(); return false; };
+const isStaff = (req: Request) => { const u: any = (req as any).currentUser; return !!u && (u.role === 'ADMIN' || u.role === 'DEVELOPER' || !!u.isDeveloper); };
+const who = (req: Request) => String((req as any).currentUser?.id || req.headers['x-forwarded-for'] || req.ip || '').split(',')[0];
+
+// ── 1. cloud memory ──
+studioRouter.get('/memory', async (req, res) => {
+  if (!deps || !(await deps.requireStaff(req, res))) return;
+  try { res.json({ ok: true, memory: await loadMemory() }); } catch { res.status(503).json({ ok: false, error: 'Cloud storage is not available right now; your notes stay safe in this browser.' }); }
+});
+studioRouter.post('/memory/sync', express.json({ limit: '4mb' }), async (req, res) => {
+  if (!deps || !(await deps.requireStaff(req, res))) return;
+  const b = req.body || {};
+  const notes = (Array.isArray(b.notes) ? b.notes : []).map(cleanNote).filter(Boolean) as Note[];
+  const deleted = (Array.isArray(b.deleted) ? b.deleted : []).map(String).slice(0, 2000);
+  const lessons = Array.isArray(b.lessons) ? b.lessons.slice(0, 200) : null;
+  try {
+    const m = await saveMemory((cur) => {
+      const byName = new Map<string, any>(); for (const l of [...(cur.lessons || []), ...(lessons || [])]) if (l?.rule?.name) { const old = byName.get(l.rule.name); if (!old || (l.savedAt || 0) >= (old.savedAt || 0)) byName.set(l.rule.name, l); }
+      const delLessons = new Set((Array.isArray(b.deletedLessons) ? b.deletedLessons : []).map(String));
+      return { ...cur, notes: mergeNotes(cur.notes, notes, deleted), lessons: [...byName.values()].filter((l) => !delLessons.has(l.rule.name)).sort((x, y) => (y.savedAt || 0) - (x.savedAt || 0)).slice(0, 200), updatedAt: Date.now() };
+    });
+    res.json({ ok: true, memory: m });
+  } catch { res.status(503).json({ ok: false, error: 'Cloud storage is not available right now; your notes stay safe in this browser.' }); }
+});
+
+// ── 2. playbook ──
+export function playbookPrompt(notes: Note[], lessons: any[], lang: string) {
+  return `You are writing the official trading playbook of Wahab, founder of PrimePipFX (gold / XAUUSD trader), for his students.
+Use ONLY the teacher's notes and rules below. Never invent methods, numbers, win rates or market facts. If something important is missing (e.g. no invalidation is defined), list it under "gaps" instead of guessing.
+Write in ${lang || 'English'} (keep JSON keys in English). Plain, confident, practical. Group related notes into chapters.
+Return ONLY JSON: {"title": string, "intro": string, "chapters": [{"title": string, "summary": string, "rules": string[] (exact conditions, numbers as taught), "example": string (a step-by-step worked example built strictly from the taught rules, labelled as illustrative), "mistakes": string[], "checklist": string[]}], "riskRules": string[], "gaps": string[]}
+
+TEACHER NOTES:
+${notes.slice(0, 60).map((n, i) => `${i + 1}. ${clip(n.title, 120)}: ${clip(n.text, 900)}`).join('\n') || '(none)'}
+
+TESTABLE RULES:
+${lessons.slice(0, 20).map((l) => `- ${ruleText(l.rule)}${l.lastVerdict ? ` (backtest verdict: ${l.lastVerdict})` : ''}`).join('\n') || '(none)'}`;
+}
+studioRouter.post('/playbook', express.json({ limit: '50kb' }), async (req, res) => {
+  if (!deps || !(await deps.requireStaff(req, res))) return;
+  if (limited('playbook', 3)) return res.status(429).json({ ok: false, error: 'Please wait a minute before writing the playbook again.' });
+  const m = await loadMemory().catch(() => EMPTY);
+  if (!m.notes.length && !m.lessons.length) return res.status(400).json({ ok: false, error: 'Teach the agent a few lessons first; the playbook is written only from what you taught.' });
+  try {
+    const { text, model } = await think(playbookPrompt(m.notes, m.lessons, clip(req.body?.lang, 40)), 0.3, 70_000);
+    const p = json(text);
+    if (!p || !Array.isArray(p.chapters) || !p.chapters.length) throw new Error('The AI returned an unreadable playbook. Try again.');
+    const playbook = { title: clip(p.title, 160) || 'PrimePipFX Playbook', intro: clip(p.intro, 2000),
+      chapters: p.chapters.slice(0, 20).map((c: any) => ({ title: clip(c.title, 140), summary: clip(c.summary, 1500), rules: (c.rules || []).slice(0, 15).map((x: any) => clip(x, 400)), example: clip(c.example, 2500), mistakes: (c.mistakes || []).slice(0, 10).map((x: any) => clip(x, 300)), checklist: (c.checklist || []).slice(0, 12).map((x: any) => clip(x, 200)) })),
+      riskRules: (p.riskRules || []).slice(0, 12).map((x: any) => clip(x, 300)), gaps: (p.gaps || []).slice(0, 12).map((x: any) => clip(x, 300)),
+      at: Date.now(), model, basedOn: { notes: m.notes.length, rules: m.lessons.length } };
+    await saveMemory((cur) => ({ ...cur, playbook }));
+    res.json({ ok: true, playbook });
+  } catch (e: any) { res.status(502).json({ ok: false, error: e?.message || 'Could not write the playbook.' }); }
+});
+studioRouter.post('/tutor/settings', express.json({ limit: '5kb' }), async (req, res) => {
+  if (!deps || !(await deps.requireStaff(req, res))) return;
+  try { const m = await saveMemory((cur) => ({ ...cur, tutorOn: !!req.body?.tutorOn })); res.json({ ok: true, tutorOn: m.tutorOn }); } catch { res.status(503).json({ ok: false, error: 'Storage unavailable.' }); }
+});
+
+// ── 3. student tutor ──
+export function tutorPrompt(q: string, notes: Note[], lessons: any[], history: { role: string; text: string }[], lang: string) {
+  return `You are Prime Tutor, the teaching assistant of Wahab (founder of PrimePipFX) for his paying students.
+Answer ONLY from Wahab's lessons below. If the lessons do not cover the question, say clearly that Wahab has not taught this yet and suggest asking him in the community. Never invent strategies, prices, signals or predictions. Never tell a student to buy or sell now; explain the method instead. Remind about risk when relevant.
+Reply in ${lang || 'the language the student writes in'} (Urdu script, Roman Urdu or English as the student uses). 2-6 short sentences, friendly, like a patient teacher. Plain text (it may be read aloud).
+Return ONLY JSON: {"answer": string, "covered": boolean, "sources": string[] (titles of the lessons used), "followUp": string (one short question to check the student understood, or "")}
+
+WAHAB'S LESSONS:
+${notes.map((n) => `- ${clip(n.title, 120)}: ${clip(n.text, 900)}`).join('\n') || '(no lessons yet)'}
+${lessons.length ? `\nHIS TESTABLE RULES:\n${lessons.slice(0, 8).map((l) => `- ${ruleText(l.rule)}`).join('\n')}` : ''}
+
+CONVERSATION:
+${history.slice(-6).map((h) => `${h.role === 'user' ? 'Student' : 'Tutor'}: ${clip(h.text, 500)}`).join('\n') || '(start)'}
+
+Student asks: ${clip(q, 1500)}`;
+}
+studioRouter.get('/tutor/status', async (_req, res) => {
+  try { const m = await loadMemory(); res.json({ ok: true, on: m.tutorOn, lessons: m.notes.length, playbook: m.playbook ? { title: m.playbook.title, chapters: m.playbook.chapters.map((c: any) => c.title) } : null }); } catch { res.json({ ok: true, on: false, lessons: 0, playbook: null }); }
+});
+studioRouter.get('/tutor/playbook', async (req, res) => {
+  if (!deps || !(await deps.requireMember(req, res))) return;
+  const m = await loadMemory().catch(() => EMPTY);
+  if ((!m.tutorOn && !isStaff(req)) || !m.playbook) return res.status(404).json({ ok: false, error: 'The playbook has not been published yet.' });
+  res.json({ ok: true, playbook: m.playbook });
+});
+studioRouter.post('/tutor/ask', express.json({ limit: '30kb' }), async (req, res) => {
+  if (!deps || !(await deps.requireMember(req, res))) return;
+  if (limited(`tutor:${who(req)}`, 8)) return res.status(429).json({ ok: false, error: 'Please wait a few seconds between questions.' });
+  const m = await loadMemory().catch(() => EMPTY);
+  if (!m.tutorOn && !isStaff(req)) return res.status(403).json({ ok: false, error: 'The tutor is not open yet. Wahab will switch it on soon.' });
+  const q = clip(req.body?.question, 1500).trim(); if (!q) return res.status(400).json({ ok: false, error: 'Ask a question first.' });
+  const history = (Array.isArray(req.body?.history) ? req.body.history : []).slice(-6).map((h: any) => ({ role: h?.role === 'user' ? 'user' : 'tutor', text: clip(h?.text, 500) }));
+  const ctx = retrieve(m.notes, `${q} ${history.map((h: any) => h.text).join(' ')}`, 8);
+  try {
+    const { text, model } = await think(tutorPrompt(q, ctx, m.lessons, history, clip(req.body?.lang, 40)), 0.3, 40_000);
+    const j = json(text) || { answer: clip(text, 1500) };
+    res.json({ ok: true, answer: clip(j.answer, 2500), covered: j.covered !== false, sources: (j.sources || []).slice(0, 5).map((s: any) => clip(s, 120)), followUp: clip(j.followUp, 300), model });
+  } catch (e: any) { res.status(502).json({ ok: false, error: e?.message || 'The tutor could not answer.' }); }
+});
+
+// ── 4. journal coach ──
+export interface JTrade { date?: string; time?: string; instrument?: string; direction?: string; session?: string; result?: string; rMultiple?: number; profitLoss?: number; riskPercent?: number; strategy?: string; sbtModel?: string; preEmotion?: string; ruleViolation?: string; violatedRules?: string[]; mistakeReason?: string; grade?: string; entryPrice?: number; stopLoss?: number; takeProfit?: number; notes?: string }
+const n = (x: any) => (Number.isFinite(+x) ? +x : null);
+const r2 = (x: number) => Math.round(x * 100) / 100;
+/** Hard numbers from the journal. Deterministic, so the coach never makes up statistics. */
+export function journalStats(trades: JTrade[]) {
+  const t = trades.filter((x) => x && (x.result || n(x.rMultiple) !== null));
+  const R = (x: JTrade) => n(x.rMultiple) ?? 0;
+  const group = (key: (x: JTrade) => string | undefined) => {
+    const g = new Map<string, JTrade[]>(); for (const x of t) { const k = (key(x) || '').trim(); if (!k || k === 'NONE' || k === 'None') continue; g.set(k, [...(g.get(k) || []), x]); }
+    return [...g.entries()].map(([k, v]) => ({ key: k, trades: v.length, winRate: r2((v.filter((x) => x.result === 'WIN' || R(x) > 0).length / v.length) * 100), totalR: r2(v.reduce((s, x) => s + R(x), 0)) })).sort((a, b) => b.trades - a.trades).slice(0, 8);
+  };
+  const wins = t.filter((x) => x.result === 'WIN' || R(x) > 0);
+  const broke = t.filter((x) => (x.violatedRules && x.violatedRules.length) || (x.ruleViolation && !/^(none|no)/i.test(x.ruleViolation)));
+  const clean = t.filter((x) => !broke.includes(x));
+  const ruleCount = new Map<string, number>(); for (const x of broke) for (const v of x.violatedRules || []) ruleCount.set(v, (ruleCount.get(v) || 0) + 1);
+  const overRisk = t.filter((x) => (n(x.riskPercent) ?? 0) > 2);
+  const noStop = t.filter((x) => n(x.entryPrice) !== null && (n(x.stopLoss) ?? 0) === 0);
+  let streak = 0, worst = 0; for (const x of [...t].reverse()) { if (R(x) < 0) { streak++; worst = Math.max(worst, streak); } else streak = 0; }
+  // Revenge trading: a trade opened the same day right after a loss
+  let afterLoss = 0, afterLossLoss = 0; const sorted = [...t].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+  for (let i = 1; i < sorted.length; i++) if (sorted[i].date === sorted[i - 1].date && R(sorted[i - 1]) < 0) { afterLoss++; if (R(sorted[i]) < 0) afterLossLoss++; }
+  return {
+    trades: t.length, winRate: t.length ? r2((wins.length / t.length) * 100) : null, totalR: r2(t.reduce((s, x) => s + R(x), 0)), avgR: t.length ? r2(t.reduce((s, x) => s + R(x), 0) / t.length) : null,
+    ruleBreaks: { trades: broke.length, totalR: r2(broke.reduce((s, x) => s + R(x), 0)), cleanTrades: clean.length, cleanTotalR: r2(clean.reduce((s, x) => s + R(x), 0)), top: [...ruleCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([rule, count]) => ({ rule, count })) },
+    overRisk: overRisk.length, noStop: noStop.length, worstLosingStreak: worst,
+    afterLoss: { trades: afterLoss, losses: afterLossLoss },
+    bySession: group((x) => x.session), byEmotion: group((x) => x.preEmotion), bySetup: group((x) => x.sbtModel || x.strategy), byMistake: group((x) => x.mistakeReason),
+  };
+}
+export function coachPrompt(stats: ReturnType<typeof journalStats>, recent: JTrade[], notes: Note[], lessons: any[], lang: string, student: boolean) {
+  return `You are Prime Coach, a strict but caring trading performance coach${student ? ' for a PrimePipFX student' : ' for Wahab, founder of PrimePipFX'}.
+Use ONLY the journal statistics and trades below plus the teacher's rules. Every number you mention must come from STATS exactly. Do not invent anything. Do not predict the market.
+Find: which of the taught rules were broken and what it cost in R, the biggest leak (session, emotion, setup, revenge trading, over-risking, missing stops), what works best, and ONE concrete rule for the next 10 trades.
+Reply in ${lang || 'English'} (keep JSON keys in English).
+Return ONLY JSON: {"headline": string, "speech": string (60-120 words, spoken to the trader directly, warm and direct, plain text), "findings": [{"title": string, "detail": string, "severity": "high"|"medium"|"good"}], "brokenRules": [{"rule": string, "evidence": string}], "nextRule": string}
+
+STATS: ${JSON.stringify(stats)}
+
+LAST TRADES (newest first): ${JSON.stringify(recent.slice(0, 25).map((x) => ({ d: x.date, s: x.session, dir: x.direction, res: x.result, R: x.rMultiple, risk: x.riskPercent, setup: x.sbtModel || x.strategy, emo: x.preEmotion, broke: x.violatedRules, why: x.mistakeReason, note: clip(x.notes, 120) })))}
+
+TEACHER'S RULES:
+${notes.slice(0, 15).map((nn) => `- ${clip(nn.title, 100)}: ${clip(nn.text, 400)}`).join('\n') || '(no taught notes)'}
+${lessons.slice(0, 8).map((l) => `- ${ruleText(l.rule)}`).join('\n')}`;
+}
+const cleanTrades = (arr: any): JTrade[] => (Array.isArray(arr) ? arr : []).slice(0, 300).map((x: any) => ({
+  date: clip(x?.date, 10), time: clip(x?.time, 5), instrument: clip(x?.instrument, 16), direction: clip(x?.direction, 8), session: clip(x?.session, 24), result: clip(x?.result, 10),
+  rMultiple: n(x?.rMultiple) ?? undefined, profitLoss: n(x?.profitLoss) ?? undefined, riskPercent: n(x?.riskPercent) ?? undefined, strategy: clip(x?.strategy, 40), sbtModel: clip(x?.sbtModel, 40),
+  preEmotion: clip(x?.preEmotion, 24), ruleViolation: clip(x?.ruleViolation, 24), violatedRules: Array.isArray(x?.violatedRules) ? x.violatedRules.slice(0, 8).map((v: any) => clip(v, 80)) : [],
+  mistakeReason: clip(x?.mistakeReason, 40), grade: clip(x?.grade, 4), entryPrice: n(x?.entryPrice) ?? undefined, stopLoss: n(x?.stopLoss) ?? undefined, takeProfit: n(x?.takeProfit) ?? undefined, notes: clip(x?.notes, 200),
+}));
+studioRouter.post('/coach', express.json({ limit: '1mb' }), async (req, res) => {
+  if (!deps || !(await deps.requireMember(req, res))) return;
+  if (limited(`coach:${who(req)}`, 3)) return res.status(429).json({ ok: false, error: 'Please wait a minute before the next review.' });
+  const trades = cleanTrades(req.body?.trades);
+  const stats = journalStats(trades);
+  if (stats.trades < 3) return res.status(400).json({ ok: false, error: 'Log at least 3 closed trades in your journal first.', stats });
+  const m = await loadMemory().catch(() => EMPTY);
+  try {
+    const { text, model } = await think(coachPrompt(stats, trades, m.notes, m.lessons, clip(req.body?.lang, 40), !!req.body?.student), 0.3, 50_000);
+    const j = json(text) || {};
+    res.json({ ok: true, stats, model, headline: clip(j.headline, 200), speech: clip(j.speech, 1500),
+      findings: (j.findings || []).slice(0, 8).map((f: any) => ({ title: clip(f.title, 120), detail: clip(f.detail, 500), severity: ['high', 'medium', 'good'].includes(f.severity) ? f.severity : 'medium' })),
+      brokenRules: (j.brokenRules || []).slice(0, 8).map((b: any) => ({ rule: clip(b.rule, 160), evidence: clip(b.evidence, 300) })), nextRule: clip(j.nextRule, 300) });
+  } catch (e: any) { res.status(502).json({ ok: false, error: e?.message || 'The coach could not review right now.', stats }); }
+});

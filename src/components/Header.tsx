@@ -96,6 +96,7 @@ export type MainNavTab =
   | 'PRE_TRADE_PLAN'
   | 'SBT_MODELS'
   | 'PRIME_AGENT'
+  | 'PRIME_TUTOR'
   | 'COMMUNITY'
   | 'BOOK_SESSION'
   | 'ACCOUNTS'
@@ -466,6 +467,7 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'SITUATION_SAVER' as MainNavTab, label: '21. SITUATION SAVER', icon: Bookmark, highlight: true },
     { id: 'PAIR_SAVER' as MainNavTab, label: '22. PAIR SAVER', icon: Compass, highlight: true },
     { id: 'PRO_LEARNING' as MainNavTab, label: '23. PRO TRADING LEARNING', icon: GraduationCap, highlight: true, comingSoon: false, locked: false },
+    { id: 'PRIME_TUTOR' as MainNavTab, label: '23b. PRIME TUTOR (ASK WAHAB AI)', icon: GraduationCap, highlight: true },
     { id: 'COMMUNITY' as MainNavTab, label: '24. TRADER COMMUNITY FEED', icon: Users, comingSoon: true },
     { id: 'BOOK_SESSION' as MainNavTab, label: '25. BOOK A SESSION', icon: MessageSquare, highlight: true },
     { id: 'SETTINGS' as MainNavTab, label: '26. DATA EXPORT & BACKUP', icon: Settings2 },
