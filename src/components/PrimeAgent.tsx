@@ -3,6 +3,8 @@ import { PrimeAgentChat } from './PrimeAgentChat';
 import { MarketWatch } from './agent/MarketWatch';
 import { AgentStudio } from './agent/AgentStudio';
 import { LiveAgent } from './agent/LiveAgent';
+import { IndicatorPreview } from './agent/IndicatorPreview';
+import { Mt5BridgePanel } from './agent/Mt5BridgePanel';
 import { pullMemory, queuePush, markDeleted } from '../utils/agentCloud';
 
 /**
@@ -75,8 +77,17 @@ export const PrimeAgent: React.FC = () => {
   const seq = useRef(0);
   const [tab, setTab] = useState<'agent' | 'lab'>('agent');
   const [autoRun, setAutoRun] = useState(0);
-  const agentRule = (r: any) => { const nr = { ...EMPTY, ...r }; setRule(nr); setLessons((ls) => { const next = [{ id: `${Date.now()}`, savedAt: Date.now(), notes: 'Built by Prime Agent from your teaching', rule: nr }, ...ls.filter((l) => l.rule.name !== nr.name)]; saveLessons(next); return next; }); };
+  const agentRule = useCallback((r: any) => { const nr = { ...EMPTY, ...r }; setRule(nr); setPreviewRule(nr); setLessons((ls) => { const next = [{ id: `${Date.now()}`, savedAt: Date.now(), notes: 'Built by Prime Agent from your teaching', rule: nr }, ...ls.filter((l) => l.rule.name !== nr.name)]; saveLessons(next); return next; }); }, []);
+  const runFromAgent = useCallback(() => setTimeout(() => setAutoRun((n) => n + 1), 600), []);
   const [livePage, setLivePage] = useState<{ title: string; html: string } | null>(null);
+  const [previewRule, setPreviewRule] = useState<any>(null);
+  useEffect(() => {
+    const pv = (e: Event) => setPreviewRule((e as CustomEvent).detail);
+    const bt = () => setAutoRun((n) => n + 1);
+    const pg = (e: Event) => setLivePage((e as CustomEvent).detail);
+    window.addEventListener('ppfx-agent-preview', pv); window.addEventListener('ppfx-agent-backtest', bt); window.addEventListener('ppfx-agent-page', pg);
+    return () => { window.removeEventListener('ppfx-agent-preview', pv); window.removeEventListener('ppfx-agent-backtest', bt); window.removeEventListener('ppfx-agent-page', pg); };
+  }, []);
   // Rules follow the owner to every device: pull the account copy once and merge by rule name (newest wins).
   useEffect(() => { void pullMemory().then((m) => { if (!m?.lessons) return; setLessons((local) => { const by = new Map<string, Lesson>(); for (const l of [...local, ...m.lessons]) { if (!l?.rule?.name) continue; const o = by.get(l.rule.name); if (!o || (l.savedAt || 0) >= (o.savedAt || 0)) by.set(l.rule.name, l); } const out = [...by.values()].sort((a, b) => b.savedAt - a.savedAt); saveLessons(out, out.length !== m.lessons.length); return out; }); }); }, []);
 
@@ -164,7 +175,9 @@ export const PrimeAgent: React.FC = () => {
         <button onClick={() => setTab('lab')} className={`rounded-full px-4 py-1.5 text-sm ${tab === 'lab' ? 'bg-cyan-500 font-semibold text-black' : 'border border-white/15 text-slate-300'}`}>Rule lab (backtest)</button>
       </div>
 
-      <LiveAgent onRule={agentRule} onRunBacktest={() => setTimeout(() => setAutoRun((n) => n + 1), 600)} onPage={setLivePage} />
+      <LiveAgent onRule={agentRule} onRunBacktest={runFromAgent} onPage={setLivePage} />
+      <IndicatorPreview rule={previewRule} />
+      <Mt5BridgePanel />
       {livePage && (
         <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
           <div className="mb-2 flex items-center justify-between"><h3 className="font-semibold">{livePage.title}</h3><span className="space-x-3 text-xs"><button className="text-cyan-300 underline" onClick={() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([livePage.html], { type: 'text/html' })); a.download = 'page.html'; a.click(); }}>Download .html</button><button className="text-slate-400 underline" onClick={() => setLivePage(null)}>Close</button></span></div>
@@ -283,7 +296,7 @@ export const PrimeAgent: React.FC = () => {
           <ul className="space-y-2">{lessons.map((l) => (
             <li key={l.id} className="flex items-center justify-between rounded-lg border border-white/10 p-2 text-sm">
               <span><b>{l.rule.name || 'Untitled'}</b> <span className="text-xs text-slate-500">{new Date(l.savedAt).toLocaleDateString()} {l.lastVerdict ? `· ${l.lastVerdict}` : ''}</span></span>
-              <span className="space-x-2"><button className="text-cyan-300" onClick={() => load(l)}>Open</button><button className="text-amber-300" onClick={() => exportCode(l.rule, 'mql5')}>MT5</button><button className="text-slate-300" onClick={() => exportCode(l.rule, 'pine')}>Pine</button><button className="text-rose-300" onClick={() => del(l.id)}>Delete</button></span>
+              <span className="space-x-2"><button className="text-cyan-300" onClick={() => load(l)}>Open</button><button className="text-emerald-300" onClick={() => { setPreviewRule(l.rule); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Preview</button><button className="text-amber-300" onClick={() => exportCode(l.rule, 'mql5')}>MT5</button><button className="text-slate-300" onClick={() => exportCode(l.rule, 'pine')}>Pine</button><button className="text-rose-300" onClick={() => del(l.id)}>Delete</button></span>
             </li>))}</ul>)}
       </div>
       </div>

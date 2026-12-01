@@ -27,6 +27,8 @@ import { LoginModal } from './components/LoginModal';
 import { FirstOpenLoginScreen } from './components/FirstOpenLoginScreen';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { SubscriptionPage } from './components/SubscriptionPage';
+import { LiveDock } from './components/agent/LiveAgent';
+import { liveSession, CATEGORIES } from './utils/liveSession';
 import { SubscriptionGateModal } from './components/SubscriptionGateModal';
 import { SbtIndicatorBanner } from './components/subscription/SbtIndicatorBanner';
 import { planPriceShort, isLifetimeOfferActive, PRICE_STANDARD, PRICE_WITH_CODE } from './config/pricing';
@@ -200,6 +202,9 @@ export default function App() {
   const [founderOpen, setFounderOpen] = useState(false);
   const [founderMin, setFounderMin] = useState(false);
   useEffect(() => { const f = () => { setFounderMin(false); setFounderOpen(true); }; window.addEventListener('ppfx-open-founder', f); return () => window.removeEventListener('ppfx-open-founder', f); }, []);
+  // Prime Agent can open any category during a live call; the call itself keeps running.
+  useEffect(() => { const f = (e: Event) => { const t = (e as CustomEvent).detail; if (typeof t === 'string' && CATEGORIES[t]) setActiveTab(t as MainNavTab); }; window.addEventListener('ppfx-open-tab', f); return () => window.removeEventListener('ppfx-open-tab', f); }, []);
+  useEffect(() => { if (CATEGORIES[activeTab]) liveSession.context(`Wahab opened the ${CATEGORIES[activeTab]} category`); }, [activeTab]);
   // Once the MT5 terminal has been opened, keep it mounted (hidden) across tab switches so the
   // user's MT5 session survives navigating the app instead of asking for login again.
   const [mt5Visited, setMt5Visited] = useState(false);
@@ -2044,6 +2049,7 @@ export default function App() {
       {loginModalEl}
 
       {subscriptionEl}
+      {(currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER' || currentUser?.isDeveloper) && <LiveDock hidden={activeTab === 'PRIME_AGENT'} onOpen={() => setActiveTab('PRIME_AGENT')} />}
 
       {/* Automated Trade Limit & Loss Alert System */}
       <TradeLimitAlertSystem

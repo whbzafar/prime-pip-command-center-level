@@ -1,0 +1,251 @@
+import { agentApi, queuePush } from './agentCloud';
+import { loadNotes, saveNotes, retrieve, type Note } from './agentMemory';
+
+/**
+ * Prime Agent realtime session — ONE session for the whole app.
+ * It lives outside React, so switching category (Freehand Canvas, Journal, MT5…) never closes the call,
+ * the microphone or the screen share. Pages only display it; the floating dock controls it from anywhere.
+ */
+export interface Line { who: 'you' | 'agent' | 'tool'; text: string; at: number }
+export type State = 'off' | 'connecting' | 'live' | 'error';
+export interface Snapshot { state: State; speaking: boolean; hearing: boolean; screen: boolean; muted: boolean; lines: Line[]; err: string; model: string; voice: string }
+export interface Handlers { onRule?: (rule: any) => void; onRunBacktest?: () => void; onPage?: (p: { title: string; html: string }) => void; onPreview?: (rule: any) => void }
+
+export const CATEGORIES: Record<string, string> = {
+  DASHBOARD: 'Dashboard', JOURNAL: 'Trade Journal', SBT_MODELS: 'SBT Models', LOT_SIZE: 'Lot Size Calculator', RISK: 'Risk Management', PRE_TRADE_PLAN: 'Pre-Trade Plan',
+  FUNDAMENTAL_CALENDAR: 'Live News Calendar', FUNDAMENTAL_INDICATORS: 'Fundamental Indicators', SIGNALS: 'Premium Signals', PRO_TRADING: 'Premium TradingView', BACKTESTING: 'Backtesting',
+  CHART_ANALYSIS: 'Unlimited Chart Analysis', META5_PREMIUM: 'MT5', COMPOUNDING: 'Compounding Tools', PERFORMANCE: 'Performance Report', DAILY_DEV: 'Daily Development',
+  PSYCHOLOGY: 'Psychological Center', CALMING_TOOLS: 'Trading Tool Suite', RESEARCH: 'Academic Research', FREEHAND_WORKSPACE: 'Freehand Canvas', SITUATION_SAVER: 'Situation Saver',
+  PAIR_SAVER: 'Pair Saver', PRO_LEARNING: 'Pro Trading Learning', PRIME_TUTOR: 'Prime Tutor', PRIME_AGENT: 'Prime Agent', ADMIN: 'Admin Panel',
+};
+const VOICES = ['Kore', 'Aoede', 'Leda', 'Zephyr', 'Puck', 'Charon', 'Fenrir', 'Orus'];
+export const LIVE_VOICES = VOICES;
+const WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained';
+const MODELS = ['gemini-3.1-flash-live-preview', 'gemini-3.8-live', 'gemini-2.5-flash-native-audio-preview-12-2025'];
+const CONDS = 'price_above_ema{period}, price_below_ema{period}, ema_cross_up{fast,slow}, ema_cross_down{fast,slow}, rsi_below{period,level}, rsi_above{period,level}, breakout_high{lookback}, breakout_low{lookback}, atr_above_avg{period,mult}, hours_utc{from,to}, liquidity_sweep_low{swing,lookback}, liquidity_sweep_high{swing,lookback}, bos_up{swing}, bos_down{swing}, choch_up{swing}, choch_down{swing}, fvg_retest_bull{maxAge}, fvg_retest_bear{maxAge}, ob_retest_bull{swing,maxAge}, ob_retest_bear{swing,maxAge}, macd_cross_up{fast,slow,signal}, macd_cross_down{fast,slow,signal}, bb_below_lower{period,mult}, bb_above_upper{period,mult}, adx_above{period,level}, stoch_below{period,level}, stoch_above{period,level}, engulfing_bull{}, engulfing_bear{}, pinbar_bull{ratio}, pinbar_bear{ratio}';
+
+const TOOLS = [{ functionDeclarations: [
+  { name: 'save_lesson', description: 'Store one distinct concept the teacher just taught, in clear standalone words with his exact numbers.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, text: { type: 'STRING' }, tags: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['title', 'text'] } },
+  { name: 'make_rule', description: `Turn the taught setup into a strict testable rule; it is saved and shown on the live preview chart. rule_json = {name, direction:"long"|"short", entry:[conditions], stop:{atrPeriod, atrMult}, targetR, maxBars}. Conditions: ${CONDS}. Smart money: sweep = wick beyond the last confirmed swing, close back inside; FVG retest = tap into an unfilled gap; order block retest = retest of the last opposite candle before a break of structure. Only encode what was taught; ask about anything missing.`, parameters: { type: 'OBJECT', properties: { rule_json: { type: 'STRING' } }, required: ['rule_json'] } },
+  { name: 'run_backtest', description: 'Backtest the current rule on real XAUUSD history (Rule lab shows the result).', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'preview_indicator', description: 'Show a saved rule live on the real gold chart: every past signal, the trades with stop and target, and the current candle. Use after building a rule or when he asks to see it.', parameters: { type: 'OBJECT', properties: { rule_name: { type: 'STRING' } } } },
+  { name: 'start_market_watch', description: 'Start live XAUUSD watching of all saved rules with spoken alerts.', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'read_market', description: 'Live gold price and, for each saved rule, which conditions are met right now with real values.', parameters: { type: 'OBJECT', properties: { timeframe: { type: 'STRING', enum: ['m15', 'h1', 'h4'] } } } },
+  { name: 'committee_review', description: 'Convene the trade committee (bull, bear, risk manager, chair: take/wait/skip) on a saved rule using live values. Use when he asks "should I take it".', parameters: { type: 'OBJECT', properties: { rule_name: { type: 'STRING' }, timeframe: { type: 'STRING', enum: ['m15', 'h1', 'h4'] } } } },
+  { name: 'export_mt5', description: 'Generate the MT5 Expert Advisor for a saved rule. If his MT5 Bridge is connected it is deployed and compiled straight into MT5; otherwise the .mq5 file downloads.', parameters: { type: 'OBJECT', properties: { rule_name: { type: 'STRING' } }, required: ['rule_name'] } },
+  { name: 'export_tradingview', description: 'Generate the TradingView Pine script for a saved rule, copy it to the clipboard and open the TradingView chart so he can paste it in the Pine Editor.', parameters: { type: 'OBJECT', properties: { rule_name: { type: 'STRING' } }, required: ['rule_name'] } },
+  { name: 'mt5_account', description: 'Read his MT5 account (balance, equity, open positions) through the MT5 Bridge, if connected.', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'open_category', description: `Open a category of the Command Center for him. Categories: ${Object.entries(CATEGORIES).map(([k, v]) => `${k} (${v})`).join(', ')}.`, parameters: { type: 'OBJECT', properties: { category: { type: 'STRING', enum: Object.keys(CATEGORIES) } }, required: ['category'] } },
+  { name: 'search_memory', description: 'Search the lessons the teacher taught before.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } }, required: ['query'] } },
+  { name: 'build_page', description: 'Build a self-contained HTML page or small tool (inline CSS/JS, under 60KB); it opens in a live preview.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, html: { type: 'STRING' } }, required: ['title', 'html'] } },
+] }];
+
+function systemText(notes: Note[], rules: any[]) {
+  const mem = notes.slice(0, 40).map((n) => `- ${n.title}: ${n.text.slice(0, 400)}`).join('\n').slice(0, 14000);
+  return `You are Prime Agent, the live trading apprentice of Wahab, founder of PrimePipFX (he mainly trades XAUUSD gold), inside his PrimePipFX Command Center.
+You are in a real-time voice call that stays open while he moves between categories. Speak naturally and briefly (1-3 sentences unless asked for more). Always reply in the language he is speaking (Urdu, Roman Urdu, English, Hindi or any other).
+When he teaches: confirm in one sentence, ask at most one sharp question, call save_lesson for each distinct concept. When he asks to build, test, preview, watch, open a category, deploy to MT5 or put it on TradingView: call the tool at once, then say what happened. Never invent prices, results or rules: use read_market for live prices and search_memory for what he taught. Never place trades yourself.
+If his screen is shared you receive it as images every second: describe only what is really visible, read numbers carefully, and learn from what he shows (save lessons). Context lines in brackets tell you which category he opened.
+
+WHAT HE HAS TAUGHT YOU:
+${mem || '(nothing yet)'}
+
+HIS SAVED RULES:
+${rules.slice(0, 12).map((r) => `- ${r.name} (${r.direction}): ${JSON.stringify(r.entry)}`).join('\n') || '(none)'}`;
+}
+
+const b64 = (buf: ArrayBuffer) => { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
+const WORKLET = `class P extends AudioWorkletProcessor{constructor(){super();this.b=[];this.m=false;this.port.onmessage=(e)=>{this.m=!!e.data;};}process(i){const c=i[0]&&i[0][0];if(c&&!this.m){for(let k=0;k<c.length;k++){const s=Math.max(-1,Math.min(1,c[k]));this.b.push(s<0?s*0x8000:s*0x7fff);}if(this.b.length>=1600){this.port.postMessage(new Int16Array(this.b).buffer,[]);this.b=[];}}return true;}}registerProcessor('pcm16',P);`;
+const LESSONS_KEY = 'primepip_agent_lessons_v1';
+export const savedRules = (): any[] => { try { return JSON.parse(localStorage.getItem(LESSONS_KEY) || '[]').map((l: any) => l.rule).filter((r: any) => r?.name); } catch { return []; } };
+const findRule = (name?: string) => { const rs = savedRules(); return rs.find((r) => String(r.name).toLowerCase() === String(name || '').toLowerCase()) || (name ? rs.find((r) => String(r.name).toLowerCase().includes(String(name).toLowerCase())) : undefined) || rs[0]; };
+
+class LiveSession {
+  snap: Snapshot = { state: 'off', speaking: false, hearing: false, screen: false, muted: false, lines: [], err: '', model: '', voice: (() => { try { return localStorage.getItem('ppfx_live_voice') || 'Kore'; } catch { return 'Kore'; } })() };
+  private subs = new Set<(s: Snapshot) => void>();
+  private handlers: Handlers = {};
+  private ws: WebSocket | null = null; private inCtx: AudioContext | null = null; private outCtx: AudioContext | null = null; private node: AudioWorkletNode | null = null;
+  private mic: MediaStream | null = null; private disp: MediaStream | null = null; video: HTMLVideoElement | null = null; private frameTimer: any = null;
+  private playHead = 0; private sources: AudioBufferSourceNode[] = []; private resumeHandle: string | null = null; private wanted = false; private modelIdx = 0;
+
+  subscribe(fn: (s: Snapshot) => void) { this.subs.add(fn); fn(this.snap); return () => { this.subs.delete(fn); }; }
+  setHandlers(h: Handlers) { this.handlers = h; return () => { if (this.handlers === h) this.handlers = {}; }; }
+  private set(p: Partial<Snapshot>) { this.snap = { ...this.snap, ...p }; this.subs.forEach((f) => f(this.snap)); }
+  add(who: Line['who'], text: string) {
+    const x = this.snap.lines, last = x[x.length - 1];
+    const lines = last && last.who === who && who !== 'tool' && Date.now() - last.at < 4000 ? [...x.slice(0, -1), { ...last, text: last.text + text, at: Date.now() }] : [...x, { who, text, at: Date.now() }].slice(-120);
+    this.set({ lines });
+  }
+  setVoice(v: string) { this.set({ voice: v }); try { localStorage.setItem('ppfx_live_voice', v); } catch { /* */ } }
+  private send(o: any) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(o)); }
+  /** Silent context for the model (no reply is triggered). */
+  context(text: string) { if (this.snap.state === 'live') this.send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[${text}]` }] }], turnComplete: false } }); }
+  sendText(t: string) { if (!t.trim()) return; this.add('you', t); this.send({ realtimeInput: { text: t } }); }
+
+  private flushPlayback() { this.sources.forEach((s) => { try { s.stop(); } catch { /* */ } }); this.sources = []; this.playHead = 0; this.set({ speaking: false }); }
+  private play(data: string) {
+    const ctx = this.outCtx; if (!ctx) return;
+    const bin = atob(data); const n = bin.length / 2; const buf = ctx.createBuffer(1, n, 24000); const ch = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) { const v = bin.charCodeAt(i * 2) | (bin.charCodeAt(i * 2 + 1) << 8); ch[i] = (v >= 0x8000 ? v - 0x10000 : v) / 0x8000; }
+    const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
+    const t = Math.max(ctx.currentTime + 0.02, this.playHead); src.start(t); this.playHead = t + buf.duration;
+    this.sources.push(src); if (!this.snap.speaking) this.set({ speaking: true });
+    src.onended = () => { this.sources = this.sources.filter((s) => s !== src); if (!this.sources.length) this.set({ speaking: false }); };
+  }
+
+  private async runTool(name: string, args: any): Promise<any> {
+    try {
+      if (name === 'save_lesson') {
+        const n: Note = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, title: String(args.title || 'Lesson').slice(0, 100), text: String(args.text || '').slice(0, 3000), tags: Array.isArray(args.tags) ? args.tags.slice(0, 8) : [], at: Date.now(), source: this.snap.screen ? 'screen' : 'taught' };
+        const all = [n, ...loadNotes()]; saveNotes(all); queuePush({ notes: all }); window.dispatchEvent(new Event('ppfx-notes-changed'));
+        this.add('tool', `💾 Learned: ${n.title}`); return { saved: true, totalLessons: all.length };
+      }
+      if (name === 'make_rule') {
+        let rule: any; try { rule = JSON.parse(args.rule_json); } catch { return { error: 'rule_json is not valid JSON' }; }
+        const v = await fetch('/api/agent/validate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rule }) }).then((r) => r.json());
+        if (!v.ok) return { error: 'rule incomplete', ask: (v.questions || []).map((q: any) => q.ask) };
+        if (this.handlers.onRule) this.handlers.onRule(v.rule);
+        else { // Prime Agent page not open: save it straight into the lessons so nothing is lost
+          try { const ls = JSON.parse(localStorage.getItem(LESSONS_KEY) || '[]').filter((l: any) => l?.rule?.name !== v.rule.name); const next = [{ id: `${Date.now()}`, savedAt: Date.now(), notes: 'Built by Prime Agent during a live call', rule: { ...v.rule } }, ...ls].slice(0, 200); localStorage.setItem(LESSONS_KEY, JSON.stringify(next)); queuePush({ lessons: next }); } catch { /* */ }
+        }
+        window.dispatchEvent(new CustomEvent('ppfx-agent-preview', { detail: v.rule }));
+        this.add('tool', `⚙️ Rule built and saved: ${v.rule.name}`); return { built: true, rule: v.rule, preview: 'shown on the live preview chart in Prime Agent' };
+      }
+      if (name === 'run_backtest') {
+        if (this.handlers.onRunBacktest) this.handlers.onRunBacktest(); else { window.dispatchEvent(new CustomEvent('ppfx-open-tab', { detail: 'PRIME_AGENT' })); setTimeout(() => window.dispatchEvent(new Event('ppfx-agent-backtest')), 1500); }
+        this.add('tool', '▶️ Backtest started in the Rule lab'); return { started: true };
+      }
+      if (name === 'preview_indicator') {
+        const r = findRule(args.rule_name); if (!r) return { error: 'no saved rule yet' };
+        window.dispatchEvent(new CustomEvent('ppfx-agent-preview', { detail: r })); if (!this.handlers.onRule) window.dispatchEvent(new CustomEvent('ppfx-open-tab', { detail: 'PRIME_AGENT' }));
+        this.add('tool', `📈 Live preview: ${r.name}`); return { shown: r.name };
+      }
+      if (name === 'start_market_watch') { window.dispatchEvent(new Event('ppfx-agent-watch')); this.add('tool', '📡 Live Market Watch started'); return { started: true, note: 'runs while the Prime Agent page is open' }; }
+      if (name === 'read_market' || name === 'committee_review') {
+        const tf = ['m15', 'h1', 'h4'].includes(args.timeframe) ? args.timeframe : 'h1';
+        const rules = name === 'committee_review' ? [findRule(args.rule_name)].filter(Boolean) : savedRules();
+        const h = await fetch(`/api/history/candles?src=duka&id=xauusd&tf=${tf}&count=400&arch=XAUUSD&alt=GC%3DF`).then((r) => r.json());
+        if (!h?.ok) return { error: 'live candles unavailable' };
+        const j = await fetch('/api/agent/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tf, candles: h.candles, rules }) }).then((r) => r.json());
+        if (name === 'read_market') {
+          this.add('tool', `📈 Read market: gold ${j.price?.toFixed?.(2)}`);
+          return { price: j.price, timeframe: tf, marketStale: j.stale, setups: (j.scans || []).map((s: any) => ({ name: s.name, met: `${s.met}/${s.total}`, ready: s.ready, checks: s.checks.map((c: any) => `${c.ok ? 'OK' : 'NO'}: ${c.text}`), plan: s.plan, history: s.history })) };
+        }
+        const setup = j.scans?.[0]; if (!setup) return { error: 'no saved rule to review' };
+        const c = await agentApi('/committee', { setup, price: j.price, lang: 'the language Wahab is speaking' });
+        this.add('tool', `🏛 Committee: ${String(c.verdict).toUpperCase()} — ${c.reason}`); return { verdict: c.verdict, reason: c.reason, bull: c.bull, bear: c.bear, risk: c.risk };
+      }
+      if (name === 'export_mt5' || name === 'export_tradingview') {
+        const r = findRule(args.rule_name); if (!r) return { error: 'no saved rule yet' };
+        const target = name === 'export_mt5' ? 'mql5' : 'pine';
+        const j = await fetch('/api/agent/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rule: r, target }) }).then((x) => x.json());
+        if (!j.ok) return { error: 'rule incomplete' };
+        if (target === 'mql5') {
+          try { const d = await agentApi('/bridge/deploy', { filename: j.filename, code: j.code }); this.add('tool', `🤖 Sent to MT5 through the bridge: ${j.filename}`); return { deployed: true, job: d.jobId, note: 'the bridge copies and compiles it in MT5; the result appears in the MT5 Bridge panel' }; }
+          catch { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([j.code], { type: 'text/plain' })); a.download = j.filename; a.click(); this.add('tool', `🤖 MT5 robot downloaded: ${j.filename} (bridge not connected)`); return { downloaded: j.filename, note: 'MT5 Bridge not connected, so the file was downloaded' }; }
+        }
+        try { await navigator.clipboard.writeText(j.code); } catch { /* clipboard blocked */ }
+        window.open('https://www.tradingview.com/chart/?symbol=OANDA%3AXAUUSD', '_blank', 'noopener');
+        this.add('tool', `📋 Pine script copied; TradingView opened (Pine Editor → paste → Add to chart)`); return { copied: true, next: 'Open Pine Editor at the bottom of TradingView, paste, click Add to chart' };
+      }
+      if (name === 'mt5_account') { try { const j = await agentApi('/bridge/status'); return j.connected ? { account: j.account, positions: j.positions, lastSeen: j.lastSeen } : { error: 'MT5 Bridge is not connected' }; } catch (e: any) { return { error: e.message }; } }
+      if (name === 'open_category') {
+        const cat = String(args.category || ''); if (!CATEGORIES[cat]) return { error: 'unknown category' };
+        window.dispatchEvent(new CustomEvent('ppfx-open-tab', { detail: cat })); this.add('tool', `🧭 Opened ${CATEGORIES[cat]}`); return { opened: CATEGORIES[cat], note: 'the call stays open' };
+      }
+      if (name === 'search_memory') { const r = retrieve(loadNotes(), String(args.query || ''), 6); return { lessons: r.map((n) => ({ title: n.title, text: n.text.slice(0, 800) })) }; }
+      if (name === 'build_page') { const p = { title: String(args.title || 'Page').slice(0, 80), html: String(args.html || '').slice(0, 60000) }; if (this.handlers.onPage) this.handlers.onPage(p); else window.dispatchEvent(new CustomEvent('ppfx-agent-page', { detail: p })); this.add('tool', `🌐 Built page: ${p.title}`); return { built: true }; }
+      return { error: `unknown tool ${name}` };
+    } catch (e: any) { return { error: e?.message || 'tool failed' }; }
+  }
+
+  private onMessage = async (ev: MessageEvent) => {
+    let m: any; try { m = JSON.parse(typeof ev.data === 'string' ? ev.data : await (ev.data as Blob).text()); } catch { return; }
+    if (m.setupComplete) { this.set({ state: 'live', err: '' }); return; }
+    if (m.sessionResumptionUpdate?.newHandle) this.resumeHandle = m.sessionResumptionUpdate.newHandle;
+    if (m.goAway) { this.add('tool', '↻ Refreshing the connection…'); this.reconnect(); return; }
+    const sc = m.serverContent;
+    if (sc) {
+      if (sc.interrupted) this.flushPlayback();
+      for (const p of sc.modelTurn?.parts || []) if (p.inlineData?.data && String(p.inlineData.mimeType || '').startsWith('audio')) this.play(p.inlineData.data);
+      if (sc.inputTranscription?.text) { this.add('you', sc.inputTranscription.text); if (!this.snap.hearing) this.set({ hearing: true }); }
+      if (sc.outputTranscription?.text) { this.add('agent', sc.outputTranscription.text); if (this.snap.hearing) this.set({ hearing: false }); }
+      if (sc.turnComplete && this.snap.hearing) this.set({ hearing: false });
+    }
+    if (m.toolCall?.functionCalls?.length) {
+      const functionResponses = [];
+      for (const fc of m.toolCall.functionCalls) functionResponses.push({ id: fc.id, name: fc.name, response: { result: await this.runTool(fc.name, fc.args || {}) } });
+      this.send({ toolResponse: { functionResponses } });
+    }
+  };
+
+  private async connect() {
+    this.set({ state: 'connecting', err: '' });
+    let tok: any;
+    try { tok = await agentApi('/live/token', { model: MODELS[this.modelIdx] }); } catch (e: any) { this.set({ state: 'error', err: e.message }); this.wanted = false; this.stopAll(); return; }
+    this.set({ model: tok.model });
+    const sock = new WebSocket(`${WS}?access_token=${encodeURIComponent(tok.token)}`); this.ws = sock;
+    let ready = false;
+    sock.onopen = () => sock.send(JSON.stringify({ setup: {
+      model: `models/${tok.model}`,
+      generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: this.snap.voice } } } },
+      systemInstruction: { parts: [{ text: systemText(loadNotes(), savedRules()) }] },
+      tools: TOOLS, inputAudioTranscription: {}, outputAudioTranscription: {},
+      contextWindowCompression: { slidingWindow: {} },
+      sessionResumption: this.resumeHandle ? { handle: this.resumeHandle } : {},
+    } }));
+    sock.onmessage = (e) => { if (!ready && String(e.data).includes('setupComplete')) ready = true; void this.onMessage(e); };
+    sock.onclose = (e) => {
+      if (this.ws !== sock) return;
+      if (!ready && this.wanted && this.modelIdx < MODELS.length - 1) { this.modelIdx++; void this.connect(); return; }
+      if (this.wanted && ready) { this.reconnect(); return; }
+      if (this.wanted) { this.set({ state: 'error', err: `The live connection closed${e.reason ? `: ${e.reason}` : ''}. Press Start again.` }); this.wanted = false; this.stopAll(); }
+    };
+  }
+  private reconnect() { const old = this.ws; this.ws = null; try { old?.close(); } catch { /* */ } if (this.wanted) void this.connect(); }
+
+  async start() {
+    if (this.wanted) return;
+    this.wanted = true; this.modelIdx = 0; this.resumeHandle = null; this.set({ lines: [], err: '' });
+    try {
+      this.mic = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      const ctx = new AudioContext({ sampleRate: 16000 }); this.inCtx = ctx;
+      const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })); await ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
+      this.node = new AudioWorkletNode(ctx, 'pcm16');
+      this.node.port.onmessage = (e) => this.send({ realtimeInput: { audio: { data: b64(e.data), mimeType: 'audio/pcm;rate=16000' } } });
+      ctx.createMediaStreamSource(this.mic).connect(this.node);
+      this.outCtx = new AudioContext({ sampleRate: 24000 });
+    } catch (e: any) { this.wanted = false; this.stopAll(); this.set({ state: 'error', err: e?.name === 'NotAllowedError' ? 'Microphone permission was declined.' : `Microphone could not start: ${e?.message || e}` }); return; }
+    await this.connect();
+  }
+  stop() { this.wanted = false; this.stopAll(); this.set({ state: 'off', hearing: false }); }
+  toggleMute() { const m = !this.snap.muted; this.node?.port.postMessage(m); this.set({ muted: m }); }
+  interrupt() { this.flushPlayback(); }
+  private stopAll() {
+    clearInterval(this.frameTimer);
+    try { this.ws?.close(); } catch { /* */ } this.ws = null;
+    this.mic?.getTracks().forEach((t) => t.stop()); this.mic = null;
+    this.disp?.getTracks().forEach((t) => t.stop()); this.disp = null; this.set({ screen: false, muted: false });
+    this.flushPlayback(); try { this.inCtx?.close(); this.outCtx?.close(); } catch { /* */ } this.inCtx = null; this.outCtx = null; this.node = null;
+  }
+  async toggleScreen() {
+    if (this.snap.screen) { clearInterval(this.frameTimer); this.disp?.getTracks().forEach((t) => t.stop()); this.disp = null; this.set({ screen: false }); return; }
+    try {
+      const s: MediaStream = await (navigator.mediaDevices as any).getDisplayMedia({ video: { frameRate: 2 }, audio: false }); this.disp = s;
+      // a hidden video element owned by the session (not by any page), so frames keep flowing on every category
+      if (!this.video) { this.video = document.createElement('video'); this.video.muted = true; this.video.playsInline = true; }
+      this.video.srcObject = s; void this.video.play().catch(() => undefined);
+      s.getVideoTracks()[0].addEventListener('ended', () => { clearInterval(this.frameTimer); this.set({ screen: false }); });
+      const c = document.createElement('canvas');
+      this.frameTimer = setInterval(() => {
+        const v = this.video; if (!v || !v.videoWidth || this.ws?.readyState !== 1) return;
+        const w = Math.min(1024, v.videoWidth), h = Math.round((v.videoHeight * w) / v.videoWidth); c.width = w; c.height = h;
+        c.getContext('2d')!.drawImage(v, 0, 0, w, h);
+        this.send({ realtimeInput: { video: { data: c.toDataURL('image/jpeg', 0.6).split(',')[1], mimeType: 'image/jpeg' } } });
+      }, 1000);
+      this.set({ screen: true }); this.add('tool', '🖥 Screen shared: the agent sees it every second, on every category.');
+    } catch { this.set({ err: 'Screen sharing was not started (declined, or not supported on this device; use a laptop).' }); }
+  }
+}
+
+export const liveSession = new LiveSession();

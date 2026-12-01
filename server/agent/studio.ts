@@ -343,3 +343,181 @@ studioRouter.post('/committee', express.json({ limit: '40kb' }), async (req, res
     res.json({ ok: true, model, bull: clip(j.bull, 600), bear: clip(j.bear, 600), risk: clip(j.risk, 600), verdict, reason: clip(j.reason, 400), speech: clip(j.speech, 700) });
   } catch (e: any) { res.status(502).json({ ok: false, error: e?.message || 'The committee could not meet.' }); }
 });
+
+// ── 8. MT5 Bridge: a small program on Wahab's own Windows PC (next to MT5) polls this server with a private token.
+//      It can only: deploy+compile an EA, report the account/positions/history, and place/close orders that the
+//      owner confirmed in the app. Real accounts are refused unless the bridge is started with --allow-real. ──
+import { createHash, randomBytes } from 'node:crypto';
+type Job = { id: string; type: 'deploy_ea' | 'place_order' | 'close_position' | 'get_history'; payload: any; status: 'pending' | 'sent' | 'done' | 'failed'; result?: any; at: number };
+const bridge: { lastSeen: number; account: any; positions: any[]; jobs: Job[]; version: string } = { lastSeen: 0, account: null, positions: [], jobs: [], version: '' };
+const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+let bridgeHash: string | null = null;
+async function loadBridgeHash() { if (bridgeHash !== null) return bridgeHash; const l = await privateListGet('agent_bridge').catch(() => null); bridgeHash = (l && l[0]?.hash) || ''; return bridgeHash; }
+const bridgeAuth = async (req: Request) => { const t = String(req.headers['x-bridge-token'] || ''); const h = await loadBridgeHash(); return !!t && !!h && sha(t) === h; };
+const addJob = (type: Job['type'], payload: any) => { const j: Job = { id: randomBytes(6).toString('hex'), type, payload, status: 'pending', at: Date.now() }; bridge.jobs = [j, ...bridge.jobs].slice(0, 40); return j; };
+export const bridgeConnected = () => Date.now() - bridge.lastSeen < 20_000;
+
+studioRouter.post('/bridge/pair', express.json({ limit: '2kb' }), async (req, res) => {
+  if (!deps || !(await deps.requireStaff(req, res))) return;
+  const token = randomBytes(24).toString('hex');
+  try { await privateListUpdate('agent_bridge', () => [{ hash: sha(token), at: Date.now() }]); bridgeHash = sha(token); }
+  catch { return res.status(503).json({ ok: false, error: 'Secure storage unavailable; try again.' }); }
+  const origin = `${req.headers['x-forwarded-proto'] || req.protocol}://${req.headers['x-forwarded-host'] || req.headers.host}`;
+  res.json({ ok: true, token, script: bridgeScript(origin, token) });
+});
+studioRouter.get('/bridge/status', async (req, res) => {
+  if (!deps || !(await deps.requireStaff(req, res))) return;
+  res.json({ ok: true, paired: !!(await loadBridgeHash()), connected: bridgeConnected(), lastSeen: bridge.lastSeen || null, version: bridge.version, account: bridge.account, positions: bridge.positions, jobs: bridge.jobs.slice(0, 15).map((j) => ({ id: j.id, type: j.type, status: j.status, at: j.at, result: j.type === 'get_history' && j.result?.trades ? { trades: j.result.trades.length } : j.result, summary: j.type === 'place_order' ? `${j.payload.side} ${j.payload.lots} ${j.payload.symbol}` : j.type === 'deploy_ea' ? j.payload.filename : j.type === 'close_position' ? `ticket ${j.payload.ticket}` : 'history' })) });
+});
+studioRouter.get('/bridge/job/:id', async (req, res) => {
+  if (!deps || !(await deps.requireStaff(req, res))) return;
+  const j = bridge.jobs.find((x) => x.id === req.params.id); if (!j) return res.status(404).json({ ok: false, error: 'Unknown job.' });
+  res.json({ ok: true, job: j });
+});
+const needBridge = (res: Response) => { if (!bridgeConnected()) { res.status(409).json({ ok: false, error: 'The MT5 Bridge is not connected. Start it on your PC (MT5 Bridge panel).' }); return false; } return true; };
+studioRouter.post('/bridge/deploy', express.json({ limit: '300kb' }), async (req, res) => {
+  if (!deps || !(await deps.requireStaff(req, res))) return; if (!needBridge(res)) return;
+  const filename = String(req.body?.filename || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 60); const code = String(req.body?.code || '');
+  if (!/\.mq5$/.test(filename) || code.length < 50 || code.length > 250_000) return res.status(400).json({ ok: false, error: 'Need a .mq5 file.' });
+  res.json({ ok: true, jobId: addJob('deploy_ea', { filename, code }).id });
+});
+studioRouter.post('/bridge/order', express.json({ limit: '4kb' }), async (req, res) => {
+  if (!deps || !(await deps.requireStaff(req, res))) return; if (!needBridge(res)) return;
+  const b = req.body || {};
+  if (b.confirm !== true) return res.status(400).json({ ok: false, error: 'Orders need an explicit confirmation from you.' });
+  const side = b.side === 'sell' ? 'sell' : b.side === 'buy' ? 'buy' : ''; const lots = +b.lots; const symbol = String(b.symbol || '').replace(/[^A-Za-z0-9._#-]/g, '').slice(0, 20);
+  if (!side || !symbol || !(lots > 0 && lots <= 100)) return res.status(400).json({ ok: false, error: 'Need symbol, buy/sell and lots (0.01–100).' });
+  const sl = +b.sl || 0, tp = +b.tp || 0;
+  if (!(sl > 0)) return res.status(400).json({ ok: false, error: 'A stop loss is required.' });
+  res.json({ ok: true, jobId: addJob('place_order', { symbol, side, lots, sl, tp, comment: 'PrimeAgent' }).id });
+});
+studioRouter.post('/bridge/close', express.json({ limit: '2kb' }), async (req, res) => {
+  if (!deps || !(await deps.requireStaff(req, res))) return; if (!needBridge(res)) return;
+  const ticket = Math.floor(+req.body?.ticket); if (!(ticket > 0) || req.body?.confirm !== true) return res.status(400).json({ ok: false, error: 'Need a ticket and your confirmation.' });
+  res.json({ ok: true, jobId: addJob('close_position', { ticket }).id });
+});
+studioRouter.post('/bridge/history', express.json({ limit: '2kb' }), async (req, res) => {
+  if (!deps || !(await deps.requireStaff(req, res))) return; if (!needBridge(res)) return;
+  res.json({ ok: true, jobId: addJob('get_history', { days: Math.min(365, Math.max(1, Math.floor(+req.body?.days || 90))) }).id });
+});
+// ── endpoints used by the bridge program itself ──
+studioRouter.post('/bridge/poll', express.json({ limit: '300kb' }), async (req, res) => {
+  if (!(await bridgeAuth(req))) return res.status(401).json({ ok: false, error: 'Bad bridge token. Pair again from the MT5 Bridge panel.' });
+  bridge.lastSeen = Date.now(); bridge.version = clip(req.body?.version, 20);
+  if (req.body?.account && typeof req.body.account === 'object') bridge.account = req.body.account;
+  if (Array.isArray(req.body?.positions)) bridge.positions = req.body.positions.slice(0, 100);
+  const jobs = bridge.jobs.filter((j) => j.status === 'pending' && Date.now() - j.at < 10 * 60_000).slice(0, 5);
+  jobs.forEach((j) => { j.status = 'sent'; });
+  res.json({ ok: true, jobs: jobs.map((j) => ({ id: j.id, type: j.type, payload: j.payload })) });
+});
+studioRouter.post('/bridge/result', express.json({ limit: '2mb' }), async (req, res) => {
+  if (!(await bridgeAuth(req))) return res.status(401).json({ ok: false });
+  const j = bridge.jobs.find((x) => x.id === String(req.body?.id || '')); if (!j) return res.status(404).json({ ok: false });
+  j.status = req.body?.ok ? 'done' : 'failed'; j.result = req.body?.result ?? null;
+  res.json({ ok: true });
+});
+
+export function bridgeScript(origin: string, token: string) {
+  return `# PrimePipFX Prime Agent - MT5 Bridge  (run on the Windows PC where MetaTrader 5 is open)
+# Setup once:  pip install MetaTrader5 requests
+# Run:         python prime_mt5_bridge.py            (demo accounts only)
+#              python prime_mt5_bridge.py --allow-real   (also real accounts - only if you are sure)
+# It only does what you confirm in the PrimePipFX app: deploy+compile robots, report your account, place/close confirmed orders.
+import sys, os, time, json, subprocess, datetime
+import requests
+import MetaTrader5 as mt5
+
+SERVER = ${JSON.stringify(origin)}
+TOKEN = ${JSON.stringify(token)}
+ALLOW_REAL = "--allow-real" in sys.argv
+VERSION = "1.0"
+H = {"x-bridge-token": TOKEN, "Content-Type": "application/json"}
+
+def log(*a): print(datetime.datetime.now().strftime("%H:%M:%S"), *a, flush=True)
+
+if not mt5.initialize():
+    log("Could not connect to MetaTrader 5. Open MT5, log in, enable Algo Trading, then run this again.", mt5.last_error()); sys.exit(1)
+ti = mt5.terminal_info(); ai = mt5.account_info()
+log("Connected to MT5:", ti.name, "| account", ai.login, ai.server, "| REAL" if ai.trade_mode == mt5.ACCOUNT_TRADE_MODE_REAL else "| demo")
+
+def account():
+    a = mt5.account_info()
+    return {"login": a.login, "server": a.server, "currency": a.currency, "balance": a.balance, "equity": a.equity, "margin": a.margin, "free_margin": a.margin_free, "leverage": a.leverage, "real": a.trade_mode == mt5.ACCOUNT_TRADE_MODE_REAL} if a else None
+
+def positions():
+    out = []
+    for p in (mt5.positions_get() or []):
+        out.append({"ticket": p.ticket, "symbol": p.symbol, "side": "buy" if p.type == 0 else "sell", "lots": p.volume, "open": p.price_open, "sl": p.sl, "tp": p.tp, "price": p.price_current, "profit": p.profit, "time": int(p.time) * 1000, "comment": p.comment})
+    return out
+
+def real_blocked():
+    a = mt5.account_info()
+    return a is not None and a.trade_mode == mt5.ACCOUNT_TRADE_MODE_REAL and not ALLOW_REAL
+
+def deploy(p):
+    folder = os.path.join(mt5.terminal_info().data_path, "MQL5", "Experts", "PrimeAgent"); os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, p["filename"])
+    with open(path, "w", encoding="utf-8") as f: f.write(p["code"])
+    editor = os.path.join(mt5.terminal_info().path, "metaeditor64.exe")
+    if not os.path.exists(editor): return True, {"saved": path, "compiled": False, "note": "MetaEditor not found; open the file in MetaEditor and press Compile."}
+    logf = path[:-4] + ".log"
+    subprocess.run([editor, "/compile:" + path, "/log:" + logf], timeout=120)
+    text = ""
+    for enc in ("utf-16", "utf-8", "latin-1"):
+        try:
+            with open(logf, "r", encoding=enc) as f: text = f.read(); break
+        except Exception: pass
+    ok = os.path.exists(path[:-4] + ".ex5") and (" 0 error" in text or "0 errors" in text)
+    return ok, {"saved": path, "compiled": ok, "log": text[-1500:], "next": "In MT5: Navigator > Expert Advisors > PrimeAgent > drag it onto an XAUUSD chart (demo first)."}
+
+def order(p):
+    if real_blocked(): return False, {"error": "Real account: refused. Restart the bridge with --allow-real only if you are sure."}
+    sym = p["symbol"]
+    if not mt5.symbol_select(sym, True): return False, {"error": "Symbol not found in MT5: " + sym}
+    tick = mt5.symbol_info_tick(sym); buy = p["side"] == "buy"
+    req = {"action": mt5.TRADE_ACTION_DEAL, "symbol": sym, "volume": float(p["lots"]), "type": mt5.ORDER_TYPE_BUY if buy else mt5.ORDER_TYPE_SELL,
+           "price": tick.ask if buy else tick.bid, "sl": float(p["sl"]), "tp": float(p.get("tp") or 0), "deviation": 30, "magic": 770077, "comment": p.get("comment", "PrimeAgent"),
+           "type_time": mt5.ORDER_TIME_GTC, "type_filling": mt5.ORDER_FILLING_IOC}
+    r = mt5.order_send(req)
+    if r is None: return False, {"error": str(mt5.last_error())}
+    return r.retcode == mt5.TRADE_RETCODE_DONE, {"retcode": r.retcode, "comment": r.comment, "ticket": r.order, "price": r.price}
+
+def close(p):
+    if real_blocked(): return False, {"error": "Real account: refused without --allow-real."}
+    pos = mt5.positions_get(ticket=int(p["ticket"]))
+    if not pos: return False, {"error": "Position not found"}
+    x = pos[0]; tick = mt5.symbol_info_tick(x.symbol); buy = x.type == 1
+    r = mt5.order_send({"action": mt5.TRADE_ACTION_DEAL, "symbol": x.symbol, "volume": x.volume, "type": mt5.ORDER_TYPE_BUY if buy else mt5.ORDER_TYPE_SELL, "position": x.ticket,
+                        "price": tick.ask if buy else tick.bid, "deviation": 30, "magic": 770077, "comment": "PrimeAgent close", "type_time": mt5.ORDER_TIME_GTC, "type_filling": mt5.ORDER_FILLING_IOC})
+    if r is None: return False, {"error": str(mt5.last_error())}
+    return r.retcode == mt5.TRADE_RETCODE_DONE, {"retcode": r.retcode, "comment": r.comment}
+
+def history(p):
+    end = datetime.datetime.now() + datetime.timedelta(days=1); start = end - datetime.timedelta(days=int(p.get("days", 90)))
+    deals = mt5.history_deals_get(start, end) or []
+    opens = {}; trades = []
+    for d in deals:
+        if d.entry == mt5.DEAL_ENTRY_IN: opens[d.position_id] = d
+        elif d.entry in (mt5.DEAL_ENTRY_OUT, mt5.DEAL_ENTRY_INOUT) and d.position_id in opens:
+            o = opens[d.position_id]
+            trades.append({"openTime": int(o.time) * 1000, "closeTime": int(d.time) * 1000, "symbol": o.symbol, "direction": "long" if o.type == 0 else "short", "volume": o.volume,
+                           "entry": o.price, "exit": d.price, "profit": round(d.profit + d.commission + d.swap, 2), "sl": 0})
+    return True, {"trades": trades, "note": "times are broker server time"}
+
+RUN = {"deploy_ea": deploy, "place_order": order, "close_position": close, "get_history": history}
+log("Bridge running. Leave this window open. Ctrl+C to stop.")
+while True:
+    try:
+        r = requests.post(SERVER + "/api/agent/bridge/poll", headers=H, data=json.dumps({"version": VERSION, "account": account(), "positions": positions()}), timeout=20)
+        if r.status_code == 401: log("Token rejected - pair again in the app."); time.sleep(30); continue
+        for job in r.json().get("jobs", []):
+            fn = RUN.get(job["type"])
+            try: ok, res = fn(job["payload"]) if fn else (False, {"error": "unknown job"})
+            except Exception as e: ok, res = False, {"error": str(e)}
+            log(job["type"], "OK" if ok else "FAILED", json.dumps(res)[:300])
+            requests.post(SERVER + "/api/agent/bridge/result", headers=H, data=json.dumps({"id": job["id"], "ok": ok, "result": res}), timeout=30)
+    except Exception as e:
+        log("connection problem:", e)
+    time.sleep(2)
+`;
+}

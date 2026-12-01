@@ -41,3 +41,13 @@ describe('committee', () => {
     expect(p).toContain('MISSING: No FVG'); expect(p).toContain('3655.4'); expect(p).toContain('Risk 1% at 1:2'); expect(p).toContain('Never invent'); expect(p).toContain('Urdu');
   });
 });
+
+import { bridgeScript } from './studio.js';
+describe('MT5 bridge program', () => {
+  it('embeds the server and private token, refuses real accounts by default and only runs known jobs', () => {
+    const s = bridgeScript('https://primepipfx.site', 'abc123');
+    expect(s).toContain('SERVER = "https://primepipfx.site"'); expect(s).toContain('TOKEN = "abc123"');
+    expect(s).toContain('ALLOW_REAL = "--allow-real" in sys.argv'); expect(s).toContain('real_blocked()');
+    expect(s).toContain('RUN = {"deploy_ea": deploy, "place_order": order, "close_position": close, "get_history": history}');
+  });
+});
