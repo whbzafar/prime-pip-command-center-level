@@ -19,6 +19,7 @@ export const MARKET_TOOL_DECLS = [
   { name: 'close_chart', description: 'Close the chart panel on screen.', parameters: { type: 'OBJECT', properties: {} } },
 ];
 
+const setupCache = new Map<string, any>();
 const clip = (o: any, n = 3500) => { const s = JSON.stringify(o); return s.length <= n ? o : JSON.parse(JSON.stringify(o, (_k, v) => (typeof v === 'string' && v.length > 300 ? `${v.slice(0, 300)}…` : v))); };
 const fmt = (x: number) => Number(x.toFixed(x > 50 ? 2 : 5));
 const when = (sec: number) => new Date(sec * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
@@ -72,7 +73,13 @@ export async function runMarketTool(name: string, args: any, log: (t: string) =>
 
   if (name === 'trade_setup') {
     const sym = normSymbol(args.symbol || 'XAUUSD'); if (!sym) return { error: `No setup engine for "${args.symbol}".` };
-    const j = await getJson(`/api/copilot/${sym}`);
+    // The H1 strategy scan can still be running on a cold start: wait for it (up to ~20 s) instead of reporting a false WAIT.
+    let j: any = setupCache.get(sym);
+    if (!j || Date.now() - j.__at > 45_000) {
+      for (let k = 0; k < 6; k++) { j = await getJson(`/api/copilot/${sym}`); if (j.sbt?.status !== 'SCANNING') break; await new Promise((r) => setTimeout(r, 3500)); }
+      if (j.sbt?.status === 'SCANNING') return { symbol: sym, status: 'still scanning', note: 'The strategy is still reading the H1 candles. Tell the student to ask again in a minute; do not call this tool again right now.' };
+      j.__at = Date.now(); setupCache.set(sym, j);
+    }
     const p = j.plan;
     const setup: Setup = p ? { direction: String(p.direction).toUpperCase() === 'SELL' ? 'short' : 'long', entry: p.entry, stop: p.stop, targets: (p.targets || []).filter(Boolean), note: p.invalidation } : { direction: 'wait', note: (j.reasons || [])[0] };
     const tf: Tf = p?.source === 'SBT' ? 'h1' : 'h4';
