@@ -258,8 +258,10 @@ studioRouter.post('/coach', express.json({ limit: '1mb' }), async (req, res) => 
 export const LIVE_MODELS = ['gemini-3.1-flash-live-preview', 'gemini-3.8-live', 'gemini-2.5-flash-native-audio-preview-12-2025'];
 const geminiKey = () => process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.VITE_GEMINI_API_KEY || process.env.API_KEY || process.env.GOOGLE_GENAI_API_KEY || '';
 studioRouter.post('/live/token', express.json({ limit: '5kb' }), async (req, res) => {
-  if (!deps || !(await deps.requireStaff(req, res))) return;
-  if (limited(`live:${who(req)}`, 10)) return res.status(429).json({ ok: false, error: 'Too many live sessions started; wait a minute.' });
+  // Staff get the owner agent; subscribed students get the student agent (fewer starts per minute).
+  const student = req.body?.role === 'student';
+  if (!deps || !(await (student ? deps.requireMember(req, res) : deps.requireStaff(req, res)))) return;
+  if (limited(`live:${who(req)}`, student ? 5 : 10)) return res.status(429).json({ ok: false, error: 'Too many calls started; wait a minute.' });
   const key = geminiKey(); if (!key) return res.status(503).json({ ok: false, error: 'GEMINI_API_KEY is not set on the server.' });
   const want = String(req.body?.model || ''); const model = LIVE_MODELS.includes(want) ? want : LIVE_MODELS[0];
   try {
@@ -542,8 +544,8 @@ Then list, carefully and only what is really visible:
 Never guess: say "not visible" or "unsure" instead of inventing. Plain text, short lines, reply in English unless the question is in another language.`;
 }
 studioRouter.post('/vision', express.json({ limit: '8mb' }), async (req, res) => {
-  if (!deps || !(await deps.requireStaff(req, res))) return;
-  if (limited(`vision:${who(req)}`, 20)) return res.status(429).json({ ok: false, error: 'Too many close looks this minute.' });
+  if (!deps || !(await deps.requireMember(req, res))) return;
+  if (limited(`vision:${who(req)}`, 12)) return res.status(429).json({ ok: false, error: 'Too many close looks this minute.' });
   const img = String(req.body?.image || ''); const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(img);
   if (!m || m[2].length > 7_500_000) return res.status(400).json({ ok: false, error: 'Need a screen image.' });
   const ai = deps.getAi(); if (!ai) return res.status(503).json({ ok: false, error: 'The vision engine is not connected.' });

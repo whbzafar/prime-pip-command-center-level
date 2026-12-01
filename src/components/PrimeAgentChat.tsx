@@ -237,47 +237,7 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
           <p className="w-full text-[11.5px] text-slate-400">Talk or type in any language. It learns what you teach, answers questions and does what you ask right away. Voice needs Chrome or Edge and a voice for your language installed on the device.</p>
         </div>
 
-        <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
-          <button className={btn} onClick={toggleShare}>{sharing ? '■ Stop sharing screen' : '🖥 Share screen'}</button>
-          <label className={`flex items-center gap-1 text-xs ${sharing && mode === 'learn' ? 'text-slate-300' : 'text-slate-600'}`}><input type="checkbox" disabled={!sharing || mode !== 'learn'} checked={watch} onChange={(e) => setWatch(e.target.checked)} />Watch live (looks every 45 s while you speak)</label>
-          <button className={btn} onClick={toggleMic}>{listening ? '■ Stop mic' : '🎤 Voice'}</button>
-          <label className="flex items-center gap-1 text-xs text-slate-300"><input type="checkbox" checked={speak} onChange={(e) => setSpeak(e.target.checked)} />Speak replies</label>
-          {sharing && <span className="text-xs text-emerald-300">● screen is being shared with the agent — one frame goes to the AI only when you send a message{watch ? ' or on live watch' : ''}.</span>}
-        </div>
-        {sharing && <video ref={video} muted playsInline className="mb-2 max-h-40 rounded-lg border border-white/10" />}
-
-        {steps.length > 0 && (
-          <div data-testid="agent-activity" className="mb-2 rounded-xl border border-emerald-400/20 bg-emerald-500/[0.05] p-2.5">
-            <div className="mb-1 text-[11px] font-bold uppercase tracking-widest text-emerald-300">Live activity — what the agent is doing</div>
-            <ul className="max-h-36 space-y-0.5 overflow-y-auto text-[12.5px] text-slate-200">
-              {steps.map((st, i) => <li key={st.at + '-' + i} dir="auto"><span className="text-slate-500">{new Date(st.at).toLocaleTimeString()}</span> {st.icon} {st.text}</li>)}
-            </ul>
-          </div>
-        )}
-
-        <div className="max-h-[420px] space-y-3 overflow-y-auto rounded-xl bg-black/20 p-3">
-          {msgs.length === 0 && <p className="text-sm text-slate-500">Start teaching. For example: “Let me teach you how I read gold at the London open…” The agent will restate it, ask questions, and store what it learned. Open your Freehand Canvas or MT5 on the shared screen and talk while you draw.</p>}
-          {msgs.map((x, i) => (
-            <div key={i} className={x.role === 'user' ? 'text-right' : ''}>
-              <div dir="auto" className={`inline-block max-w-[92%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-left text-sm ${x.role === 'user' ? 'bg-cyan-500/15 text-cyan-50' : 'bg-white/[0.06] text-slate-100'}`}>
-                {x.text}
-                {x.frame && <span className="ml-1 text-xs text-slate-400">📷</span>}
-                {x.questions && x.questions.length > 0 && <ul className="mt-2 list-disc pl-5 text-amber-200">{x.questions.map((q, k) => <li key={k}>{q}</li>)}</ul>}
-              </div>
-              {x.role === 'agent' && (x.confidence || (x.used && x.used.length > 0)) && (
-                <div className="mt-1 text-xs text-slate-500">{x.confidence && <>confidence: <b>{x.confidence}</b></>}{x.used && x.used.length > 0 && <> · based on: {x.used.map((id) => notes.find((n) => n.id === id)?.title || 'a note').join(', ')}</>}</div>
-              )}
-            </div>
-          ))}
-          {busy && <div className="text-sm text-slate-400">thinking…</div>}
-          <div ref={bottom} />
-        </div>
-
-        <div className="mt-2 flex gap-2">
-          <textarea dir="auto" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input); } }} rows={2} className="flex-1 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none focus:border-cyan-400/60" placeholder={mode === 'learn' ? 'Teach something…' : mode === 'ask' ? 'Ask it a question about what you taught…' : 'Tell it what to build…'} />
-          <button disabled={busy || !input.trim()} onClick={() => send(input)} className="rounded-xl bg-cyan-500 px-4 text-sm font-semibold text-black disabled:opacity-40">Send</button>
-        </div>
-        {lastAgent?.model && <p className="mt-1 text-xs text-slate-600">Answered by Prime Agent.</p>}
+        {(busy || lastAgent) && <p dir="auto" className="whitespace-pre-wrap rounded-xl bg-black/20 px-3 py-2 text-sm text-slate-200">{busy ? 'thinking…' : lastAgent?.text}</p>}
       </div>
 
       {page && (

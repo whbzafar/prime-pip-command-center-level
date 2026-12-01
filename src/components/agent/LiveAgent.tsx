@@ -51,22 +51,52 @@ export const LiveAgent: React.FC<Handlers> = ({ onRule, onRunBacktest, onPage, o
   );
 };
 
-/** Floating control that follows you on every category while a call is on. */
-export const LiveDock: React.FC<{ hidden?: boolean; onOpen: () => void }> = ({ hidden, onOpen }) => {
+/**
+ * Floating Prime Agent on every category. Off → a launcher pill. On → a compact call card with the
+ * conversation and a typing box. Students (active subscription) get the student agent; staff get the owner agent.
+ */
+export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: 'owner' | 'student'; userName?: string; locked?: boolean; onLocked?: () => void }> = ({ hidden, onOpen, role, userName, locked, onLocked }) => {
   const s = useLiveSession();
-  if (hidden || s.state === 'off') return null;
-  const last = [...s.lines].reverse().find((l) => l.who !== 'you');
+  const [open, setOpen] = useState(true);
+  const [typed, setTyped] = useState('');
+  const bottom = useRef<HTMLDivElement | null>(null);
+  useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }); }, [s.lines.length, open]);
+  if (hidden) return null;
+  const idle = s.state === 'off' || s.state === 'error';
+  if (idle && !s.err) {
+    return (
+      <button data-testid="agent-launcher" onClick={() => (locked ? onLocked?.() : void liveSession.start(role, userName))}
+        className="fixed bottom-24 right-4 z-[9990] flex items-center gap-2 rounded-full border border-fuchsia-300/50 bg-gradient-to-r from-fuchsia-500 to-cyan-500 px-4 py-2.5 text-sm font-black text-white shadow-[0_0_30px_rgba(217,70,239,0.45)] hover:scale-105">
+        <span className="relative flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white/70" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-white" /></span>
+        {locked ? '🔒 Prime Agent' : '🎙 Ask Prime Agent'}
+      </button>
+    );
+  }
+  const send = () => { if (typed.trim()) { liveSession.sendText(typed); setTyped(''); } };
   return (
-    <div className="fixed bottom-20 right-3 z-[9990] w-[min(92vw,340px)] rounded-2xl border border-fuchsia-400/40 bg-slate-950/95 p-3 text-white shadow-2xl" data-testid="live-dock">
-      <div className="flex items-center gap-2 text-xs">
+    <div className="fixed bottom-20 right-3 z-[9990] w-[min(94vw,370px)] rounded-2xl border border-fuchsia-400/40 bg-slate-950/95 p-3 text-white shadow-2xl backdrop-blur" data-testid="live-dock">
+      <div className="flex items-center gap-1.5 text-xs">
         <span className={`h-2.5 w-2.5 rounded-full ${s.state === 'live' ? (s.speaking ? 'bg-cyan-300 animate-pulse' : 'bg-emerald-400') : s.state === 'error' ? 'bg-rose-500' : 'bg-amber-300 animate-pulse'}`} />
-        <b className="mr-auto">Prime Agent {s.state === 'live' ? (s.speaking ? 'speaking' : s.hearing ? 'hearing you' : 'listening') : s.state}</b>
-        <button onClick={() => liveSession.toggleMute()} className="rounded-md border border-white/15 px-1.5 py-0.5" title="mute microphone">{s.muted ? '🔇' : '🎙'}</button>
-        <button onClick={() => void liveSession.toggleScreen()} className="rounded-md border border-white/15 px-1.5 py-0.5" title="share screen">{s.screen ? '■🖥' : '🖥'}</button>
-        <button onClick={onOpen} className="rounded-md border border-white/15 px-1.5 py-0.5">Open</button>
-        <button onClick={() => liveSession.stop()} className="rounded-md bg-rose-500 px-1.5 py-0.5 font-bold">End</button>
+        <b className="mr-auto">Prime Agent {s.state === 'live' ? (s.speaking ? 'speaking' : s.hearing ? 'hearing you' : 'listening') : s.state === 'connecting' ? 'connecting…' : ''}</b>
+        {s.state === 'live' && <button onClick={() => liveSession.toggleMute()} className="rounded-md border border-white/15 px-1.5 py-0.5" title="mute microphone">{s.muted ? '🔇' : '🎙'}</button>}
+        {s.state === 'live' && <button onClick={() => void liveSession.toggleScreen()} className="rounded-md border border-white/15 px-1.5 py-0.5" title="share screen">{s.screen ? '■🖥' : '🖥'}</button>}
+        {s.speaking && <button onClick={() => liveSession.interrupt()} className="rounded-md border border-white/15 px-1.5 py-0.5" title="stop talking">✋</button>}
+        <button onClick={() => setOpen(!open)} className="rounded-md border border-white/15 px-1.5 py-0.5">{open ? '▾' : '▴'}</button>
+        {onOpen && <button onClick={onOpen} className="rounded-md border border-white/15 px-1.5 py-0.5">Open</button>}
+        <button onClick={() => liveSession.stop()} className="rounded-md bg-rose-500 px-1.5 py-0.5 font-bold">{idle ? '✕' : 'End'}</button>
       </div>
-      {s.err ? <p className="mt-1.5 text-[11.5px] text-rose-300">{s.err}</p> : last && <p className="mt-1.5 line-clamp-2 text-[11.5px] text-slate-300" dir="auto">{last.text}</p>}
+      {s.err && <p className="mt-1.5 text-[11.5px] text-rose-300">{s.err} {idle && <button className="underline" onClick={() => void liveSession.start(role, userName)}>Try again</button>}</p>}
+      {open && !idle && (
+        <>
+          <div className="mt-2 max-h-56 min-h-[60px] space-y-1 overflow-y-auto rounded-xl bg-black/30 p-2 text-[12.5px]">
+            {s.lines.length === 0 && <p className="text-slate-400">{s.state === 'live' ? 'Just talk, in any language. Try: “gold ka H1 chart dikhao”, “show engulfing candles”, “gold setup on TradingView”, “gold fundamentals”, “open lot size”.' : 'Connecting…'}</p>}
+            {s.lines.slice(-40).map((l, i) => <div key={i} dir="auto" className={l.who === 'you' ? 'text-cyan-100' : l.who === 'tool' ? 'text-[11px] text-emerald-300' : 'text-slate-100'}><span className="mr-1 text-[9.5px] uppercase tracking-wider text-slate-500">{l.who === 'you' ? 'You' : l.who === 'tool' ? '' : 'Agent'}</span>{l.text}</div>)}
+            <div ref={bottom} />
+          </div>
+          {s.state === 'live' && <div className="mt-2 flex gap-1.5"><input dir="auto" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') send(); }} placeholder="Type or just speak…" className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/40 px-2.5 py-1.5 text-sm outline-none focus:border-cyan-400/60" /><button onClick={send} className="rounded-lg bg-cyan-500 px-3 text-sm font-bold text-black">Send</button></div>}
+          <p className="mt-1.5 text-[10px] text-slate-500">Real data from the Command Center. Educational, not financial advice.</p>
+        </>
+      )}
     </div>
   );
 };

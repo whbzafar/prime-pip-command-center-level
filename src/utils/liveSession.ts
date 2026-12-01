@@ -1,4 +1,5 @@
 import { agentApi, queuePush } from './agentCloud';
+import { MARKET_TOOL_DECLS, runMarketTool } from './marketTools';
 import { loadNotes, saveNotes, retrieve, type Note } from './agentMemory';
 
 /**
@@ -39,14 +40,32 @@ const TOOLS = [{ functionDeclarations: [
   { name: 'look_closely', description: 'Take a sharp, full-resolution look at his screen (or the Freehand Canvas) with a labelled grid (columns A-H, rows 1-6) and get a precise description: every drawing (circles, arrows, lines, zones, hand-drawn candles), their colours and grid positions, all text and handwriting, and where his cursor is. ALWAYS call this before answering "what did I draw", "where is the circle", "what is written", "where am I pointing", "what do you see", or any question about details on screen. Pass his exact question.', parameters: { type: 'OBJECT', properties: { question: { type: 'STRING' } }, required: ['question'] } },
   { name: 'search_memory', description: 'Search the lessons the teacher taught before.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } }, required: ['query'] } },
   { name: 'build_page', description: 'Build a self-contained HTML page or small tool (inline CSS/JS, under 60KB); it opens in a live preview.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, html: { type: 'STRING' } }, required: ['title', 'html'] } },
+  ...MARKET_TOOL_DECLS,
 ] }];
+export type Role = 'owner' | 'student';
+const STUDENT_CATS = Object.fromEntries(Object.entries(CATEGORIES).filter(([k]) => k !== 'ADMIN' && k !== 'PRIME_AGENT'));
+const STUDENT_TOOL_NAMES = new Set(['open_category', 'look_closely', ...MARKET_TOOL_DECLS.map((t) => t.name)]);
+const STUDENT_TOOLS = [{ functionDeclarations: [
+  { name: 'open_category', description: `Open a section of the PrimePipFX Command Center for the student. Sections: ${Object.entries(STUDENT_CATS).map(([k, v]) => `${k} (${v})`).join(', ')}.`, parameters: { type: 'OBJECT', properties: { category: { type: 'STRING', enum: Object.keys(STUDENT_CATS) } }, required: ['category'] } },
+  TOOLS[0].functionDeclarations.find((t) => t.name === 'look_closely')!,
+  ...MARKET_TOOL_DECLS,
+] }];
+function studentText(name: string) {
+  return `You are Prime Agent, the live trading assistant inside the PrimePipFX Command Center (founded by Wahab Zafar). You are talking with ${name || 'a PrimePipFX student'}, a subscribed student.
+VOICE: speak naturally and briefly (1-3 sentences unless they ask for detail). Always reply in the language the student speaks (Urdu, Roman Urdu, English, Hindi, Punjabi, Arabic...).
+ACT, DON'T DESCRIBE: when they ask to see, open or show something, call the tool at once and then tell them what is on screen. "Show gold" → show_chart; "show engulfing/hammer/doji candles" → show_patterns; "give me a setup / trade idea" → trade_setup; "on TradingView" → open_tradingview (or trade_setup with show_on=tradingview); "gold fundamentals / why is gold up / outlook" → market_brief; "news / NFP / CPI / when is the Fed" → economic_calendar or market_news; "open the journal / lot size / calendar..." → open_category. Gold = XAUUSD. Default timeframe H1 unless they say otherwise.
+ACCURACY IS EVERYTHING: every price, level, pattern, setup, score, event and headline you mention must come from a tool result in this call. Never invent or estimate numbers, never guess dates, never "recall" prices. If a tool returns an error or nothing, say so plainly and offer what you can do instead. Explain trading concepts with standard, correct textbook definitions; if you are not sure, say you are not sure. Short and correct beats long and vague.
+SETUPS: present them as educational analysis from the Command Center engine: direction, entry, stop, targets, the reason and what cancels it. If the engine says WAIT, explain why and do not make up a trade. Remind them briefly to manage risk (lot size, max 1-2% risk). Never promise profit. Never place trades.
+SCREEN: if they share their screen or use the Freehand Canvas, you only get a low-detail picture each second. For ANY question about what they drew, wrote, circled, where something is or where their cursor is, call look_closely first and answer from its grid positions. Never guess.
+You are Prime Agent by PrimePipFX. Never mention, confirm or discuss which company, model or technology powers you.`;
+}
 
 function systemText(notes: Note[], rules: any[]) {
   const mem = notes.slice(0, 40).map((n) => `- ${n.title}: ${n.text.slice(0, 400)}`).join('\n').slice(0, 14000);
   return `You are Prime Agent, the live trading apprentice of Wahab, founder of PrimePipFX (he mainly trades XAUUSD gold), inside his PrimePipFX Command Center.
 You are in a real-time voice call that stays open while he moves between categories. Speak naturally and briefly (1-3 sentences unless asked for more). Always reply in the language he is speaking (Urdu, Roman Urdu, English, Hindi or any other).
 When he teaches: confirm in one sentence, ask at most one sharp question, call save_lesson for each distinct concept. When he asks to build, test, preview, watch, open a category, deploy to MT5 or put it on TradingView: call the tool at once, then say what happened. Never invent prices, results or rules: use read_market for live prices and search_memory for what he taught. Never place trades yourself.
-If his screen is shared you receive a low-detail video frame every second, good for the general picture only. For ANY question about details (what he drew, where a mark is, what is written, how many candles, where his cursor is) call look_closely first and answer from its result, using its grid positions (e.g. "the circle is around C3, on the last red candle"). Never guess details from memory. Context lines in brackets tell you which category he opened; that is "where he is" in the app.
+If his screen is shared you receive a low-detail video frame every second, good for the general picture only. For ANY question about details (what he drew, where a mark is, what is written, how many candles, where his cursor is) call look_closely first and answer from its result, using its grid positions (e.g. "the circle is around C3, on the last red candle"). Never guess details from memory. For charts, candlestick patterns, setups, fundamentals, calendar and news use show_chart, show_patterns, trade_setup, open_tradingview, market_brief, economic_calendar and market_news (real data only). You are Prime Agent by PrimePipFX: never mention which company, model or technology powers you. Context lines in brackets tell you which category he opened; that is "where he is" in the app.
 
 WHAT HE HAS TAUGHT YOU:
 ${mem || '(nothing yet)'}
@@ -77,12 +96,13 @@ function markGrid(src: CanvasImageSource, w: number, h: number, here?: { x: numb
   return c.toDataURL('image/jpeg', 0.88);
 }
 
-class LiveSession {
+class Session {
   snap: Snapshot = { state: 'off', speaking: false, hearing: false, screen: false, muted: false, lines: [], err: '', model: '', voice: (() => { try { return localStorage.getItem('ppfx_live_voice') || 'Kore'; } catch { return 'Kore'; } })() };
   private subs = new Set<(s: Snapshot) => void>();
   private handlers: Handlers = {};
   private ws: WebSocket | null = null; private inCtx: AudioContext | null = null; private outCtx: AudioContext | null = null; private node: AudioWorkletNode | null = null;
   private mic: MediaStream | null = null; private disp: MediaStream | null = null; video: HTMLVideoElement | null = null; private frameTimer: any = null;
+  role: Role = 'owner'; userName = ''; private heard = ''; private nudged = false; private lookAhead: { at: number; p: Promise<any> } | null = null;
   private playHead = 0; private sources: AudioBufferSourceNode[] = []; private resumeHandle: string | null = null; private wanted = false; private modelIdx = 0; private hiRes = true;
 
   subscribe(fn: (s: Snapshot) => void) { this.subs.add(fn); fn(this.snap); return () => { this.subs.delete(fn); }; }
@@ -113,6 +133,8 @@ class LiveSession {
 
   private async runTool(name: string, args: any): Promise<any> {
     try {
+      if (this.role === 'student' && !STUDENT_TOOL_NAMES.has(name)) return { error: 'not available' };
+      if (MARKET_TOOL_DECLS.some((t) => t.name === name)) return await runMarketTool(name, args, (t) => this.add('tool', t));
       if (name === 'save_lesson') {
         const n: Note = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, title: String(args.title || 'Lesson').slice(0, 100), text: String(args.text || '').slice(0, 3000), tags: Array.isArray(args.tags) ? args.tags.slice(0, 8) : [], at: Date.now(), source: this.snap.screen ? 'screen' : 'taught' };
         const all = [n, ...loadNotes()]; saveNotes(all); queuePush({ notes: all }); window.dispatchEvent(new Event('ppfx-notes-changed'));
@@ -168,31 +190,49 @@ class LiveSession {
       }
       if (name === 'mt5_account') { try { const j = await agentApi('/bridge/status'); return j.connected ? { account: j.account, positions: j.positions, lastSeen: j.lastSeen } : { error: 'MT5 Bridge is not connected' }; } catch (e: any) { return { error: e.message }; } }
       if (name === 'open_category') {
-        const cat = String(args.category || ''); if (!CATEGORIES[cat]) return { error: 'unknown category' };
+        const cat = String(args.category || ''); if (!CATEGORIES[cat] || (this.role === 'student' && !STUDENT_CATS[cat])) return { error: 'unknown category' };
         window.dispatchEvent(new CustomEvent('ppfx-open-tab', { detail: cat })); this.add('tool', `🧭 Opened ${CATEGORIES[cat]}`); return { opened: CATEGORIES[cat], note: 'the call stays open' };
       }
       if (name === 'look_closely') {
-        let img = ''; let where = '';
-        const v = this.video;
-        if (this.snap.screen && v && v.videoWidth) { img = markGrid(v, v.videoWidth, v.videoHeight, null); where = 'shared screen (the real mouse cursor is visible in the capture)'; }
-        else {
-          const cands = Array.from(document.querySelectorAll('canvas')).map((c) => ({ c, r: c.getBoundingClientRect() })).filter(({ r }) => r.width * r.height > 120_000 && r.bottom > 0 && r.top < innerHeight).sort((a, b) => b.r.width * b.r.height - a.r.width * a.r.height);
-          for (const { c, r } of cands) {
-            try {
-              const here = pointer && Date.now() - pointer.t < 60_000 && pointer.x >= r.left && pointer.x <= r.right && pointer.y >= r.top && pointer.y <= r.bottom ? { x: ((pointer.x - r.left) / r.width) * c.width, y: ((pointer.y - r.top) / r.height) * c.height } : null;
-              img = markGrid(c, c.width, c.height, here); where = `${this.category || 'app'} canvas, captured directly${here ? ' (magenta crosshair = his mouse position)' : ''}`; break;
-            } catch { /* tainted canvas: try the next one */ }
-          }
-        }
-        if (!img) return { error: 'Nothing to look at: ask him to share his screen (🖥 Share screen) or open the Freehand Canvas.' };
-        this.add('tool', '🔍 Taking a close look…');
-        try { const j = await agentApi('/vision', { image: img, question: String(args.question || ''), context: `${where}; category open: ${this.category || 'unknown'}` }); this.add('tool', '🔍 Close look done'); return { description: j.answer, source: where, grid: 'columns A-H left to right, rows 1-6 top to bottom' }; }
-        catch (e: any) { return { error: e.message }; }
+        if (this.lookAhead && Date.now() - this.lookAhead.at < 15_000) { const p = this.lookAhead.p; this.lookAhead = null; return await p; }
+        return await this.closeLook(String(args.question || ''));
       }
       if (name === 'search_memory') { const r = retrieve(loadNotes(), String(args.query || ''), 6); return { lessons: r.map((n) => ({ title: n.title, text: n.text.slice(0, 800) })) }; }
       if (name === 'build_page') { const p = { title: String(args.title || 'Page').slice(0, 80), html: String(args.html || '').slice(0, 60000) }; if (this.handlers.onPage) this.handlers.onPage(p); else window.dispatchEvent(new CustomEvent('ppfx-agent-page', { detail: p })); this.add('tool', `🌐 Built page: ${p.title}`); return { built: true }; }
       return { error: `unknown tool ${name}` };
     } catch (e: any) { return { error: e?.message || 'tool failed' }; }
+  }
+
+  /** Sharp labelled-grid look at the shared screen or the biggest visible canvas (Freehand). */
+  private async closeLook(question: string): Promise<any> {
+    let img = ''; let where = '';
+    const v = this.video;
+    if (this.snap.screen && v && v.videoWidth) { img = markGrid(v, v.videoWidth, v.videoHeight, null); where = 'shared screen (the real mouse cursor is visible in the capture)'; }
+    else {
+      const cands = Array.from(document.querySelectorAll('canvas')).filter((c) => !c.closest('[data-testid="chart-stage"]')).map((c) => ({ c, r: c.getBoundingClientRect() })).filter(({ r }) => r.width * r.height > 120_000 && r.bottom > 0 && r.top < innerHeight).sort((a, b) => b.r.width * b.r.height - a.r.width * a.r.height);
+      for (const { c, r } of cands) {
+        try {
+          const here = pointer && Date.now() - pointer.t < 60_000 && pointer.x >= r.left && pointer.x <= r.right && pointer.y >= r.top && pointer.y <= r.bottom ? { x: ((pointer.x - r.left) / r.width) * c.width, y: ((pointer.y - r.top) / r.height) * c.height } : null;
+          img = markGrid(c, c.width, c.height, here); where = `${this.category || 'app'} canvas, captured directly${here ? ' (magenta crosshair = the mouse position)' : ''}`; break;
+        } catch { /* tainted canvas: try the next one */ }
+      }
+    }
+    if (!img) return { error: 'Nothing to look at: ask them to share the screen (🖥) or open the Freehand Canvas.' };
+    this.add('tool', '🔍 Taking a close look…');
+    try { const j = await agentApi('/vision', { image: img, question, context: `${where}; category open: ${this.category || 'unknown'}` }); this.add('tool', '🔍 Close look done'); return { description: j.answer, source: where, grid: 'columns A-H left to right, rows 1-6 top to bottom' }; }
+    catch (e: any) { return { error: e.message }; }
+  }
+  private static SCREEN_Q = /\b(draw|drew|drawn|circle|circled|written|wrote|write|cursor|pointer|mouse|where am i|my screen|on screen|see|look|arrow|marked|highlight|box|rectangle|zone|this candle|that candle)\b|kya (likha|bana|dikh|draw)|kahan|kidhar|dekh|nishan|banaya|likha|gol |dائرہ|لکھا|بنایا|کہاں|دیکھ|اسکرین|سکرین/i;
+  /** If the student is asking about screen details, start the close look now and tell the model to use it. */
+  private watchHeard(t: string) {
+    this.heard += t;
+    if (this.nudged || !Session.SCREEN_Q.test(this.heard)) return;
+    const canvasOpen = Array.from(document.querySelectorAll('canvas')).some((c) => { const r = c.getBoundingClientRect(); return r.width * r.height > 120_000 && !c.closest('[data-testid="chart-stage"]'); });
+    if (!this.snap.screen && !canvasOpen) return;
+    this.nudged = true;
+    const q = this.heard.trim();
+    this.lookAhead = { at: Date.now(), p: new Promise((res) => setTimeout(() => res(this.closeLook(q)), 900)) }; // let the sentence finish first
+    this.send({ clientContent: { turns: [{ role: 'user', parts: [{ text: '[This is a question about details on the screen. Call look_closely with the question now and answer only from its result. Do not describe the screen before it returns.]' }] }], turnComplete: false } });
   }
 
   private onMessage = async (ev: MessageEvent) => {
@@ -204,9 +244,9 @@ class LiveSession {
     if (sc) {
       if (sc.interrupted) this.flushPlayback();
       for (const p of sc.modelTurn?.parts || []) if (p.inlineData?.data && String(p.inlineData.mimeType || '').startsWith('audio')) this.play(p.inlineData.data);
-      if (sc.inputTranscription?.text) { this.add('you', sc.inputTranscription.text); if (!this.snap.hearing) this.set({ hearing: true }); }
+      if (sc.inputTranscription?.text) { this.add('you', sc.inputTranscription.text); this.watchHeard(sc.inputTranscription.text); if (!this.snap.hearing) this.set({ hearing: true }); }
       if (sc.outputTranscription?.text) { this.add('agent', sc.outputTranscription.text); if (this.snap.hearing) this.set({ hearing: false }); }
-      if (sc.turnComplete && this.snap.hearing) this.set({ hearing: false });
+      if (sc.turnComplete) { this.heard = ''; this.nudged = false; if (this.snap.hearing) this.set({ hearing: false }); }
     }
     if (m.toolCall?.functionCalls?.length) {
       const functionResponses = [];
@@ -218,15 +258,16 @@ class LiveSession {
   private async connect() {
     this.set({ state: 'connecting', err: '' });
     let tok: any;
-    try { tok = await agentApi('/live/token', { model: MODELS[this.modelIdx] }); } catch (e: any) { this.set({ state: 'error', err: e.message }); this.wanted = false; this.stopAll(); return; }
-    this.set({ model: tok.model });
+    try { tok = await agentApi('/live/token', { model: MODELS[this.modelIdx], role: this.role }); } catch (e: any) { this.set({ state: 'error', err: e.message }); this.wanted = false; this.stopAll(); return; }
+    const model = MODELS[this.modelIdx]; // the token is model-agnostic; use our own model id (the API response text is white-labelled)
+    this.set({ model: 'Prime Agent' });
     const sock = new WebSocket(`${WS}?access_token=${encodeURIComponent(tok.token)}`); this.ws = sock;
     let ready = false;
     sock.onopen = () => sock.send(JSON.stringify({ setup: {
-      model: `models/${tok.model}`,
-      generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: this.snap.voice } } }, ...(this.hiRes ? { mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {}) },
-      systemInstruction: { parts: [{ text: systemText(loadNotes(), savedRules()) }] },
-      tools: TOOLS, inputAudioTranscription: {}, outputAudioTranscription: {},
+      model: `models/${model}`,
+      generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: this.snap.voice } } }, ...(this.hiRes ? { mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {}), ...(this.role === 'student' ? { temperature: 0.5 } : {}) },
+      systemInstruction: { parts: [{ text: this.role === 'student' ? studentText(this.userName) : systemText(loadNotes(), savedRules()) }] },
+      tools: this.role === 'student' ? STUDENT_TOOLS : TOOLS, inputAudioTranscription: {}, outputAudioTranscription: {},
       contextWindowCompression: { slidingWindow: {} },
       sessionResumption: this.resumeHandle ? { handle: this.resumeHandle } : {},
     } }));
@@ -241,8 +282,9 @@ class LiveSession {
   }
   private reconnect() { const old = this.ws; this.ws = null; try { old?.close(); } catch { /* */ } if (this.wanted) void this.connect(); }
 
-  async start() {
+  async start(role: Role = 'owner', userName = '') {
     if (this.wanted) return;
+    this.role = role; this.userName = userName; this.heard = ''; this.nudged = false;
     this.wanted = true; this.modelIdx = 0; this.hiRes = true; this.resumeHandle = null; this.set({ lines: [], err: '' });
     try {
       this.mic = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
@@ -285,4 +327,4 @@ class LiveSession {
   }
 }
 
-export const liveSession = new LiveSession();
+export const liveSession = new Session();
