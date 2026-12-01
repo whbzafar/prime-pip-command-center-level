@@ -69,12 +69,12 @@ export function registerLabRoutes(app: Express, auth: any, getAi: () => any | nu
     let lastErr = ''; const errs: string[] = [];
     for (const model of GROUNDED) {
       try {
-        const r: any = await Promise.race([ai.models.generateContent({ model, contents: researchPrompt(topic, platforms, clip(req.body?.lang, 30)), config: { tools: [{ googleSearch: {} }], temperature: 0.3 } }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 45_000))]);
+        const r: any = await Promise.race([ai.models.generateContent({ model, contents: researchPrompt(topic, platforms, clip(req.body?.lang, 30)), config: { tools: [{ googleSearch: {} }], temperature: 0.3 } }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25_000))]);
         const j = parse(String(r?.text || '')); if (!j) { lastErr = 'unreadable answer'; continue; }
         const gm = r?.candidates?.[0]?.groundingMetadata;
         const sources = (gm?.groundingChunks || []).map((c: any) => ({ title: clip(c?.web?.title, 140), url: String(c?.web?.uri || '') })).filter((s: any) => /^https?:\/\//.test(s.url)).slice(0, 12);
         return res.json({ ok: true, model, research: j, sources, searches: (gm?.webSearchQueries || []).slice(0, 8) });
-      } catch (e: any) { lastErr = String(e?.message || e).replace(/\s+/g, ' ').slice(0, 120); errs.push(`${model}: ${lastErr}`); }
+      } catch (e: any) { lastErr = String(e?.message || e).replace(/\s+/g, ' ').slice(0, 120); errs.push(`${model}: ${lastErr}`); if (/429|quota|RESOURCE_EXHAUSTED/i.test(lastErr)) break; }
     }
     console.warn('[lab/research] grounded search failed, using free live sources', errs);
     // Fallback: real items fetched live (Google News + Reddit), summarised strictly from those items.
