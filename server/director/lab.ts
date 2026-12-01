@@ -14,7 +14,7 @@ const parse = (t: string): any => { try { return JSON.parse(t.replace(/^```(?:js
 const BRAND = 'PrimePipFX: Wahab Zafar\'s trading education brand (gold/XAUUSD, forex, discipline, psychology, the PrimePipFX Command Center app, SBT strategy). Audience: Pakistani and global retail traders, many Urdu speakers.';
 const hits: number[] = [];
 const limited = (max: number) => { const n = Date.now(); while (hits.length && n - hits[0] > 60_000) hits.shift(); if (hits.length >= max) return true; hits.push(n); return false; };
-const GROUNDED = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite'];
+const GROUNDED = ['gemini-3.1-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-3.8-flash'];
 
 export function researchPrompt(topic: string, platforms: string[], lang: string) {
   return `Research this topic for short-form and long-form social video content using Google Search NOW: "${topic}".
@@ -45,7 +45,7 @@ export function registerLabRoutes(app: Express, auth: any, getAi: () => any | nu
     if (limited(8)) return res.status(429).json({ ok: false, error: 'Too many research runs this minute; wait a little.' });
     const ai = getAi(); if (!ai) return res.status(503).json({ ok: false, error: 'GEMINI_API_KEY is not set on the server (research needs Google Search grounding).' });
     const platforms = (Array.isArray(req.body?.platforms) ? req.body.platforms : ['YouTube', 'TikTok', 'Instagram', 'Facebook', 'X']).slice(0, 8).map((p: any) => clip(p, 20));
-    let lastErr = '';
+    let lastErr = ''; const errs: string[] = [];
     for (const model of GROUNDED) {
       try {
         const r: any = await Promise.race([ai.models.generateContent({ model, contents: researchPrompt(topic, platforms, clip(req.body?.lang, 30)), config: { tools: [{ googleSearch: {} }], temperature: 0.3 } }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 45_000))]);
@@ -53,9 +53,10 @@ export function registerLabRoutes(app: Express, auth: any, getAi: () => any | nu
         const gm = r?.candidates?.[0]?.groundingMetadata;
         const sources = (gm?.groundingChunks || []).map((c: any) => ({ title: clip(c?.web?.title, 140), url: String(c?.web?.uri || '') })).filter((s: any) => /^https?:\/\//.test(s.url)).slice(0, 12);
         return res.json({ ok: true, model, research: j, sources, searches: (gm?.webSearchQueries || []).slice(0, 8) });
-      } catch (e: any) { lastErr = String(e?.message || e).slice(0, 140); }
+      } catch (e: any) { lastErr = String(e?.message || e).replace(/\s+/g, ' ').slice(0, 120); errs.push(`${model}: ${lastErr}`); }
     }
-    res.status(502).json({ ok: false, error: `Research failed (${lastErr}). Try again in a moment.` });
+    console.warn('[lab/research] all models failed', errs);
+    res.status(502).json({ ok: false, error: `Research failed (${lastErr || 'busy'}). Try again in a moment.` });
   });
   app.post(`${A}/script`, auth, express.json({ limit: '40kb' }), async (req: Request, res: Response) => {
     const topic = clip(req.body?.topic, 300).trim(); if (!topic) return res.status(400).json({ ok: false, error: 'Give a topic.' });
