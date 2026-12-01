@@ -545,8 +545,10 @@ studioRouter.post('/vision', express.json({ limit: '8mb' }), async (req, res) =>
   const ai = deps.getAi(); if (!ai) return res.status(503).json({ ok: false, error: 'The vision engine is not connected.' });
   const prompt = visionPrompt(clip(req.body?.question, 500), clip(req.body?.context, 200));
   let lastErr = ''; const t0 = Date.now();
+  const call = (model: string, fast: boolean) => ai.models.generateContent({ model, contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: m[1], data: m[2] } }] }], config: { temperature: 0.1, maxOutputTokens: 900, ...(fast ? { thinkingConfig: /3\./.test(model) ? { thinkingLevel: 'low' } : { thinkingBudget: 0 } } : {}) } as any });
   const one = async (model: string) => {
-    const r: any = await Promise.race([ai.models.generateContent({ model, contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: m[1], data: m[2] } }] }], config: { temperature: 0.1 } }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 22_000))]);
+    const tryIt = async () => { try { return await call(model, true); } catch (e: any) { if (/think/i.test(String(e?.message))) return call(model, false); throw e; } };
+    const r: any = await Promise.race([tryIt(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 22_000))]);
     const text = String(r?.text || '').trim(); if (!text) throw new Error('empty'); console.log(`[vision] ${model} ${Date.now() - t0}ms`); return text;
   };
   // Race two engines at a time: the first good answer wins, so one slow engine never stalls the call.
