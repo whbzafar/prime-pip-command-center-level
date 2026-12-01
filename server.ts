@@ -248,6 +248,7 @@ import { startMacroScheduler } from "./server/macro/macroService.js";
 import { sentimentService } from "./server/sentiment/sentimentService.js";
 import { backtestRouter } from "./server/backtestReplayService.js";
 import { agentRouter, setAgentDeps } from "./server/agent/routes.js";
+import { studioRouter, setStudioDeps } from "./server/agent/studio.js";
 import { chartAnalysisRouter } from "./server/chartAnalysisService.js";
 import { dukascopyRouter } from "./server/dukascopyConnectorService.js";
 
@@ -7450,6 +7451,17 @@ app.use('/api/sentiment', sentimentRouter);
 // Backtesting Replay Pro Data Service Routes (Dukascopy & Binance historical feeds)
 app.use('/api/backtest', backtestRouter);
 setAgentDeps({ getAi: () => getGeminiClient(), requireStaff });
+// Staff always pass; students need a real session with an active subscription.
+const memberCheck = (req: any, res: any): Promise<boolean> => new Promise((resolve) => {
+  try {
+    const token = getAuthToken(req); const u: any = token ? getUserByToken(token) : null;
+    if (u && (u.role === 'ADMIN' || u.role === 'DEVELOPER' || u.isDeveloper)) { req.currentUser = u; return resolve(true); }
+  } catch { /* fall through */ }
+  let passed = false;
+  requireActiveMember(req, res, () => { passed = true; resolve(true); }).then(() => { if (!passed) resolve(false); }, () => resolve(false));
+});
+setStudioDeps({ getAi: () => getGeminiClient(), requireStaff, requireMember: memberCheck });
+app.use('/api/agent', studioRouter);
 app.use('/api/agent', agentRouter);
 
 // Unlimited Chart Analysis Data Service Routes (Twelve Data / OANDA / Binance)
