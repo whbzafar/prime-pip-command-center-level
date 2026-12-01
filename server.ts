@@ -274,6 +274,7 @@ import { writeScript } from './server/scriptWriter.js';
 import { translateUrdu, urduSpeech, voiceStatus } from './server/voice.js';
 import { finishVideo } from './server/finish.js';
 import { registerDirectorRoutes } from './server/director/routes.js';
+import { brandScrub } from "./server/util/brand.js";
 import { registerLabRoutes } from './server/director/lab.js';
 import { registerPublishRoutes } from './server/publish.js';
 import { readBrain, saveBrand, logPerf, weeklyReport, weeklyPlan, qualityCheck, classifyComments, campaign as socialCampaign, readLibrary, addAsset, moveAsset, removeAsset, queueWeek, type AssetStatus } from './server/socialBrain.js';
@@ -284,6 +285,8 @@ import { stream as motivationStream, similar as motivationSimilar, trending as m
 import { privateListUpdate as secListUpdate } from './server/durableStore.js';
 
 const app = express();
+// White-label: provider/model names never reach users (error texts, notices, model labels).
+app.use('/api', (_req, res, next) => { const send = res.json.bind(res); res.json = ((b: any) => send(brandScrub(b))) as any; next(); });
 app.set("trust proxy", 1); // one proxy hop (Caddy / Cloudflare / Render): real visitor IPs for rate limits
 // Speed: the front end is compressed once at build time (scripts/precompress.mjs); this serves those ready-made .br/.gz files
 // directly, so the small server spends no CPU compressing the app on every visit. Registered before the on-the-fly compressor.

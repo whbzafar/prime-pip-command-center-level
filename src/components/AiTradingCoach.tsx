@@ -166,7 +166,7 @@ export const AiTradingCoach: React.FC<AiTradingCoachProps> = ({ trades, account 
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-xs font-mono-code uppercase px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 font-bold">
-                  GEMINI 2.5 FLASH PRO OPERATOR
+                  PRIME AI PRO OPERATOR
                 </span>
                 <span className="text-xs font-mono-code text-slate-400">
                   REAL-TIME JOURNAL SYNTHESIS

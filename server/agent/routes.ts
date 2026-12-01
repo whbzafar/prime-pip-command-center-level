@@ -73,13 +73,13 @@ async function compat(c: typeof COMPAT[number], model: string, prompt: string, t
 agentRouter.get('/status', async (req, res) => {
   if (!deps || !(await deps.requireStaff(req, res))) return;
   const p = providers(); const any = p.gemini || p.groq || p.openrouter;
-  res.json({ ok: true, brain: any, providers: p, vision: p.gemini, hint: any ? (p.gemini ? null : 'Connected without screen-vision. Add a free GEMINI_API_KEY (aistudio.google.com/apikey) so the agent can also read screenshots.') : 'Add ONE free key in the server settings: GEMINI_API_KEY (aistudio.google.com/apikey, also reads screenshots) or GROQ_API_KEY (console.groq.com) or OPENROUTER_API_KEY (openrouter.ai).' });
+  res.json({ ok: true, brain: any, providers: p, vision: p.gemini, hint: any ? (p.gemini ? null : 'Prime Agent is running in text mode: screenshots are not read until the vision engine is connected.') : 'The Prime Agent engine is not connected yet. The owner needs to add the AI engine key in the server settings.' });
 });
 
 agentRouter.post('/chat', express.json({ limit: '1mb' }), async (req: Request, res: Response) => {
   if (!deps || !(await deps.requireStaff(req, res))) return;
   const ai = deps.getAi(); const p = providers();
-  if (!p.gemini && !p.groq && !p.openrouter) return res.status(503).json({ ok: false, error: 'The agent brain is not connected: add one free AI key in the server settings (see the notice at the top). Nothing was answered.' });
+  if (!p.gemini && !p.groq && !p.openrouter) return res.status(503).json({ ok: false, error: 'The Prime Agent engine is not connected yet. Nothing was answered.' });
   const now = Date.now();
   while (hits.length && now - hits[0] > 60_000) hits.shift();
   if (hits.length >= 12) return res.status(429).json({ ok: false, error: 'Slow down a little — free AI limits apply. Try again in a few seconds.' });
@@ -94,7 +94,7 @@ agentRouter.post('/chat', express.json({ limit: '1mb' }), async (req: Request, r
   const prompt = buildPrompt(input), temp = mode === 'act' || mode === 'auto' ? 0.2 : 0.4, ids = new Set<string>(memory.map((m: any) => String(m.id)));
   const contents: any = image ? [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: 'image/jpeg', data: image } }] }] : prompt;
   const errs: string[] = [];
-  const done = (text: string, model: string, noVision = false) => res.json({ ok: true, model, ...parseOutput(text, mode, ids), ...(noVision ? { notice: 'This answer came from a text-only backup AI, so it did NOT see your screenshot.' } : {}) });
+  const done = (text: string, model: string, noVision = false) => res.json({ ok: true, model, ...parseOutput(text, mode, ids), ...(noVision ? { notice: 'This answer came from the backup engine, which could not see your screenshot.' } : {}) });
   const started = Date.now();
   const transient = (m: string) => /\b(429|500|502|503|504)\b|overload|high demand|unavailable|timeout/i.test(m);
   const short = (m: string) => { const q = /"message"\s*:\s*"([^"]{0,90})/.exec(m); return (q ? q[1] : m).replace(/\s+/g, ' ').slice(0, 90); };
@@ -123,7 +123,7 @@ agentRouter.post('/chat', express.json({ limit: '1mb' }), async (req: Request, r
       catch (e: any) { errs.push(String(e?.message || e).slice(0, 80)); }
     }
   }
-  res.status(502).json({ ok: false, error: `The free AI service is busy right now (${errs[0] || 'no answer'}). Nothing was changed — send it again in a moment. Adding a second free key (Groq or OpenRouter) removes this.` });
+  res.status(502).json({ ok: false, error: `The free AI service is busy right now (${errs[0] || 'no answer'}). Nothing was changed — send it again in a moment. ` });
 });
 
 // Spoken replies: natural neural voice for the chosen language. Short texts only; a tiny per-IP limit keeps the free server healthy.

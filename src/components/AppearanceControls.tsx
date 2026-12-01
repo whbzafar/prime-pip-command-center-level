@@ -527,7 +527,7 @@ export const AppearanceControls: React.FC<{ isOpen: boolean; onClose: () => void
               {(
                 [
                   { id: 'ALL', label: `ALL (${allTemplates.length})` },
-                  { id: 'GOOGLE', label: '🌐 GOOGLE THEMES' },
+                  { id: 'GOOGLE', label: '🌐 MATERIAL THEMES' },
                   { id: 'BRIGHT', label: '☀️ BRIGHT MODES' },
                   { id: 'GLASS', label: '✨ LIQUID GLASS' },
                   { id: 'FINANCIAL', label: '🏛️ FINANCIAL' },

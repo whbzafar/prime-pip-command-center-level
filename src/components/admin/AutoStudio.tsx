@@ -140,7 +140,7 @@ export const AutoStudio: React.FC = () => {
   }, [lang]);
   const writeAI = useCallback(async () => {
     setBusy(true); setStep('The AI writer is scripting this topic…'); const b = await askAI(topic, platform, seed);
-    setBusy(false); setStep(''); if (b) { setAi(b); setHi(0); flash(`Written by ${b.source === 'gemini' ? 'Gemini' : 'the free AI writer'}`); } else flash('The AI writer is not reachable right now, so the built-in writer is used. Try again in a minute.');
+    setBusy(false); setStep(''); if (b) { setAi(b); setHi(0); flash('Written by Prime AI'); } else flash('The AI writer is not reachable right now, so the built-in writer is used. Try again in a minute.');
   }, [askAI, topic, platform, seed]);
   useEffect(() => { setLayout((l) => (layouts.includes(l) ? l : layouts[0])); }, [layouts]);
   useEffect(() => { const v = view.current; if (!v) return; const c = renderVariant(opts(topic, viewPost, format, layout, theme, seed, hi)); v.width = c.width; v.height = c.height; v.getContext('2d')!.drawImage(c, 0, 0); }, [topic, viewPost, format, layout, theme, seed, hi, opts, shot, live, useLive]);
@@ -314,7 +314,7 @@ export const AutoStudio: React.FC = () => {
           <div className="space-y-1" aria-label="Hook options">
             <div className="text-[11px] text-slate-400">Hook options, scored against the 2026 first-3-seconds checklist (a writing checklist, not a view prediction)</div>
             {hookList.map((x, i) => <button key={i} type="button" onClick={() => setHi(i)} title={x.sc.notes.join('; ') || 'Passes the checklist'} className={`mr-1.5 inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] ${hi === i ? 'border-amber-300 text-amber-100' : 'border-slate-700 text-slate-400'}`}><b className={x.sc.score >= 75 ? 'text-emerald-300' : x.sc.score >= 50 ? 'text-amber-300' : 'text-rose-300'}>{x.sc.score}</b>{x.h}{i === bestHook ? ' ★' : ''}</button>)}
-            {ai && <div className="mt-1 rounded-lg border border-slate-700 bg-slate-950/60 p-2 text-[11px] text-slate-300"><b className="text-slate-100">Video script</b> ({ai.scenes.length} scenes, written by {ai.source === 'gemini' ? 'Gemini' : 'free AI'}): {ai.scenes.map((sc, i) => <div key={i}>{i + 1}. <span className="text-amber-200">{sc.caption}</span> — {sc.say}</div>)}</div>}
+            {ai && <div className="mt-1 rounded-lg border border-slate-700 bg-slate-950/60 p-2 text-[11px] text-slate-300"><b className="text-slate-100">Video script</b> ({ai.scenes.length} scenes, written by Prime AI): {ai.scenes.map((sc, i) => <div key={i}>{i + 1}. <span className="text-amber-200">{sc.caption}</span> — {sc.say}</div>)}</div>}
           </div>
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={11} className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-sm text-slate-100" aria-label="Post text" />
           <div className="flex flex-wrap gap-2">

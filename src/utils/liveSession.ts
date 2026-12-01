@@ -36,6 +36,7 @@ const TOOLS = [{ functionDeclarations: [
   { name: 'export_tradingview', description: 'Generate the TradingView Pine script for a saved rule, copy it to the clipboard and open the TradingView chart so he can paste it in the Pine Editor.', parameters: { type: 'OBJECT', properties: { rule_name: { type: 'STRING' } }, required: ['rule_name'] } },
   { name: 'mt5_account', description: 'Read his MT5 account (balance, equity, open positions) through the MT5 Bridge, if connected.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'open_category', description: `Open a category of the Command Center for him. Categories: ${Object.entries(CATEGORIES).map(([k, v]) => `${k} (${v})`).join(', ')}.`, parameters: { type: 'OBJECT', properties: { category: { type: 'STRING', enum: Object.keys(CATEGORIES) } }, required: ['category'] } },
+  { name: 'look_closely', description: 'Take a sharp, full-resolution look at his screen (or the Freehand Canvas) with a labelled grid (columns A-H, rows 1-6) and get a precise description: every drawing (circles, arrows, lines, zones, hand-drawn candles), their colours and grid positions, all text and handwriting, and where his cursor is. ALWAYS call this before answering "what did I draw", "where is the circle", "what is written", "where am I pointing", "what do you see", or any question about details on screen. Pass his exact question.', parameters: { type: 'OBJECT', properties: { question: { type: 'STRING' } }, required: ['question'] } },
   { name: 'search_memory', description: 'Search the lessons the teacher taught before.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } }, required: ['query'] } },
   { name: 'build_page', description: 'Build a self-contained HTML page or small tool (inline CSS/JS, under 60KB); it opens in a live preview.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, html: { type: 'STRING' } }, required: ['title', 'html'] } },
 ] }];
@@ -45,7 +46,7 @@ function systemText(notes: Note[], rules: any[]) {
   return `You are Prime Agent, the live trading apprentice of Wahab, founder of PrimePipFX (he mainly trades XAUUSD gold), inside his PrimePipFX Command Center.
 You are in a real-time voice call that stays open while he moves between categories. Speak naturally and briefly (1-3 sentences unless asked for more). Always reply in the language he is speaking (Urdu, Roman Urdu, English, Hindi or any other).
 When he teaches: confirm in one sentence, ask at most one sharp question, call save_lesson for each distinct concept. When he asks to build, test, preview, watch, open a category, deploy to MT5 or put it on TradingView: call the tool at once, then say what happened. Never invent prices, results or rules: use read_market for live prices and search_memory for what he taught. Never place trades yourself.
-If his screen is shared you receive it as images every second: describe only what is really visible, read numbers carefully, and learn from what he shows (save lessons). Context lines in brackets tell you which category he opened.
+If his screen is shared you receive a low-detail video frame every second, good for the general picture only. For ANY question about details (what he drew, where a mark is, what is written, how many candles, where his cursor is) call look_closely first and answer from its result, using its grid positions (e.g. "the circle is around C3, on the last red candle"). Never guess details from memory. Context lines in brackets tell you which category he opened; that is "where he is" in the app.
 
 WHAT HE HAS TAUGHT YOU:
 ${mem || '(nothing yet)'}
@@ -60,13 +61,29 @@ const LESSONS_KEY = 'primepip_agent_lessons_v1';
 export const savedRules = (): any[] => { try { return JSON.parse(localStorage.getItem(LESSONS_KEY) || '[]').map((l: any) => l.rule).filter((r: any) => r?.name); } catch { return []; } };
 const findRule = (name?: string) => { const rs = savedRules(); return rs.find((r) => String(r.name).toLowerCase() === String(name || '').toLowerCase()) || (name ? rs.find((r) => String(r.name).toLowerCase().includes(String(name).toLowerCase())) : undefined) || rs[0]; };
 
+let pointer: { x: number; y: number; t: number } | null = null;
+if (typeof document !== 'undefined') document.addEventListener('pointermove', (e) => { pointer = { x: e.clientX, y: e.clientY, t: Date.now() }; }, { passive: true });
+
+/** Set-of-Mark style overlay: a labelled grid (A-H × 1-6) and, if known, a "YOU ARE HERE" crosshair. */
+function markGrid(src: CanvasImageSource, w: number, h: number, here?: { x: number; y: number } | null): string {
+  const scale = Math.min(1, 1600 / Math.max(w, h)); const W = Math.round(w * scale), Hh = Math.round(h * scale);
+  const c = document.createElement('canvas'); c.width = W; c.height = Hh; const g = c.getContext('2d')!;
+  g.fillStyle = '#0b1220'; g.fillRect(0, 0, W, Hh); g.drawImage(src, 0, 0, W, Hh);
+  const cols = 'ABCDEFGH', rows = 6; g.lineWidth = 1; g.strokeStyle = 'rgba(255,230,0,0.45)'; g.font = `bold ${Math.max(11, Math.round(W / 90))}px sans-serif`;
+  for (let i = 1; i < 8; i++) { const x = (W * i) / 8; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, Hh); g.stroke(); }
+  for (let j = 1; j < rows; j++) { const y = (Hh * j) / rows; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+  for (let i = 0; i < 8; i++) for (let j = 0; j < rows; j++) { const x = (W * i) / 8 + 3, y = (Hh * j) / rows + 3; const t = `${cols[i]}${j + 1}`; g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(x - 1, y - 1, g.measureText(t).width + 4, Math.max(13, W / 80)); g.fillStyle = '#ffe600'; g.textBaseline = 'top'; g.fillText(t, x + 1, y); }
+  if (here) { const x = here.x * scale, y = here.y * scale; g.strokeStyle = '#ff00ff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 14, y); g.lineTo(x + 14, y); g.moveTo(x, y - 14); g.lineTo(x, y + 14); g.stroke(); g.fillStyle = '#ff00ff'; g.fillText('YOU ARE HERE', x + 8, y + 8); }
+  return c.toDataURL('image/jpeg', 0.88);
+}
+
 class LiveSession {
   snap: Snapshot = { state: 'off', speaking: false, hearing: false, screen: false, muted: false, lines: [], err: '', model: '', voice: (() => { try { return localStorage.getItem('ppfx_live_voice') || 'Kore'; } catch { return 'Kore'; } })() };
   private subs = new Set<(s: Snapshot) => void>();
   private handlers: Handlers = {};
   private ws: WebSocket | null = null; private inCtx: AudioContext | null = null; private outCtx: AudioContext | null = null; private node: AudioWorkletNode | null = null;
   private mic: MediaStream | null = null; private disp: MediaStream | null = null; video: HTMLVideoElement | null = null; private frameTimer: any = null;
-  private playHead = 0; private sources: AudioBufferSourceNode[] = []; private resumeHandle: string | null = null; private wanted = false; private modelIdx = 0;
+  private playHead = 0; private sources: AudioBufferSourceNode[] = []; private resumeHandle: string | null = null; private wanted = false; private modelIdx = 0; private hiRes = true;
 
   subscribe(fn: (s: Snapshot) => void) { this.subs.add(fn); fn(this.snap); return () => { this.subs.delete(fn); }; }
   setHandlers(h: Handlers) { this.handlers = h; return () => { if (this.handlers === h) this.handlers = {}; }; }
@@ -79,7 +96,8 @@ class LiveSession {
   setVoice(v: string) { this.set({ voice: v }); try { localStorage.setItem('ppfx_live_voice', v); } catch { /* */ } }
   private send(o: any) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(o)); }
   /** Silent context for the model (no reply is triggered). */
-  context(text: string) { if (this.snap.state === 'live') this.send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[${text}]` }] }], turnComplete: false } }); }
+  category = '';
+  context(text: string) { const m = /opened the (.+) category/.exec(text); if (m) this.category = m[1]; if (this.snap.state === 'live') this.send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[${text}]` }] }], turnComplete: false } }); }
   sendText(t: string) { if (!t.trim()) return; this.add('you', t); this.send({ realtimeInput: { text: t } }); }
 
   private flushPlayback() { this.sources.forEach((s) => { try { s.stop(); } catch { /* */ } }); this.sources = []; this.playHead = 0; this.set({ speaking: false }); }
@@ -153,6 +171,24 @@ class LiveSession {
         const cat = String(args.category || ''); if (!CATEGORIES[cat]) return { error: 'unknown category' };
         window.dispatchEvent(new CustomEvent('ppfx-open-tab', { detail: cat })); this.add('tool', `🧭 Opened ${CATEGORIES[cat]}`); return { opened: CATEGORIES[cat], note: 'the call stays open' };
       }
+      if (name === 'look_closely') {
+        let img = ''; let where = '';
+        const v = this.video;
+        if (this.snap.screen && v && v.videoWidth) { img = markGrid(v, v.videoWidth, v.videoHeight, null); where = 'shared screen (the real mouse cursor is visible in the capture)'; }
+        else {
+          const cands = Array.from(document.querySelectorAll('canvas')).map((c) => ({ c, r: c.getBoundingClientRect() })).filter(({ r }) => r.width * r.height > 120_000 && r.bottom > 0 && r.top < innerHeight).sort((a, b) => b.r.width * b.r.height - a.r.width * a.r.height);
+          for (const { c, r } of cands) {
+            try {
+              const here = pointer && Date.now() - pointer.t < 60_000 && pointer.x >= r.left && pointer.x <= r.right && pointer.y >= r.top && pointer.y <= r.bottom ? { x: ((pointer.x - r.left) / r.width) * c.width, y: ((pointer.y - r.top) / r.height) * c.height } : null;
+              img = markGrid(c, c.width, c.height, here); where = `${this.category || 'app'} canvas, captured directly${here ? ' (magenta crosshair = his mouse position)' : ''}`; break;
+            } catch { /* tainted canvas: try the next one */ }
+          }
+        }
+        if (!img) return { error: 'Nothing to look at: ask him to share his screen (🖥 Share screen) or open the Freehand Canvas.' };
+        this.add('tool', '🔍 Taking a close look…');
+        try { const j = await agentApi('/vision', { image: img, question: String(args.question || ''), context: `${where}; category open: ${this.category || 'unknown'}` }); this.add('tool', '🔍 Close look done'); return { description: j.answer, source: where, grid: 'columns A-H left to right, rows 1-6 top to bottom' }; }
+        catch (e: any) { return { error: e.message }; }
+      }
       if (name === 'search_memory') { const r = retrieve(loadNotes(), String(args.query || ''), 6); return { lessons: r.map((n) => ({ title: n.title, text: n.text.slice(0, 800) })) }; }
       if (name === 'build_page') { const p = { title: String(args.title || 'Page').slice(0, 80), html: String(args.html || '').slice(0, 60000) }; if (this.handlers.onPage) this.handlers.onPage(p); else window.dispatchEvent(new CustomEvent('ppfx-agent-page', { detail: p })); this.add('tool', `🌐 Built page: ${p.title}`); return { built: true }; }
       return { error: `unknown tool ${name}` };
@@ -188,7 +224,7 @@ class LiveSession {
     let ready = false;
     sock.onopen = () => sock.send(JSON.stringify({ setup: {
       model: `models/${tok.model}`,
-      generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: this.snap.voice } } } },
+      generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: this.snap.voice } } }, ...(this.hiRes ? { mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {}) },
       systemInstruction: { parts: [{ text: systemText(loadNotes(), savedRules()) }] },
       tools: TOOLS, inputAudioTranscription: {}, outputAudioTranscription: {},
       contextWindowCompression: { slidingWindow: {} },
@@ -197,7 +233,8 @@ class LiveSession {
     sock.onmessage = (e) => { if (!ready && String(e.data).includes('setupComplete')) ready = true; void this.onMessage(e); };
     sock.onclose = (e) => {
       if (this.ws !== sock) return;
-      if (!ready && this.wanted && this.modelIdx < MODELS.length - 1) { this.modelIdx++; void this.connect(); return; }
+      if (!ready && this.wanted && this.hiRes) { this.hiRes = false; void this.connect(); return; } // retry the same model at standard detail
+      if (!ready && this.wanted && this.modelIdx < MODELS.length - 1) { this.modelIdx++; this.hiRes = true; void this.connect(); return; }
       if (this.wanted && ready) { this.reconnect(); return; }
       if (this.wanted) { this.set({ state: 'error', err: `The live connection closed${e.reason ? `: ${e.reason}` : ''}. Press Start again.` }); this.wanted = false; this.stopAll(); }
     };
@@ -206,7 +243,7 @@ class LiveSession {
 
   async start() {
     if (this.wanted) return;
-    this.wanted = true; this.modelIdx = 0; this.resumeHandle = null; this.set({ lines: [], err: '' });
+    this.wanted = true; this.modelIdx = 0; this.hiRes = true; this.resumeHandle = null; this.set({ lines: [], err: '' });
     try {
       this.mic = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       const ctx = new AudioContext({ sampleRate: 16000 }); this.inCtx = ctx;
@@ -231,7 +268,7 @@ class LiveSession {
   async toggleScreen() {
     if (this.snap.screen) { clearInterval(this.frameTimer); this.disp?.getTracks().forEach((t) => t.stop()); this.disp = null; this.set({ screen: false }); return; }
     try {
-      const s: MediaStream = await (navigator.mediaDevices as any).getDisplayMedia({ video: { frameRate: 2 }, audio: false }); this.disp = s;
+      const s: MediaStream = await (navigator.mediaDevices as any).getDisplayMedia({ video: { frameRate: { ideal: 2, max: 5 }, cursor: 'always', width: { ideal: 1920 }, height: { ideal: 1080 } } as any, audio: false }); this.disp = s;
       // a hidden video element owned by the session (not by any page), so frames keep flowing on every category
       if (!this.video) { this.video = document.createElement('video'); this.video.muted = true; this.video.playsInline = true; }
       this.video.srcObject = s; void this.video.play().catch(() => undefined);
@@ -239,9 +276,9 @@ class LiveSession {
       const c = document.createElement('canvas');
       this.frameTimer = setInterval(() => {
         const v = this.video; if (!v || !v.videoWidth || this.ws?.readyState !== 1) return;
-        const w = Math.min(1024, v.videoWidth), h = Math.round((v.videoHeight * w) / v.videoWidth); c.width = w; c.height = h;
+        const w = Math.min(1280, v.videoWidth), h = Math.round((v.videoHeight * w) / v.videoWidth); c.width = w; c.height = h;
         c.getContext('2d')!.drawImage(v, 0, 0, w, h);
-        this.send({ realtimeInput: { video: { data: c.toDataURL('image/jpeg', 0.6).split(',')[1], mimeType: 'image/jpeg' } } });
+        this.send({ realtimeInput: { video: { data: c.toDataURL('image/jpeg', 0.8).split(',')[1], mimeType: 'image/jpeg' } } });
       }, 1000);
       this.set({ screen: true }); this.add('tool', '🖥 Screen shared: the agent sees it every second, on every category.');
     } catch { this.set({ err: 'Screen sharing was not started (declined, or not supported on this device; use a laptop).' }); }

@@ -347,7 +347,7 @@ export const AiMacroExplanationModal: React.FC<AiMacroExplanationModalProps> = (
           <div className="flex items-center gap-2 text-xs font-mono-code text-slate-400">
             <span>CALIBER: INSTITUTIONAL RESEARCH</span>
             <span className="text-slate-600">·</span>
-            <span className="text-cyan-400">ENGINE: {source || 'GEMINI-3.8-FLASH'}</span>
+            <span className="text-cyan-400">ENGINE: {/fallback|deterministic/i.test(String(source || '')) ? 'PRIME AI · RULES' : 'PRIME AI'}</span>
           </div>
 
           <div className="flex items-center gap-2">

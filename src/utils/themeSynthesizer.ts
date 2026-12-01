@@ -21,7 +21,7 @@ export interface GoogleColorPalette {
 
 export const GOOGLE_PRESET_PALETTES: GoogleColorPalette[] = [
   {
-    name: 'Google Material You (Blueberry)',
+    name: 'Material You (Blueberry)',
     source: 'GOOGLE_MATERIAL',
     primary: '#1a73e8',
     secondary: '#4285f4',
@@ -32,10 +32,10 @@ export const GOOGLE_PRESET_PALETTES: GoogleColorPalette[] = [
     border: '#2e3b52',
     ink: '#e8eaed',
     inkMuted: '#9aa0a6',
-    description: 'Official Google Material You blueberry aesthetic with high-visibility tech cobalt.',
+    description: 'Material You blueberry aesthetic with high-visibility tech cobalt.',
   },
   {
-    name: 'Google Paper White (Daylight)',
+    name: 'Paper White (Daylight)',
     source: 'GOOGLE_WORKSPACE',
     primary: '#1a73e8',
     secondary: '#34a853',
@@ -46,10 +46,10 @@ export const GOOGLE_PRESET_PALETTES: GoogleColorPalette[] = [
     border: '#dadce0',
     ink: '#202124',
     inkMuted: '#5f6368',
-    description: 'Ultra-bright Google Workspace paper canvas engineered for clear daylight readability.',
+    description: 'Ultra-bright paper canvas engineered for clear daylight readability.',
   },
   {
-    name: 'Google Coral Energy',
+    name: 'Coral Energy',
     source: 'GOOGLE_MATERIAL',
     primary: '#ea4335',
     secondary: '#fbbc04',
@@ -60,10 +60,10 @@ export const GOOGLE_PRESET_PALETTES: GoogleColorPalette[] = [
     border: '#fcdad3',
     ink: '#202124',
     inkMuted: '#5f6368',
-    description: 'High-energy Google coral red with solar gold highlights on a bright daylight canvas.',
+    description: 'High-energy coral red with solar gold highlights on a bright daylight canvas.',
   },
   {
-    name: 'Google Emerald Tech',
+    name: 'Prime Emerald Tech',
     source: 'GOOGLE_MATERIAL',
     primary: '#34a853',
     secondary: '#1a73e8',
@@ -74,10 +74,10 @@ export const GOOGLE_PRESET_PALETTES: GoogleColorPalette[] = [
     border: '#285344',
     ink: '#e8f5e9',
     inkMuted: '#a3d9a5',
-    description: 'Google AI Green palette with vibrant emerald accents and deep pine depth.',
+    description: 'Prime Emerald palette with vibrant emerald accents and deep pine depth.',
   },
   {
-    name: 'Google Deep Slate',
+    name: 'Deep Slate',
     source: 'GOOGLE_WORKSPACE',
     primary: '#8ab4f8',
     secondary: '#c58af9',
@@ -88,10 +88,10 @@ export const GOOGLE_PRESET_PALETTES: GoogleColorPalette[] = [
     border: '#353e54',
     ink: '#e3e3e3',
     inkMuted: '#9aa0a6',
-    description: 'Dark Google Developer console aesthetic with periwinkle and soft amethyst accents.',
+    description: 'Dark developer-console aesthetic with periwinkle and soft amethyst accents.',
   },
   {
-    name: 'Google Amber Sunshine',
+    name: 'Amber Sunshine',
     source: 'GOOGLE_MATERIAL',
     primary: '#fbbc04',
     secondary: '#ea4335',
@@ -102,7 +102,7 @@ export const GOOGLE_PRESET_PALETTES: GoogleColorPalette[] = [
     border: '#ffe082',
     ink: '#202124',
     inkMuted: '#5f6368',
-    description: 'Warm Google golden sunshine with crisp charcoal contrast and amber badges.',
+    description: 'Warm golden sunshine with crisp charcoal contrast and amber badges.',
   },
 ];
 
@@ -211,10 +211,10 @@ export const synthesizeThemeFromQuery = (query: string): InterfaceTemplate => {
   if (isBright) {
     return {
       id,
-      label: label.startsWith('Google') ? label : `Google • ${label}`,
+      label: label.replace(/^Google\s*•?\s*/i, ''),
       category: 'BRIGHT',
-      badge: 'GOOGLE & WEB FETCHED',
-      description: `Bright high-contrast palette generated for "${clean}" with daylight visibility and Google Material spacing.`,
+      badge: 'WEB FETCHED',
+      description: `Bright high-contrast palette generated for "${clean}" with daylight visibility and Material spacing.`,
       accent: primaryAccent,
       accentSecondary: secondaryAccent,
       bg: isGlass ? '#f0f4f9' : '#f8fafc',
@@ -233,9 +233,9 @@ export const synthesizeThemeFromQuery = (query: string): InterfaceTemplate => {
   // Dark / Nocturnal Palette
   return {
     id,
-    label: label.startsWith('Google') ? label : `Google • ${label}`,
+    label: label.replace(/^Google\s*•?\s*/i, ''),
     category: isGlass ? 'GLASS' : 'CYBER',
-    badge: 'GOOGLE & WEB FETCHED',
+    badge: 'WEB FETCHED',
     description: `Calibrated dark palette synthesized for "${clean}" with specular accents and ocular comfort.`,
     accent: primaryAccent,
     accentSecondary: secondaryAccent,

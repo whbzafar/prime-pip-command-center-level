@@ -725,7 +725,7 @@ export const EconomicImageExtractorModal: React.FC<EconomicImageExtractorModalPr
                 {isProcessing ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>Analyzing {isPdf ? 'PDF Document' : 'Image'} with Gemini Vision...</span>
+                    <span>Analyzing {isPdf ? 'PDF Document' : 'Image'} with Prime AI Vision...</span>
                   </>
                 ) : (
                   <>

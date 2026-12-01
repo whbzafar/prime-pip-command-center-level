@@ -35,7 +35,7 @@ export const LiveAgent: React.FC<Handlers> = ({ onRule, onRunBacktest, onPage, o
         <span className={`rounded-full px-3 py-1 font-bold ${live ? (s.speaking ? 'bg-cyan-400/20 text-cyan-200' : s.hearing ? 'bg-emerald-400/20 text-emerald-200' : 'bg-white/10 text-slate-200') : 'bg-white/5 text-slate-400'}`}>
           {live ? (s.speaking ? '🔊 Speaking (just talk to interrupt)' : s.hearing ? '👂 Hearing you…' : s.muted ? '🔇 Mic muted' : '● Live, listening') : s.state === 'connecting' ? '◌ Connecting…' : 'Off'}</span>
         {s.speaking && <button onClick={() => liveSession.interrupt()} className="rounded-lg border border-rose-400/50 px-2 py-0.5 text-rose-100">✋ Stop talking</button>}
-        {s.model && live && <span className="text-slate-500">{s.model}</span>}
+        
         {s.screen && <span className="text-emerald-300">🖥 screen is shared with the agent</span>}
       </div>
       {s.err && <p className="mb-2 text-sm text-rose-300">{s.err}</p>}
@@ -46,7 +46,7 @@ export const LiveAgent: React.FC<Handlers> = ({ onRule, onRunBacktest, onPage, o
         <div ref={bottom} />
       </div>
       {live && <div className="mt-2 flex gap-2"><input dir="auto" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { liveSession.sendText(typed); setTyped(''); } }} placeholder="…or type here while on the call" className="flex-1 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-sm outline-none" /><button onClick={() => { liveSession.sendText(typed); setTyped(''); }} className="rounded-xl bg-cyan-500 px-3 text-sm font-bold text-black">Send</button></div>}
-      <p className="mt-2 text-[11px] text-slate-500">Google Gemini Live (free tier limits apply). Voice and shared screen go directly to Google while the call is on. Chrome or Edge; screen sharing needs a PC.</p>
+      <p className="mt-2 text-[11px] text-slate-500">Prime Agent realtime engine. Your voice and shared screen are only processed while the call is on. Works in Chrome or Edge; screen sharing needs a PC.</p>
     </div>
   );
 };

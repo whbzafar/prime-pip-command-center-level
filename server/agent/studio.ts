@@ -521,3 +521,35 @@ while True:
     time.sleep(2)
 `;
 }
+
+// ── 9. Close look: a full-resolution capture with a labelled grid (Set-of-Mark prompting) so positions, drawings,
+//      handwriting and the cursor are described precisely. Used by the realtime agent's look_closely tool. ──
+const VISION = ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest'];
+export function visionPrompt(question: string, context: string) {
+  return `You are Prime Agent's eyes. This is a full-resolution capture of Wahab's screen${context ? ` (${context})` : ''}.
+A labelled grid is drawn on top: columns A-H from left to right, rows 1-6 from top to bottom (cell "C4" = third column, fourth row). Use these cells for every position.
+First answer his question directly and precisely: "${question || 'What is on the screen?'}"
+Then list, carefully and only what is really visible:
+1. Every hand-drawn mark (circle, ellipse, arrow, line, trendline, rectangle/zone, cross, tick, highlight, freehand stroke): its colour, its grid cell(s), its size, and what it encloses or points at.
+2. Hand-drawn or typed candles: how many, each one bullish or bearish (by colour or by open/close), the sequence left to right, wicks, and the pattern they form (e.g. engulfing, pin bar, sweep of a low).
+3. All text and numbers, transcribed exactly (including handwriting; say "unclear" when you cannot read it).
+4. The mouse cursor or a magenta "YOU ARE HERE" crosshair if present: its cell and what it is over.
+5. For charts: symbol, timeframe, the price scale near the drawings, and what the drawings mark on the chart.
+Never guess: say "not visible" or "unsure" instead of inventing. Plain text, short lines, reply in English unless the question is in another language.`;
+}
+studioRouter.post('/vision', express.json({ limit: '8mb' }), async (req, res) => {
+  if (!deps || !(await deps.requireStaff(req, res))) return;
+  if (limited(`vision:${who(req)}`, 20)) return res.status(429).json({ ok: false, error: 'Too many close looks this minute.' });
+  const img = String(req.body?.image || ''); const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(img);
+  if (!m || m[2].length > 7_500_000) return res.status(400).json({ ok: false, error: 'Need a screen image.' });
+  const ai = deps.getAi(); if (!ai) return res.status(503).json({ ok: false, error: 'The vision engine is not connected.' });
+  const prompt = visionPrompt(clip(req.body?.question, 500), clip(req.body?.context, 200));
+  let lastErr = '';
+  for (const model of VISION) {
+    try {
+      const r: any = await Promise.race([ai.models.generateContent({ model, contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: m[1], data: m[2] } }] }], config: { temperature: 0.1 } }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25_000))]);
+      const text = String(r?.text || '').trim(); if (text) return res.json({ ok: true, answer: text.slice(0, 4000) });
+    } catch (e: any) { lastErr = String(e?.message || e).slice(0, 120); if (/429|quota/i.test(lastErr)) continue; }
+  }
+  res.status(502).json({ ok: false, error: `Could not look closely right now (${lastErr || 'busy'}).` });
+});
