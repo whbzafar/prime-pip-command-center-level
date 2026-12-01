@@ -1,4 +1,5 @@
 import type { Condition, Rule } from './rule.js';
+import * as smc from './smc.js';
 
 export interface Bar { timestamp: number; open: number; high: number; low: number; close: number; volume?: number }
 export interface TradeResult { entryTime: number; exitTime: number; direction: 'long' | 'short'; entry: number; exit: number; r: number; reason: 'target' | 'stop' | 'time' }
@@ -54,7 +55,36 @@ export function sma(v: number[], p: number): number[] {
 }
 
 
+/** Series for the smart-money and extra-indicator conditions (null for the classic ones). */
+export function series(c: Condition, bars: Bar[]): smc.Series | null {
+  switch (c.type) {
+    case 'liquidity_sweep_low': return smc.sweep(bars, c.swing, c.lookback, 'low');
+    case 'liquidity_sweep_high': return smc.sweep(bars, c.swing, c.lookback, 'high');
+    case 'bos_up': return smc.bos(bars, c.swing, 1, false);
+    case 'bos_down': return smc.bos(bars, c.swing, -1, false);
+    case 'choch_up': return smc.bos(bars, c.swing, 1, true);
+    case 'choch_down': return smc.bos(bars, c.swing, -1, true);
+    case 'fvg_retest_bull': return smc.fvgRetest(bars, c.maxAge, 'bull');
+    case 'fvg_retest_bear': return smc.fvgRetest(bars, c.maxAge, 'bear');
+    case 'ob_retest_bull': return smc.obRetest(bars, c.swing, c.maxAge, 'bull');
+    case 'ob_retest_bear': return smc.obRetest(bars, c.swing, c.maxAge, 'bear');
+    case 'macd_cross_up': return smc.macdCross(bars, c.fast, c.slow, c.signal, 1);
+    case 'macd_cross_down': return smc.macdCross(bars, c.fast, c.slow, c.signal, -1);
+    case 'bb_below_lower': return smc.bollinger(bars, c.period, c.mult, 'below_lower');
+    case 'bb_above_upper': return smc.bollinger(bars, c.period, c.mult, 'above_upper');
+    case 'adx_above': return smc.adx(bars, c.period, c.level);
+    case 'stoch_below': return smc.stoch(bars, c.period, c.level, 'below');
+    case 'stoch_above': return smc.stoch(bars, c.period, c.level, 'above');
+    case 'engulfing_bull': return smc.engulfing(bars, 'bull');
+    case 'engulfing_bear': return smc.engulfing(bars, 'bear');
+    case 'pinbar_bull': return smc.pinbar(bars, c.ratio, 'bull');
+    case 'pinbar_bear': return smc.pinbar(bars, c.ratio, 'bear');
+    default: return null;
+  }
+}
+
 export function compile(c: Condition, bars: Bar[]): (i: number) => boolean {
+  const sr = series(c, bars); if (sr) return (i) => !!sr.ok[i];
   const close = bars.map((b) => b.close);
   switch (c.type) {
     case 'price_above_ema': { const e = ema(close, c.period); return (i) => Number.isFinite(e[i]) && close[i] > e[i]; }
@@ -67,6 +97,7 @@ export function compile(c: Condition, bars: Bar[]): (i: number) => boolean {
     case 'breakout_low': return (i) => { if (i < c.lookback) return false; let l = Infinity; for (let j = i - c.lookback; j < i; j++) l = Math.min(l, bars[j].low); return close[i] < l; };
     case 'atr_above_avg': { const a = atr(bars, c.period); const m = sma(a, c.period * 3); return (i) => Number.isFinite(m[i]) && a[i] > m[i] * c.mult; }
     case 'hours_utc': return (i) => { const h = new Date(bars[i].timestamp).getUTCHours(); return c.from <= c.to ? h >= c.from && h <= c.to : h >= c.from || h <= c.to; };
+    default: return () => false;
   }
 }
 

@@ -15,7 +15,17 @@ export type Condition =
   | { type: 'breakout_high'; lookback: number }
   | { type: 'breakout_low'; lookback: number }
   | { type: 'atr_above_avg'; period: number; mult: number }
-  | { type: 'hours_utc'; from: number; to: number };
+  | { type: 'hours_utc'; from: number; to: number }
+  | { type: 'liquidity_sweep_low' | 'liquidity_sweep_high'; swing: number; lookback: number }
+  | { type: 'bos_up' | 'bos_down' | 'choch_up' | 'choch_down'; swing: number }
+  | { type: 'fvg_retest_bull' | 'fvg_retest_bear'; maxAge: number }
+  | { type: 'ob_retest_bull' | 'ob_retest_bear'; swing: number; maxAge: number }
+  | { type: 'macd_cross_up' | 'macd_cross_down'; fast: number; slow: number; signal: number }
+  | { type: 'bb_below_lower' | 'bb_above_upper'; period: number; mult: number }
+  | { type: 'adx_above'; period: number; level: number }
+  | { type: 'stoch_below' | 'stoch_above'; period: number; level: number }
+  | { type: 'engulfing_bull' | 'engulfing_bear' }
+  | { type: 'pinbar_bull' | 'pinbar_bear'; ratio: number };
 
 export interface Rule {
   name: string;
@@ -42,6 +52,16 @@ function checkCondition(c: any): string | null {
     case 'breakout_high': case 'breakout_low': return intIn(c.lookback, 2, 500) ? null : 'lookback must be a whole number 2–500';
     case 'atr_above_avg': return intIn(c.period, 2, 100) && numIn(c.mult, 0.1, 10) ? null : 'ATR filter needs period 2–100 and multiple 0.1–10';
     case 'hours_utc': return intIn(c.from, 0, 23) && intIn(c.to, 0, 23) ? null : 'hours must be whole numbers 0–23 (UTC)';
+    case 'liquidity_sweep_low': case 'liquidity_sweep_high': return intIn(c.swing, 1, 10) && intIn(c.lookback, 5, 300) ? null : 'sweep needs swing strength 1–10 and lookback 5–300 candles';
+    case 'bos_up': case 'bos_down': case 'choch_up': case 'choch_down': return intIn(c.swing, 1, 10) ? null : 'structure needs swing strength 1–10';
+    case 'fvg_retest_bull': case 'fvg_retest_bear': return intIn(c.maxAge, 2, 100) ? null : 'FVG age must be 2–100 candles';
+    case 'ob_retest_bull': case 'ob_retest_bear': return intIn(c.swing, 1, 10) && intIn(c.maxAge, 2, 100) ? null : 'order block needs swing strength 1–10 and age 2–100 candles';
+    case 'macd_cross_up': case 'macd_cross_down': return intIn(c.fast, 2, 100) && intIn(c.slow, 3, 200) && intIn(c.signal, 2, 50) && c.fast < c.slow ? null : 'MACD needs fast < slow (2–200) and signal 2–50';
+    case 'bb_below_lower': case 'bb_above_upper': return intIn(c.period, 5, 200) && numIn(c.mult, 0.5, 5) ? null : 'Bollinger needs period 5–200 and width 0.5–5';
+    case 'adx_above': return intIn(c.period, 5, 100) && numIn(c.level, 5, 80) ? null : 'ADX needs period 5–100 and level 5–80';
+    case 'stoch_below': case 'stoch_above': return intIn(c.period, 3, 100) && numIn(c.level, 1, 99) ? null : 'Stochastic needs period 3–100 and level 1–99';
+    case 'engulfing_bull': case 'engulfing_bear': return null;
+    case 'pinbar_bull': case 'pinbar_bear': return numIn(c.ratio, 1, 10) ? null : 'pin bar wick ratio must be 1–10';
     default: return `unknown condition type "${String(c.type)}"`;
   }
 }

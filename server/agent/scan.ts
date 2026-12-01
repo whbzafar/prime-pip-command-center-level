@@ -1,5 +1,5 @@
 import type { Condition, Rule } from './rule.js';
-import { atr, backtest, compile, ema, rsi, sma, type Bar } from './backtest.js';
+import { atr, backtest, compile, ema, rsi, series, sma, type Bar } from './backtest.js';
 
 /**
  * Live market watch: checks each taught rule on the LAST CLOSED candle of real data.
@@ -16,6 +16,7 @@ export interface RuleScan {
 const f = (n: number, d = 2) => (Number.isFinite(n) ? n.toFixed(d) : 'n/a');
 
 export function explain(c: Condition, bars: Bar[], i: number): CondCheck {
+  const sr = series(c, bars); if (sr) return { type: c.type, ok: !!sr.ok[i], text: sr.info(i) };
   const close = bars.map((b) => b.close); const ok = compile(c, bars)(i); const px = close[i];
   switch (c.type) {
     case 'price_above_ema': case 'price_below_ema': { const e = ema(close, c.period)[i]; return { type: c.type, ok, text: `Close ${f(px)} vs EMA${c.period} ${f(e)} (${c.type === 'price_above_ema' ? 'needs above' : 'needs below'}, ${f(Math.abs(px - e))} away)` }; }
@@ -28,6 +29,7 @@ export function explain(c: Condition, bars: Bar[], i: number): CondCheck {
     }
     case 'atr_above_avg': { const a = atr(bars, c.period); const m = sma(a, c.period * 3)[i]; return { type: c.type, ok, text: `ATR(${c.period}) ${f(a[i])} vs average ${f(m)} × ${c.mult}` }; }
     case 'hours_utc': return { type: c.type, ok, text: `Candle hour ${new Date(bars[i].timestamp).getUTCHours()}:00 UTC (window ${c.from}–${c.to} UTC)` };
+    default: return { type: (c as any).type, ok, text: String((c as any).type) };
   }
 }
 

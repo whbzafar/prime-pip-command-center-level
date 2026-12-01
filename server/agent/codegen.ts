@@ -28,8 +28,79 @@ function mqlCond(c: Condition, i: number): { decl: string; init: string; expr: s
         expr: `(Buf(${h},1) > AvgBuf(${h},1,${c.period * 3})*${c.mult})` };
     case 'hours_utc':
       return { decl: '', init: '', release: '', expr: c.from <= c.to ? `(Hour1UTC()>=${c.from} && Hour1UTC()<=${c.to})` : `(Hour1UTC()>=${c.from} || Hour1UTC()<=${c.to})` };
+    case 'liquidity_sweep_low': return { decl: '', init: '', release: '', expr: `SweepAt(1,${c.swing},${c.lookback},-1)` };
+    case 'liquidity_sweep_high': return { decl: '', init: '', release: '', expr: `SweepAt(1,${c.swing},${c.lookback},1)` };
+    case 'bos_up': return { decl: '', init: '', release: '', expr: `(BreakAt(1,${c.swing})==1)` };
+    case 'bos_down': return { decl: '', init: '', release: '', expr: `(BreakAt(1,${c.swing})==-1)` };
+    case 'choch_up': return { decl: '', init: '', release: '', expr: `ChochAt(${c.swing},1)` };
+    case 'choch_down': return { decl: '', init: '', release: '', expr: `ChochAt(${c.swing},-1)` };
+    case 'fvg_retest_bull': return { decl: '', init: '', release: '', expr: `FvgRetest(${c.maxAge},1)` };
+    case 'fvg_retest_bear': return { decl: '', init: '', release: '', expr: `FvgRetest(${c.maxAge},-1)` };
+    case 'ob_retest_bull': return { decl: '', init: '', release: '', expr: `ObRetest(${c.swing},${c.maxAge},1)` };
+    case 'ob_retest_bear': return { decl: '', init: '', release: '', expr: `ObRetest(${c.swing},${c.maxAge},-1)` };
+    case 'macd_cross_up': case 'macd_cross_down':
+      return { decl: `int ${h};`, init: `${h}=iMACD(_Symbol,_Period,${c.fast},${c.slow},${c.signal},PRICE_CLOSE); if(${h}==INVALID_HANDLE) return(INIT_FAILED);`, release: `IndicatorRelease(${h});`,
+        expr: c.type === 'macd_cross_up' ? `(Buf(${h},2)<=Buf2(${h},2) && Buf(${h},1)>Buf2(${h},1))` : `(Buf(${h},2)>=Buf2(${h},2) && Buf(${h},1)<Buf2(${h},1))` };
+    case 'bb_below_lower': case 'bb_above_upper':
+      return { decl: `int ${h};`, init: `${h}=iBands(_Symbol,_Period,${c.period},0,${c.mult},PRICE_CLOSE); if(${h}==INVALID_HANDLE) return(INIT_FAILED);`, release: `IndicatorRelease(${h});`,
+        expr: c.type === 'bb_below_lower' ? `Close1 < BufN(${h},2,1)` : `Close1 > BufN(${h},1,1)` };
+    case 'adx_above':
+      return { decl: `int ${h};`, init: `${h}=iADX(_Symbol,_Period,${c.period}); if(${h}==INVALID_HANDLE) return(INIT_FAILED);`, release: `IndicatorRelease(${h});`, expr: `Buf(${h},1) > ${c.level}` };
+    case 'stoch_below': case 'stoch_above': return { decl: '', init: '', release: '', expr: `StochK(${c.period}) ${c.type === 'stoch_below' ? '<' : '>'} ${c.level}` };
+    case 'engulfing_bull': return { decl: '', init: '', release: '', expr: `Engulf(1)` };
+    case 'engulfing_bear': return { decl: '', init: '', release: '', expr: `Engulf(-1)` };
+    case 'pinbar_bull': return { decl: '', init: '', release: '', expr: `PinBar(${c.ratio},1)` };
+    case 'pinbar_bear': return { decl: '', init: '', release: '', expr: `PinBar(${c.ratio},-1)` };
   }
 }
+
+/** Smart-money helpers for the EA — same definitions as server/agent/smc.ts (shift 1 = last closed candle). */
+const MQL_SMC = `
+double H(int s){ return iHigh(_Symbol,_Period,s); } double Lw(int s){ return iLow(_Symbol,_Period,s); }
+double C(int s){ return iClose(_Symbol,_Period,s); } double O(int s){ return iOpen(_Symbol,_Period,s); }
+bool PivotHigh(int s,int L){ for(int k=1;k<=L;k++){ if(!(H(s)>H(s+k)) || !(H(s)>=H(s-k))) return(false);} return(true); }
+bool PivotLow(int s,int L){ for(int k=1;k<=L;k++){ if(!(Lw(s)<Lw(s+k)) || !(Lw(s)<=Lw(s-k))) return(false);} return(true); }
+// most recent swing confirmed by the candle at shift 'by' (pivot shift >= by+L), no older than maxBack from shift 'from'; -1 if none
+int LastSwing(int dir,int L,int by,int from,int maxBack){ for(int s=by+L; s-from<=maxBack && s<Bars(_Symbol,_Period)-L-1; s++){ if(dir>0 ? PivotHigh(s,L) : PivotLow(s,L)) return(s);} return(-1); }
+int BreakAt(int s,int L){
+   int h=LastSwing(1,L,s+1,s,300), l=LastSwing(-1,L,s+1,s,300);
+   if(h>=0 && C(s)>H(h) && C(s+1)<=H(h)) return(1);
+   if(l>=0 && C(s)<Lw(l) && C(s+1)>=Lw(l)) return(-1);
+   return(0);
+}
+bool ChochAt(int L,int dir){ if(BreakAt(1,L)!=dir) return(false); for(int s=2;s<300;s++){ int b=BreakAt(s,L); if(b!=0) return(b==-dir);} return(false); }
+bool SweepAt(int s,int L,int lookback,int dir){
+   int j=LastSwing(dir<0?-1:1,L,s+1,s,lookback); if(j<0) return(false);
+   if(dir<0) return(Lw(s)<Lw(j) && C(s)>Lw(j));
+   return(H(s)>H(j) && C(s)<H(j));
+}
+bool FvgRetest(int maxAge,int dir){
+   for(int k=2;k<=maxAge+1;k++){
+      double bottom= dir>0 ? H(k+2) : H(k), top= dir>0 ? Lw(k) : Lw(k+2);
+      if(!(top>bottom)) continue;
+      bool filled=false; for(int m=k-1;m>=2 && !filled;m--) filled = dir>0 ? Lw(m)<=bottom : H(m)>=top;
+      if(filled) continue;
+      if(dir>0 ? (Lw(1)<=top && C(1)>=bottom) : (H(1)>=bottom && C(1)<=top)) return(true);
+   }
+   return(false);
+}
+bool ObRetest(int L,int maxAge,int dir){
+   for(int b=2;b<=maxAge+1;b++){
+      if(BreakAt(b,L)!=dir) continue;
+      int t=-1; for(int s=b+1;s<=b+10;s++){ if(dir>0 ? C(s)<O(s) : C(s)>O(s)){ t=s; break; } }
+      if(t<0) continue;
+      double lo=Lw(t), hi=H(t); bool broken=false;
+      for(int m=b-1;m>=2 && !broken;m--) broken = dir>0 ? C(m)<lo : C(m)>hi;
+      if(broken) continue;
+      if(dir>0 ? (Lw(1)<=hi && C(1)>=lo) : (H(1)>=lo && C(1)<=hi)) return(true);
+   }
+   return(false);
+}
+double StochK(int p){ double hh=H(iHighest(_Symbol,_Period,MODE_HIGH,p,1)), ll=Lw(iLowest(_Symbol,_Period,MODE_LOW,p,1)); return(hh>ll ? (C(1)-ll)/(hh-ll)*100.0 : 50.0); }
+bool Engulf(int dir){ if(dir>0) return(C(2)<O(2) && C(1)>O(1) && C(1)>=O(2) && O(1)<=C(2)); return(C(2)>O(2) && C(1)<O(1) && C(1)<=O(2) && O(1)>=C(2)); }
+bool PinBar(double ratio,int dir){ double r=H(1)-Lw(1); if(r<=0) return(false); double body=MathMax(MathAbs(C(1)-O(1)),r*0.05), lower=MathMin(O(1),C(1))-Lw(1), upper=H(1)-MathMax(O(1),C(1));
+   if(dir>0) return(lower>=ratio*body && C(1)>=Lw(1)+r*2.0/3.0); return(upper>=ratio*body && C(1)<=Lw(1)+r/3.0); }
+`;
 
 export function ruleToMql5(r: Rule): string {
   const parts = r.entry.map(mqlCond);
@@ -58,6 +129,9 @@ int hATR;
 ${parts.map((p) => p.decl).filter(Boolean).join('\n')}
 
 double Buf(int handle,int shift){ double b[]; if(CopyBuffer(handle,0,shift,1,b)!=1) return(EMPTY_VALUE); return(b[0]); }
+double Buf2(int handle,int shift){ double b[]; if(CopyBuffer(handle,1,shift,1,b)!=1) return(EMPTY_VALUE); return(b[0]); }
+double BufN(int handle,int buffer,int shift){ double b[]; if(CopyBuffer(handle,buffer,shift,1,b)!=1) return(EMPTY_VALUE); return(b[0]); }
+${MQL_SMC}
 double AvgBuf(int handle,int shift,int n){ double b[]; if(CopyBuffer(handle,0,shift,n,b)!=n) return(EMPTY_VALUE); double s=0; for(int i=0;i<n;i++) s+=b[i]; return(s/n); }
 int Hour1UTC(){ MqlDateTime t; TimeToStruct(iTime(_Symbol,_Period,1)-BrokerUTCOffset*3600,t); return(t.hour); }
 double Close1;
@@ -119,6 +193,25 @@ function pineCond(c: Condition): string {
     case 'breakout_low': return `close < ta.lowest(low, ${c.lookback})[1]`;
     case 'atr_above_avg': return `ta.atr(${c.period}) > ta.sma(ta.atr(${c.period}), ${c.period * 3}) * ${c.mult}`;
     case 'hours_utc': return c.from <= c.to ? `(hour(time, "UTC") >= ${c.from} and hour(time, "UTC") <= ${c.to})` : `(hour(time, "UTC") >= ${c.from} or hour(time, "UTC") <= ${c.to})`;
+    case 'liquidity_sweep_low': return `(not na(ta.valuewhen(not na(ta.pivotlow(low, ${c.swing}, ${c.swing})), low[${c.swing}], 0)) and low < ta.valuewhen(not na(ta.pivotlow(low, ${c.swing}, ${c.swing})), low[${c.swing}], 0)[1] and close > ta.valuewhen(not na(ta.pivotlow(low, ${c.swing}, ${c.swing})), low[${c.swing}], 0)[1])`;
+    case 'liquidity_sweep_high': return `(not na(ta.valuewhen(not na(ta.pivothigh(high, ${c.swing}, ${c.swing})), high[${c.swing}], 0)) and high > ta.valuewhen(not na(ta.pivothigh(high, ${c.swing}, ${c.swing})), high[${c.swing}], 0)[1] and close < ta.valuewhen(not na(ta.pivothigh(high, ${c.swing}, ${c.swing})), high[${c.swing}], 0)[1])`;
+    case 'bos_up': case 'choch_up': return `ta.crossover(close, ta.valuewhen(not na(ta.pivothigh(high, ${c.swing}, ${c.swing})), high[${c.swing}], 0)[1])`;
+    case 'bos_down': case 'choch_down': return `ta.crossunder(close, ta.valuewhen(not na(ta.pivotlow(low, ${c.swing}, ${c.swing})), low[${c.swing}], 0)[1])`;
+    case 'fvg_retest_bull': return `(low[1] > high[3] and low <= low[1] and close >= high[3])`;
+    case 'fvg_retest_bear': return `(high[1] < low[3] and high >= high[1] and close <= low[3])`;
+    case 'ob_retest_bull': return `(close[1] < open[1] and low <= high[1] and close >= low[1] and close > open)`;
+    case 'ob_retest_bear': return `(close[1] > open[1] and high >= low[1] and close <= high[1] and close < open)`;
+    case 'macd_cross_up': return `ta.crossover(ta.ema(close, ${c.fast}) - ta.ema(close, ${c.slow}), ta.sma(ta.ema(close, ${c.fast}) - ta.ema(close, ${c.slow}), ${c.signal}))`;
+    case 'macd_cross_down': return `ta.crossunder(ta.ema(close, ${c.fast}) - ta.ema(close, ${c.slow}), ta.sma(ta.ema(close, ${c.fast}) - ta.ema(close, ${c.slow}), ${c.signal}))`;
+    case 'bb_below_lower': return `close < ta.sma(close, ${c.period}) - ${c.mult} * ta.stdev(close, ${c.period})`;
+    case 'bb_above_upper': return `close > ta.sma(close, ${c.period}) + ${c.mult} * ta.stdev(close, ${c.period})`;
+    case 'adx_above': return `adx${c.period} > ${c.level}`;
+    case 'stoch_below': return `ta.stoch(close, high, low, ${c.period}) < ${c.level}`;
+    case 'stoch_above': return `ta.stoch(close, high, low, ${c.period}) > ${c.level}`;
+    case 'engulfing_bull': return `(close[1] < open[1] and close > open and close >= open[1] and open <= close[1])`;
+    case 'engulfing_bear': return `(close[1] > open[1] and close < open and close <= open[1] and open >= close[1])`;
+    case 'pinbar_bull': return `((math.min(open, close) - low) >= ${c.ratio} * math.max(math.abs(close - open), (high - low) * 0.05) and close >= low + (high - low) * 2 / 3)`;
+    case 'pinbar_bear': return `((high - math.max(open, close)) >= ${c.ratio} * math.max(math.abs(close - open), (high - low) * 0.05) and close <= low + (high - low) / 3)`;
   }
 }
 export function ruleToPine(r: Rule): string {
@@ -126,6 +219,8 @@ export function ruleToPine(r: Rule): string {
   return `//@version=5
 // ${safe(r.name)} — generated by PrimePipFX Prime Agent. Same logic as the Prime Agent backtester.
 strategy("${safe(r.name)}", overlay=true, process_orders_on_close=false, default_qty_type=strategy.percent_of_equity, default_qty_value=10, commission_type=strategy.commission.cash_per_order, commission_value=0)
+${[...new Set(r.entry.filter((c) => c.type === 'adx_above').map((c: any) => c.period))].map((p) => `[_dip${p}, _dim${p}, adx${p}] = ta.dmi(${p}, ${p})`).join('\n')}
+${r.entry.some((c) => /fvg_|ob_|choch_/.test(c.type)) ? '// Note: FVG / order-block / CHoCH checks here are simplified visual aids. The MT5 robot and the Prime Agent backtester use the full definitions.' : ''}
 signal = ${r.entry.map(pineCond).join('\n     and ')}
 atrv = ta.atr(${r.stop.atrPeriod})
 var int entryBar = na
