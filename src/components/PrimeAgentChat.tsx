@@ -74,23 +74,26 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
     const vs = window.speechSynthesis?.getVoices?.() || []; const base = langRef.current.split('-')[0].toLowerCase();
     return vs.find((v) => v.lang.toLowerCase() === langRef.current.toLowerCase()) || vs.find((v) => v.lang.toLowerCase().startsWith(base)) || null;
   };
-  /** Speak a reply out loud: natural server voice for the chosen language first, the device voice as a backup. */
+  /** Speak a reply out loud: the first sentence starts at once while the rest is prepared (natural server voice, device voice as backup). */
+  const fetchVoice = (text: string) => fetch('/api/agent/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, lang: langRef.current }) })
+    .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))));
   const speakText = async (text: string) => {
-    const clean = text.replace(/https?:\/\/\S+/g, '').replace(/[#*_`>|]/g, ' ').replace(/\s+/g, ' ').trim();
+    const clean = text.replace(/https?:\/\/\S+/g, '').replace(/[#*_`>|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 900);
     if (!clean) { afterTurn(); return; }
     const id = ++speakId.current;
     setStatus('speaking');
+    const m = /^(.{12,220}?[.!?۔؟])\s+(.+)$/.exec(clean);
+    const parts = m ? [m[1], m[2]] : [clean];
+    const blobs = parts.map((p) => fetchVoice(p));
+    blobs.forEach((b) => b.catch(() => undefined));
+    const play = (blob: Blob) => new Promise<void>((resolve, reject) => {
+      const url = URL.createObjectURL(blob); const a = audioEl.current || new Audio(); audioEl.current = a;
+      a.src = url; a.onended = () => { URL.revokeObjectURL(url); resolve(); }; a.onerror = () => { URL.revokeObjectURL(url); reject(new Error('audio')); };
+      a.play().catch(reject);
+    });
     try {
-      const r = await fetch('/api/agent/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: clean.slice(0, 900), lang: langRef.current }) });
-      if (id !== speakId.current) return;
-      if (!r.ok) throw new Error(String(r.status));
-      const url = URL.createObjectURL(await r.blob());
-      const a = audioEl.current || new Audio(); audioEl.current = a;
-      a.src = url;
-      a.onended = () => { URL.revokeObjectURL(url); if (id === speakId.current) afterTurn(); };
-      a.onerror = () => { URL.revokeObjectURL(url); if (id === speakId.current) deviceSpeak(clean, id); };
-      await a.play();
-      return;
+      for (const b of blobs) { const blob = await b; if (id !== speakId.current) return; await play(blob); if (id !== speakId.current) return; }
+      afterTurn();
     } catch { if (id === speakId.current) deviceSpeak(clean, id); }
   };
   const deviceSpeak = (text: string, id: number) => {

@@ -140,7 +140,7 @@ export async function agentSpeech(text: string, locale: string): Promise<{ audio
   try {
     const { EdgeTTS } = await import('node-edge-tts');
     const tts = new EdgeTTS({ voice, lang, outputFormat: 'audio-24khz-48kbitrate-mono-mp3', rate: '+4%' } as any);
-    await timeout(tts.ttsPromise(text, path), 20000);
+    await timeout(tts.ttsPromise(text, path), 12000);
     const buf = await readFile(path);
     if (buf.length > 500) return { audio: buf, engine: voice };
   } catch { /* fall through to Google */ } finally { unlink(path).catch(() => {}); }
