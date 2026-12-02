@@ -41,6 +41,12 @@ export const BreakingNewsPanel: React.FC<{ initialCat?: string }> = ({ initialCa
     requestInFlight.current = true;
     try {
       const r = await fetch('/api/news/breaking', { cache: 'no-store', signal: AbortSignal.timeout(6000) });
+      if (!r.headers.get('content-type')?.toLowerCase().includes('application/json')) {
+        const message = r.status === 429
+          ? 'Live news is temporarily blocked by the hosting edge (HTTP 429). Try again shortly.'
+          : `The news service returned an unexpected response (HTTP ${r.status}).`;
+        throw new Error(message);
+      }
       const j = await r.json();
       if (!r.ok || !j.ok) throw new Error(j.error || `HTTP ${r.status}`);
       if (!mounted.current) return;
