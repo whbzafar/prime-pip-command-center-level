@@ -86,24 +86,7 @@ const CommunityReviewsModal = lazyModal<any>(() => import('./components/Communit
 // Heavy category screens load on demand so the first screen opens fast (big win on phones).
 const LearningHub = React.lazy(() => import('./components/learning/LearningHub').then((m) => ({ default: m.LearningHub })));
 const PerformanceLab = React.lazy(() => import('./components/PerformanceLab').then((m) => ({ default: m.PerformanceLab })));
-const loadMotivation = () => import('./components/motivation/MotivationHub');
-if (typeof window !== 'undefined') { const idle = (window as any).requestIdleCallback || ((f: () => void) => setTimeout(f, 4000)); idle(() => { void loadMotivation(); fetch('/api/motivation/feed?offset=0').catch(() => undefined); }); }
-const MotivationHub = React.lazy(() => loadMotivation().then((m) => ({ default: m.MotivationHub })));
-// After first paint, quietly fetch the main category screens one by one so every tab opens instantly (skipped on Data Saver / 2G).
-if (typeof window !== 'undefined') {
-  const conn = (navigator as any).connection;
-  if (!(conn && (conn.saveData || /2g/.test(conn.effectiveType || '')))) {
-    const jobs: Array<() => Promise<unknown>> = [
-      () => import('./components/FundamentalIndicators'), () => import('./components/ProTradingView'), () => import('./components/FundamentalCalendar'),
-      () => import('./components/chartAnalysis/UnlimitedChartAnalysis'), () => import('./components/PsychologyCenter'), () => import('./components/PerformanceLab'),
-      () => import('./components/learning/LearningHub'), () => import('./components/calming/CalmingSuiteMaster'), () => import('./components/AiTradingCoach'),
-      () => import('./components/PersonalImprovementHub'), () => import('./components/PremiumSignalsHub'), () => import('./components/backtest/BacktestingSuite'),
-    ];
-    const idle: (f: () => void) => void = (window as any).requestIdleCallback ? (f) => (window as any).requestIdleCallback(f, { timeout: 4000 }) : (f) => setTimeout(f, 1500);
-    const run = (i: number) => { if (i >= jobs.length) return; idle(() => { jobs[i]().catch(() => undefined).finally(() => setTimeout(() => run(i + 1), 400)); }); };
-    window.addEventListener('load', () => setTimeout(() => run(0), 3500), { once: true });
-  }
-}
+const MotivationHub = React.lazy(() => import('./components/motivation/MotivationHub').then((m) => ({ default: m.MotivationHub })));
 const PsychologyCenter = React.lazy(() => import('./components/PsychologyCenter').then((m) => ({ default: m.PsychologyCenter })));
 const AiTradingCoach = React.lazy(() => import('./components/AiTradingCoach').then((m) => ({ default: m.AiTradingCoach })));
 const GoalsProgress = React.lazy(() => import('./components/GoalsProgress').then((m) => ({ default: m.GoalsProgress })));
@@ -130,67 +113,6 @@ const UnlimitedChartAnalysis = React.lazy(() => import('./components/chartAnalys
 const SituationSaver = React.lazy(() => import('./components/situationSaver/SituationSaver').then((m) => ({ default: m.SituationSaver })));
 const PairSaver = React.lazy(() => import('./components/pairSaver/PairSaver').then((m) => ({ default: m.PairSaver })));
 const ProTradingView = React.lazy(() => import('./components/ProTradingView').then((m) => ({ default: m.ProTradingView })));
-// Background prefetch of the lazy tab bundles once the app is idle, so opening a category does not
-// wait on the network. Light bundles first; the chart engine (several MB) only on desktop / unmetered.
-const PREFETCH_LIGHT: Array<() => Promise<unknown>> = [
-  () => import('./components/MainDashboard'),
-  () => import('./components/TradeJournal'),
-  () => import('./components/AiTradingCoach'),
-  () => import('./components/BookSessionView'),
-  () => import('./components/CommunityChat'),
-  () => import('./components/CompoundingEngine'),
-  () => import('./components/DeveloperAdminPanel'),
-  () => import('./components/FreehandWorkspace'),
-  () => import('./components/FundamentalCalendar'),
-  () => import('./components/FundamentalIndicators'),
-  () => import('./components/GoalsProgress'),
-  () => import('./components/LotSizeCalculator'),
-  () => import('./components/PerformanceLab'),
-  () => import('./components/PersonalImprovementHub'),
-  () => import('./components/PreTradePlan'),
-  () => import('./components/PremiumSignalsHub'),
-  () => import('./components/ProTradingView'),
-  () => import('./components/PsychologyCenter'),
-  () => import('./components/TradingResearchCenter'),
-  () => import('./components/calming/CalmingSuiteMaster'),
-  () => import('./components/learning/LearningHub'),
-  () => import('./components/meta5/MetaTrader5Terminal'),
-  () => import('./components/pairSaver/PairSaver'),
-  () => import('./components/sbt/SbtModelsHub'),
-  () => import('./components/situationSaver/SituationSaver'),
-];
-const PREFETCH_HEAVY: Array<() => Promise<unknown>> = [
-  () => import('./components/pine/PineMainChart'), // the Pro chart engine (largest bundle) — ready before the first click
-  () => import('./components/chartAnalysis/UnlimitedChartAnalysis'),
-  () => import('./components/backtest/BacktestingSuite'),
-  () => import('./components/backtest/BacktestingReplayPro'),
-];
-let prefetchStarted = false;
-const prefetchTabBundles = (includeHeavy: boolean) => {
-  if (prefetchStarted || typeof window === 'undefined') return;
-  prefetchStarted = true;
-  const conn = (navigator as any).connection;
-  if (conn?.saveData) return;
-  const slow = /2g/.test(conn?.effectiveType || '');
-  if (slow) return;
-  const queue = includeHeavy ? [...PREFETCH_LIGHT, ...PREFETCH_HEAVY] : PREFETCH_LIGHT;
-  let i = 0;
-  const next = () => {
-    if (i >= queue.length) return;
-    const load = queue[i++];
-    load().catch(() => {}).finally(() => {
-      const ric = (window as any).requestIdleCallback as undefined | ((cb: () => void, o?: { timeout: number }) => number);
-      if (ric) ric(next, { timeout: 1500 }); else setTimeout(next, 250);
-    });
-  };
-  setTimeout(next, 700);
-};
-// Prefetch only once the person is signed in (login screen stays light: Lighthouse/mobile) and the page has finished loading.
-const startPrefetchWhenReady = (includeHeavy: boolean) => {
-  if (typeof window === 'undefined') return;
-  const tick = () => { if (document.readyState !== 'complete') return false; if (!getCurrentUser()) return false; prefetchTabBundles(includeHeavy); return true; };
-  const iv = window.setInterval(() => { if (tick()) window.clearInterval(iv); }, 1500);
-};
 
 const TabFallback = () => (
   <div className="flex items-center justify-center gap-2 py-24 text-xs font-mono-code text-slate-400"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>
@@ -210,16 +132,6 @@ export default function App() {
   // user's MT5 session survives navigating the app instead of asking for login again.
   const [mt5Visited, setMt5Visited] = useState(false);
   useEffect(() => { if (activeTab === 'META5_PREMIUM') setMt5Visited(true); }, [activeTab]);
-  // Desktop: warm the MT5 PC terminal quietly in the background (parked invisible) so it is already loaded when opened.
-  useEffect(() => {
-    if (typeof window === 'undefined' || window.matchMedia('(max-width: 768px)').matches) return;
-    const conn = (navigator as any).connection;
-    if (conn?.saveData || /2g/.test(conn?.effectiveType || '')) return;
-    const t = window.setTimeout(() => setMt5Visited(true), 12_000);
-    return () => window.clearTimeout(t);
-  }, []);
-  useEffect(() => { startPrefetchWhenReady(!isLightweight); // eslint-disable-line react-hooks/exhaustive-deps
-  }, []);
   // Health + usage signals (errors on screen, which sections are opened). Declared up here: hooks must run before any early return.
   useEffect(() => { startInsights(); }, []);
   useEffect(() => { startBackupNotice(); }, []);
