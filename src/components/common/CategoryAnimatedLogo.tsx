@@ -15,7 +15,6 @@ import {
   Wind,
   Compass,
   PenTool,
-  Users,
   MessageSquare,
   Settings2,
   ShieldCheck,
@@ -41,7 +40,6 @@ export type CategoryLogoType =
   | 'CALMING_TOOLS'
   | 'RESEARCH'
   | 'FREEHAND_WORKSPACE'
-  | 'COMMUNITY'
   | 'BOOK_SESSION'
   | 'SETTINGS'
   | 'ADMIN'
@@ -203,15 +201,6 @@ const LOGO_CONFIGS: Record<
     ringColor: 'border-fuchsia-400/40',
     name: 'VECTOR CANVAS',
     sub: 'FREEHAND MAPPING',
-  },
-  COMMUNITY: {
-    icon: Users,
-    gradient: 'from-blue-500 via-indigo-400 to-violet-500',
-    borderGlow: 'shadow-blue-500/30',
-    accentColor: 'text-blue-400',
-    ringColor: 'border-blue-400/40',
-    name: 'TRADER NETWORK',
-    sub: 'SYNCED INTEL FEED',
   },
   BOOK_SESSION: {
     icon: MessageSquare,

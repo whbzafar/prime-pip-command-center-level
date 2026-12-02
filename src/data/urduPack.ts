@@ -158,12 +158,6 @@ export const PACKS: Record<string, CategoryPack> = {
     P('Powerful Filters', 'Pair, SBT model, direction, outcome aur fibonacci zone se filter.', 'پیئر، ایس بی ٹی ماڈل، ڈائریکشن، آؤٹ کم اور فیبوناچی زون سے فلٹر۔', /All Instruments|All Fibonacci/),
     P('Lessons Learned', 'Har situation ka takeaway, taake sabaq yaad rahe.', 'ہر سچویشن کا ٹیک اوے، تاکہ سبق یاد رہے۔', /Takeaway/),
     P('Cards and Table', 'Cards ya table view, aur sab kuch download.', 'کارڈز یا ٹیبل ویو، اور سب کچھ ڈاؤن لوڈ۔', /CARDS TABLE|DOWNLOAD ALL/)] },
-  PAIR_SAVER: { hook: ['Apne pairs, ek hi nazar mein.', 'اپنے پیئرز، ایک ہی نظر میں۔'], parts: [
-    P('Saved Scenarios', 'Har pair ka poora scenario, save aur taiyaar.', 'ہر پیئر کا پورا سیناریو، سیو اور تیار۔', /MULTI-TIMEFRAME SCENARIO|Saved Scenarios/),
-    P('Every Timeframe Direction', 'Weekly se M1 tak, har timeframe ki direction.', 'ویکلی سے ایم ون تک، ہر ٹائم فریم کی ڈائریکشن۔', /DIRECTION FOR EACH TIME FRAME/),
-    P('Fibonacci and Targets', 'Har timeframe ke fibonacci zones aur final targets.', 'ہر ٹائم فریم کے فیبوناچی زونز اور فائنل ٹارگٹس۔', /FIBONACCI RETRACEMENTS/),
-    P('Scenario Notes', 'Apne notes aur commentary, scenario ke saath.', 'اپنے نوٹس اور کمنٹری، سیناریو کے ساتھ۔', /SCENARIO NOTES/),
-    P('Create and Download', 'Naya scenario banayein, PDF mein download karein.', 'نیا سیناریو بنائیں، پی ڈی ایف میں ڈاؤن لوڈ کریں۔', /CREATE PAIR SCENARIO|Download All PDF/)] },
   PRO_LEARNING: { hook: ['Zero se institutional trading tak, apni zubaan mein.', 'زیرو سے انسٹی ٹیوشنل ٹریڈنگ تک، اپنی زبان میں۔'], parts: [
     P('Full Curriculum', 'Battees lessons, aur chaar sau paintees topics ki library.', 'بتیس لیسنز، اور چار سو پینسٹھ ٹاپکس کی لائبریری۔', /LESSONS|LIBRARY TOPICS/),
     P('English and Urdu', 'Har lesson English aur Urdu, dono mein.', 'ہر لیسن انگلش اور اردو، دونوں میں۔', /English|اردو/),
@@ -183,11 +177,6 @@ export const PACKS: Record<string, CategoryPack> = {
     P('PC and Mobile Version', 'PC version ya mobile version, ek click mein badlein.', 'پی سی ورژن یا موبائل ورژن، ایک کلک میں بدلیں۔', /PC version|Mobile version/),
     P('Broker Connection', 'Apna broker chunein aur connect ho jayein.', 'اپنا بروکر چنیں اور کنیکٹ ہو جائیں۔', /Broker/),
     P('Full Screen', 'Full screen ya naye tab mein, bara terminal.', 'فل اسکرین یا نئے ٹیب میں، بڑا ٹرمنل۔', /Full screen|New tab/)] },
-  COMMUNITY: { hook: ['Akele nahi, traders ki poori community ke saath.', 'اکیلے نہیں، ٹریڈرز کی پوری کمیونٹی کے ساتھ۔'], parts: [
-    P('Live Chat', 'Live chat aur setups ki sharing.', 'لائیو چیٹ اور سیٹ اپس کی شیئرنگ۔'),
-    P('Private Messages', 'Dosti ki request aur private messaging.', 'دوستی کی ریکویسٹ اور پرائیویٹ میسجنگ۔'),
-    P('Verified Presence', 'Verified traders ki online maujoodgi.', 'ویریفائیڈ ٹریڈرز کی آن لائن موجودگی۔'),
-    P('Mentor Updates', 'Mentorship desk se seedhi announcements.', 'مینٹرشپ ڈیسک سے سیدھی اناؤنسمنٹس۔')] },
   SETTINGS: { hook: ['Aap ka data, sirf aap ka.', 'آپ کا ڈیٹا، صرف آپ کا۔'], parts: [
     P('One Click Export', 'Ek click mein poora journal export.', 'ایک کلک میں پورا جرنل ایکسپورٹ۔'),
     P('Drive Backup', 'Google Drive par automatic backup.', 'گوگل ڈرائیو پر خودکار بیک اپ۔'),

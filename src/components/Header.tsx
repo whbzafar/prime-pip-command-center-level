@@ -30,7 +30,6 @@ import {
   PenTool,
   MessageSquare,
   BarChart2,
-  Users,
   PhoneCall,
   RefreshCw,
   TrendingUp,
@@ -98,7 +97,6 @@ export type MainNavTab =
   | 'SBT_MODELS'
   | 'PRIME_AGENT'
   | 'PRIME_TUTOR'
-  | 'COMMUNITY'
   | 'CALLS'
   | 'BOOK_SESSION'
   | 'ACCOUNTS'
@@ -107,7 +105,6 @@ export type MainNavTab =
   | 'EVOLUTION'
   | 'PRO_LEARNING'
   | 'SITUATION_SAVER'
-  | 'PAIR_SAVER'
   | 'PRO_TRADING'
   | 'BACKTEST_REPLAY'
   | 'BACKTESTING'
@@ -467,11 +464,9 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'RESEARCH' as MainNavTab, label: '19. ACADEMIC RESEARCH', icon: Compass, highlight: true },
     { id: 'FREEHAND_WORKSPACE' as MainNavTab, label: '20. FREEHAND CANVAS', icon: PenTool },
     { id: 'SITUATION_SAVER' as MainNavTab, label: '21. SITUATION SAVER', icon: Bookmark, highlight: true },
-    { id: 'PAIR_SAVER' as MainNavTab, label: '22. PAIR SAVER', icon: Compass, highlight: true },
     { id: 'PRO_LEARNING' as MainNavTab, label: '23. PRO TRADING LEARNING', icon: GraduationCap, highlight: true, comingSoon: false, locked: false },
     { id: 'PRIME_TUTOR' as MainNavTab, label: '23b. PRIME TUTOR (ASK WAHAB AI)', icon: GraduationCap, highlight: true },
     { id: 'CALLS' as MainNavTab, label: '24. CALLS & CONTACTS', icon: PhoneCall, highlight: true },
-    { id: 'COMMUNITY' as MainNavTab, label: '24b. TRADER COMMUNITY FEED', icon: Users, comingSoon: true },
     { id: 'BOOK_SESSION' as MainNavTab, label: '25. BOOK A SESSION', icon: MessageSquare, highlight: true },
     { id: 'SETTINGS' as MainNavTab, label: '26. DATA EXPORT & BACKUP', icon: Settings2 },
     ...((currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') ? [{ id: 'PRIME_AGENT' as MainNavTab, label: '28. PRIME AGENT (BETA)', icon: Brain, highlight: true }] : []),

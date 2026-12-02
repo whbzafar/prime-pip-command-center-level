@@ -111,7 +111,6 @@ const BacktestingReplayPro = React.lazy(() => import('./components/backtest/Back
 const BacktestingSuite = React.lazy(() => import('./components/backtest/BacktestingSuite').then((m) => ({ default: m.BacktestingSuite })));
 const UnlimitedChartAnalysis = React.lazy(() => import('./components/chartAnalysis/UnlimitedChartAnalysis').then((m) => ({ default: m.UnlimitedChartAnalysis })));
 const SituationSaver = React.lazy(() => import('./components/situationSaver/SituationSaver').then((m) => ({ default: m.SituationSaver })));
-const PairSaver = React.lazy(() => import('./components/pairSaver/PairSaver').then((m) => ({ default: m.PairSaver })));
 const ProTradingView = React.lazy(() => import('./components/ProTradingView').then((m) => ({ default: m.ProTradingView })));
 
 const TabFallback = () => (
@@ -410,6 +409,10 @@ export default function App() {
   // Tab Selection with strict subscription guard
   const handleSelectTab = useCallback(
     (tab: MainNavTab | string) => {
+      if (tab === 'PAIR_SAVER' || tab === 'COMMUNITY') {
+        setActiveTab('DASHBOARD');
+        return;
+      }
       if (isCategoryLockedInDemo(tab, isDemoMode, currentUser)) {
         const isAdminTab = tab === 'ADMIN';
         const summary = CATEGORY_SUMMARIES[tab] || {
@@ -421,7 +424,7 @@ export default function App() {
         };
         setLockedCategoryModal({
           ...summary,
-          shortDesc: isAdminTab ? '🔒 Owner access only' : tab === 'COMMUNITY' ? '🔒 Coming soon' : '🔒 Subscription required',
+          shortDesc: isAdminTab ? '🔒 Owner access only' : '🔒 Subscription required',
         });
         return;
       }
@@ -1547,22 +1550,6 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'PAIR_SAVER' && (
-          <PairSaver
-            onOpenNewTrade={(prefill) => {
-              if (prefill) setPrefilledTradeData(prefill);
-              setIsEntryModalOpen(true);
-            }}
-            onNavigateTab={(tab) => handleSelectTab(tab)}
-            onOpenCurrencyWorkspace={() => {
-              handleSelectTab('FUNDAMENTAL_INDICATORS');
-            }}
-            onSaveSituationForPair={() => {
-              handleSelectTab('SITUATION_SAVER');
-            }}
-          />
-        )}
-
         {activeTab === 'FREEHAND_WORKSPACE' && (
           <FreehandWorkspace
             userKey={currentUser?.id || currentUser?.email || 'guest'}
@@ -1576,20 +1563,6 @@ export default function App() {
 
         {activeTab === 'CALLS' && (
           <CommunityChat currentUser={currentUser} onOpenLogin={() => setIsLoginModalOpen(true)} callsOnly />
-        )}
-
-        {/* TRADER COMMUNITY FEED — locked for everyone (admins included) until launch */}
-        {activeTab === 'COMMUNITY' && (
-          <div className="max-w-2xl mx-auto mt-10 rounded-3xl p-[1px] bg-gradient-to-br from-cyan-500/40 via-violet-500/30 to-amber-400/40">
-            <div className="rounded-[23px] bg-[#070b14] px-6 py-10 text-center">
-              <div className="mx-auto w-14 h-14 rounded-2xl bg-gradient-to-br from-violet-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-violet-500/30">
-                <Lock className="w-6 h-6 text-white" />
-              </div>
-              <div className="mt-4 inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.2em] px-2.5 py-1 rounded-full border border-amber-400/50 bg-amber-500/10 text-amber-200">Coming soon</div>
-              <h2 className="mt-3 text-2xl font-extrabold text-slate-50">Trader Community Feed</h2>
-              <p className="mt-2 text-[13px] text-slate-400 leading-relaxed">Friends, private messages, groups, voice &amp; video calls and the Hub are being prepared for launch. This section is locked for everyone until it is ready.</p>
-            </div>
-          </div>
         )}
 
         {activeTab === 'BOOK_SESSION' && (
@@ -1873,7 +1846,7 @@ export default function App() {
         <NotificationsPanel
           onClose={() => setIsNotificationsOpen(false)}
           onNavigate={(link) => {
-            if (link === "/community") handleSelectTab("COMMUNITY");
+            if (link === "/community") handleSelectTab("CALLS");
             else if (link === "/trade") handleSelectTab("DASHBOARD");
             else console.log("Navigate to", link);
           }}

@@ -14,7 +14,7 @@ const EXTRA_TAGS: Record<string, string[]> = {
   CHART_ANALYSIS: ['technicalanalysis', 'chartanalysis'], COMPOUNDING: ['compounding', 'moneymanagement'], PERFORMANCE: ['tradingperformance', 'tradingstats'],
   DAILY_DEV: ['tradinghabits', 'selfimprovement'], PSYCHOLOGY: ['tradingpsychology', 'mindset'], CALMING_TOOLS: ['tradingtools', 'focus'],
   RESEARCH: ['tradingeducation', 'research'], FREEHAND_WORKSPACE: ['chartdrawing', 'freehand'], SITUATION_SAVER: ['tradesetups', 'tradingnotes'],
-  PAIR_SAVER: ['currencypairs', 'watchlist'], PRO_LEARNING: ['forexeducation', 'learntotrade'], BOOK_SESSION: ['tradingmentor', 'coaching'], META5_PREMIUM: ['metatrader5', 'mt5'],
+  PRO_LEARNING: ['forexeducation', 'learntotrade'], BOOK_SESSION: ['tradingmentor', 'coaching'], META5_PREMIUM: ['metatrader5', 'mt5'],
 };
 const BASE_TAGS = ['forex', 'xauusd', 'gold', 'trading', 'forextrading', 'primepipfx', 'daytrading', 'tradingtools'];
 const clean = (s: string) => s.replace(/^\s*\d+[a-z]?\.\s*/i, '').replace(/\s*\((pro|owner)\)\s*/i, ' ').replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
