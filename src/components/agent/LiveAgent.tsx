@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { liveSession, LIVE_VOICES, type Handlers, type Snapshot } from '../../utils/liveSession';
 import type { AgentChat } from '../../utils/agentMemory';
+import { MoreVertical, Plus, Clock3 } from 'lucide-react';
 
 /**
  * Prime Agent · REALTIME panel. The call itself lives in liveSession (app-wide), so leaving this page,
@@ -105,6 +106,7 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
   const s = useLiveSession();
   const [open, setOpen] = useState(true);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [chatMenuOpen, setChatMenuOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const [rulePreview, setRulePreview] = useState<any>(null);
   const [pagePreview, setPagePreview] = useState<{ title: string; html: string } | null>(null);
@@ -131,9 +133,17 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
     return createPortal(
       <>
         <div className="fixed bottom-24 right-4 z-[9990] flex max-w-[92vw] items-center gap-1 rounded-full border border-fuchsia-300/50 bg-slate-950/95 p-1 shadow-[0_0_24px_rgba(217,70,239,0.2)]">
-          <select aria-label="Ask Prime chat" value={s.chatId} onChange={(e) => liveSession.selectChat(e.target.value)} className="max-w-28 rounded-full bg-transparent px-1.5 py-0.5 text-[11px] text-white outline-none">{s.chats.map((chat) => <option key={chat.id} value={chat.id} className="bg-slate-900">{chat.title}</option>)}</select>
-          <button aria-label="New Chat" title="New Chat" onClick={() => liveSession.newChat()} className="rounded-full border border-white/15 px-2 py-1 text-[10px] text-white">New</button>
-          <button onClick={() => setHistoryOpen(!historyOpen)} className="rounded-full border border-white/15 px-2 py-1 text-[10px] text-white">History</button>
+          <div className="relative">
+            <button aria-label="Chat options" aria-expanded={chatMenuOpen} title="Chat options" onClick={() => setChatMenuOpen((value) => !value)} className="rounded-full border border-white/15 p-1.5 text-slate-300 hover:bg-white/10">
+              <MoreVertical className="h-4 w-4" />
+            </button>
+            {chatMenuOpen && <div className="absolute bottom-full right-0 mb-2 w-56 rounded-xl border border-white/15 bg-slate-950 p-2 shadow-2xl">
+              <label className="mb-2 block text-[10px] font-semibold uppercase tracking-wide text-slate-400" htmlFor="ask-prime-active-chat">Active chat</label>
+              <select id="ask-prime-active-chat" aria-label="Active chat" value={s.chatId} onChange={(e) => { liveSession.selectChat(e.target.value); setChatMenuOpen(false); }} className="mb-2 w-full rounded-lg border border-white/10 bg-slate-900 px-2 py-1.5 text-xs text-white">{s.chats.map((chat) => <option key={chat.id} value={chat.id}>{chat.title}</option>)}</select>
+              <button onClick={() => { liveSession.newChat(); setChatMenuOpen(false); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-white/10"><Plus className="h-3.5 w-3.5" />New chat</button>
+              <button onClick={() => { setHistoryOpen(true); setChatMenuOpen(false); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-white/10"><Clock3 className="h-3.5 w-3.5" />History</button>
+            </div>}
+          </div>
           <button data-testid="agent-launcher" onClick={() => (locked ? onLocked?.() : void liveSession.start(role, userName, userId))}
             className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-fuchsia-500 to-cyan-500 px-2.5 py-1.5 text-xs font-black text-white hover:scale-105">
             <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white/70" /><span className="relative inline-flex h-2 w-2 rounded-full bg-white" /></span>
@@ -163,6 +173,15 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
         {s.state === 'live' && <button onClick={() => liveSession.toggleMute()} className="rounded-md border border-white/15 px-1.5 py-0.5" title="mute microphone">{s.muted ? '🔇' : '🎙'}</button>}
         {s.state === 'live' && <button onClick={() => void liveSession.toggleScreen()} className="rounded-md border border-white/15 px-1.5 py-0.5" title="share screen">{s.screen ? '■🖥' : '🖥'}</button>}
         {s.speaking && <button onClick={() => liveSession.interrupt()} className="rounded-md border border-white/15 px-1.5 py-0.5" title="stop talking">✋</button>}
+        <div className="relative">
+          <button aria-label="Chat options" aria-expanded={chatMenuOpen} title="Chat options" onClick={() => setChatMenuOpen((value) => !value)} className="rounded-md border border-white/15 p-1 text-slate-300 hover:bg-white/10"><MoreVertical className="h-3.5 w-3.5" /></button>
+          {chatMenuOpen && <div className="absolute right-0 top-full z-[9999] mt-1 w-56 rounded-xl border border-white/15 bg-slate-950 p-2 shadow-2xl">
+            <label className="mb-2 block text-[10px] font-semibold uppercase tracking-wide text-slate-400" htmlFor="ask-prime-active-chat-dock">Active chat</label>
+            <select id="ask-prime-active-chat-dock" aria-label="Active chat" value={s.chatId} onChange={(e) => { liveSession.selectChat(e.target.value); setChatMenuOpen(false); }} className="mb-2 w-full rounded-lg border border-white/10 bg-slate-900 px-2 py-1.5 text-xs text-white">{s.chats.map((chat) => <option key={chat.id} value={chat.id}>{chat.title}</option>)}</select>
+            <button onClick={() => { liveSession.newChat(); setChatMenuOpen(false); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-white/10"><Plus className="h-3.5 w-3.5" />New chat</button>
+            <button onClick={() => { setHistoryOpen(true); setChatMenuOpen(false); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-white/10"><Clock3 className="h-3.5 w-3.5" />History</button>
+          </div>}
+        </div>
         <button onClick={() => setOpen(!open)} className="rounded-md border border-white/15 px-1.5 py-0.5">{open ? '▾' : '▴'}</button>
         {onOpen && <button onClick={onOpen} className="rounded-md border border-white/15 px-1.5 py-0.5">Open</button>}
         <button onClick={() => liveSession.stop()} className="rounded-md bg-rose-500 px-1.5 py-0.5 font-bold">{idle ? '✕' : 'End'}</button>
@@ -171,11 +190,6 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
         <button onClick={() => setRulePreview(null)} className="float-right rounded-lg bg-rose-500 px-3 py-1 text-sm font-bold">Close preview</button>
         <React.Suspense fallback={<p className="p-8 text-sm text-slate-300">Loading indicator preview…</p>}><StudentIndicatorPreview rule={rulePreview} studentMode /></React.Suspense>
       </div>}
-      <div className="mt-1 flex items-center gap-1.5">
-        <select aria-label="Ask Prime chat" value={s.chatId} onChange={(e) => liveSession.selectChat(e.target.value)} className="min-w-0 flex-1 rounded-md bg-slate-900 px-2 py-1 text-xs text-white">{s.chats.map((chat) => <option key={chat.id} value={chat.id}>{chat.title}</option>)}</select>
-        <button aria-label="New Chat" title="New Chat" onClick={() => liveSession.newChat()} className="rounded-md border border-white/15 px-1.5 py-0.5 text-[10px]">New Chat</button>
-        <button onClick={() => setHistoryOpen(!historyOpen)} className="rounded-md border border-white/15 px-1.5 py-0.5 text-[10px]">History</button>
-      </div>
       {historyPanel}
       {s.err && <p className="mt-1.5 text-[11.5px] text-rose-300">{s.err} {idle && <button className="underline" onClick={() => void liveSession.start(role, userName, userId)}>Try again</button>}</p>}
       {open && !idle && (

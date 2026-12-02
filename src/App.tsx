@@ -125,8 +125,6 @@ export default function App() {
   const [founderOpen, setFounderOpen] = useState(false);
   const [founderMin, setFounderMin] = useState(false);
   useEffect(() => { const f = () => { setFounderMin(false); setFounderOpen(true); }; window.addEventListener('ppfx-open-founder', f); return () => window.removeEventListener('ppfx-open-founder', f); }, []);
-  // Prime Agent can open any category during a live call; the call itself keeps running.
-  useEffect(() => { const f = (e: Event) => { const t = (e as CustomEvent).detail; if (typeof t === 'string' && CATEGORIES[t]) setActiveTab(t as MainNavTab); }; window.addEventListener('ppfx-open-tab', f); return () => window.removeEventListener('ppfx-open-tab', f); }, []);
   useEffect(() => { if (CATEGORIES[activeTab]) liveSession.context(`The user opened the ${CATEGORIES[activeTab]} category`); }, [activeTab]);
   // Once the MT5 terminal has been opened, keep it mounted (hidden) across tab switches so the
   // user's MT5 session survives navigating the app instead of asking for login again.
@@ -437,6 +435,16 @@ export default function App() {
     },
     [isDemoMode, currentUser]
   );
+
+  // Prime Agent navigation uses the same subscription and modal guards as the main UI.
+  useEffect(() => {
+    const openTab = (event: Event) => {
+      const tab = (event as CustomEvent).detail;
+      if (typeof tab === 'string' && CATEGORIES[tab]) handleSelectTab(tab);
+    };
+    window.addEventListener('ppfx-open-tab', openTab);
+    return () => window.removeEventListener('ppfx-open-tab', openTab);
+  }, [handleSelectTab]);
 
   // Safety net: whatever code path switched tab (deep link, banner button, restored state), a locked module never renders.
   useEffect(() => {
@@ -1326,7 +1334,7 @@ export default function App() {
 
   return (
     <div className="prime-command-shell w-full max-w-full min-h-screen text-slate-100 flex flex-col selection:bg-blue-500/30 selection:text-cyan-200 relative overflow-x-clip">
-      <CommunicationNotifications currentUser={currentUser} onOpenCommunication={() => setActiveTab('COMMUNITY')} onOpenSubscription={() => setIsSubscriptionModalOpen(true)} />
+      <CommunicationNotifications currentUser={currentUser} onOpenCommunication={() => handleSelectTab('CALLS')} onOpenSubscription={() => setIsSubscriptionModalOpen(true)} />
       {sessionChecked && currentUser && !isUserAdmin(currentUser) && !(currentUser.province && currentUser.city) && !popupSeen(`loc:${currentUser.id}`) && (
         <LocationPromptModal user={currentUser} onSaved={(u) => { markPopup(`loc:${u.id}`); setCurrentUser(u); }} />
       )}
@@ -1564,6 +1572,10 @@ export default function App() {
 
         {activeTab === 'PRO_LEARNING' && (
           <LearningHub onNavigateTab={(tab) => handleSelectTab(tab)} />
+        )}
+
+        {activeTab === 'CALLS' && (
+          <CommunityChat currentUser={currentUser} onOpenLogin={() => setIsLoginModalOpen(true)} callsOnly />
         )}
 
         {/* TRADER COMMUNITY FEED — locked for everyone (admins included) until launch */}

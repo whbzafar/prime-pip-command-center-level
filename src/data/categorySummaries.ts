@@ -330,6 +330,18 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
       'Priority WhatsApp support channel access',
     ],
   },
+  CALLS: {
+    id: 'CALLS',
+    name: '24. Calls & Contacts',
+    shortDesc: 'Subscription-gated contacts, online presence, private messaging, groups, and one-to-one voice/video calls.',
+    overview: 'Connect with accepted contacts, check their available presence, message privately, organize groups, and start a one-to-one voice or video call with optional screen sharing. Calls require an active subscription and accepted friendship.',
+    keyFeatures: [
+      'Friends and presence list with direct message and call actions',
+      'Create and manage contact groups',
+      'One-to-one voice/video calls with screen sharing',
+      'Incoming-call alerts while signed in',
+    ],
+  },
   SETTINGS: {
     id: 'SETTINGS',
     name: '22. Data Export & Backup',

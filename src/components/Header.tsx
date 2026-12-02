@@ -31,6 +31,7 @@ import {
   MessageSquare,
   BarChart2,
   Users,
+  PhoneCall,
   RefreshCw,
   TrendingUp,
   Cpu,
@@ -98,6 +99,7 @@ export type MainNavTab =
   | 'PRIME_AGENT'
   | 'PRIME_TUTOR'
   | 'COMMUNITY'
+  | 'CALLS'
   | 'BOOK_SESSION'
   | 'ACCOUNTS'
   | 'SETTINGS'
@@ -468,7 +470,8 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'PAIR_SAVER' as MainNavTab, label: '22. PAIR SAVER', icon: Compass, highlight: true },
     { id: 'PRO_LEARNING' as MainNavTab, label: '23. PRO TRADING LEARNING', icon: GraduationCap, highlight: true, comingSoon: false, locked: false },
     { id: 'PRIME_TUTOR' as MainNavTab, label: '23b. PRIME TUTOR (ASK WAHAB AI)', icon: GraduationCap, highlight: true },
-    { id: 'COMMUNITY' as MainNavTab, label: '24. TRADER COMMUNITY FEED', icon: Users, comingSoon: true },
+    { id: 'CALLS' as MainNavTab, label: '24. CALLS & CONTACTS', icon: PhoneCall, highlight: true },
+    { id: 'COMMUNITY' as MainNavTab, label: '24b. TRADER COMMUNITY FEED', icon: Users, comingSoon: true },
     { id: 'BOOK_SESSION' as MainNavTab, label: '25. BOOK A SESSION', icon: MessageSquare, highlight: true },
     { id: 'SETTINGS' as MainNavTab, label: '26. DATA EXPORT & BACKUP', icon: Settings2 },
     ...((currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') ? [{ id: 'PRIME_AGENT' as MainNavTab, label: '28. PRIME AGENT (BETA)', icon: Brain, highlight: true }] : []),
@@ -504,7 +507,7 @@ export const Header: React.FC<HeaderProps> = ({
             if (onOpenAllCategories) onOpenAllCategories();
           }}
           className="flex items-center gap-1.5 sm:gap-2 min-w-0 hover:opacity-85 transition cursor-pointer text-left group"
-          title="Click to explore all 22 categories & modules"
+          title="Click to explore terminal categories & modules"
         >
           <div className="w-5 h-5 rounded bg-blue-500/10 border border-blue-500/30 flex items-center justify-center text-cyan-400 shrink-0 group-hover:border-cyan-400/50">
             {React.createElement(
@@ -1314,10 +1317,10 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={onOpenAllCategories}
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-cyan-500/50 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 font-mono-code text-[11px] font-bold tracking-wider transition cursor-pointer shrink-0 ml-1 shadow-sm"
-                title="Explore all 22 categories"
+                title="Explore all categories"
               >
                 <Layers className="w-3.5 h-3.5 text-cyan-300" />
-                <span>EXPLORE ALL (22)</span>
+                <span>EXPLORE ALL</span>
               </button>
             )}
           </div>

@@ -19,6 +19,7 @@ import { LogOut,
   Compass,
   PenTool,
   Users,
+  PhoneCall,
   MessageSquare,
   Settings2,
   ShieldCheck,
@@ -289,8 +290,18 @@ export const ALL_CATEGORIES_DATA: CategoryItem[] = [
     highlight: true,
   },
   {
-    id: 'COMMUNITY',
+    id: 'CALLS',
     num: '20',
+    label: 'Calls & Contacts',
+    name: 'Calls, Presence & Groups',
+    desc: 'See accepted contacts and presence, message privately, organize groups, and start one-to-one voice/video calls with screen sharing.',
+    section: 'Tools & Systems',
+    icon: PhoneCall,
+    highlight: true,
+  },
+  {
+    id: 'COMMUNITY',
+    num: '20b',
     label: 'Trader Community Feed',
     name: 'Community Dispatches',
     desc: 'Live trader chat, shared trade ideas, execution questions, and peer support.',
@@ -431,7 +442,7 @@ export const AllCategoriesModal: React.FC<AllCategoriesModalProps> = ({
                 <span className="text-[10px] font-mono-code px-1.5 py-0.2 rounded bg-blue-500/20 text-cyan-300 font-bold">
                   DIRECT ACCESS
                 </span>
-                <span className="text-[10px] text-slate-400 font-mono-code">22 Modules</span>
+                <span className="text-[10px] text-slate-400 font-mono-code">Terminal directory</span>
               </div>
               <h2 id="all-categories-title" className="text-base sm:text-xl font-military font-bold text-slate-100 tracking-wider">
                 Explore All Categories & Modules
@@ -458,7 +469,7 @@ export const AllCategoriesModal: React.FC<AllCategoriesModalProps> = ({
               autoFocus
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search 22 categories by name, tool, or keyword (e.g. 'Lot Size', 'Psychology', 'News')..."
+              placeholder="Search categories by name, tool, or keyword (e.g. 'Lot Size', 'Psychology', 'News')..."
               className="w-full bg-slate-950/90 border border-slate-800 focus:border-cyan-400 rounded-xl pl-9 pr-8 py-2 text-xs sm:text-sm text-slate-100 placeholder-slate-500 font-sans focus:outline-none transition"
             />
             {searchQuery && (

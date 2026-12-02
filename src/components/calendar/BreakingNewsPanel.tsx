@@ -3,7 +3,7 @@
  * commodities, crypto) merged from public feeds. Refreshes every 60 s. Click a story to read the
  * summary and open the full article at its source.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ImpactChip, ImpactChips, type MarketRead } from './MarketImpactChips';
 import { AlertTriangle, ExternalLink, Flame, Loader2, Radio, RefreshCw, Search, X } from 'lucide-react';
@@ -24,6 +24,7 @@ export const BreakingNewsPanel: React.FC<{ initialCat?: string }> = ({ initialCa
   const [items, setItems] = useState<NewsItem[]>([]);
   const [updatedAt, setUpdatedAt] = useState<string>('');
   const [loading, setLoading] = useState(true);
+  const [warming, setWarming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [impact, setImpact] = useState<'ALL' | 'HIGH' | 'MEDIUM'>('ALL');
   const [cat, setCat] = useState(initialCat);
@@ -31,21 +32,33 @@ export const BreakingNewsPanel: React.FC<{ initialCat?: string }> = ({ initialCa
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<NewsItem | null>(null);
   const [, tick] = useState(0);
+  const requestInFlight = useRef(false);
+  const retryTimer = useRef<number | null>(null);
+  const mounted = useRef(true);
 
   const load = async () => {
+    if (requestInFlight.current) return;
+    requestInFlight.current = true;
     try {
-      const r = await fetch('/api/news/breaking', { cache: 'no-store' });
+      const r = await fetch('/api/news/breaking', { cache: 'no-store', signal: AbortSignal.timeout(6000) });
       const j = await r.json();
       if (!r.ok || !j.ok) throw new Error(j.error || `HTTP ${r.status}`);
-      setItems(j.items || []); setUpdatedAt(j.updatedAt); setError(null);
-    } catch (e: any) { setError(e.message); }
-    finally { setLoading(false); }
+      if (!mounted.current) return;
+      setItems(j.items || []); setUpdatedAt(j.updatedAt); setWarming(!!j.warming); setError(null);
+      if (j.warming) retryTimer.current = window.setTimeout(() => { if (!document.hidden) void load(); }, 2500);
+    } catch (e: any) {
+      if (mounted.current) { setError(e.message); setWarming(false); }
+    } finally {
+      requestInFlight.current = false;
+      if (mounted.current) setLoading(false);
+    }
   };
   useEffect(() => {
+    mounted.current = true;
     load();
     const a = window.setInterval(() => { if (!document.hidden) load(); }, 60_000);
     const b = window.setInterval(() => tick((x) => x + 1), 30_000);
-    return () => { window.clearInterval(a); window.clearInterval(b); };
+    return () => { mounted.current = false; window.clearInterval(a); window.clearInterval(b); if (retryTimer.current !== null) window.clearTimeout(retryTimer.current); };
   }, []);
 
   const list = useMemo(() => items.filter((x) =>
@@ -83,7 +96,8 @@ export const BreakingNewsPanel: React.FC<{ initialCat?: string }> = ({ initialCa
       </div>
 
       {error && <div className="px-3 py-2 rounded-lg border border-rose-500/30 bg-rose-500/10 text-[12px] text-rose-200 flex items-center gap-2"><AlertTriangle className="w-4 h-4" />News feeds unavailable right now ({error}). Retrying every minute.</div>}
-      {loading && !items.length && <div className="py-10 text-center text-[12px] text-slate-400 flex items-center justify-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Loading live headlines…</div>}
+      {loading && !items.length && <div className="py-10 text-center text-[12px] text-slate-400 flex items-center justify-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{warming ? 'Connecting to live news feeds…' : 'Loading live headlines…'}</div>}
+      {warming && !loading && !items.length && <div role="status" className="rounded-lg border border-cyan-500/20 bg-cyan-500/5 px-3 py-2 text-center text-[12px] text-slate-400">Connecting to live news feeds. Headlines will appear as soon as the first feed responds.</div>}
 
       <div className="grid gap-2">
         {list.map((x) => (
@@ -103,7 +117,7 @@ export const BreakingNewsPanel: React.FC<{ initialCat?: string }> = ({ initialCa
             </div>
           </button>
         ))}
-        {!loading && !error && list.length === 0 && <div className="py-8 text-center text-[12px] text-slate-500">No stories match these filters.</div>}
+        {!loading && !warming && !error && list.length === 0 && <div className="py-8 text-center text-[12px] text-slate-500">No stories match these filters.</div>}
       </div>
       <div className="text-[10px] text-slate-500">Free public feeds: Investing.com, CNBC, FXEmpire, BBC, Al Jazeera and Google News. Updated {updatedAt ? ago(Date.parse(updatedAt)) : '—'}; refreshes every minute. Impact, affected markets and bullish / bearish direction are read automatically from the headline (rule-based guide, not a prediction).</div>
 

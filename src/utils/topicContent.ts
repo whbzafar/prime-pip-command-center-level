@@ -5,7 +5,7 @@ export type Platform = 'instagram' | 'facebook' | 'tiktok' | 'youtube';
 export interface Topic { id: string; tab: string; title: string; short: string; overview: string; features: string[]; tags: string[] }
 export interface TopicPost { headline: string; hooks: string[]; caption: string; hashtags: string[]; title: string; onScreen: string[]; text: string }
 
-const EXCLUDE = new Set(['ADMIN', 'SETTINGS', 'ACCOUNTS', 'COMMUNITY']);
+const EXCLUDE = new Set(['ADMIN', 'SETTINGS', 'ACCOUNTS', 'COMMUNITY', 'CALLS']);
 const EXTRA_TAGS: Record<string, string[]> = {
   DASHBOARD: ['tradingdashboard', 'equitycurve'], JOURNAL: ['tradejournal', 'tradingjournal'], SBT_MODELS: ['smartmoney', 'primepipsbt', 'fvg'],
   LOT_SIZE: ['lotsize', 'positionsizing'], RISK: ['riskmanagement', 'drawdown'], PRE_TRADE_PLAN: ['tradingplan', 'disciplinedtrading'],
