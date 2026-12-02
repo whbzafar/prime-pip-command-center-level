@@ -6,6 +6,7 @@
  * Without Supabase (local development) they are kept in the data directory.
  */
 import zlib from 'zlib';
+import { createHash } from 'node:crypto';
 import { durableEnabled, privateGet, privateSet } from '../durableStore.js';
 import fs from 'fs';
 import path from 'path';
@@ -19,6 +20,7 @@ export interface PineScriptRecord {
   overlay: boolean;
   updatedAt: number;
   updatedBy?: string;
+  ownerId?: string;
 }
 
 /** What a student is allowed to see about a script — never the source. */
@@ -155,6 +157,32 @@ export async function upsertScript(input: { id?: string; source: string; name?: 
   };
   await writeScripts(prev ? rows.map((s) => (s.id === id ? rec : s)) : [rec, ...rows]);
   return rec;
+}
+
+export async function upsertStudentRuleScript(input: { name: string; source: string }, ownerId: string): Promise<PineScriptRecord> {
+  const name = String(input.name || '').trim().slice(0, 80);
+  const source = String(input.source || '');
+  if (!ownerId || !name || !source.trim()) throw new Error('A student account, rule name and generated script are required.');
+  if (source.length > 1_500_000) throw new Error('Generated script is too large.');
+  const ownerKey = createHash('sha256').update(ownerId).digest('hex').slice(0, 16);
+  const ruleKey = createHash('sha256').update(name.toLowerCase()).digest('hex').slice(0, 16);
+  const id = `student_${ownerKey}_${ruleKey}`;
+  const rows = await readScripts(true);
+  const previous = rows.find((script) => script.id === id);
+  if (previous?.ownerId && previous.ownerId !== ownerId) throw new Error('Could not safely save this indicator.');
+  if (!previous && rows.filter((script) => script.ownerId === ownerId).length >= 100) throw new Error('This account has reached its 100-indicator limit.');
+  const record: PineScriptRecord = {
+    id,
+    name,
+    source,
+    published: false,
+    overlay: overlayOf(source),
+    updatedAt: Date.now(),
+    updatedBy: ownerId,
+    ownerId,
+  };
+  await writeScripts(previous ? rows.map((script) => script.id === id ? record : script) : [record, ...rows]);
+  return record;
 }
 
 export async function deleteScript(id: string) {

@@ -1,10 +1,43 @@
 /** Prime Agent memory: notes kept in this browser, retrieved by keyword relevance (no cloud, no cost). */
 export interface Note { id: string; title: string; text: string; tags: string[]; at: number; source: 'taught' | 'screen' | 'manual' }
 const KEY = 'primepip_agent_memory_v1';
+export interface AgentChat { id: string; title: string; createdAt: number; updatedAt: number; lines: { who: 'you' | 'agent' | 'tool'; text: string; at: number }[] }
+const CHAT_LIMIT = 12;
+const CHAT_LINES_LIMIT = 80;
 const STOP = new Set('the a an and or of to in on at is are was were be it this that for with as by from if then when how what why do does i you we they he she my your our not no yes can will would should could into over under than'.split(' '));
 
-export const loadNotes = (): Note[] => { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; } };
-export const saveNotes = (n: Note[]) => { try { localStorage.setItem(KEY, JSON.stringify(n.slice(0, 500))); return true; } catch { return false; } };
+const scopedKey = (base: string, scope?: string) => scope ? `${base}:${encodeURIComponent(scope)}` : base;
+export const loadNotes = (scope?: string): Note[] => { try { const notes = JSON.parse(localStorage.getItem(scopedKey(KEY, scope)) || '[]'); return Array.isArray(notes) ? notes : []; } catch { return []; } };
+export const saveNotes = (n: Note[], scope?: string) => { try { localStorage.setItem(scopedKey(KEY, scope), JSON.stringify(n.slice(0, 500))); return true; } catch { return false; } };
+export const loadChats = (scope: string): AgentChat[] => {
+  try {
+    const chats = JSON.parse(localStorage.getItem(scopedKey('primepip_agent_chats_v1', scope)) || '[]');
+    if (!Array.isArray(chats)) return [];
+    return chats.slice(0, CHAT_LIMIT).filter((chat): chat is AgentChat =>
+      !!chat && typeof chat.id === 'string' && Array.isArray(chat.lines),
+    ).map((chat) => ({
+      id: chat.id.slice(0, 80),
+      title: String(chat.title || 'New chat').slice(0, 100),
+      createdAt: Number(chat.createdAt) || Date.now(),
+      updatedAt: Number(chat.updatedAt) || Date.now(),
+      lines: chat.lines.slice(-CHAT_LINES_LIMIT).filter((line: any) =>
+        line && ['you', 'agent', 'tool'].includes(line.who) && typeof line.text === 'string',
+      ).map((line: any) => ({ who: line.who, text: line.text.slice(0, 1500), at: Number(line.at) || Date.now() })),
+    }));
+  } catch { return []; }
+};
+export const saveChats = (chats: AgentChat[], scope: string) => {
+  try {
+    const safe = chats.slice(0, CHAT_LIMIT).map((chat) => ({
+      ...chat,
+      title: chat.title.slice(0, 100),
+      lines: chat.lines.slice(-CHAT_LINES_LIMIT).map((line) => ({ ...line, text: line.text.slice(0, 1500) })),
+    }));
+    localStorage.setItem(scopedKey('primepip_agent_chats_v1', scope), JSON.stringify(safe));
+    return true;
+  } catch { return false; }
+};
+export const memoryKeyFor = (scope?: string) => scopedKey(KEY, scope);
 
 export function tokens(s: string): string[] {
   // Unicode-aware so Urdu, Hindi, Arabic and every other script are searchable too.

@@ -1,5 +1,6 @@
 import express, { Router, type Request, type Response } from 'express';
 import { privateListGet, privateListUpdate } from '../durableStore.js';
+import { validateRule } from './rule.js';
 
 /**
  * Prime Agent Studio — the owner's teaching becomes shared knowledge:
@@ -90,6 +91,76 @@ const hits = new Map<string, number[]>();
 const limited = (key: string, max: number) => { const now = Date.now(); const h = (hits.get(key) || []).filter((t) => now - t < 60_000); if (h.length >= max) return true; h.push(now); hits.set(key, h); if (hits.size > 5000) hits.clear(); return false; };
 const isStaff = (req: Request) => { const u: any = (req as any).currentUser; return !!u && (u.role === 'ADMIN' || u.role === 'DEVELOPER' || !!u.isDeveloper); };
 const who = (req: Request) => String((req as any).currentUser?.id || req.headers['x-forwarded-for'] || req.ip || '').split(',')[0];
+
+// Student sessions are stored separately from the owner's teaching memory and keyed only by the
+// authenticated account. A client-supplied user id is never used for storage selection.
+const studentStore = (req: Request) => {
+  const id = String((req as any).currentUser?.id || '');
+  return id ? `agent_student_${createHash('sha256').update(id).digest('hex').slice(0, 32)}` : '';
+};
+const cleanStudentChat = (raw: any, id: string) => {
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(id) || !raw || typeof raw !== 'object' || raw.id !== id || !Array.isArray(raw.lines)) return null;
+  return {
+    id,
+    title: clip(raw.title || 'New chat', 100),
+    createdAt: Number(raw.createdAt) || Date.now(),
+    updatedAt: Number(raw.updatedAt) || Date.now(),
+    lines: raw.lines.slice(-80).filter((line: any) => line && ['you', 'agent', 'tool'].includes(line.who) && typeof line.text === 'string')
+      .map((line: any) => ({ who: line.who, text: clip(line.text, 1500), at: Number(line.at) || Date.now() })),
+  };
+};
+const loadStudentRecord = async (key: string) => {
+  const rows = await privateListGet(key);
+  if (rows === null) throw new Error('storage unavailable');
+  return rows[0] && typeof rows[0] === 'object' ? rows[0] : { chats: [], notes: [] };
+};
+
+// Each subscribed student has private cloud-backed chat history and learned notes.
+studioRouter.get('/student/memory', async (req, res) => {
+  if (!deps || !(await deps.requireMember(req, res))) return;
+  const key = studentStore(req); if (!key) return res.status(401).json({ ok: false, error: 'Sign in to load your private memory.' });
+  try {
+    const record = await loadStudentRecord(key);
+    res.json({ ok: true, memory: { notes: Array.isArray(record.notes) ? record.notes.slice(0, 100) : [], chats: Array.isArray(record.chats) ? record.chats.slice(0, 12) : [], rules: Array.isArray(record.rules) ? record.rules.slice(0, 100) : [] } });
+  } catch { res.status(503).json({ ok: false, error: 'Your private memory could not be loaded. The local copy is unchanged.' }); }
+});
+studioRouter.post('/student/memory', express.json({ limit: '3mb' }), async (req, res) => {
+  if (!deps || !(await deps.requireMember(req, res))) return;
+  const key = studentStore(req); if (!key) return res.status(401).json({ ok: false, error: 'Sign in to save your private memory.' });
+  const notes = (Array.isArray(req.body?.notes) ? req.body.notes : []).map(cleanNote).filter(Boolean).slice(0, 100) as Note[];
+  const deleted = new Set<string>((Array.isArray(req.body?.deleted) ? req.body.deleted : []).filter((id: unknown): id is string => typeof id === 'string').slice(0, 1000));
+  const chats = (Array.isArray(req.body?.chats) ? req.body.chats : []).slice(0, 12).map((chat: any) => cleanStudentChat(chat, String(chat?.id || ''))).filter(Boolean);
+  const rules = (Array.isArray(req.body?.rules) ? req.body.rules : []).slice(0, 100).flatMap((l: any) => {
+    const validated = validateRule(l?.rule);
+    if (!l || !('rule' in validated)) return [];
+    return [{ id: clip(l.id || validated.rule.name, 80), savedAt: Number(l.savedAt) || Date.now(), notes: clip(l.notes, 1000), rule: validated.rule }];
+  });
+  const hasChats = Array.isArray(req.body?.chats);
+  const hasRules = Array.isArray(req.body?.rules);
+  try {
+    const out = await privateListUpdate(key, (rows) => {
+      const current = rows[0] && typeof rows[0] === 'object' ? rows[0] : { chats: [], notes: [] };
+      const byChat = new Map<string, any>();
+      for (const chat of [...(Array.isArray(current.chats) ? current.chats : []), ...(hasChats ? chats : [])]) {
+        const old = byChat.get(chat?.id);
+        if (chat?.id && (!old || (chat.updatedAt || 0) >= (old.updatedAt || 0))) byChat.set(chat.id, chat);
+      }
+      const byRule = new Map<string, any>();
+      for (const lesson of [...(Array.isArray(current.rules) ? current.rules : []), ...(hasRules ? rules : [])]) {
+        const name = lesson?.rule?.name;
+        const old = byRule.get(name);
+        if (name && (!old || (lesson.savedAt || 0) >= (old.savedAt || 0))) byRule.set(name, lesson);
+      }
+      return [{
+        notes: mergeNotes(Array.isArray(current.notes) ? current.notes : [], notes, [...deleted]).slice(0, 100),
+        chats: [...byChat.values()].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 12),
+        rules: [...byRule.values()].sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0)).slice(0, 100),
+      }];
+    });
+    const saved = out[0] || { notes: [], chats: [] };
+    res.json({ ok: true, memory: { notes: saved.notes, chats: saved.chats, rules: saved.rules || [] } });
+  } catch { res.status(503).json({ ok: false, error: 'Your private memory could not be saved. Your local copy is unchanged.' }); }
+});
 
 // ── 1. cloud memory ──
 studioRouter.get('/memory', async (req, res) => {

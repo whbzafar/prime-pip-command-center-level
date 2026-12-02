@@ -9,7 +9,7 @@ import { agentApi } from '../../utils/agentCloud';
  */
 const TFS = [{ id: 'm15', label: '15m' }, { id: 'h1', label: '1h' }, { id: 'h4', label: '4h' }];
 
-export const IndicatorPreview: React.FC<{ rule: any | null }> = ({ rule }) => {
+export const IndicatorPreview: React.FC<{ rule: any | null; studentMode?: boolean }> = ({ rule, studentMode = false }) => {
   const box = useRef<HTMLDivElement | null>(null);
   const chart = useRef<IChartApi | null>(null);
   const [tf, setTf] = useState('h1');
@@ -63,6 +63,7 @@ export const IndicatorPreview: React.FC<{ rule: any | null }> = ({ rule }) => {
   }, [rule, tf]);
 
   const send = async (target: 'mql5' | 'pine') => {
+    if (studentMode && target === 'mql5') { setMt5('MT5 deployment is not enabled for student sessions.'); return; }
     setMt5('');
     const j = await fetch('/api/agent/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rule, target }) }).then((r) => r.json());
     if (!j.ok) { setMt5(j.questions?.[0]?.ask || 'The rule is not complete.'); return; }
@@ -80,7 +81,7 @@ export const IndicatorPreview: React.FC<{ rule: any | null }> = ({ rule }) => {
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <h2 className="mr-auto font-semibold">📈 Live preview · {rule.name} <span className={`text-xs ${rule.direction === 'long' ? 'text-emerald-300' : 'text-rose-300'}`}>{rule.direction === 'long' ? 'BUY' : 'SELL'}</span></h2>
         {TFS.map((x) => <button key={x.id} onClick={() => setTf(x.id)} className={`rounded-full px-2.5 py-0.5 text-xs ${tf === x.id ? 'bg-cyan-500 font-bold text-black' : 'border border-white/15 text-slate-300'}`}>{x.label}</button>)}
-        <button onClick={() => send('mql5')} className="rounded-lg border border-amber-400/50 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-100">🤖 Deploy to MT5</button>
+        {!studentMode && <button onClick={() => void send('mql5')} className="rounded-lg border border-amber-400/50 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-100">🤖 Deploy to MT5</button>}
         <button onClick={() => send('pine')} className="rounded-lg border border-white/15 px-2.5 py-1 text-xs">📋 Put on TradingView</button>
       </div>
       {busy && !info && <p className="text-xs text-amber-200">◌ Loading real gold candles and running the rule…</p>}

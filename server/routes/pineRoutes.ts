@@ -1,7 +1,8 @@
 /**
  * /api/pine — private Pine Script indicators.
  *
- *   GET    /api/pine/scripts          admin: every script WITH source · others: published scripts, NO source
+ *   GET    /api/pine/scripts          active members: published/authorized scripts, NO source
+ *   POST   /api/pine/student-scripts  active members: save a validated rule as a private indicator
  *   PUT    /api/pine/scripts          admin only — create / update { id?, source, name?, published? }
  *   DELETE /api/pine/scripts/:id      admin only
  *   POST   /api/pine/prepare          { id } → inputs schema + metadata (never the source)
@@ -9,10 +10,12 @@
  *
  * Every route needs a signed-in user. Only administrators ever receive script source.
  */
-import { Router, type Request, type Response } from 'express';
-import { deleteScript, getScript, pineStoreBackend, readScripts, toPublic, upsertScript } from '../pine/pineStore.js';
+import { Router, type Request, type RequestHandler, type Response } from 'express';
+import { deleteScript, getScript, pineStoreBackend, readScripts, toPublic, upsertScript, upsertStudentRuleScript } from '../pine/pineStore.js';
 import { needsFor, prepareScript, runScript } from '../pine/pineRunner.js';
 import { isGrantable, sbtGrants, type GrantStore } from '../pine/sbtGrants.js';
+import { ruleToPine } from '../agent/codegen.js';
+import { validateRule } from '../agent/rule.js';
 
 type UserLike = { id: string; username?: string; role?: string; isDeveloper?: boolean } | null;
 
@@ -21,7 +24,7 @@ export const isPineAdmin = (u: UserLike) => Boolean(u && (u.isDeveloper || u.rol
 /** Error text a student may see: first line only, no code excerpts. */
 const studentError = (msg: string) => String(msg || 'The indicator could not run.').split('\n')[0].slice(0, 160);
 
-export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, grants: GrantStore = sbtGrants) {
+export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, grants: GrantStore = sbtGrants, requireMember?: RequestHandler) {
   const r = Router();
 
   const auth = async (req: Request, res: Response) => {
@@ -31,14 +34,27 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
   };
 
   r.use((_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
+  const memberAccess: RequestHandler = requireMember || ((_req, res) => { res.status(403).json({ ok: false, error: 'An active subscription is required.' }); });
 
-  r.get('/scripts', async (req, res) => {
+  r.post('/student-scripts', memberAccess, async (req, res) => {
+    const user = await auth(req, res); if (!user) return;
+    const validated = validateRule(req.body?.rule);
+    if (validated.ok === false) return res.status(400).json({ ok: false, error: 'The strategy rule is incomplete.', questions: validated.questions });
+    try {
+      const saved = await upsertStudentRuleScript({ name: validated.rule.name, source: ruleToPine(validated.rule) }, user.id);
+      return res.json({ ok: true, script: toPublic(saved) });
+    } catch (err: any) {
+      return res.status(400).json({ ok: false, error: err?.message || 'Could not save this indicator.' });
+    }
+  });
+
+  r.get('/scripts', memberAccess, async (req, res) => {
     const user = await auth(req, res); if (!user) return;
     try {
       const rows = await readScripts();
-      if (isPineAdmin(user)) return res.json({ ok: true, isAdmin: true, backend: pineStoreBackend(), scripts: rows });
+      if (isPineAdmin(user)) return res.json({ ok: true, isAdmin: true, backend: pineStoreBackend(), scripts: rows.filter((s) => !s.ownerId || s.ownerId === user.id) });
       const granted = await grants.has(user.id).catch(() => false);
-      return res.json({ ok: true, isAdmin: false, sbtGranted: granted, scripts: rows.filter((s) => s.published || (granted && isGrantable(s))).map(toPublic) });
+      return res.json({ ok: true, isAdmin: false, sbtGranted: granted, scripts: rows.filter((s) => s.ownerId === user.id || s.published || (granted && isGrantable(s))).map(toPublic) });
     } catch (err: any) {
       return res.status(503).json({ ok: false, error: 'Indicator library is temporarily unavailable.', detail: isPineAdmin(user) ? err?.message : undefined });
     }
@@ -78,6 +94,7 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
   const loadAllowed = async (user: UserLike, id: string) => {
     const s = await getScript(String(id || ''));
     if (!s) return null;
+    if (s.ownerId) return s.ownerId === user?.id ? s : null;
     if (!s.published && !isPineAdmin(user)) {
       // an unpublished SBT indicator the administrator switched on for this very student
       if (!(isGrantable(s) && (await grants.has(user.id).catch(() => false)))) return null;
@@ -85,7 +102,7 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
     return s;
   };
 
-  r.post('/prepare', async (req, res) => {
+  r.post('/prepare', memberAccess, async (req, res) => {
     const user = await auth(req, res); if (!user) return;
     const s = await loadAllowed(user, req.body?.id).catch(() => null);
     if (!s) return res.status(404).json({ ok: false, error: 'Indicator not found.' });
@@ -97,7 +114,7 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
     }
   });
 
-  r.post('/run', async (req, res) => {
+  r.post('/run', memberAccess, async (req, res) => {
     const user = await auth(req, res); if (!user) return;
     const s = await loadAllowed(user, req.body?.id).catch(() => null);
     if (!s) return res.status(404).json({ ok: false, error: 'Indicator not found.' });

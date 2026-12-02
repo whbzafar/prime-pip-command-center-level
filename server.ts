@@ -7494,7 +7494,11 @@ app.post('/api/sbt/strategy', requireDeveloper, uploadStrategy);
 app.use('/api', levelPushRouter);
 app.use('/api/sbt', sbtRouter);
 app.use('/api', createHubRouter(requireDeveloper));
-app.use('/api/pine', createPineRouter((req) => getCommunityUser(req) as any));
+app.use('/api/pine', createPineRouter(
+  (req) => getCommunityUser(req) as any,
+  undefined,
+  (req, res, next) => { void memberCheck(req, res).then((ok) => { if (ok) next(); }); },
+));
 
 // Initialize background sentiment polling
 sentimentService.init();

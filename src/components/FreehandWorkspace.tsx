@@ -99,10 +99,48 @@ export interface CanvasItem {
   candleWidth?: number;
   fillOpacity?: number;
   outlineOpacity?: number;
+  arrowHead?: boolean;
   smartShape?: 'RECTANGLE' | 'CIRCLE' | 'LINE' | 'HORIZONTAL_LINE' | 'VERTICAL_LINE' | 'POLYGON';
   imageDataUrl?: string;
   imageWidth?: number;
   imageHeight?: number;
+}
+
+export type AgentCanvasShape = 'arrow' | 'line' | 'horizontal_line' | 'vertical_line' | 'rectangle' | 'circle' | 'text' | 'bullish_candle' | 'bearish_candle';
+
+export function createAgentCanvasItem(input: {
+  shape: AgentCanvasShape;
+  x: number;
+  y: number;
+  x2: number;
+  y2: number;
+  color?: string;
+  label?: string;
+}): CanvasItem | null {
+  const { shape, x, y, x2, y2 } = input;
+  if (![x, y, x2, y2].every(Number.isFinite)) return null;
+  const color = /^#[\da-f]{6}$/i.test(input.color || '') ? input.color! : '#f43f5e';
+  const label = String(input.label || '').trim().slice(0, 120);
+  const id = `agent-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const strokeWidth = 3;
+
+  if (shape === 'arrow' || shape === 'line') return { id, tool: 'LINE', color, strokeWidth, x1: x, y1: y, x2, y2, arrowHead: shape === 'arrow' };
+  if (shape === 'horizontal_line') return { id, tool: 'HORIZONTAL_LINE', color, strokeWidth, x1: x, y1: y };
+  if (shape === 'vertical_line') return { id, tool: 'VERTICAL_LINE', color, strokeWidth, x1: x, y1: y };
+  if (shape === 'rectangle' || shape === 'circle') return { id, tool: shape === 'rectangle' ? 'RECTANGLE' : 'CIRCLE', color, fillColor: `${color}25`, strokeWidth, x1: x, y1: y, x2, y2 };
+  if (shape === 'text') return label ? { id, tool: 'TEXT', color, strokeWidth, x1: x, y1: y, text: label } : null;
+  if (shape === 'bullish_candle' || shape === 'bearish_candle') {
+    const candleType = shape === 'bullish_candle' ? 'BULLISH' : 'BEARISH';
+    const halfWidth = Math.max(8, Math.abs(x2 - x) / 2);
+    const halfHeight = Math.max(16, Math.abs(y2 - y) / 2);
+    return {
+      id, tool: candleType === 'BULLISH' ? 'CANDLE_BULLISH' : 'CANDLE_BEARISH',
+      color: candleType === 'BULLISH' ? '#10b981' : '#f43f5e', fillColor: color,
+      strokeWidth, candleType, candleWidth: halfWidth * 2,
+      x1: x - halfWidth, y1: y - halfHeight, x2: x + halfWidth, y2: y + halfHeight,
+    };
+  }
+  return null;
 }
 
 // Automatic Freehand Shape Recognition Engine
@@ -555,6 +593,69 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
     setHistory((prev) => [...prev.slice(-30), items]);
     setRedoStack([]);
   }, [items]);
+
+  const applyAgentDrawing = useCallback((request: any): boolean => {
+    const canvas = canvasRef.current;
+    if (!canvas || !request || Date.now() - Number(request.createdAt || 0) > 60_000) return false;
+    const cellPoint = (value: unknown) => {
+      const cell = String(value || '').toUpperCase().match(/^([A-H])([1-6])$/);
+      if (!cell) return null;
+      const rect = canvas.getBoundingClientRect();
+      const cssX = rect.width * ((cell[1].charCodeAt(0) - 64.5) / 8);
+      const cssY = rect.height * ((Number(cell[2]) - 0.5) / 6);
+      const dpr = window.devicePixelRatio || 1;
+      return { x: (cssX * dpr - panOffset.x * dpr) / zoom, y: (cssY * dpr - panOffset.y * dpr) / zoom, cssX, cssY, rect };
+    };
+    const start = cellPoint(request.cell);
+    if (!start) return false;
+    const end = cellPoint(request.endCell) || (() => {
+      const cellW = start.rect.width / 8, cellH = start.rect.height / 6;
+      const shape = request.shape;
+      const dx = shape === 'arrow' || shape === 'line' ? cellW * 0.65 : cellW * 0.3;
+      const dy = shape === 'arrow' || shape === 'line' ? -cellH * 0.35 : cellH * 0.3;
+      const dpr = window.devicePixelRatio || 1;
+      return { x: ((start.cssX + dx) * dpr - panOffset.x * dpr) / zoom, y: ((start.cssY + dy) * dpr - panOffset.y * dpr) / zoom };
+    })();
+    const item = createAgentCanvasItem({
+      shape: request.shape,
+      x: request.shape === 'rectangle' || request.shape === 'circle' ? Math.min(start.x, end.x) : start.x,
+      y: request.shape === 'rectangle' || request.shape === 'circle' ? Math.min(start.y, end.y) : start.y,
+      x2: request.shape === 'rectangle' || request.shape === 'circle' ? Math.max(start.x, end.x) : end.x,
+      y2: request.shape === 'rectangle' || request.shape === 'circle' ? Math.max(start.y, end.y) : end.y,
+      color: request.color,
+      label: request.label,
+    });
+    if (!item) return false;
+    pushHistory();
+    setItems((prev) => [...prev, item]);
+    setSelectedItemId(item.id);
+    setSelectedItemIds([item.id]);
+    showToast(`Prime Agent added ${item.tool.toLowerCase().replace('_', ' ')}`, 'success');
+    return true;
+  }, [panOffset, zoom, pushHistory, showToast]);
+
+  useEffect(() => {
+    const consume = (request: any) => {
+      if (!request?.id) return;
+      if (Date.now() - Number(request.createdAt || 0) > 60_000) {
+        try {
+          const queued = JSON.parse(sessionStorage.getItem('ppfx-agent-freehand-pending') || 'null');
+          if (queued?.id === request.id) sessionStorage.removeItem('ppfx-agent-freehand-pending');
+        } catch { /* session storage may be unavailable */ }
+        return;
+      }
+      if (!applyAgentDrawing(request)) return;
+      try {
+        const queued = JSON.parse(sessionStorage.getItem('ppfx-agent-freehand-pending') || 'null');
+        if (queued?.id === request.id) sessionStorage.removeItem('ppfx-agent-freehand-pending');
+      } catch { /* session storage may be unavailable */ }
+      window.dispatchEvent(new CustomEvent('ppfx-agent-draw-result', { detail: { id: request.id, ok: true } }));
+    };
+    const onDraw = (event: Event) => consume((event as CustomEvent).detail);
+    window.addEventListener('ppfx-agent-draw', onDraw);
+    try { consume(JSON.parse(sessionStorage.getItem('ppfx-agent-freehand-pending') || 'null')); } catch { /* session storage may be unavailable */ }
+    return () => window.removeEventListener('ppfx-agent-draw', onDraw);
+  }, [applyAgentDrawing, canvasSizeVersion]);
 
   // Debounced auto-save
   useEffect(() => {
@@ -2316,6 +2417,16 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
       ctx.moveTo(item.x1, item.y1);
       ctx.lineTo(item.x2, item.y2);
       ctx.stroke();
+      if (item.arrowHead) {
+        const angle = Math.atan2(item.y2 - item.y1, item.x2 - item.x1);
+        const size = 12 * dpr;
+        ctx.beginPath();
+        ctx.moveTo(item.x2, item.y2);
+        ctx.lineTo(item.x2 - size * Math.cos(angle - Math.PI / 6), item.y2 - size * Math.sin(angle - Math.PI / 6));
+        ctx.moveTo(item.x2, item.y2);
+        ctx.lineTo(item.x2 - size * Math.cos(angle + Math.PI / 6), item.y2 - size * Math.sin(angle + Math.PI / 6));
+        ctx.stroke();
+      }
 
       // Anchor endpoint dots
       ctx.fillStyle = '#FFFFFF';
