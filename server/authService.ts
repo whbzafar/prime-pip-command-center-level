@@ -51,6 +51,9 @@ export interface StoredUser {
   province?: string;
   city?: string;
   whatsapp?: string;
+  whatsappTradeAlertsOptIn?: boolean;
+  whatsappTradeAlertsOptInAt?: string;
+  whatsappTradeAlertsOptOutAt?: string;
   locationUpdatedAt?: string;
   tradingFocus?: string;
   experienceLevel?: string;
@@ -919,7 +922,7 @@ export function updatePresencePrivacy(userId: string, showActiveStatus: boolean)
   return true;
 }
 
-export interface LocationInput { province?: unknown; city?: unknown; country?: unknown; whatsapp?: unknown }
+export interface LocationInput { province?: unknown; city?: unknown; country?: unknown; whatsapp?: unknown; whatsappTradeAlertsOptIn?: unknown }
 const cleanText = (v: unknown, max = 80) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 /** Province and city are required; country and WhatsApp are optional. */
 export function updateUserLocation(userId: string, input: LocationInput): { ok: boolean; error?: string; user?: StoredUser } {
@@ -930,9 +933,51 @@ export function updateUserLocation(userId: string, input: LocationInput): { ok: 
   if (whatsappRaw && whatsapp.replace(/\D/g, '').length < 7) return { ok: false, error: 'That WhatsApp number looks too short. Leave it empty if you prefer not to share it.' };
   const users = readUsers(); const user = users.find((u) => u.id === userId);
   if (!user) return { ok: false, error: 'User not found' };
+  if (input.whatsappTradeAlertsOptIn === true && !/^\+[1-9]\d{7,14}$/.test(whatsapp || user.whatsapp || '')) {
+    return { ok: false, error: 'WhatsApp setup alerts require an international-format number, such as +923001234567.' };
+  }
+  const wasWhatsAppOptedIn = user.whatsappTradeAlertsOptIn === true;
   user.province = province; user.city = city; user.country = country || user.country || ''; if (whatsapp) user.whatsapp = whatsapp;
+  if (typeof input.whatsappTradeAlertsOptIn === 'boolean') {
+    user.whatsappTradeAlertsOptIn = input.whatsappTradeAlertsOptIn;
+    if (input.whatsappTradeAlertsOptIn) {
+      user.whatsappTradeAlertsOptInAt = new Date().toISOString();
+      delete user.whatsappTradeAlertsOptOutAt;
+    } else if (wasWhatsAppOptedIn) {
+      user.whatsappTradeAlertsOptOutAt = new Date().toISOString();
+    }
+  }
   user.locationUpdatedAt = new Date().toISOString(); user.updatedAt = user.locationUpdatedAt;
   writeUsers(users); return { ok: true, user };
+}
+
+export function updateWhatsAppTradeAlerts(userId: string, input: { optIn: unknown; whatsapp?: unknown }): { ok: boolean; error?: string; user?: StoredUser } {
+  if (typeof input.optIn !== 'boolean') return { ok: false, error: 'optIn must be a boolean.' };
+  const users = readUsers();
+  const user = users.find((candidate) => candidate.id === userId);
+  if (!user) return { ok: false, error: 'User not found.' };
+
+  if (input.whatsapp !== undefined) {
+    const number = String(input.whatsapp ?? '').trim().replace(/[ \t()-]/g, '');
+    if (!/^\+[1-9]\d{7,14}$/.test(number)) {
+      return { ok: false, error: 'Enter a WhatsApp number in international format, such as +923001234567.' };
+    }
+    user.whatsapp = number;
+  }
+  if (input.optIn && !/^\+[1-9]\d{7,14}$/.test(user.whatsapp || '')) {
+    return { ok: false, error: 'Add a WhatsApp number in international format before enabling alerts.' };
+  }
+
+  user.whatsappTradeAlertsOptIn = input.optIn;
+  user.updatedAt = new Date().toISOString();
+  if (input.optIn) {
+    user.whatsappTradeAlertsOptInAt = user.updatedAt;
+    delete user.whatsappTradeAlertsOptOutAt;
+  } else {
+    user.whatsappTradeAlertsOptOutAt = user.updatedAt;
+  }
+  writeUsers(users);
+  return { ok: true, user };
 }
 
 export function isActiveCommunityMember(user: StoredUser | null | undefined): boolean {

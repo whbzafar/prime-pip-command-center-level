@@ -6,10 +6,12 @@
  *   Log          — everything, newest first
  * One switch mutes / unmutes every trade-setup sound, voice, notification and background push.
  */
-import React, { useMemo, useState } from 'react';
-import { ArrowDownRight, ArrowUpRight, BellOff, BellRing, Clock, Crosshair, XCircle } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowDownRight, ArrowUpRight, BellOff, BellRing, Clock, Crosshair, MessageCircle, XCircle } from 'lucide-react';
 import { useLevelAlerts, getLevelSettings, setLevelSettings, fmtPrice, levelTime, type PairScan, type LevelEvent } from '../../services/sbtSetups';
 import { LevelAlertsPanel } from '../sbt/LevelAlerts';
+import type { UserAccount } from '../../types';
+import { getStoredToken } from '../../utils/authClient';
 
 type Sub = 'UPCOMING' | 'READY' | 'DEACTIVATED' | 'LOG';
 const ago = (t: number) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`; };
@@ -56,7 +58,80 @@ const UpcomingRow: React.FC<{ p: PairScan; onOpen: (s: string) => void }> = ({ p
   );
 };
 
-export const TradeBoard: React.FC<{ onOpen: (s: string) => void }> = ({ onOpen }) => {
+interface WhatsAppAlertSettings { optIn: boolean; phone: string; providerConfigured: boolean; phoneNeedsInternationalFormat?: boolean }
+
+const WhatsAppTradeAlertSettings: React.FC<{ user?: UserAccount | null }> = ({ user }) => {
+  const [settings, setSettings] = useState<WhatsAppAlertSettings | null>(null);
+  const [phone, setPhone] = useState(user?.whatsapp || '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const token = getStoredToken();
+  const headers = { ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/user/whatsapp-trade-alerts', { credentials: 'include', headers, cache: 'no-store' })
+      .then(async (response) => {
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.error || 'Could not load WhatsApp alert settings.');
+        if (active) {
+          setSettings(body);
+          if (user?.whatsapp) setPhone(user.whatsapp);
+        }
+      })
+      .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : 'Could not load WhatsApp alert settings.'); });
+    return () => { active = false; };
+  }, [user?.id]);
+
+  const update = async () => {
+    if (!settings) return;
+    setBusy(true); setError('');
+    try {
+      const response = await fetch('/api/user/whatsapp-trade-alerts', {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({ optIn: !settings.optIn, ...(phone.trim() ? { whatsapp: phone.trim() } : {}) }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || !body.ok) throw new Error(body.error || 'Could not update WhatsApp alert settings.');
+      setSettings(body);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not update WhatsApp alert settings.');
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <section className="rounded-xl border border-emerald-500/25 bg-emerald-950/20 p-2.5 space-y-2" aria-label="WhatsApp trade alerts">
+      <div className="flex items-center gap-2">
+        <MessageCircle className="w-4 h-4 text-emerald-300 shrink-0" />
+        <div className="min-w-0">
+          <div className="text-[11px] font-bold text-slate-100">WhatsApp setup alerts</div>
+          <div className="text-[10px] text-slate-400">Confirmed H1 activations include a chart image; deactivations are text-only.</div>
+        </div>
+        <button type="button" onClick={() => void update()} disabled={!settings || busy}
+          aria-pressed={settings?.optIn || false}
+          className={`ml-auto shrink-0 rounded-lg border px-2.5 py-1 text-[10px] font-bold disabled:opacity-50 ${settings?.optIn ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100' : 'border-slate-600 bg-slate-900 text-slate-200'}`}>
+          {busy ? 'Saving…' : settings?.optIn ? 'Turn off' : 'Enable'}
+        </button>
+      </div>
+      {!settings?.optIn && (
+        <label className="block text-[10px] text-slate-400">
+          WhatsApp number in international format
+          <input value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+923001234567" inputMode="tel" autoComplete="tel"
+            className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-[11px] text-slate-100 outline-none focus:border-emerald-400" />
+        </label>
+      )}
+      {settings?.optIn && <div className="text-[10px] text-emerald-200">Enabled for {settings.phone || 'your WhatsApp number'} · disable anytime here.</div>}
+      {settings && !settings.providerConfigured && <div className="text-[10px] text-amber-200">Delivery is not configured yet. Alerts will not be sent until the Prime team configures WhatsApp Business.</div>}
+      {settings?.phoneNeedsInternationalFormat && <div className="text-[10px] text-amber-200">Update your number to international format to enable delivery.</div>}
+      {error && <div role="alert" className="text-[10px] text-rose-300">{error}</div>}
+      <div className="text-[9px] leading-relaxed text-slate-500">Optional, explicit opt-in. Signals are educational—not financial advice—and may change; verify live prices.</div>
+    </section>
+  );
+};
+
+export const TradeBoard: React.FC<{ onOpen: (s: string) => void; currentUser?: UserAccount | null }> = ({ onOpen, currentUser }) => {
   const st = useLevelAlerts();
   const [sub, setSub] = useState<Sub>('UPCOMING');
   const muted = getLevelSettings().muted;
@@ -72,6 +147,7 @@ export const TradeBoard: React.FC<{ onOpen: (s: string) => void }> = ({ onOpen }
   const SUBS: [Sub, string, number][] = [['UPCOMING', 'Upcoming', upcoming.length], ['READY', 'Ready', ready.length], ['DEACTIVATED', 'Deactivated', deact.length], ['LOG', 'Log', events.length]];
   return (
     <div className="space-y-2.5" data-testid="trade-board">
+      <WhatsAppTradeAlertSettings user={currentUser} />
       <div className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 ${muted ? 'border-rose-500/40 bg-rose-500/[0.07]' : 'border-emerald-500/30 bg-emerald-500/[0.05]'}`}>
         <Crosshair className="w-4 h-4 text-amber-300 shrink-0" />
         <div className="min-w-0 text-[11px] text-slate-300"><b className="text-slate-100">Trade setups</b> · long-term bullish pairs at their buy level, bearish pairs at their sell level (H1){st.updatedAt ? ` · checked ${levelTime(st.updatedAt)} PKT` : ''}</div>

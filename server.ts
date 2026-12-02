@@ -61,6 +61,7 @@ import {
   isActiveCommunityMember,
   updatePresencePrivacy,
   updateUserLocation,
+  updateWhatsAppTradeAlerts,
   registerSelf,
   recordLogin,
   syncUsersFromDurable,
@@ -243,6 +244,7 @@ import { createPineRouter } from "./server/routes/pineRoutes.js";
 import { sbtGrants } from "./server/pine/sbtGrants.js";
 import { sbtRouter, uploadStrategy } from "./server/routes/sbtRoutes.js";
 import { levelPushRouter } from "./server/routes/levelPushRoutes.js";
+import { whatsappTradeAlertConfig } from "./server/whatsappTradeAlerts.js";
 import { createHubRouter } from "./server/routes/hubRoutes.js";
 import { breakingNewsRouter } from "./server/routes/breakingNewsRoutes.js";
 import { startMacroScheduler } from "./server/macro/macroService.js";
@@ -5485,6 +5487,51 @@ app.post('/api/user/location', async (req, res) => {
     return r.ok ? res.json({ ok: true, user: sanitizeUser(r.user!) }) : res.status(400).json({ ok: false, error: r.error });
   } catch (err: any) {
     return res.status(500).json({ ok: false, error: err?.message || 'Could not save location' });
+  }
+});
+
+app.get('/api/user/whatsapp-trade-alerts', async (req, res) => {
+  try {
+    await syncUsersFromDurable(0);
+    const user = resolveRequestUser(req);
+    if (!user) return res.status(401).json({ ok: false, error: 'Please log in again.' });
+    if (!isActiveCommunityMember(user) || user.role !== 'CUSTOMER' || user.isDeveloper) {
+      return res.status(403).json({ ok: false, error: 'An active subscriber account is required.' });
+    }
+    const number = user.whatsapp || '';
+    const phone = /^\+[1-9]\d{7,14}$/.test(number) ? `${number.slice(0, 3)}••••${number.slice(-4)}` : '';
+    return res.json({
+      ok: true,
+      optIn: user.whatsappTradeAlertsOptIn === true,
+      phone,
+      phoneNeedsInternationalFormat: Boolean(number) && !phone,
+      providerConfigured: whatsappTradeAlertConfig().configured,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Could not load WhatsApp alert settings.' });
+  }
+});
+
+app.put('/api/user/whatsapp-trade-alerts', async (req, res) => {
+  try {
+    await syncUsersFromDurable(0);
+    const user = resolveRequestUser(req);
+    if (!user) return res.status(401).json({ ok: false, error: 'Please log in again.' });
+    if (!isActiveCommunityMember(user) || user.role !== 'CUSTOMER' || user.isDeveloper) {
+      return res.status(403).json({ ok: false, error: 'An active subscriber account is required.' });
+    }
+    const updated = updateWhatsAppTradeAlerts(user.id, { optIn: req.body?.optIn, whatsapp: req.body?.whatsapp });
+    if (!updated.ok) return res.status(400).json({ ok: false, error: updated.error });
+    const number = updated.user?.whatsapp || '';
+    const phone = /^\+[1-9]\d{7,14}$/.test(number) ? `${number.slice(0, 3)}••••${number.slice(-4)}` : '';
+    return res.json({
+      ok: true,
+      optIn: updated.user?.whatsappTradeAlertsOptIn === true,
+      phone,
+      providerConfigured: whatsappTradeAlertConfig().configured,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Could not update WhatsApp alert settings.' });
   }
 });
 

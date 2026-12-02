@@ -19,6 +19,7 @@ import { markLevelAlertsSeen, useLevelAlerts, pairLevel, fmtPrice, getLevelSetti
 import { fetchAnnouncementsServer, type InAppAnnouncement } from '../../services/signalsService';
 import { PakistanNewsView, PakistanNewsCard, usePkNews } from '../fundamentalAnalysis/PakistanNews';
 import { usePicks, REGION_LABEL, type PickRow } from '../fundamentalAnalysis/PicksView';
+import type { UserAccount } from '../../types';
 
 interface LtAlert { id: string; at: number; bullish: { symbol: string; display: string; score: number }[]; bearish: { symbol: string; display: string; score: number }[] }
 
@@ -51,7 +52,7 @@ async function notify(title: string, body: string) {
   try { new Notification(title, { body, icon: '/favicon.ico', tag: 'ppfx-longterm' }); } catch { /* not allowed */ }
 }
 
-export const AnnouncementsCenter: React.FC = () => {
+export const AnnouncementsCenter: React.FC<{ currentUser?: UserAccount | null }> = ({ currentUser }) => {
   const [open, setOpen] = useState(false);
   const [sel, setSel] = useState<Sel | null>(null);
   const [tab, setTab] = useState<'TRADE' | 'FUNDAMENTALS' | 'PICKS' | 'ANNOUNCEMENTS' | 'ALERTS'>('TRADE');
@@ -212,7 +213,7 @@ export const AnnouncementsCenter: React.FC = () => {
             <button type="button" data-testid="ann-settings" onClick={() => setTab('ALERTS')} title="Alert settings: sounds, interval, notifications" aria-label="Alert settings" className={`ml-auto px-2 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${tab === 'ALERTS' ? 'bg-violet-500/20 border border-violet-400/50 text-violet-100' : 'text-slate-400 hover:text-white border border-transparent'}`}>⚙ Settings{alerts.length ? ` (${alerts.length})` : ''}</button>          </div>
 
           <div ref={bodyRef} className="flex-1 overflow-y-auto p-3 space-y-2.5">
-            {tab === 'TRADE' && <TradeBoard onOpen={(sym) => { openChart(sym); setOpen(false); }} />}
+            {tab === 'TRADE' && <TradeBoard currentUser={currentUser} onOpen={(sym) => { openChart(sym); setOpen(false); }} />}
             {sel && (tab === 'FUNDAMENTALS' || tab === 'PICKS') && <AssetDetail sel={sel} levels={levels} news={news} pk={pkItems || []} onBack={() => setSel(null)} onOpen={(sym) => { openChart(sym); setOpen(false); }} />}
             {!sel && tab === 'FUNDAMENTALS' && (
               <>
