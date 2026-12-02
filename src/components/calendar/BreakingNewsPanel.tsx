@@ -53,7 +53,12 @@ export const BreakingNewsPanel: React.FC<{ initialCat?: string }> = ({ initialCa
       setItems(j.items || []); setUpdatedAt(j.updatedAt); setWarming(!!j.warming); setError(null);
       if (j.warming) retryTimer.current = window.setTimeout(() => { if (!document.hidden) void load(); }, 2500);
     } catch (e: any) {
-      if (mounted.current) { setError(e.message); setWarming(false); }
+      if (mounted.current) {
+        const message = e?.name === 'TimeoutError' || e?.name === 'AbortError'
+          ? 'Live news request timed out. Check the connection and try again.'
+          : e?.message || 'Live news is temporarily unavailable.';
+        setError(message); setWarming(false);
+      }
     } finally {
       requestInFlight.current = false;
       if (mounted.current) setLoading(false);
