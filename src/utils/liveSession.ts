@@ -141,6 +141,7 @@ class Session {
     const nextScope = `${role}:${id || 'unidentified'}`;
     if (nextScope === this.storageScope) { this.userName = displayName(userName); return; }
     if (this.wanted) this.stop();
+    else this.flushChatPersistence();
     this.role = role; this.userId = id; this.userName = displayName(userName); this.storageScope = nextScope;
     const chats = loadChats(nextScope);
     const active = chats[0] || this.createChat();
@@ -175,6 +176,13 @@ class Session {
     } catch { /* local storage remains the fallback */ }
     if (activeChanged && this.snap.state === 'live') this.reconnectFresh();
     this.persistChats();
+  }
+  private flushChatPersistence() {
+    if (this.persistTimer) { clearTimeout(this.persistTimer); this.persistTimer = null; }
+    if (this.cloudTimer) { clearTimeout(this.cloudTimer); this.cloudTimer = null; }
+    if (!this.storageScope) return;
+    saveChats(this.snap.chats, this.storageScope);
+    if (this.role === 'student' && this.userId) this.syncStudentMemory();
   }
   newChat() {
     const chat = this.createChat();
@@ -211,15 +219,18 @@ class Session {
   }
   private persistChats() {
     if (!this.storageScope) return;
+    const storageScope = this.storageScope;
+    const chats = this.snap.chats;
     if (this.persistTimer) clearTimeout(this.persistTimer);
     this.persistTimer = setTimeout(() => {
       this.persistTimer = null;
-      saveChats(this.snap.chats, this.storageScope);
+      saveChats(chats, storageScope);
     }, 250);
     if (this.role === 'student' && this.userId) {
       if (this.cloudTimer) clearTimeout(this.cloudTimer);
       this.cloudTimer = setTimeout(() => {
         this.cloudTimer = null;
+        if (this.storageScope !== storageScope || this.role !== 'student') return;
         this.syncStudentMemory();
       }, 1200);
     }
@@ -227,16 +238,19 @@ class Session {
   private syncStudentMemory() {
     const scope = this.noteScope();
     const storageScope = this.storageScope;
+    const chats = this.snap.chats;
     const key = scopedLessonsKey(scope);
     const deletedChats = loadDeletedChats(storageScope);
     let rules: any[] = [];
     try { rules = JSON.parse(localStorage.getItem(key) || '[]'); } catch { /* no saved rules */ }
     void pushStudentMemory({
       notes: loadNotes(scope).slice(0, 100).map((note) => ({ ...note, text: note.text.slice(0, 2000) })),
-      chats: this.snap.chats,
+      chats,
       deletedChats,
       rules: rules.slice(0, 100),
-    }).then(() => clearDeletedChats(deletedChats, storageScope)).catch((e: any) => this.set({ err: `Memory not synced: ${e?.message || 'storage unavailable'}` }));
+    }).then(() => clearDeletedChats(deletedChats, storageScope)).catch((e: any) => {
+      if (this.storageScope === storageScope) this.set({ err: `Memory not synced: ${e?.message || 'storage unavailable'}` });
+    });
   }
   private reconnectFresh() {
     const old = this.ws; this.ws = null; this.resumeHandle = null;
