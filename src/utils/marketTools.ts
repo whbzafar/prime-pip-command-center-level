@@ -7,13 +7,27 @@ import { openStage, type Setup } from '../components/agent/ChartStage';
 import { detectPatterns, PATTERNS, patternKey, type PatternKey } from './patterns';
 import { fetchBars, normSymbol, normTf, parseDate, tfMs, tvChartUrl, type Tf } from './marketFeed';
 
+export function fundamentalsSymbolFromText(text: string): string | null {
+  if (!/\b(fundamentals?|macroeconomic|macro|economic outlook)\b/i.test(text)) return null;
+  const tokens = text.toUpperCase().match(/[A-Z]+/g) || [];
+  for (let i = 0; i < tokens.length; i++) {
+    const symbol = normSymbol(tokens[i]);
+    if (symbol) return symbol;
+    if (tokens[i].length === 3 && tokens[i + 1]?.length === 3) {
+      const pair = normSymbol(`${tokens[i]}${tokens[i + 1]}`);
+      if (pair) return pair;
+    }
+  }
+  return null;
+}
+
 const S = { type: 'STRING' } as const;
 export const MARKET_TOOL_DECLS = [
   { name: 'show_chart', description: 'Open the real chart on screen for any symbol (gold/XAUUSD, silver, oil, forex pairs like EURUSD, indices US30/US100/US500, BTCUSD, DXY) and timeframe (m1,m5,m15,m30,h1,h4,d1,w1,mn1), optionally centred on a past date. Returns the real OHLC numbers to talk about. Use for "show me gold", "pull up EURUSD H4 for 14 March 2025", "gold chart of yesterday".', parameters: { type: 'OBJECT', properties: { symbol: S, timeframe: S, date: { type: 'STRING', description: 'YYYY-MM-DD or dd/mm/yyyy; omit for live' } }, required: ['symbol'] } },
   { name: 'show_patterns', description: 'Detect candlestick patterns on REAL candles and mark every one on the chart on screen: doji, hammer, inverted hammer, hanging man, shooting star, bullish/bearish engulfing, morning/evening star, bullish/bearish harami, inside bar, three white soldiers, three black crows, tweezer top/bottom, piercing line, dark cloud cover, marubozu. Pass pattern="all" for every pattern. Returns where they formed with times and prices.', parameters: { type: 'OBJECT', properties: { pattern: S, symbol: S, timeframe: S, date: S }, required: ['pattern'] } },
   { name: 'trade_setup', description: 'Get the live, rule-based trade setup for a symbol from the Command Center engine (Prime Pip SBT strategy on H1 + trend, fundamentals, crowd positioning and upcoming news) and draw entry, stop and targets on the chart. If the engine says WAIT, say so. Educational, never a guarantee.', parameters: { type: 'OBJECT', properties: { symbol: S, show_on: { type: 'STRING', enum: ['chart', 'tradingview'] } }, required: ['symbol'] } },
   { name: 'open_tradingview', description: 'Show the symbol on TradingView inside the app (live TradingView chart, all its tools) at the requested timeframe, with a button to open it on tradingview.com.', parameters: { type: 'OBJECT', properties: { symbol: S, timeframe: S }, required: ['symbol'] } },
-  { name: 'market_brief', description: 'Fundamental analysis for a symbol (gold, a currency pair, an index, oil, crypto) from the live fundamentals engine: macro score and bias, the drivers behind it (rates, inflation, USD, risk mood, etc.), retail positioning and the next high-impact events. Use for "gold ke fundamentals", "why is gold moving", "EURUSD outlook".', parameters: { type: 'OBJECT', properties: { symbol: S }, required: ['symbol'] } },
+  { name: 'market_brief', description: 'Fundamental analysis for the exact named symbol (gold, any currency pair including USD/JPY, an index, oil or crypto) from the live fundamentals engine: macro score and bias, drivers, positioning and upcoming events. ALWAYS call this for any request about fundamentals, macro drivers or outlook. Examples: "gold fundamentals", "USD/JPY fundamentals", "EURUSD outlook".', parameters: { type: 'OBJECT', properties: { symbol: S }, required: ['symbol'] } },
   { name: 'economic_calendar', description: 'Upcoming (and just released) economic events from the live TradingView calendar, in Pakistan time, filtered by currency and impact.', parameters: { type: 'OBJECT', properties: { currency: { type: 'STRING', description: 'USD, EUR, GBP... or omit for all' }, high_impact_only: { type: 'BOOLEAN' }, days: { type: 'NUMBER' } } } },
   { name: 'market_news', description: 'Latest market headlines from the live news feed (optionally filtered by a keyword like gold, Fed, oil).', parameters: { type: 'OBJECT', properties: { keyword: S } } },
   { name: 'close_chart', description: 'Close the chart panel on screen.', parameters: { type: 'OBJECT', properties: {} } },

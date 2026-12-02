@@ -107,6 +107,13 @@ export interface CanvasItem {
 }
 
 export type AgentCanvasShape = 'arrow' | 'line' | 'horizontal_line' | 'vertical_line' | 'rectangle' | 'circle' | 'text' | 'bullish_candle' | 'bearish_candle';
+export interface AgentCanvasMark {
+  shape: AgentCanvasShape;
+  cell: string;
+  endCell?: string;
+  color?: string;
+  label?: string;
+}
 
 export function createAgentCanvasItem(input: {
   shape: AgentCanvasShape;
@@ -141,6 +148,47 @@ export function createAgentCanvasItem(input: {
     };
   }
   return null;
+}
+
+export function createAgentCanvasItems(
+  marks: AgentCanvasMark[],
+  width: number,
+  height: number,
+  panOffset: { x: number; y: number },
+  zoom: number,
+  dpr = 1,
+): CanvasItem[] | null {
+  const shapes: AgentCanvasShape[] = ['arrow', 'line', 'horizontal_line', 'vertical_line', 'rectangle', 'circle', 'text', 'bullish_candle', 'bearish_candle'];
+  if (!Array.isArray(marks) || marks.length < 1 || marks.length > 24 || width <= 0 || height <= 0 || !Number.isFinite(zoom) || zoom <= 0) return null;
+  const point = (cellValue: string) => {
+    if (typeof cellValue !== 'string') return null;
+    const cell = cellValue.toUpperCase().match(/^([A-H])([1-6])$/);
+    if (!cell) return null;
+    const cssX = width * ((cell[1].charCodeAt(0) - 64.5) / 8);
+    const cssY = height * ((Number(cell[2]) - 0.5) / 6);
+    return { x: (cssX * dpr - panOffset.x * dpr) / zoom, y: (cssY * dpr - panOffset.y * dpr) / zoom, cssX };
+  };
+  const items = marks.map((mark) => {
+    if (!shapes.includes(mark.shape) || (mark.shape === 'text' && !String(mark.label || '').trim())) return null;
+    const start = point(mark.cell);
+    if (!start) return null;
+    if (mark.endCell && !point(mark.endCell)) return null;
+    const end = mark.endCell ? point(mark.endCell)! : (() => {
+      const dx = mark.shape === 'arrow' || mark.shape === 'line' ? width / 8 * 0.65 : width / 8 * 0.3;
+      const dy = mark.shape === 'arrow' || mark.shape === 'line' ? -height / 6 * 0.35 : height / 6 * 0.3;
+      return { x: ((start.cssX + dx) * dpr - panOffset.x * dpr) / zoom, y: ((height * ((Number(mark.cell[1]) - 0.5) / 6) + dy) * dpr - panOffset.y * dpr) / zoom };
+    })();
+    return createAgentCanvasItem({
+      shape: mark.shape,
+      x: mark.shape === 'rectangle' || mark.shape === 'circle' ? Math.min(start.x, end.x) : start.x,
+      y: mark.shape === 'rectangle' || mark.shape === 'circle' ? Math.min(start.y, end.y) : start.y,
+      x2: mark.shape === 'rectangle' || mark.shape === 'circle' ? Math.max(start.x, end.x) : end.x,
+      y2: mark.shape === 'rectangle' || mark.shape === 'circle' ? Math.max(start.y, end.y) : end.y,
+      color: mark.color,
+      label: mark.label,
+    });
+  });
+  return items.every((item): item is CanvasItem => item !== null) ? items : null;
 }
 
 // Automatic Freehand Shape Recognition Engine
@@ -322,6 +370,9 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const agentDrawAttemptsRef = useRef(new Set<string>());
+  const agentDrawRetryTimersRef = useRef(new Map<string, number>());
+  const applyAgentDrawingRef = useRef<(request: any) => boolean>(() => false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const imageUploadInputRef = useRef<HTMLInputElement | null>(null);
   const universalFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -596,66 +647,63 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
 
   const applyAgentDrawing = useCallback((request: any): boolean => {
     const canvas = canvasRef.current;
-    if (!canvas || !request || Date.now() - Number(request.createdAt || 0) > 60_000) return false;
-    const cellPoint = (value: unknown) => {
-      const cell = String(value || '').toUpperCase().match(/^([A-H])([1-6])$/);
-      if (!cell) return null;
-      const rect = canvas.getBoundingClientRect();
-      const cssX = rect.width * ((cell[1].charCodeAt(0) - 64.5) / 8);
-      const cssY = rect.height * ((Number(cell[2]) - 0.5) / 6);
-      const dpr = window.devicePixelRatio || 1;
-      return { x: (cssX * dpr - panOffset.x * dpr) / zoom, y: (cssY * dpr - panOffset.y * dpr) / zoom, cssX, cssY, rect };
-    };
-    const start = cellPoint(request.cell);
-    if (!start) return false;
-    const end = cellPoint(request.endCell) || (() => {
-      const cellW = start.rect.width / 8, cellH = start.rect.height / 6;
-      const shape = request.shape;
-      const dx = shape === 'arrow' || shape === 'line' ? cellW * 0.65 : cellW * 0.3;
-      const dy = shape === 'arrow' || shape === 'line' ? -cellH * 0.35 : cellH * 0.3;
-      const dpr = window.devicePixelRatio || 1;
-      return { x: ((start.cssX + dx) * dpr - panOffset.x * dpr) / zoom, y: ((start.cssY + dy) * dpr - panOffset.y * dpr) / zoom };
-    })();
-    const item = createAgentCanvasItem({
-      shape: request.shape,
-      x: request.shape === 'rectangle' || request.shape === 'circle' ? Math.min(start.x, end.x) : start.x,
-      y: request.shape === 'rectangle' || request.shape === 'circle' ? Math.min(start.y, end.y) : start.y,
-      x2: request.shape === 'rectangle' || request.shape === 'circle' ? Math.max(start.x, end.x) : end.x,
-      y2: request.shape === 'rectangle' || request.shape === 'circle' ? Math.max(start.y, end.y) : end.y,
-      color: request.color,
-      label: request.label,
-    });
-    if (!item) return false;
+    if (!canvas || !request || Date.now() - Number(request.createdAt || 0) > 8_000) return false;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    const marks = Array.isArray(request.marks) ? request.marks : [request];
+    const itemsToAdd = createAgentCanvasItems(marks, rect.width, rect.height, panOffset, zoom, window.devicePixelRatio || 1);
+    if (!itemsToAdd) return false;
     pushHistory();
-    setItems((prev) => [...prev, item]);
-    setSelectedItemId(item.id);
-    setSelectedItemIds([item.id]);
-    showToast(`Prime Agent added ${item.tool.toLowerCase().replace('_', ' ')}`, 'success');
+    setItems((prev) => [...prev, ...itemsToAdd]);
+    const lastItem = itemsToAdd[itemsToAdd.length - 1];
+    setSelectedItemId(lastItem.id);
+    setSelectedItemIds(itemsToAdd.map((item) => item.id));
+    showToast(`Prime Agent added ${itemsToAdd.length} canvas mark${itemsToAdd.length === 1 ? '' : 's'}`, 'success');
     return true;
   }, [panOffset, zoom, pushHistory, showToast]);
+  applyAgentDrawingRef.current = applyAgentDrawing;
 
   useEffect(() => {
-    const consume = (request: any) => {
-      if (!request?.id) return;
-      if (Date.now() - Number(request.createdAt || 0) > 60_000) {
-        try {
-          const queued = JSON.parse(sessionStorage.getItem('ppfx-agent-freehand-pending') || 'null');
-          if (queued?.id === request.id) sessionStorage.removeItem('ppfx-agent-freehand-pending');
-        } catch { /* session storage may be unavailable */ }
-        return;
-      }
-      if (!applyAgentDrawing(request)) return;
+    const clearPending = (id: string) => {
       try {
         const queued = JSON.parse(sessionStorage.getItem('ppfx-agent-freehand-pending') || 'null');
-        if (queued?.id === request.id) sessionStorage.removeItem('ppfx-agent-freehand-pending');
+        if (queued?.id === id) sessionStorage.removeItem('ppfx-agent-freehand-pending');
       } catch { /* session storage may be unavailable */ }
-      window.dispatchEvent(new CustomEvent('ppfx-agent-draw-result', { detail: { id: request.id, ok: true } }));
+    };
+    const consume = (request: any) => {
+      if (!request?.id || agentDrawAttemptsRef.current.has(request.id)) return;
+      agentDrawAttemptsRef.current.add(request.id);
+      const finish = (ok: boolean) => {
+        const timer = agentDrawRetryTimersRef.current.get(request.id);
+        if (timer !== undefined) window.clearTimeout(timer);
+        agentDrawRetryTimersRef.current.delete(request.id);
+        agentDrawAttemptsRef.current.delete(request.id);
+        clearPending(request.id);
+        window.dispatchEvent(new CustomEvent('ppfx-agent-draw-result', { detail: { id: request.id, ok } }));
+      };
+      const attempt = () => {
+        agentDrawRetryTimersRef.current.delete(request.id);
+        if (Date.now() - Number(request.createdAt || 0) >= 8_000) { finish(false); return; }
+        if (applyAgentDrawingRef.current(request)) {
+          clearPending(request.id);
+          requestAnimationFrame(() => requestAnimationFrame(() => finish(true)));
+          return;
+        }
+        const timer = window.setTimeout(attempt, 100);
+        agentDrawRetryTimersRef.current.set(request.id, timer);
+      };
+      attempt();
     };
     const onDraw = (event: Event) => consume((event as CustomEvent).detail);
     window.addEventListener('ppfx-agent-draw', onDraw);
     try { consume(JSON.parse(sessionStorage.getItem('ppfx-agent-freehand-pending') || 'null')); } catch { /* session storage may be unavailable */ }
-    return () => window.removeEventListener('ppfx-agent-draw', onDraw);
-  }, [applyAgentDrawing, canvasSizeVersion]);
+    return () => {
+      window.removeEventListener('ppfx-agent-draw', onDraw);
+      for (const timer of agentDrawRetryTimersRef.current.values()) window.clearTimeout(timer);
+      agentDrawRetryTimersRef.current.clear();
+      agentDrawAttemptsRef.current.clear();
+    };
+  }, [canvasSizeVersion]);
 
   // Debounced auto-save
   useEffect(() => {

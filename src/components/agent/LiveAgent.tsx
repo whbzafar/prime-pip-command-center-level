@@ -23,11 +23,11 @@ export const LiveAgent: React.FC<Handlers & { userId?: string; userName?: string
 
   const live = s.state === 'live', idle = s.state === 'off' || s.state === 'error';
   return (
-    <div className="rounded-2xl border border-fuchsia-400/30 bg-gradient-to-br from-fuchsia-500/[0.07] via-slate-950 to-cyan-500/[0.06] p-4" data-testid="live-agent">
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto font-semibold">⚡ Realtime Agent <span className="ml-1 text-xs font-normal text-slate-400">instant voice · sees your screen · acts while it talks · stays on when you change category</span></h2>
-        <select aria-label="Ask Prime chat" value={s.chatId} onChange={(e) => liveSession.selectChat(e.target.value)} className="max-w-48 rounded-lg border border-white/15 bg-slate-900 px-2 py-1 text-sm">{s.chats.map((chat) => <option key={chat.id} value={chat.id}>{chat.title}</option>)}</select>
-        <button onClick={() => liveSession.newChat()} className="rounded-lg border border-white/15 px-2 py-1 text-sm">New Chat</button>
+    <div className="rounded-2xl border border-fuchsia-400/30 bg-gradient-to-br from-fuchsia-500/[0.07] via-slate-950 to-cyan-500/[0.06] p-3" data-testid="live-agent">
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+        <h2 className="mr-auto text-sm font-semibold">⚡ Realtime Agent <span className="ml-1 text-[11px] font-normal text-slate-400">instant voice · screen aware · stays on across categories</span></h2>
+        <select aria-label="Ask Prime chat" value={s.chatId} onChange={(e) => liveSession.selectChat(e.target.value)} className="max-w-40 rounded-lg border border-white/15 bg-slate-900 px-1.5 py-0.5 text-xs">{s.chats.map((chat) => <option key={chat.id} value={chat.id}>{chat.title}</option>)}</select>
+        <button aria-label="New Chat" title="New Chat" onClick={() => liveSession.newChat()} className="rounded-lg border border-white/15 px-1.5 py-0.5 text-[11px]">New Chat</button>
         <select value={s.voice} disabled={!idle} onChange={(e) => liveSession.setVoice(e.target.value)} className="rounded-lg border border-white/15 bg-slate-900 px-2 py-1 text-sm">{LIVE_VOICES.map((v) => <option key={v}>{v}</option>)}</select>
         {!idle && <button onClick={() => void liveSession.toggleScreen()} className="rounded-xl border border-white/15 px-3 py-1.5 text-sm">{s.screen ? '■ Stop screen' : '🖥 Share screen'}</button>}
         {!idle && <button onClick={() => liveSession.toggleMute()} className="rounded-xl border border-white/15 px-3 py-1.5 text-sm">{s.muted ? '🔇 Unmute mic' : '🎙 Mute mic'}</button>}
@@ -66,6 +66,7 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
   const [open, setOpen] = useState(true);
   const [typed, setTyped] = useState('');
   const [rulePreview, setRulePreview] = useState<any>(null);
+  const [pagePreview, setPagePreview] = useState<{ title: string; html: string } | null>(null);
   const bottom = useRef<HTMLDivElement | null>(null);
   useEffect(() => { liveSession.setIdentity(role, userId, userName); }, [role, userId, userName]);
   useEffect(() => {
@@ -73,18 +74,23 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
     window.addEventListener('ppfx-agent-preview', show);
     return () => window.removeEventListener('ppfx-agent-preview', show);
   }, []);
+  useEffect(() => {
+    const show = (e: Event) => setPagePreview((e as CustomEvent).detail || null);
+    window.addEventListener('ppfx-agent-page', show);
+    return () => window.removeEventListener('ppfx-agent-page', show);
+  }, []);
   useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }); }, [s.lines.length, open]);
   if (hidden) return null;
   const idle = s.state === 'off' || s.state === 'error';
   if (idle && !s.err) {
     return createPortal(
       <>
-        <div className="fixed bottom-24 right-4 z-[9990] flex max-w-[94vw] items-center gap-1.5 rounded-full border border-fuchsia-300/50 bg-slate-950/95 p-1.5 shadow-[0_0_30px_rgba(217,70,239,0.25)]">
-          <select aria-label="Ask Prime chat" value={s.chatId} onChange={(e) => liveSession.selectChat(e.target.value)} className="max-w-32 rounded-full bg-transparent px-2 py-1 text-xs text-white outline-none">{s.chats.map((chat) => <option key={chat.id} value={chat.id} className="bg-slate-900">{chat.title}</option>)}</select>
-          <button aria-label="New Chat" title="New Chat" onClick={() => liveSession.newChat()} className="rounded-full border border-white/15 px-2 py-1 text-xs text-white">+</button>
+        <div className="fixed bottom-24 right-4 z-[9990] flex max-w-[92vw] items-center gap-1 rounded-full border border-fuchsia-300/50 bg-slate-950/95 p-1 shadow-[0_0_24px_rgba(217,70,239,0.2)]">
+          <select aria-label="Ask Prime chat" value={s.chatId} onChange={(e) => liveSession.selectChat(e.target.value)} className="max-w-28 rounded-full bg-transparent px-1.5 py-0.5 text-[11px] text-white outline-none">{s.chats.map((chat) => <option key={chat.id} value={chat.id} className="bg-slate-900">{chat.title}</option>)}</select>
+          <button aria-label="New Chat" title="New Chat" onClick={() => liveSession.newChat()} className="rounded-full border border-white/15 px-1.5 py-0.5 text-[10px] text-white">+</button>
           <button data-testid="agent-launcher" onClick={() => (locked ? onLocked?.() : void liveSession.start(role, userName, userId))}
-            className="flex items-center gap-2 rounded-full bg-gradient-to-r from-fuchsia-500 to-cyan-500 px-3 py-2 text-sm font-black text-white hover:scale-105">
-            <span className="relative flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white/70" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-white" /></span>
+            className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-fuchsia-500 to-cyan-500 px-2.5 py-1.5 text-xs font-black text-white hover:scale-105">
+            <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white/70" /><span className="relative inline-flex h-2 w-2 rounded-full bg-white" /></span>
             {locked ? '🔒 Prime Agent' : '🎙 Ask Prime'}
           </button>
         </div>
@@ -92,15 +98,23 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
           <button onClick={() => setRulePreview(null)} className="float-right rounded-lg bg-rose-500 px-3 py-1 text-sm font-bold">Close preview</button>
           <React.Suspense fallback={<p className="p-8 text-sm text-slate-300">Loading indicator preview…</p>}><StudentIndicatorPreview rule={rulePreview} studentMode /></React.Suspense>
         </div>}
+        {pagePreview && <div className="fixed inset-3 z-[10000] overflow-y-auto rounded-2xl border border-cyan-400/40 bg-slate-950 p-3 text-white shadow-2xl" data-testid="agent-page-preview">
+          <div className="mb-2 flex items-center justify-between"><b className="truncate text-sm">{pagePreview.title}</b><button onClick={() => setPagePreview(null)} className="rounded-lg bg-rose-500 px-2 py-1 text-xs font-bold">Close</button></div>
+          <iframe title={`${pagePreview.title} preview`} sandbox="allow-scripts" srcDoc={pagePreview.html} className="h-[min(78vh,640px)] w-full rounded-lg bg-white" />
+        </div>}
+        {pagePreview && <div className="fixed inset-3 z-[10000] overflow-y-auto rounded-2xl border border-cyan-400/40 bg-slate-950 p-3 text-white shadow-2xl" data-testid="agent-page-preview">
+          <div className="mb-2 flex items-center justify-between"><b className="truncate text-sm">{pagePreview.title}</b><button onClick={() => setPagePreview(null)} className="rounded-lg bg-rose-500 px-2 py-1 text-xs font-bold">Close</button></div>
+          <iframe title={`${pagePreview.title} preview`} sandbox="allow-scripts" srcDoc={pagePreview.html} className="h-[min(78vh,640px)] w-full rounded-lg bg-white" />
+        </div>}
       </>,
       document.body,
     );
   }
   const send = () => { if (typed.trim()) { liveSession.sendText(typed); setTyped(''); } };
   return createPortal(
-    <div className="fixed bottom-20 right-3 z-[9995] w-[min(94vw,370px)] rounded-2xl border border-fuchsia-400/40 bg-slate-950/95 p-3 text-white shadow-2xl backdrop-blur" data-testid="live-dock">
-      <div className="flex items-center gap-1.5 text-xs">
-        <span className={`h-2.5 w-2.5 rounded-full ${s.state === 'live' ? (s.speaking ? 'bg-cyan-300 animate-pulse' : 'bg-emerald-400') : s.state === 'error' ? 'bg-rose-500' : 'bg-amber-300 animate-pulse'}`} />
+    <div className="fixed bottom-20 right-3 z-[9995] w-[min(92vw,330px)] rounded-2xl border border-fuchsia-400/40 bg-slate-950/95 p-2.5 text-white shadow-2xl backdrop-blur" data-testid="live-dock">
+      <div className="flex items-center gap-1 text-[11px]">
+        <span className={`h-2 w-2 rounded-full ${s.state === 'live' ? (s.speaking ? 'bg-cyan-300 animate-pulse' : 'bg-emerald-400') : s.state === 'error' ? 'bg-rose-500' : 'bg-amber-300 animate-pulse'}`} />
         <b className="mr-auto">Prime Agent {s.state === 'live' ? (s.speaking ? 'speaking' : s.hearing ? 'hearing you' : 'listening') : s.state === 'connecting' ? 'connecting…' : ''}</b>
         {s.state === 'live' && <button onClick={() => liveSession.toggleMute()} className="rounded-md border border-white/15 px-1.5 py-0.5" title="mute microphone">{s.muted ? '🔇' : '🎙'}</button>}
         {s.state === 'live' && <button onClick={() => void liveSession.toggleScreen()} className="rounded-md border border-white/15 px-1.5 py-0.5" title="share screen">{s.screen ? '■🖥' : '🖥'}</button>}
@@ -115,7 +129,7 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
       </div>}
       <div className="mt-1 flex items-center gap-1.5">
         <select aria-label="Ask Prime chat" value={s.chatId} onChange={(e) => liveSession.selectChat(e.target.value)} className="min-w-0 flex-1 rounded-md bg-slate-900 px-2 py-1 text-xs text-white">{s.chats.map((chat) => <option key={chat.id} value={chat.id}>{chat.title}</option>)}</select>
-        <button onClick={() => liveSession.newChat()} className="rounded-md border border-white/15 px-2 py-1 text-xs">New Chat</button>
+        <button aria-label="New Chat" title="New Chat" onClick={() => liveSession.newChat()} className="rounded-md border border-white/15 px-1.5 py-0.5 text-[10px]">New Chat</button>
       </div>
       {s.err && <p className="mt-1.5 text-[11.5px] text-rose-300">{s.err} {idle && <button className="underline" onClick={() => void liveSession.start(role, userName, userId)}>Try again</button>}</p>}
       {open && !idle && (
