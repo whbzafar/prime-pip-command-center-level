@@ -13,7 +13,7 @@ import {
   MessageSquare, UserPlus, Radio, Paperclip, CheckCheck,
   Search, Eye, EyeOff, WifiOff, Maximize2, Minimize2, ChevronDown, ChevronUp, Minus,
   Target, TrendingUp, TrendingDown, Filter, Sparkles, Flame, ThumbsUp, BarChart2,
-  Cloud, Download, ExternalLink, ShieldCheck, Check
+  Cloud, Download, ExternalLink, ShieldCheck, Check, Phone, PhoneOff
 } from 'lucide-react';
 import { googleDriveService, DriveBackupFile } from '../services/googleDriveService';
 import { DEFAULT_TRADERS, DEFAULT_COMMUNITY_MESSAGES } from '../data/defaultTraders';
@@ -85,6 +85,12 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
   } | null>(null);
   const [isCallModalOpen, setIsCallModalOpen] = useState(false);
   const [isIncomingCall, setIsIncomingCall] = useState(false);
+  const [callType, setCallType] = useState<'voice' | 'video'>('video');
+  const [pendingIncomingCall, setPendingIncomingCall] = useState<{
+    callId: string;
+    target: { id: string; username: string; displayName: string };
+    callType: 'voice' | 'video';
+  } | null>(null);
   const [callTargetUser, setCallTargetUser] = useState<{
     id: string; username: string; displayName: string;
   } | null>(null);
@@ -829,14 +835,22 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
         if (session && session.receiverId === currentUser.id && session.status !== 'ENDED') {
           const caller = allTraders.find((t) => t.id === session.callerId);
           if (!isCallModalOpen) {
-            setIsIncomingCall(true);
-            setCallTargetUser({
-              id: session.callerId,
-              username: caller?.username || session.callerId,
-              displayName: caller?.displayName || session.callerId,
+            setPendingIncomingCall((previous) => {
+              const callId = String(session.callId || session.id || '');
+              if (!callId || previous?.callId === callId) return previous;
+              return {
+                callId,
+                target: {
+                  id: session.callerId,
+                  username: caller?.username || session.callerId,
+                  displayName: caller?.displayName || session.callerId,
+                },
+                callType: session.type === 'voice' ? 'voice' : 'video',
+              };
             });
-            setIsCallModalOpen(true);
           }
+        } else if (!isCallModalOpen) {
+          setPendingIncomingCall(null);
         }
       } catch {
         // Call polling is intentionally silent; chat remains usable.
@@ -850,10 +864,39 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
     };
   }, [currentUser?.id, allTraders, isCallModalOpen]);
 
-  const handleStartCall = (target: { id: string; username: string; displayName: string }) => {
+  const handleStartCall = (target: { id: string; username: string; displayName: string }, type: 'voice' | 'video' = 'video') => {
+    setPendingIncomingCall(null);
     setIsIncomingCall(false);
+    setCallType(type);
     setCallTargetUser(target);
     setIsCallModalOpen(true);
+  };
+
+  const acceptIncomingCall = () => {
+    if (!pendingIncomingCall) return;
+    setCallType(pendingIncomingCall.callType);
+    setCallTargetUser(pendingIncomingCall.target);
+    setIsIncomingCall(true);
+    setIsCallModalOpen(true);
+    setPendingIncomingCall(null);
+  };
+
+  const declineIncomingCall = async () => {
+    if (!pendingIncomingCall) return;
+    try {
+      const response = await fetch('/api/webrtc/end', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ callId: pendingIncomingCall.callId }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Unable to decline this call.');
+      setPendingIncomingCall(null);
+    } catch (error) {
+      setMicNotice(error instanceof Error ? error.message : 'Unable to decline this call.');
+      setTimeout(() => setMicNotice(null), 4000);
+    }
   };
 
   const filteredTraders = allTraders.filter((trader) => {
@@ -912,6 +955,20 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
       {callsOnly && <p className="rounded-lg border border-cyan-500/20 bg-cyan-500/5 px-3 py-2 text-xs text-slate-300">
         Calls are available between accepted contacts. One-to-one voice/video and screen sharing are supported; groups currently support messaging, not group calls.
       </p>}
+      {pendingIncomingCall && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-4 py-3 shadow-lg">
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-bold text-emerald-100">Incoming {pendingIncomingCall.callType} call</div>
+            <div className="text-xs text-slate-300"> @{pendingIncomingCall.target.username} is calling. Your microphone and camera will only be requested if you accept.</div>
+          </div>
+          <button type="button" onClick={declineIncomingCall} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-500/20 cursor-pointer">
+            <PhoneOff className="w-3.5 h-3.5" /> Decline
+          </button>
+          <button type="button" onClick={acceptIncomingCall} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-400 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-300 cursor-pointer">
+            <Phone className="w-3.5 h-3.5" /> Accept
+          </button>
+        </div>
+      )}
       {/* Shifted upwards, compact header with controls */}
       <div className="bg-slate-950/95 border border-slate-800 rounded-xl px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shadow-lg shrink-0">
         <div className="flex items-center gap-2">
@@ -1002,7 +1059,8 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
           currentUser={currentUser}
           activeContact={activePrivateContact}
           onBack={() => setCommMode('FRIENDS')}
-          onStartCall={() => handleStartCall(activePrivateContact)}
+          onStartCall={() => handleStartCall(activePrivateContact, 'video')}
+          onStartVoiceCall={() => handleStartCall(activePrivateContact, 'voice')}
         />
       )}
 
@@ -1576,6 +1634,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
           currentUser={currentUser}
           targetUser={callTargetUser}
           isIncoming={isIncomingCall}
+          callType={callType}
           onClose={() => {
             setIsCallModalOpen(false);
             setIsIncomingCall(false);

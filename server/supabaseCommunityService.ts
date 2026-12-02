@@ -644,6 +644,7 @@ function mapPrivateMessageRow(row: any) {
     audioSize: row.message_type === 'VOICE' ? row.attachment_size || undefined : undefined,
     attachmentUrl: row.message_type === 'FILE' ? row.attachment_path || undefined : undefined,
     attachmentName: row.attachment_name || undefined,
+    attachmentMimeType: row.message_type === 'FILE' ? row.attachment_mime_type || undefined : undefined,
     attachmentSize: row.attachment_size || undefined,
     timestamp: createdAt,
     timePkt: new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Karachi', hour: '2-digit', minute: '2-digit', hour12: true }).format(new Date(createdAt)),

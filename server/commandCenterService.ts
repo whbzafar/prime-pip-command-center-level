@@ -509,6 +509,7 @@ export interface PrivateMessageRecord {
   mentions?: { userId: string; username: string }[];
   attachmentUrl?: string;
   attachmentName?: string;
+  attachmentMimeType?: string;
   attachmentSize?: number;
   timestamp: number;
   read: boolean;
@@ -591,6 +592,7 @@ export interface WebRTCCallSession {
   receiverId: string;
   receiverUsername: string;
   status: 'CALLING' | 'RINGING' | 'CONNECTED' | 'ENDED' | 'REJECTED';
+  type?: 'voice' | 'video';
   offer?: any;
   answer?: any;
   callerCandidates: any[];
@@ -607,6 +609,7 @@ export function initiateWebRTCCall(params: {
   receiverId: string;
   receiverUsername: string;
   offer?: any;
+  callType?: 'voice' | 'video';
   isScreenSharing?: boolean;
 }): WebRTCCallSession {
   const callId = `call_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
@@ -616,6 +619,7 @@ export function initiateWebRTCCall(params: {
     callerUsername: params.callerUsername,
     receiverId: params.receiverId,
     receiverUsername: params.receiverUsername,
+    type: params.callType || 'video',
     status: 'CALLING',
     offer: params.offer,
     callerCandidates: [],
@@ -676,7 +680,7 @@ export function saveFileAttachmentFile(base64Data: string, originalName: string)
   try {
     if (!fs.existsSync(FILE_DIR)) fs.mkdirSync(FILE_DIR, { recursive: true });
     const id = `file-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
-    let ext = originalName.split('.').pop() || 'bin';
+    const ext = path.extname(path.basename(originalName)).slice(1).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10) || 'bin';
     let data = base64Data;
     if (base64Data.includes(',')) {
       data = base64Data.split(',')[1];

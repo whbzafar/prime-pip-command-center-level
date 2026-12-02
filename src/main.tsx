@@ -122,10 +122,14 @@ if (typeof window !== 'undefined' && process.env.NODE_ENV === 'production') {
         shown = true;
         const bar = document.createElement('div');
         bar.setAttribute('role', 'status');
-        bar.style.cssText = 'position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:2147483647;display:flex;gap:12px;align-items:center;padding:10px 14px 10px 16px;border-radius:14px;background:linear-gradient(135deg,#0b1220,#0f1b33);border:1px solid rgba(34,211,238,.45);box-shadow:0 12px 40px rgba(0,0,0,.55);font:600 13px system-ui,sans-serif;color:#e2e8f0';
-        bar.innerHTML = '<span>✨ A new version of PrimePipsFX is available.</span>';
+        bar.setAttribute('aria-live', 'polite');
+        bar.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top,0px) + 56px);left:50%;transform:translateX(-50%);z-index:2147483647;display:flex;flex-wrap:wrap;justify-content:center;gap:12px;align-items:center;max-width:calc(100vw - 24px);padding:10px 14px 10px 16px;border-radius:14px;background:linear-gradient(135deg,#0b1220,#0f1b33);border:1px solid rgba(34,211,238,.45);box-shadow:0 12px 40px rgba(0,0,0,.55);font:600 13px system-ui,sans-serif;color:#e2e8f0';
+        const message = document.createElement('span');
+        message.textContent = 'A new PrimePipFX update is ready.';
+        bar.appendChild(message);
         const btn = document.createElement('button');
         btn.textContent = 'Update now';
+        btn.setAttribute('aria-label', 'Install the latest PrimePipFX update');
         btn.style.cssText = 'cursor:pointer;border:0;border-radius:10px;padding:7px 12px;background:#22d3ee;color:#04111d;font:700 12.5px system-ui,sans-serif';
         btn.onclick = async () => {
           try { const regs = await navigator.serviceWorker?.getRegistrations(); await Promise.all((regs || []).map((r) => r.update())); } catch { /* ignore */ }
@@ -133,6 +137,12 @@ if (typeof window !== 'undefined' && process.env.NODE_ENV === 'production') {
           window.location.reload();
         };
         bar.appendChild(btn);
+        const later = document.createElement('button');
+        later.textContent = 'Later';
+        later.setAttribute('aria-label', 'Dismiss update notification');
+        later.style.cssText = 'cursor:pointer;border:1px solid rgba(148,163,184,.35);border-radius:10px;padding:7px 10px;background:transparent;color:#cbd5e1;font:600 12px system-ui,sans-serif';
+        later.onclick = () => bar.remove();
+        bar.appendChild(later);
         document.body.appendChild(bar);
       }
     } catch { /* offline */ }
