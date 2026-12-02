@@ -29,10 +29,10 @@ export function queuePush(part: { notes?: any[]; lessons?: any[] }) {
 export async function pullMemory(): Promise<{ notes: any[]; lessons: any[]; playbook: any; tutorOn: boolean } | null> {
   try { const j = await agentApi('/memory/sync', { deleted: readList(DEL_NOTES), deletedLessons: readList(DEL_RULES) }); emit(`synced ${new Date().toLocaleTimeString()}`); return j.memory; } catch (e: any) { emit(`offline: ${e.message}`); return null; }
 }
-export async function pullStudentMemory(): Promise<{ notes: any[]; chats: any[]; rules: any[] } | null> {
+export async function pullStudentMemory(): Promise<{ notes: any[]; chats: any[]; deletedChats?: string[]; rules: any[] } | null> {
   try { const j = await agentApi('/student/memory'); return j.memory; } catch (e: any) { emit(`offline: ${e.message}`); return null; }
 }
-export async function pushStudentMemory(data: { notes: any[]; chats?: any[]; rules?: any[] }): Promise<void> {
+export async function pushStudentMemory(data: { notes: any[]; chats?: any[]; deletedChats?: string[]; rules?: any[] }): Promise<void> {
   await agentApi('/student/memory', data);
 }
 /** Union local + cloud: newest copy of each note wins. */

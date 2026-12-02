@@ -98,6 +98,7 @@ const studentStore = (req: Request) => {
   const id = String((req as any).currentUser?.id || '');
   return id ? `agent_student_${createHash('sha256').update(id).digest('hex').slice(0, 32)}` : '';
 };
+const STUDENT_CHAT_LIMIT = 30;
 const cleanStudentChat = (raw: any, id: string) => {
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(id) || !raw || typeof raw !== 'object' || raw.id !== id || !Array.isArray(raw.lines)) return null;
   return {
@@ -105,6 +106,7 @@ const cleanStudentChat = (raw: any, id: string) => {
     title: clip(raw.title || 'New chat', 100),
     createdAt: Number(raw.createdAt) || Date.now(),
     updatedAt: Number(raw.updatedAt) || Date.now(),
+    greeted: !!raw.greeted,
     lines: raw.lines.slice(-80).filter((line: any) => line && ['you', 'agent', 'tool'].includes(line.who) && typeof line.text === 'string')
       .map((line: any) => ({ who: line.who, text: clip(line.text, 1500), at: Number(line.at) || Date.now() })),
   };
@@ -121,7 +123,7 @@ studioRouter.get('/student/memory', async (req, res) => {
   const key = studentStore(req); if (!key) return res.status(401).json({ ok: false, error: 'Sign in to load your private memory.' });
   try {
     const record = await loadStudentRecord(key);
-    res.json({ ok: true, memory: { notes: Array.isArray(record.notes) ? record.notes.slice(0, 100) : [], chats: Array.isArray(record.chats) ? record.chats.slice(0, 12) : [], rules: Array.isArray(record.rules) ? record.rules.slice(0, 100) : [] } });
+    res.json({ ok: true, memory: { notes: Array.isArray(record.notes) ? record.notes.slice(0, 100) : [], chats: Array.isArray(record.chats) ? record.chats.slice(0, STUDENT_CHAT_LIMIT) : [], deletedChats: Array.isArray(record.deletedChats) ? record.deletedChats : [], rules: Array.isArray(record.rules) ? record.rules.slice(0, 100) : [] } });
   } catch { res.status(503).json({ ok: false, error: 'Your private memory could not be loaded. The local copy is unchanged.' }); }
 });
 studioRouter.post('/student/memory', express.json({ limit: '3mb' }), async (req, res) => {
@@ -129,7 +131,9 @@ studioRouter.post('/student/memory', express.json({ limit: '3mb' }), async (req,
   const key = studentStore(req); if (!key) return res.status(401).json({ ok: false, error: 'Sign in to save your private memory.' });
   const notes = (Array.isArray(req.body?.notes) ? req.body.notes : []).map(cleanNote).filter(Boolean).slice(0, 100) as Note[];
   const deleted = new Set<string>((Array.isArray(req.body?.deleted) ? req.body.deleted : []).filter((id: unknown): id is string => typeof id === 'string').slice(0, 1000));
-  const chats = (Array.isArray(req.body?.chats) ? req.body.chats : []).slice(0, 12).map((chat: any) => cleanStudentChat(chat, String(chat?.id || ''))).filter(Boolean);
+  const chats = (Array.isArray(req.body?.chats) ? req.body.chats : []).slice(0, STUDENT_CHAT_LIMIT).map((chat: any) => cleanStudentChat(chat, String(chat?.id || ''))).filter(Boolean);
+  const deletedChats = new Set<string>((Array.isArray(req.body?.deletedChats) ? req.body.deletedChats : [])
+    .filter((id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(id)).slice(0, 2000));
   const rules = (Array.isArray(req.body?.rules) ? req.body.rules : []).slice(0, 100).flatMap((l: any) => {
     const validated = validateRule(l?.rule);
     if (!l || !('rule' in validated)) return [];
@@ -140,8 +144,13 @@ studioRouter.post('/student/memory', express.json({ limit: '3mb' }), async (req,
   try {
     const out = await privateListUpdate(key, (rows) => {
       const current = rows[0] && typeof rows[0] === 'object' ? rows[0] : { chats: [], notes: [] };
+      const allDeletedChats = new Set<string>([
+        ...(Array.isArray(current.deletedChats) ? current.deletedChats.filter((id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(id)) : []),
+        ...deletedChats,
+      ]);
       const byChat = new Map<string, any>();
       for (const chat of [...(Array.isArray(current.chats) ? current.chats : []), ...(hasChats ? chats : [])]) {
+        if (allDeletedChats.has(chat?.id)) continue;
         const old = byChat.get(chat?.id);
         if (chat?.id && (!old || (chat.updatedAt || 0) >= (old.updatedAt || 0))) byChat.set(chat.id, chat);
       }
@@ -153,12 +162,13 @@ studioRouter.post('/student/memory', express.json({ limit: '3mb' }), async (req,
       }
       return [{
         notes: mergeNotes(Array.isArray(current.notes) ? current.notes : [], notes, [...deleted]).slice(0, 100),
-        chats: [...byChat.values()].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 12),
+        chats: [...byChat.values()].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, STUDENT_CHAT_LIMIT),
+        deletedChats: [...allDeletedChats],
         rules: [...byRule.values()].sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0)).slice(0, 100),
       }];
     });
     const saved = out[0] || { notes: [], chats: [] };
-    res.json({ ok: true, memory: { notes: saved.notes, chats: saved.chats, rules: saved.rules || [] } });
+    res.json({ ok: true, memory: { notes: saved.notes, chats: saved.chats, deletedChats: saved.deletedChats || [], rules: saved.rules || [] } });
   } catch { res.status(503).json({ ok: false, error: 'Your private memory could not be saved. Your local copy is unchanged.' }); }
 });
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { liveSession, LIVE_VOICES, type Handlers, type Snapshot } from '../../utils/liveSession';
+import type { AgentChat } from '../../utils/agentMemory';
 
 /**
  * Prime Agent · REALTIME panel. The call itself lives in liveSession (app-wide), so leaving this page,
@@ -61,9 +62,49 @@ export const LiveAgent: React.FC<Handlers & { userId?: string; userName?: string
  */
 const StudentIndicatorPreview = React.lazy(() => import('./IndicatorPreview').then((m) => ({ default: m.IndicatorPreview })));
 
+const ChatHistoryPanel: React.FC<{
+  chats: AgentChat[];
+  activeId: string;
+  placement: 'launcher' | 'dock';
+  onClose: () => void;
+  onSelect: (id: string) => void;
+  onDelete: (id: string) => void;
+  onClear: () => void;
+}> = ({ chats, activeId, placement, onClose, onSelect, onDelete, onClear }) => {
+  const history = chats.filter((chat) => chat.lines.length > 0 || chat.title !== 'New chat').slice().sort((a, b) => b.updatedAt - a.updatedAt);
+  return (
+    <section aria-label="Chat history" className={`fixed right-3 z-[9998] flex w-[min(92vw,340px)] flex-col overflow-hidden rounded-xl border border-white/15 bg-slate-950 text-white shadow-2xl ${placement === 'launcher' ? 'bottom-24 max-h-[65vh]' : 'bottom-[18rem] max-h-[45vh]'}`}>
+      <header className="flex items-center gap-2 border-b border-white/10 px-3 py-2">
+        <b className="mr-auto text-xs">Chat history <span className="font-normal text-slate-400">({history.length})</span></b>
+        <button onClick={onClear} disabled={!history.length} className="rounded border border-white/15 px-2 py-1 text-[10px] disabled:opacity-40">Clear all</button>
+        <button onClick={onClose} aria-label="Close chat history" className="rounded border border-white/15 px-2 py-1 text-xs">×</button>
+      </header>
+      <div className="min-h-0 overflow-y-auto p-1.5">
+        {!history.length && <p className="px-2 py-4 text-center text-xs text-slate-400">Your saved conversations will appear here.</p>}
+        {history.map((chat) => {
+          const last = chat.lines[chat.lines.length - 1];
+          return (
+            <article key={chat.id} className={`mb-1 flex items-start gap-1 rounded-lg border px-1.5 py-1 ${chat.id === activeId ? 'border-cyan-400/40 bg-cyan-500/10' : 'border-transparent hover:bg-white/5'}`}>
+              <button onClick={() => onSelect(chat.id)} className="min-w-0 flex-1 p-1 text-left">
+                <span className="block truncate text-xs font-medium">{chat.title}</span>
+                <span className="block truncate text-[10px] text-slate-400">{last?.text || 'No messages yet'}</span>
+                <time className="mt-0.5 block text-[9px] text-slate-500" dateTime={new Date(chat.updatedAt).toISOString()}>{new Date(chat.updatedAt).toLocaleString()}</time>
+              </button>
+              <button aria-label={`Delete ${chat.title}`} title="Delete chat" onClick={() => {
+                if (window.confirm(`Delete "${chat.title}" and its saved messages?`)) onDelete(chat.id);
+              }} className="mt-1 rounded px-1.5 py-1 text-[11px] text-slate-400 hover:bg-rose-500/20 hover:text-rose-200">Delete</button>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+};
+
 export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: 'owner' | 'student'; userId?: string; userName?: string; locked?: boolean; onLocked?: () => void }> = ({ hidden, onOpen, role, userId = '', userName, locked, onLocked }) => {
   const s = useLiveSession();
   const [open, setOpen] = useState(true);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const [rulePreview, setRulePreview] = useState<any>(null);
   const [pagePreview, setPagePreview] = useState<{ title: string; html: string } | null>(null);
@@ -81,26 +122,28 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
   }, []);
   useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }); }, [s.lines.length, open]);
   if (hidden) return null;
+  const clearHistory = () => {
+    if (window.confirm('Clear all saved chats? Learned lessons and rules will remain.')) liveSession.clearChatHistory();
+  };
   const idle = s.state === 'off' || s.state === 'error';
   if (idle && !s.err) {
+    const historyPanel = historyOpen && <ChatHistoryPanel chats={s.chats} activeId={s.chatId} placement="launcher" onClose={() => setHistoryOpen(false)} onSelect={(id) => { liveSession.selectChat(id); setHistoryOpen(false); }} onDelete={(id) => liveSession.deleteChat(id)} onClear={clearHistory} />;
     return createPortal(
       <>
         <div className="fixed bottom-24 right-4 z-[9990] flex max-w-[92vw] items-center gap-1 rounded-full border border-fuchsia-300/50 bg-slate-950/95 p-1 shadow-[0_0_24px_rgba(217,70,239,0.2)]">
           <select aria-label="Ask Prime chat" value={s.chatId} onChange={(e) => liveSession.selectChat(e.target.value)} className="max-w-28 rounded-full bg-transparent px-1.5 py-0.5 text-[11px] text-white outline-none">{s.chats.map((chat) => <option key={chat.id} value={chat.id} className="bg-slate-900">{chat.title}</option>)}</select>
-          <button aria-label="New Chat" title="New Chat" onClick={() => liveSession.newChat()} className="rounded-full border border-white/15 px-1.5 py-0.5 text-[10px] text-white">+</button>
+          <button aria-label="New Chat" title="New Chat" onClick={() => liveSession.newChat()} className="rounded-full border border-white/15 px-2 py-1 text-[10px] text-white">New</button>
+          <button onClick={() => setHistoryOpen(!historyOpen)} className="rounded-full border border-white/15 px-2 py-1 text-[10px] text-white">History</button>
           <button data-testid="agent-launcher" onClick={() => (locked ? onLocked?.() : void liveSession.start(role, userName, userId))}
             className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-fuchsia-500 to-cyan-500 px-2.5 py-1.5 text-xs font-black text-white hover:scale-105">
             <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white/70" /><span className="relative inline-flex h-2 w-2 rounded-full bg-white" /></span>
             {locked ? '🔒 Prime Agent' : '🎙 Ask Prime'}
           </button>
         </div>
+        {historyPanel}
         {rulePreview && <div className="fixed inset-3 z-[10000] overflow-y-auto rounded-2xl border border-cyan-400/40 bg-slate-950 p-3 text-white shadow-2xl">
           <button onClick={() => setRulePreview(null)} className="float-right rounded-lg bg-rose-500 px-3 py-1 text-sm font-bold">Close preview</button>
           <React.Suspense fallback={<p className="p-8 text-sm text-slate-300">Loading indicator preview…</p>}><StudentIndicatorPreview rule={rulePreview} studentMode /></React.Suspense>
-        </div>}
-        {pagePreview && <div className="fixed inset-3 z-[10000] overflow-y-auto rounded-2xl border border-cyan-400/40 bg-slate-950 p-3 text-white shadow-2xl" data-testid="agent-page-preview">
-          <div className="mb-2 flex items-center justify-between"><b className="truncate text-sm">{pagePreview.title}</b><button onClick={() => setPagePreview(null)} className="rounded-lg bg-rose-500 px-2 py-1 text-xs font-bold">Close</button></div>
-          <iframe title={`${pagePreview.title} preview`} sandbox="allow-scripts" srcDoc={pagePreview.html} className="h-[min(78vh,640px)] w-full rounded-lg bg-white" />
         </div>}
         {pagePreview && <div className="fixed inset-3 z-[10000] overflow-y-auto rounded-2xl border border-cyan-400/40 bg-slate-950 p-3 text-white shadow-2xl" data-testid="agent-page-preview">
           <div className="mb-2 flex items-center justify-between"><b className="truncate text-sm">{pagePreview.title}</b><button onClick={() => setPagePreview(null)} className="rounded-lg bg-rose-500 px-2 py-1 text-xs font-bold">Close</button></div>
@@ -110,6 +153,7 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
       document.body,
     );
   }
+  const historyPanel = historyOpen && <ChatHistoryPanel chats={s.chats} activeId={s.chatId} placement="dock" onClose={() => setHistoryOpen(false)} onSelect={(id) => { liveSession.selectChat(id); setHistoryOpen(false); }} onDelete={(id) => liveSession.deleteChat(id)} onClear={clearHistory} />;
   const send = () => { if (typed.trim()) { liveSession.sendText(typed); setTyped(''); } };
   return createPortal(
     <div className="fixed bottom-20 right-3 z-[9995] w-[min(92vw,330px)] rounded-2xl border border-fuchsia-400/40 bg-slate-950/95 p-2.5 text-white shadow-2xl backdrop-blur" data-testid="live-dock">
@@ -130,7 +174,9 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
       <div className="mt-1 flex items-center gap-1.5">
         <select aria-label="Ask Prime chat" value={s.chatId} onChange={(e) => liveSession.selectChat(e.target.value)} className="min-w-0 flex-1 rounded-md bg-slate-900 px-2 py-1 text-xs text-white">{s.chats.map((chat) => <option key={chat.id} value={chat.id}>{chat.title}</option>)}</select>
         <button aria-label="New Chat" title="New Chat" onClick={() => liveSession.newChat()} className="rounded-md border border-white/15 px-1.5 py-0.5 text-[10px]">New Chat</button>
+        <button onClick={() => setHistoryOpen(!historyOpen)} className="rounded-md border border-white/15 px-1.5 py-0.5 text-[10px]">History</button>
       </div>
+      {historyPanel}
       {s.err && <p className="mt-1.5 text-[11.5px] text-rose-300">{s.err} {idle && <button className="underline" onClick={() => void liveSession.start(role, userName, userId)}>Try again</button>}</p>}
       {open && !idle && (
         <>
