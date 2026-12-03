@@ -18,7 +18,7 @@ export const CATEGORIES: Record<string, string> = {
   DASHBOARD: 'Dashboard', JOURNAL: 'Trade Journal', SBT_MODELS: 'SBT Models', LOT_SIZE: 'Lot Size Calculator', RISK: 'Risk Management', PRE_TRADE_PLAN: 'Pre-Trade Plan',
   FUNDAMENTAL_CALENDAR: 'Live News Calendar', FUNDAMENTAL_INDICATORS: 'Fundamental Indicators', SIGNALS: 'Premium Signals', PRO_TRADING: 'Premium TradingView', BACKTESTING: 'Backtesting',
   CHART_ANALYSIS: 'Unlimited Chart Analysis', META5_PREMIUM: 'MT5', COMPOUNDING: 'Compounding Tools', PERFORMANCE: 'Performance Report', DAILY_DEV: 'Daily Development',
-  PSYCHOLOGY: 'Psychological Center', CALMING_TOOLS: 'Trading Tool Suite', RESEARCH: 'Academic Research', FREEHAND_WORKSPACE: 'Freehand Canvas', SITUATION_SAVER: 'Situation Saver',
+  PSYCHOLOGY: 'Psychological Center', CALMING_TOOLS: 'Trading Tool Suite', RESEARCH: 'Academic Research', FREEHAND_WORKSPACE: 'Freehand Canvas',
   PRO_LEARNING: 'Pro Trading Learning', PRIME_TUTOR: 'Prime Tutor', PRIME_AGENT: 'Prime Agent', CALLS: 'Calls',
   REPORTS: 'Reports', EVOLUTION: 'Trader Evolution', BACKTEST_REPLAY: 'Backtesting Replay', ADMIN: 'Admin Panel',
 };

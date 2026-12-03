@@ -25,6 +25,7 @@ import {
   Maximize2,
   Minimize2,
   Upload,
+  Download,
 } from 'lucide-react';
 import { Trade, StrategyType, TradeGrade, TradingSession } from '../types';
 import { formatCurrency } from '../utils/currencyFormatter';
@@ -35,6 +36,7 @@ import {
   APP_TIMEZONE_FULL_LABEL,
 } from '../utils/time';
 import { TradeDiagnosticEngine } from './TradeDiagnosticEngine';
+import { downloadTradeJournalEntry } from '../utils/tradeJournalDownload';
 
 interface TradeJournalProps {
   trades: Trade[];
@@ -458,6 +460,15 @@ export const TradeJournal: React.FC<TradeJournalProps> = ({
                       <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-amber-300 font-bold border border-slate-700">
                         {trade.grade || 'A'}
                       </span>
+                      <button
+                        type="button"
+                        onClick={(event) => { event.stopPropagation(); downloadTradeJournalEntry(trade); }}
+                        title="Download this trade journal entry"
+                        aria-label={`Download trade ${trade.id}`}
+                        className="rounded p-1 text-slate-400 transition hover:bg-slate-800 hover:text-cyan-300"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                      </button>
                       <ChevronRight className="w-4 h-4 text-slate-500" />
                     </div>
                   </div>
@@ -736,6 +747,15 @@ export const TradeJournal: React.FC<TradeJournalProps> = ({
                           className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-cyan-400 transition"
                         >
                           <Eye className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => downloadTradeJournalEntry(trade)}
+                          title="Download this trade journal entry"
+                          aria-label={`Download trade ${trade.id}`}
+                          className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-cyan-300 transition"
+                        >
+                          <Download className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => onDeleteTrade(trade.id)}
@@ -1034,6 +1054,15 @@ export const TradeJournal: React.FC<TradeJournalProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => downloadTradeJournalEntry(inspectedTrade)}
+                  className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-mono-code font-bold text-slate-200 transition hover:bg-slate-700"
+                  title="Download this trade journal entry"
+                >
+                  <Download className="h-3.5 w-3.5 text-cyan-300" />
+                  <span>DOWNLOAD</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setIsInspectorFullscreen(!isInspectorFullscreen)}

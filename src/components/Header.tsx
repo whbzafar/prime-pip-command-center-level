@@ -104,7 +104,6 @@ export type MainNavTab =
   | 'ADMIN'
   | 'EVOLUTION'
   | 'PRO_LEARNING'
-  | 'SITUATION_SAVER'
   | 'PRO_TRADING'
   | 'BACKTEST_REPLAY'
   | 'BACKTESTING'
@@ -463,7 +462,6 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'MOTIVATION' as MainNavTab, label: '18b. MOTIVATION', icon: Sparkles, highlight: true },
     { id: 'RESEARCH' as MainNavTab, label: '19. ACADEMIC RESEARCH', icon: Compass, highlight: true },
     { id: 'FREEHAND_WORKSPACE' as MainNavTab, label: '20. FREEHAND CANVAS', icon: PenTool },
-    { id: 'SITUATION_SAVER' as MainNavTab, label: '21. SITUATION SAVER', icon: Bookmark, highlight: true },
     { id: 'PRO_LEARNING' as MainNavTab, label: '23. PRO TRADING LEARNING', icon: GraduationCap, highlight: true, comingSoon: false, locked: false },
     { id: 'PRIME_TUTOR' as MainNavTab, label: '23b. PRIME TUTOR (ASK WAHAB AI)', icon: GraduationCap, highlight: true },
     { id: 'CALLS' as MainNavTab, label: '24. CALLS & CONTACTS', icon: PhoneCall, highlight: true },

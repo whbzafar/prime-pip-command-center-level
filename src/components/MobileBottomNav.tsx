@@ -86,7 +86,6 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       { id: 'MOTIVATION' as MainNavTab, label: '14b. Motivation', desc: 'Uplifting videos — never give up', icon: Sparkles, highlight: true, section: 'Mindset & Health' },
       { id: 'RESEARCH' as MainNavTab, label: '15. Academic Research', desc: 'OpenAlex academic market research engine', icon: Compass, highlight: true, section: 'Research & Tools' },
       { id: 'FREEHAND_WORKSPACE' as MainNavTab, label: '16. Freehand Canvas', desc: 'Diagramming & markup workspace', icon: PenTool, section: 'Research & Tools' },
-      { id: 'SITUATION_SAVER' as MainNavTab, label: '17. Situation Saver', desc: 'Multi-timeframe market situations & setups vault', icon: FileText, highlight: true, section: 'Research & Tools' },
       { id: 'PRO_LEARNING' as MainNavTab, label: '19. Pro Trading Learning', desc: 'Learn trading from zero · institutional trading · SBT bot', icon: GraduationCap, highlight: true, section: 'Research & Tools' },
       { id: 'PRIME_TUTOR' as MainNavTab, label: '19b. Prime Tutor', desc: "Ask Wahab's AI by voice · playbook · journal review", icon: GraduationCap, highlight: true, section: 'Research & Tools' },
       { id: 'BOOK_SESSION' as MainNavTab, label: '21. Book a Session', desc: '1-on-1 mentorship consultation', icon: MessageSquare, highlight: true, section: 'Community' },

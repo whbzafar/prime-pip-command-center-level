@@ -26,6 +26,7 @@ import {
   Bell,
   X,
   Lock,
+  Download,
 } from 'lucide-react';
 import {
   fetchSignalsFromServer,
@@ -49,6 +50,7 @@ import { FundamentalNotificationBanner } from './fundamental/FundamentalNotifica
 import { TradeApprovalModal } from './TradeApprovalModal';
 import { AccountCommandCenter } from './account/AccountCommandCenter';
 import { isFundamentalSurpriseLocked, hasFullAccess } from '../utils/authClient';
+import { downloadTradeJournalEntry } from '../utils/tradeJournalDownload';
 
 interface MainDashboardProps {
   metrics: DashboardMetrics;
@@ -1419,6 +1421,7 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
                     <th className="pb-2 font-medium">STRATEGY</th>
                     <th className="pb-2 font-medium text-right">R-MULT</th>
                     <th className="pb-2 font-medium text-right">OUTCOME / P&L</th>
+                    <th className="pb-2 font-medium text-right">JOURNAL</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/50">
@@ -1473,12 +1476,23 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
                             ? 'OPEN'
                             : formatCurrency(t.profitLoss, account.currency, { showSign: true })}
                         </td>
+                        <td className="py-2.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() => downloadTradeJournalEntry(t)}
+                              title="Download this trade journal entry"
+                              aria-label={`Download trade ${t.id}`}
+                              className="rounded p-1 text-slate-400 transition hover:bg-slate-800 hover:text-cyan-300"
+                            >
+                              <Download className="h-4 w-4" />
+                            </button>
+                        </td>
                       </tr>
                     );
                   })}
                   {recentTrades.length === 0 && (
                     <tr>
-                      <td colSpan={8} className="py-8 text-center text-slate-500 font-mono-code">
+                      <td colSpan={9} className="py-8 text-center text-slate-500 font-mono-code">
                         NO TRADES RECORDED FOR THIS ACCOUNT YET
                       </td>
                     </tr>

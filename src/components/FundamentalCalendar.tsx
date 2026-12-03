@@ -229,6 +229,7 @@ function parseNumeric(val?: string, raw?: number | null): number | null {
   const num = Number(cleaned);
   return Number.isFinite(num) ? num : null;
 }
+const displayCalendarFigure = (value?: string) => value && value !== '—' ? value : 'Not supplied';
 
 function evaluateActualOutcome(event: CalendarEvent): 'BETTER' | 'WORSE' | 'INLINE' | 'NONE' {
   const actual = parseNumeric(event.actual, event.actualRaw);
@@ -1194,11 +1195,11 @@ export const FundamentalCalendar: React.FC = () => {
                                     </div>
                                     <div className="rounded border border-slate-800 px-1.5 py-1 text-slate-300">
                                       <div className="font-sans text-[8.5px] uppercase tracking-wider opacity-70">Forecast</div>
-                                      <div className="truncate">{ev.forecast && ev.forecast !== '—' ? ev.forecast : '—'}</div>
+                                      <div className="truncate">{displayCalendarFigure(ev.forecast)}</div>
                                     </div>
                                     <div className="rounded border border-slate-800 px-1.5 py-1 text-slate-400">
                                       <div className="font-sans text-[8.5px] uppercase tracking-wider opacity-70">Previous</div>
-                                      <div className="truncate">{ev.previous && ev.previous !== '—' ? ev.previous : '—'}</div>
+                                      <div className="truncate">{displayCalendarFigure(ev.previous)}</div>
                                     </div>
                                   </div>
                                 </td>
@@ -1256,20 +1257,12 @@ export const FundamentalCalendar: React.FC = () => {
 
                                 {/* Forecast Figure */}
                                 <td className="hidden sm:table-cell py-2 px-2 border-r border-slate-800/60 text-right font-mono text-slate-300 whitespace-nowrap align-middle">
-                                  {ev.forecast && ev.forecast !== '—' ? (
-                                    ev.forecast
-                                  ) : (
-                                    <span className="text-slate-600">—</span>
-                                  )}
+                                  {ev.forecast && ev.forecast !== '—' ? ev.forecast : <span className="text-slate-500">Not supplied</span>}
                                 </td>
 
                                 {/* Previous Figure */}
                                 <td className="hidden sm:table-cell py-2 px-2 text-right font-mono text-slate-400 whitespace-nowrap align-middle">
-                                  {ev.previous && ev.previous !== '—' ? (
-                                    ev.previous
-                                  ) : (
-                                    <span className="text-slate-600">—</span>
-                                  )}
+                                  {ev.previous && ev.previous !== '—' ? ev.previous : <span className="text-slate-500">Not supplied</span>}
                                 </td>
                               </tr>
 
@@ -1381,9 +1374,7 @@ export const FundamentalCalendar: React.FC = () => {
                                             Consensus Forecast
                                           </div>
                                           <div className="text-lg font-mono font-extrabold text-cyan-300 mt-1">
-                                            {ev.forecast && ev.forecast !== '—'
-                                              ? ev.forecast
-                                              : 'No Consensus'}
+                                            {displayCalendarFigure(ev.forecast)}
                                           </div>
                                           <div className="text-[10px] text-slate-400 mt-0.5">
                                             Economist median estimate
@@ -1396,9 +1387,7 @@ export const FundamentalCalendar: React.FC = () => {
                                             Previous Release
                                           </div>
                                           <div className="text-lg font-mono font-extrabold text-slate-200 mt-1">
-                                            {ev.previous && ev.previous !== '—'
-                                              ? ev.previous
-                                              : '—'}
+                                            {displayCalendarFigure(ev.previous)}
                                           </div>
                                           <div className="text-[10px] text-slate-400 mt-0.5">
                                             Prior period benchmark

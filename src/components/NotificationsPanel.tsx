@@ -35,7 +35,16 @@ export const NotificationsPanel: React.FC<Props> = ({ onClose, onNavigate }) => 
       });
       if (res.ok) {
         const data = await res.json();
-        setNotifications(data.notifications || []);
+        setNotifications((data.notifications || []).map((notification: any) => ({
+          id: String(notification.id),
+          userId: String(notification.user_id || notification.userId || ''),
+          type: String(notification.type || 'UPDATE'),
+          title: String(notification.title || 'Update'),
+          body: String(notification.body || ''),
+          link: notification.link || notification.data?.link || notification.data?.route || notification.data?.tab,
+          isRead: Boolean(notification.read_at || notification.isRead),
+          timestamp: Date.parse(notification.created_at || '') || Number(notification.timestamp) || Date.now(),
+        })));
       }
     } finally {
       setIsLoading(false);
@@ -52,7 +61,7 @@ export const NotificationsPanel: React.FC<Props> = ({ onClose, onNavigate }) => 
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`
         },
-        body: JSON.stringify({ notifIds: id ? [id] : undefined })
+        body: JSON.stringify({ ids: id ? [id] : undefined })
       });
       if (res.ok) {
         setNotifications(prev => prev.map(n => 

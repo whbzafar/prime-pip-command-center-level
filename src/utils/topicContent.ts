@@ -13,7 +13,7 @@ const EXTRA_TAGS: Record<string, string[]> = {
   PRO_TRADING: ['tradingview', 'charting'], BACKTESTING: ['backtesting', 'strategytesting'], BACKTEST_REPLAY: ['backtesting', 'barreplay'],
   CHART_ANALYSIS: ['technicalanalysis', 'chartanalysis'], COMPOUNDING: ['compounding', 'moneymanagement'], PERFORMANCE: ['tradingperformance', 'tradingstats'],
   DAILY_DEV: ['tradinghabits', 'selfimprovement'], PSYCHOLOGY: ['tradingpsychology', 'mindset'], CALMING_TOOLS: ['tradingtools', 'focus'],
-  RESEARCH: ['tradingeducation', 'research'], FREEHAND_WORKSPACE: ['chartdrawing', 'freehand'], SITUATION_SAVER: ['tradesetups', 'tradingnotes'],
+  RESEARCH: ['tradingeducation', 'research'], FREEHAND_WORKSPACE: ['chartdrawing', 'freehand'],
   PRO_LEARNING: ['forexeducation', 'learntotrade'], BOOK_SESSION: ['tradingmentor', 'coaching'], META5_PREMIUM: ['metatrader5', 'mt5'],
 };
 const BASE_TAGS = ['forex', 'xauusd', 'gold', 'trading', 'forextrading', 'primepipfx', 'daytrading', 'tradingtools'];

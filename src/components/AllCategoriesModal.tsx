@@ -258,16 +258,6 @@ export const ALL_CATEGORIES_DATA: CategoryItem[] = [
     icon: PenTool,
   },
   {
-    id: 'SITUATION_SAVER',
-    num: '17',
-    label: 'Situation Saver',
-    name: 'Multi-Timeframe Situation Saver',
-    desc: 'Capture, categorize, and backtest multi-timeframe market setups, Fibonacci levels, historical outcomes, and lessons learned with similarity matching.',
-    section: 'Intelligence & Setups',
-    icon: Bookmark,
-    highlight: true,
-  },
-  {
     id: 'PRO_LEARNING',
     num: '19',
     label: 'Pro Trading Learning',

@@ -29,7 +29,6 @@ export const ALLOWED_DEMO_CATEGORIES: string[] = [
   'ACCOUNTS',
   'RESEARCH',
   'FREEHAND_WORKSPACE',
-  'SITUATION_SAVER',
   'PRO_LEARNING',
   'BOOK_SESSION',
   'SETTINGS',
@@ -272,18 +271,6 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
     shortDesc: 'Infinite diagramming workspace for market structure and strategy notes.',
     overview: 'A free-flowing canvas to draw liquidity pools, map multi-timeframe structures, and brainstorm trade ideas.',
     keyFeatures: ['Vector drawing tools', 'Chart snapshot pasting', 'Exportable diagram sheets'],
-  },
-  SITUATION_SAVER: {
-    id: 'SITUATION_SAVER',
-    name: '17. Situation Saver',
-    shortDesc: 'Vault of historical market structures, liquidity setups, and playbook situations.',
-    overview: 'Save and categorize unique market situations, unexpected news spikes, and textbook setups so you can study them and recognize them instantly when they recur.',
-    keyFeatures: [
-      'Organize setups by market condition (Trend, Consolidation, News Spike)',
-      'Tag with execution notes and key learning takeaways',
-      'Searchable personal library of recurring market archetypes',
-      'Cloud synchronized and offline accessible',
-    ],
   },
   PRO_LEARNING: {
     id: 'PRO_LEARNING',

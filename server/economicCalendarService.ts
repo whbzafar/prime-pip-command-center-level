@@ -218,6 +218,17 @@ function formatTvFigure(val: unknown, unit?: string, scale?: string): string | u
   return `${num}${s}${u ? ` ${u}` : ''}`;
 }
 
+function firstFigure(...values: unknown[]): unknown {
+  return values.find((value) => value !== null && value !== undefined && String(value).trim() !== '');
+}
+
+function numericFigure(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const parsed = Number(value.replace(/,/g, '').trim());
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 function isInverseMetric(title: string, indicator: string): boolean {
   const combined = `${title} ${indicator}`.toLowerCase();
   return /unemployment|jobless|initial claims|continuing claims|claimant count|layoffs|bankruptcies/.test(combined);
@@ -286,7 +297,7 @@ function buildEventIntelligence(
   };
 }
 
-function normalizeTradingViewEvent(raw: any, index: number): CalendarEvent | null {
+export function normalizeTradingViewEvent(raw: any, index: number): CalendarEvent | null {
   const rawDate = raw?.date ?? raw?.Date;
   const timestamp = rawDate ? new Date(rawDate).getTime() : NaN;
   if (!Number.isFinite(timestamp)) return null;
@@ -311,18 +322,16 @@ function normalizeTradingViewEvent(raw: any, index: number): CalendarEvent | nul
   const unit = raw?.unit ? String(raw.unit).trim() : undefined;
   const scale = raw?.scale ? String(raw.scale).trim() : undefined;
 
-  const actualRaw = raw?.actual !== null && raw?.actual !== undefined && raw?.actual !== '' ? Number(raw.actual) : null;
-  const forecastRaw =
-    raw?.forecast !== null && raw?.forecast !== undefined && raw?.forecast !== ''
-      ? Number(raw.forecast)
-      : raw?.estimate !== null && raw?.estimate !== undefined && raw?.estimate !== ''
-      ? Number(raw.estimate)
-      : null;
-  const previousRaw = raw?.previous !== null && raw?.previous !== undefined && raw?.previous !== '' ? Number(raw.previous) : null;
+  const actualValue = firstFigure(raw?.actual, raw?.actualValue, raw?.actual_value);
+  const forecastValue = firstFigure(raw?.forecast, raw?.estimate, raw?.consensus, raw?.forecastValue, raw?.forecast_value);
+  const previousValue = firstFigure(raw?.previous, raw?.prior, raw?.previousValue, raw?.previous_value);
+  const actualRaw = numericFigure(actualValue);
+  const forecastRaw = numericFigure(forecastValue);
+  const previousRaw = numericFigure(previousValue);
 
-  const actual = formatTvFigure(raw?.actual, unit, scale);
-  const forecast = formatTvFigure(raw?.forecast ?? raw?.estimate, unit, scale);
-  const previous = formatTvFigure(raw?.previous, unit, scale);
+  const actual = formatTvFigure(actualValue, unit, scale);
+  const forecast = formatTvFigure(forecastValue, unit, scale);
+  const previous = formatTvFigure(previousValue, unit, scale);
 
   const category = categoryFor(eventName, raw?.category);
   const importance = mapTvImportance(raw?.importance ?? raw?.impact);
@@ -359,9 +368,9 @@ function normalizeTradingViewEvent(raw: any, index: number): CalendarEvent | nul
     forecast,
     previous,
     actual,
-    actualRaw: Number.isFinite(actualRaw) ? actualRaw : null,
-    forecastRaw: Number.isFinite(forecastRaw) ? forecastRaw : null,
-    previousRaw: Number.isFinite(previousRaw) ? previousRaw : null,
+    actualRaw,
+    forecastRaw,
+    previousRaw,
     unit,
     scale,
     isInverseIndicator: intel.isInverseIndicator,

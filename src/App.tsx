@@ -110,7 +110,6 @@ const MetaTrader5Terminal = React.lazy(() => import('./components/meta5/MetaTrad
 const BacktestingReplayPro = React.lazy(() => import('./components/backtest/BacktestingReplayPro').then((m) => ({ default: m.BacktestingReplayPro })));
 const BacktestingSuite = React.lazy(() => import('./components/backtest/BacktestingSuite').then((m) => ({ default: m.BacktestingSuite })));
 const UnlimitedChartAnalysis = React.lazy(() => import('./components/chartAnalysis/UnlimitedChartAnalysis').then((m) => ({ default: m.UnlimitedChartAnalysis })));
-const SituationSaver = React.lazy(() => import('./components/situationSaver/SituationSaver').then((m) => ({ default: m.SituationSaver })));
 const ProTradingView = React.lazy(() => import('./components/ProTradingView').then((m) => ({ default: m.ProTradingView })));
 
 const TabFallback = () => (
@@ -1337,7 +1336,7 @@ export default function App() {
 
   return (
     <div className="prime-command-shell w-full max-w-full min-h-screen text-slate-100 flex flex-col selection:bg-blue-500/30 selection:text-cyan-200 relative overflow-x-clip">
-      <CommunicationNotifications currentUser={currentUser} onOpenCommunication={() => handleSelectTab('CALLS')} onOpenSubscription={() => setIsSubscriptionModalOpen(true)} />
+      <CommunicationNotifications currentUser={currentUser} onOpenCommunication={() => handleSelectTab('CALLS')} onOpenNotifications={() => setIsNotificationsOpen(true)} onOpenSubscription={() => setIsSubscriptionModalOpen(true)} />
       {sessionChecked && currentUser && !isUserAdmin(currentUser) && !(currentUser.province && currentUser.city) && !popupSeen(`loc:${currentUser.id}`) && (
         <LocationPromptModal user={currentUser} onSaved={(u) => { markPopup(`loc:${u.id}`); setCurrentUser(u); }} />
       )}
@@ -1536,17 +1535,6 @@ export default function App() {
             currentUser={currentUser}
             isDemoMode={isDemoMode}
             onOpenSubscription={() => setIsSubscriptionModalOpen(true)}
-          />
-        )}
-
-        {activeTab === 'SITUATION_SAVER' && (
-          <SituationSaver
-            activeAccount={activeAccount}
-            onOpenNewTrade={(prefill) => {
-              if (prefill) setPrefilledTradeData(prefill);
-              setIsEntryModalOpen(true);
-            }}
-            onNavigateTab={(tab) => handleSelectTab(tab)}
           />
         )}
 
@@ -1846,9 +1834,9 @@ export default function App() {
         <NotificationsPanel
           onClose={() => setIsNotificationsOpen(false)}
           onNavigate={(link) => {
-            if (link === "/community") handleSelectTab("CALLS");
-            else if (link === "/trade") handleSelectTab("DASHBOARD");
-            else console.log("Navigate to", link);
+            if (link === '/community') handleSelectTab('CALLS');
+            else if (link === '/trade') handleSelectTab('DASHBOARD');
+            else if (/^[A-Z][A-Z0-9_]*$/.test(link)) handleSelectTab(link);
           }}
         />
       )}
