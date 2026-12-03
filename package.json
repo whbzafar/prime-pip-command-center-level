@@ -10,7 +10,7 @@
     "preview": "npm run build && node dist/server.cjs",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx src/riskEngine.test.ts && tsx src/cotEngine.test.ts && tsx src/cotPairEngine.test.ts && vitest run backend/tests/sentiment.test.ts backend/tests/webrtcSignals.test.ts backend/tests/whatsappTradeAlerts.test.ts backend/tests/economicCalendar.test.ts backend/tests/communityFriends.test.ts backend/tests/userLocation.test.ts"
+    "test": "tsx src/riskEngine.test.ts && tsx src/cotEngine.test.ts && tsx src/cotPairEngine.test.ts && vitest run backend/tests/sentiment.test.ts backend/tests/webrtcSignals.test.ts backend/tests/whatsappTradeAlerts.test.ts backend/tests/economicCalendar.test.ts backend/tests/communityFriends.test.ts backend/tests/userLocation.test.ts src/data/interfaceTemplates.test.ts"
   },
   "dependencies": {
     "@diffusionstudio/piper-wasm": "^1.0.0",
