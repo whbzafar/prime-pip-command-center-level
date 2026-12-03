@@ -419,24 +419,63 @@ export async function getSupabaseTraderDirectory(excludeUserId?: string) {
     }));
 }
 
+export function mergeAcceptedFriendIds(
+  userId: string,
+  friendships: Array<{ user_id_1?: string; user_id_2?: string }>,
+  acceptedRequests: Array<{ sender_id?: string; receiver_id?: string }>
+): string[] {
+  return Array.from(new Set([
+    ...friendships.map((row) => row.user_id_1 === userId ? row.user_id_2 : row.user_id_1),
+    ...acceptedRequests.map((row) => row.sender_id === userId ? row.receiver_id : row.sender_id),
+  ].filter((id): id is string => typeof id === "string" && Boolean(id) && id !== userId)));
+}
+
 export async function listSupabaseFriends(userId: string) {
-  const friendshipRows = await supabaseRequest(
-    `friendships?or=(user_id_1.eq.${encodeURIComponent(userId)},user_id_2.eq.${encodeURIComponent(userId)})&select=user_id_1,user_id_2,created_at&order=created_at.asc`
-  );
-  const rows = Array.isArray(friendshipRows) ? friendshipRows : [];
-  const friendIds = rows.map((row: any) => row.user_id_1 === userId ? row.user_id_2 : row.user_id_1);
+  const [friendshipsResult, acceptedRequestsResult] = await Promise.allSettled([
+    supabaseRequest(
+      `friendships?or=(user_id_1.eq.${encodeURIComponent(userId)},user_id_2.eq.${encodeURIComponent(userId)})&select=user_id_1,user_id_2,created_at&order=created_at.asc`
+    ),
+    supabaseRequest(
+      `friend_requests?or=(sender_id.eq.${encodeURIComponent(userId)},receiver_id.eq.${encodeURIComponent(userId)})&status=eq.ACCEPTED&select=sender_id,receiver_id,updated_at,created_at&order=created_at.asc`
+    ),
+  ]);
+  if (friendshipsResult.status === "rejected" && acceptedRequestsResult.status === "rejected") {
+    throw friendshipsResult.reason;
+  }
+  const friendshipRows = friendshipsResult.status === "fulfilled" && Array.isArray(friendshipsResult.value)
+    ? friendshipsResult.value
+    : [];
+  const acceptedRequests = acceptedRequestsResult.status === "fulfilled" && Array.isArray(acceptedRequestsResult.value)
+    ? acceptedRequestsResult.value
+    : [];
+  const friendIds = mergeAcceptedFriendIds(userId, friendshipRows, acceptedRequests);
   if (!friendIds.length) return [];
-  let profiles = await supabaseRequest(
-    `trader_profiles?user_id=in.(${friendIds.map((id: string) => encodeURIComponent(id)).join(",")})&select=user_id,username,display_name,role,last_seen_at,avatar_url`
-  );
-  if (!Array.isArray(profiles) || profiles.length < friendIds.length) {
+  let profiles: any[] = [];
+  try {
+    profiles = await supabaseRequest(
+      `trader_profiles?user_id=in.(${friendIds.map((id: string) => encodeURIComponent(id)).join(",")})&select=user_id,username,display_name,role,last_seen_at,avatar_url`
+    );
+  } catch {
+    // The durable directory below is an alternate source for display names.
+  }
+  if (profiles.length < friendIds.length) {
     const directory = await getSupabaseTraderDirectory();
     const byId = new Map(directory.map((p: any) => [String(p.user_id), p]));
-    profiles = friendIds.map((id: string) => byId.get(String(id))).filter(Boolean);
+    const profileMap = new Map(profiles.map((profile: any) => [String(profile.user_id), profile]));
+    for (const id of friendIds) if (!profileMap.has(String(id)) && byId.has(String(id))) profileMap.set(String(id), byId.get(String(id)));
+    profiles = [...profileMap.values()];
   }
   const profileMap = new Map<string, any>((Array.isArray(profiles) ? profiles : []).map((p: any) => [String(p.user_id), p]));
-  return rows.map((row: any) => {
+  const createdAtByFriend = new Map<string, string>();
+  for (const row of friendshipRows) {
     const friendId = row.user_id_1 === userId ? row.user_id_2 : row.user_id_1;
+    if (friendId) createdAtByFriend.set(String(friendId), row.created_at);
+  }
+  for (const row of acceptedRequests) {
+    const friendId = row.sender_id === userId ? row.receiver_id : row.sender_id;
+    if (friendId && !createdAtByFriend.has(String(friendId))) createdAtByFriend.set(String(friendId), row.created_at || row.updated_at);
+  }
+  return friendIds.map((friendId: string) => {
     const profile = profileMap.get(String(friendId));
     const lastSeen = profile?.last_seen_at ? new Date(profile.last_seen_at).getTime() : 0;
     const online = lastSeen > Date.now() - 2 * 60 * 1000;
@@ -449,7 +488,7 @@ export async function listSupabaseFriends(userId: string) {
       isOnline: online,
       lastSeen,
       avatarUrl: profile?.avatar_url || undefined,
-      since: row.created_at,
+      since: createdAtByFriend.get(String(friendId)),
     };
   });
 }

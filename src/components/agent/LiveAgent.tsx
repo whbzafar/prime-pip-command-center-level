@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { liveSession, LIVE_VOICES, type Handlers, type Snapshot } from '../../utils/liveSession';
 import type { AgentChat } from '../../utils/agentMemory';
-import { MoreVertical, Plus, Clock3 } from 'lucide-react';
+import { MoreVertical, Plus, Clock3, Minimize2, Maximize2 } from 'lucide-react';
 
 /**
  * Prime Agent · REALTIME panel. The call itself lives in liveSession (app-wide), so leaving this page,
@@ -110,15 +110,16 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
   const [typed, setTyped] = useState('');
   const [rulePreview, setRulePreview] = useState<any>(null);
   const [pagePreview, setPagePreview] = useState<{ title: string; html: string } | null>(null);
+  const [previewMinimized, setPreviewMinimized] = useState(false);
   const bottom = useRef<HTMLDivElement | null>(null);
   useEffect(() => { liveSession.setIdentity(role, userId, userName); }, [role, userId, userName]);
   useEffect(() => {
-    const show = (e: Event) => setRulePreview((e as CustomEvent).detail || null);
+    const show = (e: Event) => { setRulePreview((e as CustomEvent).detail || null); setPreviewMinimized(false); };
     window.addEventListener('ppfx-agent-preview', show);
     return () => window.removeEventListener('ppfx-agent-preview', show);
   }, []);
   useEffect(() => {
-    const show = (e: Event) => setPagePreview((e as CustomEvent).detail || null);
+    const show = (e: Event) => { setPagePreview((e as CustomEvent).detail || null); setPreviewMinimized(false); };
     window.addEventListener('ppfx-agent-page', show);
     return () => window.removeEventListener('ppfx-agent-page', show);
   }, []);
@@ -128,6 +129,23 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
     if (window.confirm('Clear all saved chats? Learned lessons and rules will remain.')) liveSession.clearChatHistory();
   };
   const idle = s.state === 'off' || s.state === 'error';
+  const previewContent = (rulePreview || pagePreview) && (previewMinimized
+    ? <div className="fixed bottom-4 right-4 z-[10000] flex items-center gap-2 rounded-xl border border-cyan-400/40 bg-slate-950 p-2 text-white shadow-2xl">
+        <span className="max-w-48 truncate text-xs">{pagePreview?.title || rulePreview?.name || 'Prime Agent preview'}</span>
+        <button onClick={() => setPreviewMinimized(false)} aria-label="Restore preview" className="rounded-lg border border-white/15 p-1.5"><Maximize2 className="h-4 w-4" /></button>
+        <button onClick={() => { setRulePreview(null); setPagePreview(null); }} aria-label="Close preview" className="rounded-lg border border-rose-400/30 p-1.5 text-rose-300"><span aria-hidden="true">×</span></button>
+      </div>
+    : <div className="fixed inset-3 z-[10000] overflow-y-auto rounded-2xl border border-cyan-400/40 bg-slate-950 p-3 text-white shadow-2xl">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <b className="truncate text-sm">{pagePreview?.title || rulePreview?.name || 'Prime Agent preview'}</b>
+          <div className="flex shrink-0 gap-2">
+            <button onClick={() => setPreviewMinimized(true)} aria-label="Minimize preview" className="rounded-lg border border-white/15 p-1.5"><Minimize2 className="h-4 w-4" /></button>
+            <button onClick={() => { setRulePreview(null); setPagePreview(null); }} aria-label="Close preview" className="rounded-lg bg-rose-500 px-3 py-1 text-sm font-bold">Close</button>
+          </div>
+        </div>
+        {rulePreview && <React.Suspense fallback={<p className="p-8 text-sm text-slate-300">Loading indicator preview…</p>}><StudentIndicatorPreview rule={rulePreview} studentMode /></React.Suspense>}
+        {pagePreview && <iframe title={`${pagePreview.title} preview`} sandbox="allow-scripts" srcDoc={pagePreview.html} className="h-[min(78vh,640px)] w-full rounded-lg bg-white" data-testid="agent-page-preview" />}
+      </div>);
   if (idle && !s.err) {
     const historyPanel = historyOpen && <ChatHistoryPanel chats={s.chats} activeId={s.chatId} placement="launcher" onClose={() => setHistoryOpen(false)} onSelect={(id) => { liveSession.selectChat(id); setHistoryOpen(false); }} onDelete={(id) => liveSession.deleteChat(id)} onClear={clearHistory} />;
     return createPortal(
@@ -151,14 +169,7 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
           </button>
         </div>
         {historyPanel}
-        {rulePreview && <div className="fixed inset-3 z-[10000] overflow-y-auto rounded-2xl border border-cyan-400/40 bg-slate-950 p-3 text-white shadow-2xl">
-          <button onClick={() => setRulePreview(null)} className="float-right rounded-lg bg-rose-500 px-3 py-1 text-sm font-bold">Close preview</button>
-          <React.Suspense fallback={<p className="p-8 text-sm text-slate-300">Loading indicator preview…</p>}><StudentIndicatorPreview rule={rulePreview} studentMode /></React.Suspense>
-        </div>}
-        {pagePreview && <div className="fixed inset-3 z-[10000] overflow-y-auto rounded-2xl border border-cyan-400/40 bg-slate-950 p-3 text-white shadow-2xl" data-testid="agent-page-preview">
-          <div className="mb-2 flex items-center justify-between"><b className="truncate text-sm">{pagePreview.title}</b><button onClick={() => setPagePreview(null)} className="rounded-lg bg-rose-500 px-2 py-1 text-xs font-bold">Close</button></div>
-          <iframe title={`${pagePreview.title} preview`} sandbox="allow-scripts" srcDoc={pagePreview.html} className="h-[min(78vh,640px)] w-full rounded-lg bg-white" />
-        </div>}
+        {previewContent}
       </>,
       document.body,
     );
@@ -186,10 +197,7 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
         {onOpen && <button onClick={onOpen} className="rounded-md border border-white/15 px-1.5 py-0.5">Open</button>}
         <button onClick={() => liveSession.stop()} className="rounded-md bg-rose-500 px-1.5 py-0.5 font-bold">{idle ? '✕' : 'End'}</button>
       </div>
-      {rulePreview && <div className="fixed inset-3 z-[10000] overflow-y-auto rounded-2xl border border-cyan-400/40 bg-slate-950 p-3 text-white shadow-2xl">
-        <button onClick={() => setRulePreview(null)} className="float-right rounded-lg bg-rose-500 px-3 py-1 text-sm font-bold">Close preview</button>
-        <React.Suspense fallback={<p className="p-8 text-sm text-slate-300">Loading indicator preview…</p>}><StudentIndicatorPreview rule={rulePreview} studentMode /></React.Suspense>
-      </div>}
+      {previewContent}
       {historyPanel}
       {s.err && <p className="mt-1.5 text-[11.5px] text-rose-300">{s.err} {idle && <button className="underline" onClick={() => void liveSession.start(role, userName, userId)}>Try again</button>}</p>}
       {open && !idle && (

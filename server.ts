@@ -6308,32 +6308,23 @@ app.get('/api/friends/list', async (req, res) => {
     try { recordUserHeartbeat(user.id); } catch {}
 
     if (isSupabaseCommunityEnabled) {
-      let friends: any[] = [];
-      let incomingRequests: any[] = [];
-      let outgoingRequests: any[] = [];
-
       try {
         await getSupabaseTraderById(user.id);
       } catch (error: any) {
         console.warn('[FRIENDS] profile refresh skipped:', error?.message || error);
       }
 
-      try {
-        const rows = await listSupabaseFriends(user.id);
-        friends = Array.isArray(rows) ? rows : [];
-      } catch (error: any) {
-        console.error('[FRIENDS] friendship lookup failed:', error?.message || error);
-      }
-
-      try {
-        const requests = await getSupabaseFriendRequests(user.id);
-        incomingRequests = Array.isArray(requests?.incomingRequests) ? requests.incomingRequests : [];
-        outgoingRequests = Array.isArray(requests?.outgoingRequests) ? requests.outgoingRequests : [];
-      } catch (error: any) {
-        console.error('[FRIENDS] request lookup failed:', error?.message || error);
-      }
-
-      return res.json({ ok: true, friends, incomingRequests, outgoingRequests, backend: 'supabase' });
+      const [friends, requests] = await Promise.all([
+        listSupabaseFriends(user.id),
+        getSupabaseFriendRequests(user.id),
+      ]);
+      return res.json({
+        ok: true,
+        friends: Array.isArray(friends) ? friends : [],
+        incomingRequests: Array.isArray(requests?.incomingRequests) ? requests.incomingRequests : [],
+        outgoingRequests: Array.isArray(requests?.outgoingRequests) ? requests.outgoingRequests : [],
+        backend: 'supabase',
+      });
     }
 
     let data: any = { friends: [], incomingRequests: [], outgoingRequests: [] };

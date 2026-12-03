@@ -924,20 +924,20 @@ export function updatePresencePrivacy(userId: string, showActiveStatus: boolean)
 
 export interface LocationInput { province?: unknown; city?: unknown; country?: unknown; whatsapp?: unknown; whatsappTradeAlertsOptIn?: unknown }
 const cleanText = (v: unknown, max = 80) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
-/** Province and city are required; country and WhatsApp are optional. */
+/** Province, city, and an international WhatsApp number are required; alert consent is independent. */
 export function updateUserLocation(userId: string, input: LocationInput): { ok: boolean; error?: string; user?: StoredUser } {
   const province = cleanText(input.province); const city = cleanText(input.city); const country = cleanText(input.country);
   const whatsappRaw = String(input.whatsapp ?? '').trim(); const whatsapp = whatsappRaw.replace(/[^0-9+]/g, '').slice(0, 20);
   if (province.length < 2) return { ok: false, error: 'Please enter your province.' };
   if (city.length < 2) return { ok: false, error: 'Please enter your city.' };
-  if (whatsappRaw && whatsapp.replace(/\D/g, '').length < 7) return { ok: false, error: 'That WhatsApp number looks too short. Leave it empty if you prefer not to share it.' };
+  if (!/^\+[1-9]\d{7,14}$/.test(whatsapp)) return { ok: false, error: 'Enter a WhatsApp number in international format, such as +923001234567.' };
   const users = readUsers(); const user = users.find((u) => u.id === userId);
   if (!user) return { ok: false, error: 'User not found' };
-  if (input.whatsappTradeAlertsOptIn === true && !/^\+[1-9]\d{7,14}$/.test(whatsapp || user.whatsapp || '')) {
+  if (input.whatsappTradeAlertsOptIn === true && !/^\+[1-9]\d{7,14}$/.test(whatsapp)) {
     return { ok: false, error: 'WhatsApp setup alerts require an international-format number, such as +923001234567.' };
   }
   const wasWhatsAppOptedIn = user.whatsappTradeAlertsOptIn === true;
-  user.province = province; user.city = city; user.country = country || user.country || ''; if (whatsapp) user.whatsapp = whatsapp;
+  user.province = province; user.city = city; user.country = country || user.country || ''; user.whatsapp = whatsapp;
   if (typeof input.whatsappTradeAlertsOptIn === 'boolean') {
     user.whatsappTradeAlertsOptIn = input.whatsappTradeAlertsOptIn;
     if (input.whatsappTradeAlertsOptIn) {

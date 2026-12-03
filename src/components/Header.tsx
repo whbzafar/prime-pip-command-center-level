@@ -545,7 +545,23 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Main Header Block (Status, Prayer Bar, Logo, Sessions, & Category Bar) */}
       <div className="w-full bg-[#0B0F19] relative z-10">
         {/* Daily Astronomical Islamic Prayer Tracker Bar */}
-        <DailyPrayerBar />
+        <div className="flex items-center gap-1 border-b border-slate-800/80 bg-[#050811] pr-2 sm:pr-3">
+          <div className="min-w-0 flex-1">
+            <DailyPrayerBar />
+          </div>
+          {onOpenAppearance && (
+            <button
+              type="button"
+              onClick={onOpenAppearance}
+              aria-label="Open themes and appearance"
+              title="Choose a terminal theme"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2 py-1.5 text-[10px] font-bold text-cyan-200 transition hover:border-cyan-400/60 hover:bg-cyan-500/20"
+            >
+              <Palette className="h-3.5 w-3.5" />
+              <span>THEMES</span>
+            </button>
+          )}
+        </div>
 
       {/* Phones: one compact row instead of three rows of status pills and tools */}
       <div className="px-2.5 sm:px-4 py-1 border-b border-slate-800/60 bg-[#020617] flex items-center gap-2 text-[10px] font-mono-code text-slate-400">

@@ -1336,9 +1336,12 @@ export default function App() {
 
   return (
     <div className="prime-command-shell w-full max-w-full min-h-screen text-slate-100 flex flex-col selection:bg-blue-500/30 selection:text-cyan-200 relative overflow-x-clip">
-      <CommunicationNotifications currentUser={currentUser} onOpenCommunication={() => handleSelectTab('CALLS')} onOpenNotifications={() => setIsNotificationsOpen(true)} onOpenSubscription={() => setIsSubscriptionModalOpen(true)} />
-      {sessionChecked && currentUser && !isUserAdmin(currentUser) && !(currentUser.province && currentUser.city) && !popupSeen(`loc:${currentUser.id}`) && (
-        <LocationPromptModal user={currentUser} onSaved={(u) => { markPopup(`loc:${u.id}`); setCurrentUser(u); }} />
+      <CommunicationNotifications currentUser={currentUser} onOpenCommunication={() => handleSelectTab('CALLS')} onOpenNotifications={() => setIsNotificationsOpen((open) => !open)} onOpenSubscription={() => setIsSubscriptionModalOpen(true)} />
+      {sessionChecked && currentUser && !isUserAdmin(currentUser) && (
+        (!(currentUser.province && currentUser.city) && !popupSeen(`loc:${currentUser.id}`) ||
+          !currentUser.whatsapp && !popupSeen(`whatsapp:${currentUser.id}`)) && (
+          <LocationPromptModal user={currentUser} onSaved={(u) => { markPopup(`loc:${u.id}`); markPopup(`whatsapp:${u.id}`); setCurrentUser(u); }} />
+        )
       )}
 
       {/* 4-Side Animated Laser Perimeter Frame */}
@@ -1384,7 +1387,7 @@ export default function App() {
         }}
         onOpenProfile={() => setIsProfileModalOpen(true)}
         onOpenTraderProfile={() => setIsTraderProfileOpen(true)}
-        onOpenNotifications={() => setIsNotificationsOpen(true)}
+        onOpenNotifications={() => setIsNotificationsOpen((open) => !open)}
         onOpenAppearance={() => setIsAppearanceOpen(true)}
         onOpenAllCategories={() => setIsAllCategoriesOpen(true)}
       />
@@ -1496,7 +1499,7 @@ export default function App() {
             onNavigateToTab={(tab) => handleSelectTab(tab)}
             onOpenAccountModal={() => setIsAccountManagerOpen(true)}
             onOpenTraderProfile={() => setIsTraderProfileOpen(true)}
-            onOpenNotifications={() => setIsNotificationsOpen(true)}
+            onOpenNotifications={() => setIsNotificationsOpen((open) => !open)}
             onUpdateAccount={handleUpdateAccount}
           />
         )}

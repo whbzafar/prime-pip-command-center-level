@@ -5,7 +5,7 @@ import type { UserAccount } from '../types';
 
 const PROVINCES = ['Punjab', 'Sindh', 'Khyber Pakhtunkhwa', 'Balochistan', 'Islamabad Capital Territory', 'Azad Jammu & Kashmir', 'Gilgit-Baltistan'];
 
-/** Required once for every member: province + city (country and WhatsApp optional). Saved to the account and shown to the owner in Admin → Members. */
+/** Required once for every member: province, city, and an international WhatsApp number. Trade-alert consent remains separate and optional. */
 export const LocationPromptModal: React.FC<{ user: UserAccount; onSaved: (u: UserAccount) => void }> = ({ user, onSaved }) => {
   const [province, setProvince] = useState(user.province || '');
   const [city, setCity] = useState(user.city || '');
@@ -31,7 +31,7 @@ export const LocationPromptModal: React.FC<{ user: UserAccount; onSaved: (u: Use
     <div className="fixed inset-0 z-[400] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="loc-title" data-testid="location-prompt">
       <form onSubmit={submit} className="w-full max-w-md space-y-3 rounded-2xl border border-amber-400/40 bg-slate-900 p-5 shadow-2xl">
         <div className="flex items-center gap-2"><MapPin className="h-6 w-6 text-amber-300" /><h2 id="loc-title" className="text-lg font-black text-white">Where are you trading from?</h2></div>
-        <p className="text-[13px] leading-relaxed text-slate-300">To keep every student account safe and protect our community from scams, please confirm your location. It is visible to the PrimePipFX owner. Your WhatsApp number is shared with Meta only if you separately opt into alerts.</p>
+        <p className="text-[13px] leading-relaxed text-slate-300">To keep every student account safe and protect our community from scams, please confirm your location and WhatsApp number. These details are visible to the PrimePipFX owner. Your number is shared with Meta for trade alerts only if you separately opt in below.</p>
         <label className="block text-[12px] font-semibold text-slate-300">Province / State <span className="text-rose-300">*</span>
           <input list="ppfx-provinces" value={province} onChange={(e) => setProvince(e.target.value)} className={`${input} mt-1`} placeholder="e.g. Punjab" autoComplete="address-level1" required />
           <datalist id="ppfx-provinces">{PROVINCES.map((p) => <option key={p} value={p} />)}</datalist>
@@ -42,8 +42,8 @@ export const LocationPromptModal: React.FC<{ user: UserAccount; onSaved: (u: Use
         <label className="block text-[12px] font-semibold text-slate-300">Country <span className="font-normal text-slate-500">(optional)</span>
           <input value={country} onChange={(e) => setCountry(e.target.value)} className={`${input} mt-1`} placeholder="e.g. Pakistan" autoComplete="country-name" />
         </label>
-        <label className="block text-[12px] font-semibold text-slate-300">WhatsApp number <span className="font-normal text-slate-500">(optional)</span>
-          <input value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} className={`${input} mt-1`} placeholder="e.g. +92 300 1234567" inputMode="tel" autoComplete="tel" />
+        <label className="block text-[12px] font-semibold text-slate-300">WhatsApp number <span className="text-rose-300">*</span>
+          <input value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} className={`${input} mt-1`} placeholder="e.g. +923001234567" inputMode="tel" autoComplete="tel" pattern="^\+[1-9]\d{7,14}$" title="Enter the full number in international format, e.g. +923001234567" required />
         </label>
         <label className="flex items-start gap-2 rounded-xl border border-slate-700 bg-slate-950/70 p-3 text-[12px] leading-relaxed text-slate-300">
           <input type="checkbox" checked={whatsappTradeAlertsOptIn} onChange={(e) => setWhatsappTradeAlertsOptIn(e.target.checked)} className="mt-0.5 accent-amber-400" />
