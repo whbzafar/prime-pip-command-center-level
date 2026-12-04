@@ -1,4 +1,5 @@
 import express, { type Express, type Request, type Response } from 'express';
+import { registerShortRoutes } from './shorts.js';
 import { askJson } from '../aiText.js';
 
 /**
@@ -60,6 +61,7 @@ async function freeSources(topic: string) {
 }
 
 export function registerLabRoutes(app: Express, auth: any, getAi: () => any | null) {
+  registerShortRoutes(app, auth, getAi);
   const A = '/api/admin/director/lab';
   app.post(`${A}/research`, auth, express.json({ limit: '20kb' }), async (req: Request, res: Response) => {
     const topic = clip(req.body?.topic, 300).trim(); if (!topic) return res.status(400).json({ ok: false, error: 'Give a topic.' });

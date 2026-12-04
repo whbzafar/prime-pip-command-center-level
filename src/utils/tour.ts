@@ -1,3 +1,4 @@
+import { paintShortFrame, readSpokenRange, shortCaptions, type ShortScript } from './shortEdit';
 import { demoChartGeneric, demoFreehand } from './chartDemo';
 import { FONT, fitText, rr, THEMES } from './postVisuals';
 import { go, grab, lockedNotice, openScreen, shotStore, sleep, SLOW, waitCalm } from './agentCapture';
@@ -33,6 +34,7 @@ export interface TourOpts {
   secondsPerPart?: number;
   /** Final ffmpeg pass on the server (default on). */
   finish?: boolean;
+  short?: ShortScript;
   /** Every feature of the category; shown as an overview card and used for the narration. */
   features?: string[];
   /** One video about one sub-category (inner tab) of the section, e.g. “CFTC COT Report” inside Fundamentals. */
@@ -83,14 +85,14 @@ async function urduFor(texts: string[]): Promise<string[]> {
 }
 
 /** Final pass on the server with ffmpeg: H.264 + AAC MP4 at short-video loudness. Returns the original recording if the server cannot do it. */
-export async function finishOnServer(blob: Blob): Promise<Blob> {
+export async function finishOnServer(blob: Blob, studio = false): Promise<Blob> {
   try {
     const t = getStoredToken(); const H = t ? { Authorization: `Bearer ${t}` } : {}; const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
     const id = await stageVideo(blob, ext); // in small pieces: one 100 MB request is refused by the host
-    const r = await fetch(`/api/admin/social/finish-staged?id=${id}`, { method: 'POST', credentials: 'include', headers: H }); const j = await r.json().catch(() => ({})); if (!j.job) return blob;
+    const r = await fetch(`/api/admin/social/finish-staged?id=${id}${studio ? '&profile=studio' : ''}`, { method: 'POST', credentials: 'include', headers: H }); const j = await r.json().catch(() => ({})); if (!j.job) return blob;
     for (let k = 0; k < 150; k++) {
       await sleep(4000); const p = await (await fetch(`/api/admin/social/meta/publish-status?job=${j.job}`, { credentials: 'include', headers: H, cache: 'no-store' })).json();
-      if (p.done) { const vid = p.results?.video; if (!vid?.ok) return blob; const g = await fetch(`/api/public/staged/${vid.id}.mp4`); const out = await g.blob(); return out.size > 1000 ? new Blob([out], { type: 'video/mp4' }) : blob; }
+      if (p.done) { const vid = p.results?.video; if (!vid?.ok) return blob; const g = await fetch(`/api/public/staged/${vid.id}.mp4`); if (!g.ok || !g.headers.get('Content-Type')?.startsWith('video/')) return blob; const out = await g.blob(); return out.size > 1000 ? new Blob([out], { type: 'video/mp4' }) : blob; }
     }
     return blob;
   } catch { return blob; }
@@ -174,7 +176,7 @@ function beatTrack(ac: AudioContext, dest: AudioNode, seconds: number, bpm = 102
 }
 
 type Kind = 'intro' | 'overview' | 'part' | 'outro';
-interface Seg { spoken?: string; spokenLang?: 'ur' | 'en'; kind: Kind; beat?: Beat; headline: string; label: string; say: string; ur?: string; chunks?: string[]; feats?: string[]; voice: AudioBuffer | null; seconds: number }
+interface Seg { range?: { offset: number; duration: number }; spoken?: string; spokenLang?: 'ur' | 'en'; kind: Kind; beat?: Beat; headline: string; label: string; say: string; ur?: string; chunks?: string[]; feats?: string[]; voice: AudioBuffer | null; seconds: number }
 
 /** One screen of a category: a tab (or a tab inside a tab) with the real options read from it. */
 interface View { path: string[]; section: string; label: string; hint: string; prose: string; items: string[]; details: { label: string; say: string }[]; first: boolean }
@@ -328,7 +330,7 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
     // 0. a category with tabs gets a grand tour: every tab and nested tab is opened and its real options are read first
     let views: View[] = [];
     let allViews: View[] = [];
-    if (!o.sub) {
+    if (!o.sub && !o.short) {
       const hit = tourStore.viewsCache?.[o.tab]; if (hit && Date.now() - hit.at < 10 * 60_000) { allViews = hit.views as View[]; await openPath([allViews[0].path[0]]); }
       else { try { allViews = await walkViews(v, o.title, (m) => o.onProgress?.(0, m)); } catch { allViews = []; } if (allViews.length) { (tourStore.viewsCache ||= {})[o.tab] = { at: Date.now(), views: allViews }; saveOutline(o.tab, allViews); } }
     }
@@ -363,7 +365,21 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
       const used = new Set<number>();
       const src: { kind: Kind; headline: string; label: string; en: string; urdu?: string; rm?: string; beat?: Beat; feats?: string[] }[] = [];
       const pack = !o.sub && !grand && useUrdu ? PACKS[o.tab] : undefined;
-      if (pack) {
+      if (o.short) {
+        const cleanWords = (text: string) => new Set(text.toLowerCase().match(/[a-z0-9]{3,}/g) || []);
+        const available = beats.filter(b => !b.click);
+        src.push({ kind: 'intro', headline: o.short.headline, label: o.title, en: o.short.hook });
+        for (const scene of o.short.scenes) {
+          const target = cleanWords(scene.target);
+          const candidates = available.map((beat, i) => ({
+            beat, i, match: [...cleanWords(beat.label)].filter(w => target.has(w)).length,
+          })).sort((a, b) => b.match - a.match);
+          const best = candidates[0];
+          if (best?.match) available.splice(best.i, 1);
+          src.push({ kind: 'part', headline: scene.caption, label: scene.target, en: scene.say, beat: best?.match ? best.beat : undefined });
+        }
+        src.push({ kind: 'outro', headline: 'primepipfx.site', label: o.title, en: o.short.cta });
+      } else if (pack) {
         const opener = HOOK_OPENERS[take % HOOK_OPENERS.length]; const ov = OVERVIEW_VARIANTS[take % OVERVIEW_VARIANTS.length]; const ou = OUTRO_VARIANTS[take % OUTRO_VARIANTS.length];
         // hand-written Urdu for this category: voice speaks Urdu script, viewers read Roman Urdu captions
         src.push({ kind: 'intro', headline: opener[0] || pack.hook[0], label: o.title, en: `${opener[0]} ${pack.hook[0]}`.trim(), rm: `${opener[0]} ${pack.hook[0]}`.trim(), urdu: `${opener[1]} ${pack.hook[1]}`.trim() });
@@ -429,10 +445,10 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
       const voices: (AudioBuffer | null)[] = src.map(() => null);
       if (mode === 'ai') {
         let next = 0; let done = 0;
-        const worker = async () => { while (next < src.length) { const i = next++; const line = useUrdu ? urdu[i] : src[i].en; if (!line) continue; wanted++; voices[i] = await voiceFor(ac, line, useUrdu && urdu[i] ? 'ur' : 'en', (m) => o.onProgress?.(0, m)); if (!voices[i]) silent++; o.onProgress?.(0, `Voice-over ${++done}/${src.length}`); } };
+        const worker = async () => { while (next < src.length) { const i = next++; const line = useUrdu ? (urdu[i] || (o.short ? src[i].en : '')) : src[i].en; if (!line) continue; wanted++; voices[i] = await voiceFor(ac, line, useUrdu && urdu[i] ? 'ur' : 'en', (m) => o.onProgress?.(0, m)); if (!voices[i]) silent++; o.onProgress?.(0, `Voice-over ${++done}/${src.length}`); } };
         serverVoiceDown = false; serverFails = 0; await Promise.all([worker(), worker(), worker(), worker()]);
         // a second pass for any line that failed, one at a time, before deciding the server voice is really unavailable
-        for (let i = 0; i < src.length; i++) { if (voices[i]) continue; const line = useUrdu ? urdu[i] : src[i].en; if (!line) continue; serverVoiceDown = false; const b = await voiceFor(ac, line, useUrdu && urdu[i] ? 'ur' : 'en'); if (b) { voices[i] = b; silent = Math.max(0, silent - 1); } }
+        for (let i = 0; i < src.length; i++) { if (voices[i]) continue; const line = useUrdu ? (urdu[i] || (o.short ? src[i].en : '')) : src[i].en; if (!line) continue; serverVoiceDown = false; const b = await voiceFor(ac, line, useUrdu && urdu[i] ? 'ur' : 'en'); if (b) { voices[i] = b; silent = Math.max(0, silent - 1); } }
         if (wanted && silent === wanted) {
           // the server voices are unreachable: the browser speaks instead and its sound is captured from the shared tab
           const ts = (v.srcObject as MediaStream | null)?.getAudioTracks?.() || [];
@@ -443,18 +459,23 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
           o.onProgress?.(0, bu && useUrdu ? 'Using this browser’s Urdu voice' : 'Using this browser’s English voice (no Urdu voice installed)');
         }
       }
-      const items: Item[] = src.map((x, i) => ({ must: !!x.beat?.path && !x.beat.focus, kind: x.kind, voice: voices[i]?.duration ?? null, base: Math.max(x.kind === 'overview' ? 5 : 3, wordsOf(x.en).length / 2.6 + 0.9) }));
-      const plan = grand ? planTimeline(items, 150, 178, 1.12, views.length) : planTimeline(items, 40, 120, 1.12); rate = plan.rate;
-      src.forEach((x, i) => { if (!plan.keep[i]) return; const ur = undefined as string | undefined; segs.push({ spoken: browserSpeech ? (browserSpeech.lang === 'ur' ? (urdu[i] && /[\u0600-\u06FF]/.test(urdu[i]) ? urdu[i] : x.en) : x.en) : undefined, spokenLang: browserSpeech ? (browserSpeech.lang === 'ur' && urdu[i] && /[\u0600-\u06FF]/.test(urdu[i]) ? 'ur' : 'en') : undefined, kind: x.kind, beat: x.beat, headline: x.headline, label: x.label, say: x.rm || x.en, ur, chunks: ur ? chunkCaption(ur, 6) : undefined, feats: x.feats, voice: voices[i], seconds: plan.seconds[i] }); });
+      const ranges = voices.map(voice => o.short && voice ? readSpokenRange(voice) : undefined);
+      const items: Item[] = src.map((x, i) => ({ must: !!x.beat?.path && !x.beat.focus, kind: x.kind, voice: ranges[i]?.duration ?? voices[i]?.duration ?? null, base: Math.max(x.kind === 'overview' ? 5 : 3, wordsOf(x.en).length / 2.6 + 0.9) }));
+      const plan = o.short ? planTimeline(items, 20, 54, 1.08, 2) : grand ? planTimeline(items, 150, 178, 1.12, views.length) : planTimeline(items, 40, 120, 1.12); rate = plan.rate;
+      src.forEach((x, i) => { if (!plan.keep[i]) return; const ur = undefined as string | undefined; segs.push({ spoken: browserSpeech ? (browserSpeech.lang === 'ur' ? (urdu[i] && /[\u0600-\u06FF]/.test(urdu[i]) ? urdu[i] : x.en) : x.en) : undefined, spokenLang: browserSpeech ? (browserSpeech.lang === 'ur' && urdu[i] && /[\u0600-\u06FF]/.test(urdu[i]) ? 'ur' : 'en') : undefined, kind: x.kind, beat: x.beat, headline: x.headline, label: x.label, say: o.short ? (urdu[i] || x.en) : x.rm || x.en, range: ranges[i], ur, chunks: ur ? chunkCaption(ur, 6) : undefined, feats: x.feats, voice: voices[i], seconds: plan.seconds[i] }); });
     }
     const total = segs.reduce((a, s) => a + s.seconds, 0); const starts: number[] = []; segs.reduce((a, s) => { starts.push(a); return a + s.seconds; }, 0);
+    const captionTracks = o.short ? segs.map(s =>
+      shortCaptions(s.say, Math.min(s.seconds - .16, (s.range?.duration ?? s.voice?.duration ?? s.seconds) / rate))) : [];
     o.onProgress?.(0, `Edit ready: ${segs.length} shots, ${Math.round(total)} seconds`);
 
     // 3. canvas, recorder and audio graph
     const fmt = VIDEO_FORMATS[o.format ?? '9:16']; const W = fmt.w; const H = fmt.h; const land = W > H;
     const U = Math.min(W, H) / 1080; // type scale
     const out = document.createElement('canvas'); out.width = W; out.height = H; const ctx = out.getContext('2d')!; const th = THEMES[(o.theme + take) % THEMES.length];
-    const fxPick = pickSkills(take); o.onProgress?.(0, `Skills for this video: ${fxPick.labels.join(' · ')}`); tourStore.lastSkills = fxPick.labels;
+    const fxPick = pickSkills(take);
+    tourStore.lastSkills = o.short ? ['Focused screen crops', 'Phrase captions', 'Narration ducking'] : fxPick.labels;
+    o.onProgress?.(0, `Editing: ${tourStore.lastSkills.join(' · ')}`);
     const small = document.createElement('canvas'); small.width = 64; small.height = 36; const sctx = small.getContext('2d')!;
     const stream = out.captureStream(30); stream.addTrack(adest.stream.getAudioTracks()[0]);
     const mime = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
@@ -464,14 +485,17 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
 
     // layout: header, headline, live screen box, captions, footer (portrait); screen left + text right (landscape)
     const M = Math.round(56 * U);
-    const BOX: Box = land ? { x: M, y: Math.round(H * 0.13), w: Math.round(W * 0.64), h: Math.round(H * 0.74) }
+    const BOX: Box = o.short
+      ? (land ? { x: M, y: H * .16, w: W * .60, h: H * .68 }
+        : { x: M, y: Math.max(330 * U, H * .27), w: W * .84, h: Math.min(H * .43, H * .68 - Math.max(330 * U, H * .27)) })
+      : land ? { x: M, y: Math.round(H * 0.13), w: Math.round(W * 0.64), h: Math.round(H * 0.74) }
       : { x: M, y: Math.round(H * (H / W > 1.5 ? 0.25 : H / W > 1.1 ? 0.24 : 0.22)), w: W - M * 2, h: Math.round(H * (H / W > 1.5 ? 0.52 : H / W > 1.1 ? 0.5 : 0.47)) };
     const aspect = BOX.w / BOX.h;
     const headY = land ? Math.round(H * 0.3) : Math.round(BOX.y * 0.6);
     const capY = land ? Math.round(H * 0.62) : Math.round(BOX.y + BOX.h + (H - BOX.y - BOX.h) * 0.28);
     const textX = land ? BOX.x + BOX.w + M : M; const textW = land ? W - textX - M : W - M * 2; const textCX = textX + textW / 2;
 
-    const musicBus = ac.createGain(); musicBus.gain.value = fxPick.edit.music; musicBus.connect(mix);
+    const musicBus = ac.createGain(); musicBus.gain.value = fxPick.edit.music * (o.short && mode === 'ai' ? .48 : 1); musicBus.connect(mix);
     const music = beatTrack(ac, musicBus, total + 0.3, MUSIC_BPM[take % MUSIC_BPM.length]);
     const t0 = ac.currentTime + 0.05;
     // voice polish so the synthetic voice sits like a studio-recorded human one: warmth, presence, soft top end, gentle compression and a hint of room
@@ -486,9 +510,9 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
       return inp;
     })();
     if (mode === 'ai') segs.forEach((s, i) => {
-      if (!s.voice) return; const at = t0 + starts[i] + 0.2;
-      const src = ac.createBufferSource(); src.buffer = s.voice; src.playbackRate.value = rate; const vg = ac.createGain(); vg.gain.value = 1.15; src.connect(vg); vg.connect(voiceBus); src.start(at);
-      music.gain.setTargetAtTime(0.28, at - 0.1, 0.06); music.gain.setTargetAtTime(1, at + s.voice.duration / rate, 0.25);
+      if (!s.voice) return; const at = t0 + starts[i] + (o.short ? .06 : .2);
+      const src = ac.createBufferSource(); src.buffer = s.voice; src.playbackRate.value = rate; const vg = ac.createGain(); vg.gain.value = 1.15; src.connect(vg); vg.connect(voiceBus); if (s.range) src.start(at, s.range.offset, s.range.duration); else src.start(at);
+      music.gain.setTargetAtTime(0.28, at - 0.1, 0.06); music.gain.setTargetAtTime(1, at + (s.range?.duration ?? s.voice.duration) / rate, 0.25);
     });
     if (browserSpeech) { try { const tg = ac.createGain(); tg.gain.value = 1.2; ac.createMediaStreamSource(new MediaStream(browserSpeech.tab)).connect(tg); tg.connect(mix); } catch { /* tab audio unavailable */ } }
     if (mic) {
@@ -507,9 +531,9 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
     let chartDemoCount = 0;
     const enter = (i: number) => {
       const s = segs[i];
-      try { sfx(ac, mix, i === 0 ? 'hit' : 'whoosh'); if (s.kind === 'part') window.setTimeout(() => { try { sfx(ac, mix, 'pop'); } catch { /* ignore */ } }, 380); } catch { /* ignore */ }
+      if (!o.short) try { sfx(ac, mix, i === 0 ? 'hit' : 'whoosh'); if (s.kind === 'part') window.setTimeout(() => { try { sfx(ac, mix, 'pop'); } catch { /* ignore */ } }, 380); } catch { /* ignore */ }
       if (s.spoken) { try { window.speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(s.spoken); const bv = browserVoice(s.spokenLang || 'en'); if (bv) u.voice = bv; u.lang = bv?.lang || (s.spokenLang === 'ur' ? 'ur-PK' : 'en-US'); u.rate = Math.min(1.35, Math.max(0.85, (s.spoken.split(/\s+/).length / 2.6) / Math.max(1, s.seconds - 0.4))); window.speechSynthesis.speak(u); } catch { /* speech unavailable */ } }
-      if (s.kind === 'part' && chartDemoCount < 3 && i >= 1) {
+      if (!o.short && s.kind === 'part' && chartDemoCount < 3 && i >= 1) {
         const mine0 = i; const free = o.tab === 'FREEHAND_WORKSPACE';
         window.setTimeout(() => { void (free ? demoFreehand : demoChartGeneric)(() => segIdx === mine0).then((ok) => { if (ok) chartDemoCount++; }).catch(() => false); }, 2200);
       }
@@ -534,16 +558,19 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
         } else {
           if (s.beat.click) { try { s.beat.click.click(); } catch { /* ignore */ } }
           bringIntoView(scroller, s.beat.el);
-          if (!grand) { const mine1 = i; window.setTimeout(() => { void (async () => { if (segIdx !== mine1) return; await safeInteract(() => segIdx === mine1, 1); if (segIdx === mine1 && mine1 % 3 === 0) await demoCalculate(() => segIdx === mine1); })(); }, 1700); }
+          if (!grand && !o.short) { const mine1 = i; window.setTimeout(() => { void (async () => { if (segIdx !== mine1) return; await safeInteract(() => segIdx === mine1, 1); if (segIdx === mine1 && mine1 % 3 === 0) await demoCalculate(() => segIdx === mine1); })(); }, 1700); }
         }
-      } else if (s.kind === 'part') {
+      } else if (s.kind === 'part' && !o.short) {
         const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight); const frac = (i - 1) / Math.max(1, segs.length - 3);
         if (scroller === document.scrollingElement || scroller === document.documentElement) window.scrollTo({ top: max * frac, behavior: 'smooth' }); else scroller.scrollTo({ top: max * frac, behavior: 'smooth' });
       } else scrollToTop(scroller);
     };
 
-    await new Promise<void>((resolve) => {
+    const partTotalShort = segs.filter(s => s.kind === 'part').length;
+    let lastReported = -1;
+    await new Promise<void>((resolve, reject) => {
       const tick = () => {
+        if (v.srcObject instanceof MediaStream && !v.srcObject.getVideoTracks().some(track => track.readyState === 'live')) { if (rec.state !== 'inactive') rec.stop(); stopLens(); void ac.close(); reject(new Error('Tab sharing ended before the video was finished.')); return; }
         const t = (performance.now() - start) / 1000; if (t >= total) return resolve();
         const dt = Math.min(0.1, t - lastT); lastT = t;
         let i = segs.length - 1; while (i > 0 && t < starts[i]) i--;
@@ -560,6 +587,15 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
         const shot = { x: cam.x + (cam.w - cam.w / push) / 2, y: cam.y + (cam.h - cam.h / push) / 2, w: cam.w / push, h: cam.h / push };
         spot = box;
 
+        if (o.short) {
+          const caption = captionTracks[i].find(c => local - .11 < c.end)?.text || '';
+          paintShortFrame(ctx, { width: W, height: H, title: o.title, headline: s.headline, caption,
+            index: i, parts: partTotalShort, phase: s.kind, progress: t / total, accent: th.a, clip: v,
+            crop: spot ? shot : { x: 0, y: 0, w: vw(), h: vh() }, screen: BOX, target: spot });
+          if (lastReported !== i) { lastReported = i; o.onProgress?.(t / total, 'Recording scene ' + (i + 1) + ' of ' + segs.length); }
+          requestAnimationFrame(tick);
+          return;
+        }
         // backdrop: blurred live screen + brand gradient
         const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, th.bg0); g.addColorStop(1, th.bg1); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
         sctx.drawImage(v, 0, 0, 64, 36); ctx.globalAlpha = 0.4; ctx.imageSmoothingQuality = 'low'; ctx.drawImage(small, 0, 0, W, H); ctx.globalAlpha = 1; ctx.imageSmoothingQuality = 'high';
@@ -699,8 +735,9 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
     try { window.speechSynthesis?.cancel(); } catch { /* ignore */ }
     stopLens();
     rec.stop(); let blob = await finished;
-    if (o.finish !== false) { o.onProgress?.(1, 'Finishing the video (MP4, loudness)'); blob = await finishOnServer(blob); }
-    if (captions) { captions.stop(); tourStore.lastSrt = toSrt(captions.lines()); } else tourStore.lastSrt = '';
+    if (o.finish !== false) { o.onProgress?.(1, 'Finishing the video (MP4, loudness)'); blob = await finishOnServer(blob, Boolean(o.short)); }
+    if (captions) { captions.stop(); tourStore.lastSrt = toSrt(captions.lines()); } else if (o.short) tourStore.lastSrt = toSrt(captionTracks.flatMap((track, i) => track.map(c => ({ ...c, start: starts[i] + .11 + c.start, end: starts[i] + .11 + c.end }))), 0, .12);
+    else tourStore.lastSrt = '';
     void ac.close();
     tourStore.videos[o.tab] = { blob, title: o.title, at: Date.now() };
     if (mode === 'ai' && silent) o.onProgress?.(1, `${silent} line(s) had no Urdu voice: those use captions only`);

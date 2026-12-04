@@ -5,9 +5,10 @@ import { PublishPanel, type FinishedVideo } from './PublishPanel';
 import { Camera, Copy, Download, Film, Package, RefreshCw, Save, Shuffle, Sparkles, Upload, Wand2 } from 'lucide-react';
 import JSZip from 'jszip';
 import { FORMATS, Layout, THEMES, VisualFormat, download, fileToImage, renderVariant, toBlob } from '../../utils/postVisuals';
-import { captureTopics, shotStore } from '../../utils/agentCapture';
+import { captureTopics, go, openScreen, shotStore } from '../../utils/agentCapture';
 import { CategoryPicker } from "../CategoryPicker";
-import { VIDEO_FORMATS, recordTour, recordSeries, recordTours, testServerVoice, streamTours, tourStore, type AudioMode, type StreamItem, type TourScript, type VideoFormatId } from "../../utils/tour";
+import { VIDEO_FORMATS, finishOnServer, reopenStudio, recordTour, recordSeries, recordTours, testServerVoice, streamTours, tourStore, type AudioMode, type StreamItem, type TourScript, type VideoFormatId } from "../../utils/tour";
+import type { ShortScript } from '../../utils/shortEdit';
 import { PACKS } from '../../data/urduPack';
 import { dailyPlan, dayKey } from '../../utils/dailyPlan';
 import { getStoredToken } from '../../utils/authClient';
@@ -22,12 +23,32 @@ const PLATFORMS: { id: Platform; label: string; format: VisualFormat }[] = [
 const SHOT_LAYOUTS: Layout[] = ['shot', 'shotfeat', 'shotbig'];
 const CARD_LAYOUTS: Layout[] = ['features', 'chart', 'quote'];
 const LNAME: Record<string, string> = { shot: 'Framed screen', shotfeat: 'Screen + points', shotbig: 'Big screen', features: 'Feature card', chart: 'Chart card', quote: 'Story card', hero: 'Hero' };
+interface ShortBrief {
+  script: ShortScript;
+  writer: string;
+  evidence: { platform: 'YouTube' | 'TikTok'; title: string; url: string; date?: string }[];
+  checkedAt: string;
+  accountRecords: number;
+}
+
+let latestShort: { brief: ShortBrief; video: FinishedVideo; subtitles: string; mastered: boolean } | null = null;
+let producingShort = false;
+let lastShortError = '';
+
 const rnd = (n: number) => Math.floor(Math.random() * n);
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 export const AutoStudio: React.FC = () => {
   const topics = useMemo(() => getTopics(), []);
   const [finished, setFinished] = useState<FinishedVideo | null>(() => tourStore.finished);
+  const [shortResult, setShortResult] = useState(() => latestShort);
+  const [previewUrl, setPreviewUrl] = useState('');
+  useEffect(() => {
+    if (!shortResult) return;
+    const url = URL.createObjectURL(shortResult.video.blob);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [shortResult]);
   const [tid, setTid] = useState(topics[0]?.id || 'DASHBOARD');
   const [videoFmt, setVideoFmt] = useState<VideoFormatId>("9:16");
   const [platform, setPlatform] = useState<Platform>('instagram');
@@ -40,7 +61,7 @@ export const AutoStudio: React.FC = () => {
   const [, bump] = useState(0);
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState('');
-  const [msg, setMsg] = useState('');
+  const [msg, setMsg] = useState(() => lastShortError);
   const [withVideo, setWithVideo] = useState(false);
   const [useAI, setUseAI] = useState(true);
   const [live, setLive] = useState<{ line: string; short: string; head: string; at: number } | null>(null);
@@ -175,6 +196,61 @@ export const AutoStudio: React.FC = () => {
   const copyTxt = async () => { await navigator.clipboard?.writeText(text); flash('Text copied'); };
   const copyImg = async () => { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': await png() })]); flash('Image copied'); } catch { flash('Copy is not supported here. Use Download.'); } };
 
+  const startShort = async () => {
+    if (producingShort || tourStore.running || busy || streaming) return;
+    producingShort = true;
+    lastShortError = '';
+    setBusy(true);
+    let navigated = false;
+    let capture: Awaited<ReturnType<typeof openScreen>> | undefined;
+    try {
+      setStep('Choose “This tab” to record the selected category. Include tab audio for backup narration.');
+      // The browser needs this call to happen during the original button press.
+      capture = await openScreen();
+      setStep('Checking YouTube and TikTok, and reading Social Brain memory…');
+      const historyKey = 'ppfx_short_hooks_' + topic.id;
+      let recentHooks: string[] = [];
+      try { recentHooks = JSON.parse(localStorage.getItem(historyKey) || '[]'); } catch { /* Storage is optional. */ }
+      const t = getStoredToken();
+      const response = await fetch('/api/admin/director/short', {
+        method: 'POST', credentials: 'include', signal: AbortSignal.timeout(65_000),
+        headers: { 'Content-Type': 'application/json', ...(t ? { Authorization: 'Bearer ' + t } : {}) },
+        body: JSON.stringify({ topic, platform, recentHooks }),
+      });
+      const brief = await response.json().catch(() => ({})) as ShortBrief & { ok?: boolean; error?: string };
+      if (!response.ok || !brief.ok || !brief.script) throw new Error(brief.error || 'The production brief is unavailable. Try starting again.');
+      if (!capture.stream.getVideoTracks().some(track => track.readyState === 'live')) throw new Error('Tab sharing ended during research. Start again and keep the tab shared.');
+      navigated = true;
+      const raw = await recordTour({
+        tab: topic.tab, title: topic.title, theme, short: brief.script, finish: false, voice, audio,
+        script: { hook: brief.script.hook, cta: brief.script.cta, scenes: [] },
+        voiceLang: lang === 'roman-urdu' ? 'ur' : 'en', format: videoFmt, features: topic.features,
+        onProgress: (_p, label) => setStep(label),
+      }, capture);
+      if (!raw.size) throw new Error('The recorder returned no video. Keep this tab visible for the entire recording.');
+      capture.stream.getTracks().forEach(track => track.stop());
+      capture = undefined;
+      setStep('Mastering audio and preparing the MP4…');
+      const subtitles = tourStore.lastSrt;
+      const blob = await finishOnServer(raw, true);
+      const video = { blob, category: topic.id, title: topic.title, headline: brief.script.hook, at: Date.now() };
+      latestShort = { brief, video, subtitles, mastered: blob !== raw };
+      tourStore.finished = video;
+      setFinished(video); setShortResult(latestShort);
+      try { localStorage.setItem(historyKey, JSON.stringify([brief.script.hook, ...recentHooks].slice(0, 8))); } catch { /* Storage is optional. */ }
+      flash(blob !== raw ? 'The short is ready to preview.' : 'The recording is ready. The mastering service could not process it.');
+    } catch (error) {
+      lastShortError = error instanceof Error ? error.message : 'Recording could not be started.';
+      flash(lastShortError);
+    }
+    finally {
+      capture?.stream.getTracks().forEach(track => track.stop());
+      producingShort = false;
+      if (navigated) { go('ADMIN'); reopenStudio(); }
+      setBusy(false); setStep(''); bump(n => n + 1);
+    }
+  };
+
   const makeVideo = async () => {
     setBusy(true);
     try {
@@ -267,6 +343,7 @@ export const AutoStudio: React.FC = () => {
             <button type="button" onClick={() => { regenerate(true); if (useAI) setTimeout(() => void writeAI(), 50); }} disabled={busy} className={`${btn} bg-amber-400 text-slate-900`} data-testid="regenerate"><RefreshCw className="h-4 w-4" />Regenerate</button>
             <button type="button" onClick={() => regenerate(false)} className={`${btn} bg-slate-700/70 text-slate-100`}><Shuffle className="h-4 w-4" />Surprise me (random topic)</button>
             <label className={`${btn} cursor-pointer bg-slate-700/70 text-slate-100`}><Upload className="h-4 w-4" />Upload screenshot for this topic<input type="file" accept="image/*" className="hidden" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }} /></label>
+            <button type="button" onClick={() => void startShort()} disabled={busy || producingShort || streaming || audio === 'mic'} title={audio === 'mic' ? 'Select AI voice or music for a researched short.' : undefined} className={`${btn} bg-rose-500 text-white`} data-testid="start-social-short"><Sparkles className="h-4 w-4" />Start researched short</button>
             <button type="button" onClick={() => void makeVideo()} disabled={busy} className={`${btn} bg-rose-500/30 text-rose-100`} data-testid="make-video"><Film className="h-4 w-4" />Record live tour video</button>
             <button type="button" onClick={() => void makeSeries()} disabled={busy} className={`${btn} bg-amber-500/30 text-amber-100`} data-testid="make-series" title="One video for every sub-category of this section, each posted automatically"><Film className="h-4 w-4" />Record the full series (every sub-category)</button>
           </div>
@@ -301,6 +378,29 @@ export const AutoStudio: React.FC = () => {
             <button type="button" onClick={async () => { const ok = await refreshLive(); flash(ok ? 'Live data refreshed' : 'Live data is not reachable right now'); }} className="rounded border border-slate-600 px-2 py-0.5 hover:bg-slate-700/50" data-testid="live-refresh">Refresh</button>
             <label className="inline-flex items-center gap-1"><input type="checkbox" className="accent-emerald-400" checked={useLive} onChange={(e) => setUseLive(e.target.checked)} />put it in the post and the image</label>
           </div>
+          {shortResult && <section className="space-y-3 rounded-xl border border-slate-700 bg-slate-950 p-4" data-testid="social-short-result" aria-label="Finished short">
+            <h3 className="font-semibold text-white">Finished short</h3>
+            <div className="flex flex-wrap gap-4">
+              {previewUrl && <video className="max-h-[520px] max-w-full rounded-lg bg-black" src={previewUrl} controls playsInline preload="metadata" />}
+              <div className="max-w-lg space-y-3 text-xs text-slate-300">
+                <div><div className="text-slate-400">Opening hook</div><p className="text-base font-semibold text-white">{shortResult.brief.script.hook}</p></div>
+                <p>{shortResult.brief.writer} · {shortResult.mastered ? 'Mastered MP4' : 'Original recording'} · {shortResult.brief.accountRecords} Social Brain performance records on the selected platform</p>
+                <details>
+                  <summary className="cursor-pointer font-semibold text-cyan-200">Research checked {new Date(shortResult.brief.checkedAt).toLocaleString()}</summary>
+                  {(['YouTube', 'TikTok'] as const).map(source => <div key={source} className="mt-2">
+                    <b>{source}</b>
+                    {shortResult.brief.evidence.some(e => e.platform === source)
+                      ? <ul className="space-y-1">{shortResult.brief.evidence.filter(e => e.platform === source).map(e => <li key={e.url}><a href={e.url} target="_blank" rel="noopener noreferrer" className="underline">{e.title}{e.date ? ' · ' + e.date.slice(0, 10) : ''}</a></li>)}</ul>
+                      : <p className="text-slate-400">No verified examples returned for this category.</p>}
+                  </div>)}
+                </details>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={`${btn} bg-emerald-800`} onClick={() => download(shortResult.video.blob, 'primepipfx-' + slug(shortResult.video.title) + (shortResult.video.blob.type.includes('mp4') ? '.mp4' : '.webm'))}><Download className="h-4 w-4" />Download video</button>
+                  {shortResult.subtitles && <button type="button" className={`${btn} bg-slate-800`} onClick={() => download(new Blob([shortResult.subtitles], { type: 'text/plain' }), 'primepipfx-' + slug(shortResult.video.title) + '.srt')}>Download captions</button>}
+                </div>
+              </div>
+            </div>
+          </section>}
           <PublishPanel video={finished} />
           <VoiceClips category={tid} title={topics.find((t) => t.id === tid)?.title || tid} />
           {history.length > 0 && (

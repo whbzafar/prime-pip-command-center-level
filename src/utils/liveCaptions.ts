@@ -56,9 +56,9 @@ const stamp = (s: number) => {
 };
 
 /** SubRip subtitles from caption lines (shifted by `offset` seconds). */
-export function toSrt(lines: CaptionLine[], offset = 0): string {
+export function toSrt(lines: CaptionLine[], offset = 0, minDuration = 0.8): string {
   return lines
     .filter((l) => l.text.trim())
-    .map((l, i) => `${i + 1}\n${stamp(l.start - offset)} --> ${stamp(Math.max(l.end, l.start + 0.8) - offset)}\n${l.text.trim()}\n`)
+    .map((l, i) => `${i + 1}\n${stamp(l.start - offset)} --> ${stamp(Math.max(l.end, l.start + minDuration) - offset)}\n${l.text.trim()}\n`)
     .join('\n');
 }
