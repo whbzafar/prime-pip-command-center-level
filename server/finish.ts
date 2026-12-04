@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { containerMemory, setMediaActive } from "./runtimeMemory.js";
+import { trimIdlePineWorkers } from "./pine/pineRunner.js";
 import { readFile, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,13 +11,7 @@ import { randomUUID } from "node:crypto";
 
 /** How much memory the container still has free (cgroup v2/v1), or null when it cannot be read. */
 export function freeMemoryMb(): number | null {
-  try {
-    const rd = (f: string) => readFileSync(f, "utf8").trim();
-    for (const [lim, cur] of [["/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory.current"], ["/sys/fs/cgroup/memory/memory.limit_in_bytes", "/sys/fs/cgroup/memory/memory.usage_in_bytes"]]) {
-      try { const l = rd(lim); if (l === "max") continue; const free = (Number(l) - Number(rd(cur))) / 1048576; if (isFinite(free) && free > 0 && free < 1e6) return free; } catch { /* next */ }
-    }
-  } catch { /* unreadable */ }
-  return null;
+  return containerMemory()?.free ?? null;
 }
 /** 1080 wide when there is room, 720 wide when memory is tight: a smaller picture is better than a crashed server. */
 export const pickWidth = () => { const f = freeMemoryMb(); return f === null ? 720 : f < 190 ? 540 : f < 330 ? 720 : 1080; };
@@ -97,7 +92,27 @@ async function convert(inp: string, out: string, ms: number, studio = false): Pr
 
 /** Only one conversion at a time, so two recordings can never double the memory use. */
 let encodeQueue: Promise<unknown> = Promise.resolve();
-export const oneAtATime = <T>(fn: () => Promise<T>): Promise<T> => { const p = encodeQueue.then(fn, fn); encodeQueue = p.catch(() => undefined); return p; };
+let mediaCount = 0;
+export function oneAtATime<T>(fn: () => Promise<T>): Promise<T> {
+  if (mediaCount >= 2) return Promise.reject(new Error('Video processing is busy. Keep your original recording and try again in a moment.'));
+  mediaCount++;
+  const result = encodeQueue.then(async () => {
+    setMediaActive(true);
+    try {
+      await trimIdlePineWorkers();
+      const memory = containerMemory();
+      if (memory && memory.limit <= 768 && memory.free < 145) {
+        throw new Error('Video processing is paused while the server is busy. Your original recording is still available.');
+      }
+      return await fn();
+    } finally {
+      mediaCount--;
+      setMediaActive(false);
+    }
+  });
+  encodeQueue = result.catch(() => undefined);
+  return result;
+}
 
 async function ffmpegPath(): Promise<string> {
   try { const m: any = await import("ffmpeg-static"); const p = m.default || m; if (typeof p === "string" && p) return p; } catch { /* use PATH */ }

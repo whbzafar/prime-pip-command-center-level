@@ -31,7 +31,7 @@ interface ShortBrief {
   accountRecords: number;
 }
 
-let latestShort: { brief: ShortBrief; video: FinishedVideo; subtitles: string; mastered: boolean } | null = null;
+let latestShort: { brief: ShortBrief; video: FinishedVideo; subtitles: string; mastered: boolean; mastering: boolean } | null = null;
 let producingShort = false;
 let lastShortError = '';
 
@@ -43,6 +43,14 @@ export const AutoStudio: React.FC = () => {
   const [finished, setFinished] = useState<FinishedVideo | null>(() => tourStore.finished);
   const [shortResult, setShortResult] = useState(() => latestShort);
   const [previewUrl, setPreviewUrl] = useState('');
+  useEffect(() => {
+    const update = () => {
+      setShortResult(latestShort);
+      setFinished(tourStore.finished);
+    };
+    window.addEventListener('ppfx-short-result', update);
+    return () => window.removeEventListener('ppfx-short-result', update);
+  }, []);
   useEffect(() => {
     if (!shortResult) return;
     const url = URL.createObjectURL(shortResult.video.blob);
@@ -230,13 +238,18 @@ export const AutoStudio: React.FC = () => {
       if (!raw.size) throw new Error('The recorder returned no video. Keep this tab visible for the entire recording.');
       capture.stream.getTracks().forEach(track => track.stop());
       capture = undefined;
-      setStep('Mastering audio and preparing the MP4…');
-      const subtitles = tourStore.lastSrt;
+      const video = { blob: raw, category: topic.id, title: topic.title, headline: brief.script.hook, at: Date.now() };
+      const original = { brief, video, subtitles: tourStore.lastSrt, mastered: false, mastering: true };
+      const show = (result: typeof original) => {
+        latestShort = result;
+        tourStore.finished = result.video;
+        window.dispatchEvent(new Event('ppfx-short-result'));
+      };
+      show(original);
+      go('ADMIN'); reopenStudio(); navigated = false;
       const blob = await finishOnServer(raw, true);
-      const video = { blob, category: topic.id, title: topic.title, headline: brief.script.hook, at: Date.now() };
-      latestShort = { brief, video, subtitles, mastered: blob !== raw };
-      tourStore.finished = video;
-      setFinished(video); setShortResult(latestShort);
+      producingShort = false;
+      show({ ...original, video: blob === raw ? video : { ...video, blob }, mastered: blob !== raw, mastering: false });
       try { localStorage.setItem(historyKey, JSON.stringify([brief.script.hook, ...recentHooks].slice(0, 8))); } catch { /* Storage is optional. */ }
       flash(blob !== raw ? 'The short is ready to preview.' : 'The recording is ready. The mastering service could not process it.');
     } catch (error) {
@@ -384,7 +397,7 @@ export const AutoStudio: React.FC = () => {
               {previewUrl && <video className="max-h-[520px] max-w-full rounded-lg bg-black" src={previewUrl} controls playsInline preload="metadata" />}
               <div className="max-w-lg space-y-3 text-xs text-slate-300">
                 <div><div className="text-slate-400">Opening hook</div><p className="text-base font-semibold text-white">{shortResult.brief.script.hook}</p></div>
-                <p>{shortResult.brief.writer} · {shortResult.mastered ? 'Mastered MP4' : 'Original recording'} · {shortResult.brief.accountRecords} Social Brain performance records on the selected platform</p>
+                <p>{shortResult.brief.writer} · {shortResult.mastering ? 'Original recording available · mastering in progress' : shortResult.mastered ? 'Mastered MP4' : 'Original recording'} · {shortResult.brief.accountRecords} Social Brain performance records on the selected platform</p>
                 <details>
                   <summary className="cursor-pointer font-semibold text-cyan-200">Research checked {new Date(shortResult.brief.checkedAt).toLocaleString()}</summary>
                   {(['YouTube', 'TikTok'] as const).map(source => <div key={source} className="mt-2">

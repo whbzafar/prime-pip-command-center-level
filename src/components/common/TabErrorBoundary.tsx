@@ -34,13 +34,14 @@ export class TabErrorBoundary extends React.Component<Props, State> {
   }
 
   private handleReset = () => {
+    if (this.props.onReset) {
+      this.props.onReset();
+      return;
+    }
     try {
       localStorage.removeItem('primepipfx_tv_chart_full_state_v2');
     } catch {}
     this.setState({ hasError: false, error: null });
-    if (this.props.onReset) {
-      this.props.onReset();
-    }
   };
 
   public render() {
@@ -63,7 +64,7 @@ export class TabErrorBoundary extends React.Component<Props, State> {
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold font-mono-code transition cursor-pointer shadow-lg active:scale-95"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>Reset & Reload Terminal</span>
+              <span>{this.props.onReset ? 'Reload terminal' : 'Reset & Reload Terminal'}</span>
             </button>
           </div>
         </div>

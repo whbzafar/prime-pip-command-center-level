@@ -202,7 +202,7 @@ export async function runScriptInProcess(input: RunInput): Promise<RunOutput> {
 // A small pool (one worker per spare CPU core) lets several students load the indicator at the same time instead of queueing.
 import { Worker } from 'worker_threads';
 import fs from 'fs';
-import os from 'os';
+import { containerMemory, isMediaActive } from '../runtimeMemory.js';
 // One worker by default: each worker is a full extra JS engine (tens of MB each, up to 128 MB under load). On the 512 MB server three of them
 // pushed memory over the limit and the host killed the whole app every hour or two. Bigger servers can set PPFX_PINE_WORKERS=2..3.
 const POOL_SIZE = Math.max(1, Math.min(3, Number(process.env.PPFX_PINE_WORKERS) || 1));
@@ -211,16 +211,18 @@ const WORKER_IDLE_MS = Math.max(10_000, Number(process.env.PPFX_PINE_IDLE_MS) ||
 type Slot = { w: Worker; busy: number; idle?: ReturnType<typeof setTimeout> };
 const pool: (Slot | null)[] = Array.from({ length: POOL_SIZE }, () => null);
 let seq = 0;
-const pending = new Map<number, { slot: number; done: (o: RunOutput) => void }>();
+const pending = new Map<number, { slot: Slot; done: (o: RunOutput) => void }>();
 /** Release idle Pine engine workers during memory pressure; active evaluations are left alone. */
-export function trimIdlePineWorkers() {
+export async function trimIdlePineWorkers() {
+  const releasing: Promise<number>[] = [];
   for (let i = 0; i < pool.length; i++) {
     const slot = pool[i];
     if (!slot || slot.busy !== 0) continue;
     clearTimeout(slot.idle);
     pool[i] = null;
-    void slot.w.terminate().catch(() => undefined);
+    releasing.push(slot.w.terminate());
   }
+  await Promise.allSettled(releasing);
 }
 function slotFor(i: number): Slot | null {
   if (pool[i]) return pool[i];
@@ -229,17 +231,17 @@ function slotFor(i: number): Slot | null {
   try {
     const w = new Worker(file, { resourceLimits: { maxOldGenerationSizeMb: 112, maxYoungGenerationSizeMb: 12 } }); const slot: Slot = { w, busy: 0 };
     w.on('message', (m: { id: number; out: RunOutput }) => { const f = pending.get(m.id); if (f) { pending.delete(m.id); slot.busy = Math.max(0, slot.busy - 1); f.done(m.out); if (slot.busy === 0) { clearTimeout(slot.idle); slot.idle = setTimeout(() => { if (slot.busy === 0) { try { void w.terminate(); } catch { /* ignore */ } } }, WORKER_IDLE_MS); (slot.idle as any)?.unref?.(); } } });
-    const fail = (why: string) => { for (const [id, f] of pending) if (f.slot === i) { pending.delete(id); f.done({ ok: false, error: why, ms: 0 }); } if (pool[i] === slot) pool[i] = null; };
+    const fail = (why: string) => { for (const [id, f] of pending) if (f.slot === slot) { pending.delete(id); f.done({ ok: false, error: why, ms: 0 }); } if (pool[i] === slot) pool[i] = null; };
     w.on('error', (e) => fail(`Indicator worker error: ${e?.message || e}`));
     w.on('exit', () => fail('The indicator worker restarted — please try again.'));
     w.unref(); pool[i] = slot; return slot;
   } catch { return null; }
 }
 /** The least busy worker, started on demand. */
-function pickWorker(): { slot: Slot; i: number } | null {
+function pickWorker(): Slot | null {
   let best = -1; let load = Infinity;
   for (let i = 0; i < POOL_SIZE; i++) { const l = pool[i] ? pool[i]!.busy : -1; if (l < load) { load = l; best = i; } }
-  const s = slotFor(best); return s ? { slot: s, i: best } : null;
+  const s = slotFor(best); return s || null;
 }
 // Shared across all students: an identical request is answered from memory, and identical requests that arrive together share one run.
 const sharedCache = new Map<string, { at: number; out: RunOutput }>();
@@ -256,17 +258,29 @@ export async function runScript(input: RunInput): Promise<RunOutput> {
   return p;
 }
 async function runScriptUncached(input: RunInput): Promise<RunOutput> {
-  const pw = pickWorker();
-  if (!pw) return runScriptInProcess(input);
-  const { slot, i } = pw; const w = slot.w;
+  const memory = containerMemory();
+  const constrained = memory && memory.limit <= 768;
+  if (constrained && (isMediaActive() || memory.free < 124 || pending.size >= 2)) {
+    return { ok: false, error: 'The indicator engine is busy. Try again in a moment.', ms: 0 };
+  }
+  const slot = pickWorker();
+  if (!slot) {
+    if (constrained && !process.env.VERCEL) return { ok: false, error: 'The indicator engine is restarting. Try again in a moment.', ms: 0 };
+    return runScriptInProcess(input);
+  }
+  const w = slot.w;
   const t0 = Date.now();
   // Watchdog: a script that hogs a worker's thread cannot time itself out, so the main thread ends that worker
   // after 100 s (the next run starts a fresh one) — otherwise one stuck run would block every later run.
   const out = await new Promise<RunOutput>((resolve) => {
     const id = ++seq; slot.busy++; clearTimeout(slot.idle);
     const dog = setTimeout(() => { if (pending.has(id)) { console.log(`[Pine] watchdog: ${input.market?.symbol} ${input.market?.timeframe} did not finish in 100 s — worker restarted`); try { void w.terminate(); } catch { /* ignore */ } } }, 100_000);
-    pending.set(id, { slot: i, done: (o) => { clearTimeout(dog); resolve(o); } });
-    w.postMessage({ id, input });
+    pending.set(id, { slot, done: (o) => { clearTimeout(dog); resolve(o); } });
+    try { w.postMessage({ id, input }); }
+    catch {
+      pending.delete(id); slot.busy--; clearTimeout(dog);
+      resolve({ ok: false, error: 'The indicator engine restarted. Try again in a moment.', ms: 0 });
+    }
   });
   const ms = Date.now() - t0;
   if (out.need?.length) recordNeeds(input.source, String(input.market?.symbol || ''), out.need);
@@ -279,7 +293,7 @@ export async function prewarmPine(sources: string[]) {
   for (let i = 0; i < POOL_SIZE; i++) {
     const slot = slotFor(i); if (!slot) break;
     for (const source of sources) {
-      await new Promise<void>((resolve) => { const id = ++seq; slot.busy++; clearTimeout(slot.idle); pending.set(id, { slot: i, done: (o) => { if (o?.need?.length) recordNeeds(source, 'XAUUSD', o.need); resolve(); } }); slot.w.postMessage({ id, input: { source, market: { symbol: 'XAUUSD', timeframe: '60' }, bars: bars.map((b) => ({ ...b, volume: b.volume + i })) } }); setTimeout(() => { if (pending.delete(id)) { slot.busy = Math.max(0, slot.busy - 1); resolve(); } }, 30_000); });
+      await new Promise<void>((resolve) => { const id = ++seq; slot.busy++; clearTimeout(slot.idle); pending.set(id, { slot, done: (o) => { if (o?.need?.length) recordNeeds(source, 'XAUUSD', o.need); resolve(); } }); slot.w.postMessage({ id, input: { source, market: { symbol: 'XAUUSD', timeframe: '60' }, bars: bars.map((b) => ({ ...b, volume: b.volume + i })) } }); setTimeout(() => { if (pending.delete(id)) { slot.busy = Math.max(0, slot.busy - 1); resolve(); } }, 30_000); });
     }
   }
 }
