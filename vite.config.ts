@@ -81,7 +81,7 @@ function versionFilePlugin(): Plugin {
         for (const asset of (chunk as typeof chunk & { viteMetadata?: { importedCss: Set<string> } }).viteMetadata?.importedCss || []) shell.add(asset);
         chunk.imports.forEach(visit);
       };
-      for (const chunk of Object.values(bundle)) if (chunk.type === 'chunk' && chunk.isEntry) visit(chunk.fileName);
+      for (const chunk of Object.values(bundle)) if (chunk.type === 'chunk' && (chunk.isEntry || chunk.name === 'MainDashboard')) visit(chunk.fileName);
       this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build: BUILD_ID, at: new Date().toISOString(), shell: [...shell].map(name => '/' + name) }) });
     },
   };
