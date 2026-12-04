@@ -19,6 +19,7 @@ services:
     branch: render-deploy
     buildCommand: npm ci --omit=dev --no-audit --no-fund
     startCommand: node dist/server.cjs
+    healthCheckPath: /api/health
     autoDeploy: true
     envVars:
       - key: NODE_VERSION
