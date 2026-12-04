@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUp, Mic, Minus, Sparkles, X } from 'lucide-react';
-import { liveSession, LIVE_VOICES, type Handlers, type Snapshot } from '../../utils/liveSession';
+import { AudioLines, ChartNoAxesCombined, ChevronLeft, History, Info, LockKeyhole, Maximize2, Mic, MicOff, Minus, MonitorUp, Newspaper, Pencil, Plus, SendHorizontal, Sparkles, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import './PrimeDock.css';
+import { liveSession, LIVE_VOICES, STARTERS, type Handlers, type Snapshot } from '../../utils/liveSession';
 import type { MainNavTab } from '../Header';
 
 /**
@@ -66,81 +67,111 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
   const s = useLiveSession();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
-  const [dict, setDict] = useState(false);
-  const [speak, setSpeak] = useState(() => { try { return localStorage.getItem('ppfx_agent_speak') === '1'; } catch { return false; } });
-  const bottom = useRef<HTMLDivElement | null>(null); const rec = useRef<any>(null);
-  useEffect(() => { void liveSession.setUser(locked ? '' : userId || '', role, userName || ''); }, [userId, role, userName, locked]);
-  useEffect(() => { liveSession.speakReplies = speak; try { localStorage.setItem('ppfx_agent_speak', speak ? '1' : '0'); } catch { /* */ } }, [speak]);
-  useEffect(() => { const f = (e: Event) => liveSession.setMemories((e as CustomEvent).detail); window.addEventListener('ppfx-memories', f); return () => window.removeEventListener('ppfx-memories', f); }, []);
-  useEffect(() => { if (s.state === 'live' || s.state === 'connecting') setOpen(true); }, [s.state]);
-  useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }); }, [s.lines.length, s.lines[s.lines.length - 1]?.text, open, s.thinking]);
-  if (hidden) return null;
-  const onCall = s.state === 'live' || s.state === 'connecting';
-  if (!open) {
-    return createPortal(
-      <button data-testid="agent-launcher" onClick={() => (locked ? onLocked?.() : setOpen(true))}
-        className="fixed bottom-24 right-4 z-[9990] flex items-center gap-2 rounded-full border border-fuchsia-300/50 bg-gradient-to-r from-fuchsia-500 to-cyan-500 px-4 py-2.5 text-sm font-black text-white shadow-[0_0_30px_rgba(217,70,239,0.45)] hover:scale-105">
-        <span className="relative flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white/70" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-white" /></span>
-        {locked ? '🔒 Prime Agent' : onCall ? '🎙 Prime Agent (on call)' : '✨ Ask Prime Agent'}
-      </button>,
-      document.body,
-    );
+  const recognition = useRef<any>(null);
+  const [dictating, setDictating] = useState(false);
+  const [dictError, setDictError] = useState('');
+  useEffect(() => () => {
+    if (recognition.current) { recognition.current.onend = null; recognition.current.onresult = null; recognition.current.abort(); recognition.current = null; }
+  }, [userId, locked, open, s.chatId]);
+  useEffect(() => { setDictating(false); setDictError(''); }, [userId, locked, open, s.chatId]);
+  function dictate() {
+    if (dictating) { recognition.current?.stop(); return; }
+    const Speech = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!Speech) { setDictError('Dictation is unavailable in this browser. You can type or start a voice call.'); return; }
+    const r = new Speech(); recognition.current = r;
+    r.lang = navigator.language; r.interimResults = true;
+    let final = '';
+    r.onresult = (e: any) => {
+      const words = Array.from(e.results, (result: any) => result[0].transcript).join(' ');
+      setTyped(words); if (e.results[e.results.length - 1].isFinal) final = words;
+    };
+    r.onerror = () => setDictError('Dictation stopped. Check microphone permission or type your message.');
+    r.onend = () => { setDictating(false); if (final.trim() && !liveSession.snap.thinking && !liveSession.snap.managing) { liveSession.sendText(final.trim()); setTyped(''); } };
+    try { r.start(); setDictating(true); setDictError(''); } catch { setDictError('The microphone could not start.'); }
   }
-  const send = () => { const t = typed.trim(); if (!t) return; liveSession.sendText(t); setTyped(''); };
-  const dictate = () => {
-    const SR: any = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SR) { liveSession.add('tool', 'Dictation needs Chrome or Edge — or press 🎙 Voice call.'); return; }
-    if (dict) { rec.current?.stop(); return; }
-    const r = new SR(); rec.current = r; r.interimResults = true; r.continuous = false; r.lang = /ur|hi/i.test(navigator.language) ? navigator.language : 'ur-PK';
-    let final = ''; r.onresult = (e: any) => { let t = ''; for (const x of e.results) t += x[0].transcript; setTyped(t); if (e.results[e.results.length - 1].isFinal) final = t; };
-    r.onend = () => { setDict(false); if (final.trim()) { liveSession.sendText(final.trim()); setTyped(''); } };
-    r.onerror = () => setDict(false); setDict(true); r.start();
-  };
-  const status = s.state === 'live' ? (s.speaking ? 'speaking' : s.hearing ? 'hearing you' : 'on call · listening') : s.state === 'connecting' ? 'connecting voice…' : s.thinking ? 'working…' : 'ready';
+  const [history, setHistory] = useState(false);
+  const [deleting, setDeleting] = useState('');
+  const [speak, setSpeak] = useState(() => { try { return localStorage.getItem('ppfx_agent_speak') === '1'; } catch { return false; } });
+  const scroller = useRef<HTMLDivElement>(null);
+  const launcher = useRef<HTMLButtonElement>(null);
+  const composer = useRef<HTMLInputElement>(null);
+  const onCall = s.state === 'live' || s.state === 'connecting';
+  const busy = s.thinking || s.managing || onCall;
+  useEffect(() => {
+    setTyped(''); setHistory(false); setDeleting(''); setOpen(false);
+    void liveSession.setUser(locked ? '' : userId || '', role, userName || '');
+  }, [userId, role, locked]);
+  useEffect(() => { liveSession.userName = userName || ''; }, [userName]);
+  useEffect(() => { liveSession.speakReplies = speak; try { localStorage.setItem('ppfx_agent_speak', speak ? '1' : '0'); } catch { /* unavailable */ } }, [speak]);
+  useEffect(() => { const f = (e: Event) => liveSession.setMemories((e as CustomEvent).detail); window.addEventListener('ppfx-memories', f); return () => window.removeEventListener('ppfx-memories', f); }, []);
+  useEffect(() => { if (onCall && !hidden) setOpen(true); }, [onCall]);
+  useEffect(() => { if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight; }, [s.lines, history, open, s.thinking]);
+  function dismiss(end: boolean) {
+    if (end && onCall) liveSession.stop();
+    setOpen(false); setHistory(false); setDeleting('');
+    requestAnimationFrame(() => launcher.current?.focus());
+  }
+  async function manage(action: 'new' | 'open' | 'delete', id?: string) {
+    if (await liveSession.manageChat(action, id)) {
+      setTyped(''); setDeleting(''); setHistory(action === 'delete');
+      if (action !== 'delete') requestAnimationFrame(() => composer.current?.focus());
+    }
+  }
+  if (hidden) return null;
+  if (!open || locked) return createPortal(
+    <button ref={launcher} type="button" className="prime-launcher" data-testid="agent-launcher" aria-label="Ask Prime Agent" title="Ask Prime Agent" aria-expanded={false}
+      onClick={() => {
+        if (locked) { onLocked?.(); return; }
+        setOpen(true);
+        if (speak && !onCall && typeof speechSynthesis !== 'undefined') { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance('How can I help you today?')); }
+      }}><Mic size={20} fill="currentColor" />{locked && <LockKeyhole size={12} className="prime-lock" />}</button>, document.body);
+  const status = onCall ? (s.state === 'connecting' ? 'Connecting voice…' : s.screen ? 'Sharing your screen' : s.speaking ? 'Speaking' : s.muted ? 'Microphone muted' : 'Listening') : s.thinking ? 'Working…' : 'Your AI Market Assistant';
+  const icons = [ChartNoAxesCombined, Pencil, Newspaper, Info];
   return createPortal(
-    <div className="fixed bottom-3 right-3 z-[9995] flex max-h-[min(80vh,640px)] w-[min(96vw,380px)] flex-col rounded-2xl border border-fuchsia-400/40 bg-slate-950/[0.97] text-white shadow-2xl backdrop-blur" data-testid="live-dock">
-      <div className="flex items-center gap-1.5 border-b border-white/10 px-3 py-2 text-xs">
-        <span className={`h-2.5 w-2.5 rounded-full ${s.state === 'live' ? (s.speaking ? 'animate-pulse bg-cyan-300' : 'bg-emerald-400') : s.thinking || s.state === 'connecting' ? 'animate-pulse bg-amber-300' : 'bg-emerald-400'}`} />
-        <b className="mr-auto">Prime Agent <span className="font-normal text-slate-400">· {status}</span></b>
-        {s.state === 'live' && <button onClick={() => liveSession.toggleMute()} className="rounded-md border border-white/15 px-1.5 py-0.5" title="mute microphone">{s.muted ? '🔇' : '🎙'}</button>}
-        {s.state === 'live' && <button onClick={() => void liveSession.toggleScreen()} className={`rounded-md border px-1.5 py-0.5 ${s.screen ? 'border-cyan-300 bg-cyan-500/20' : 'border-white/15'}`} title="share screen">🖥</button>}
-        {s.speaking && <button onClick={() => liveSession.interrupt()} className="rounded-md border border-white/15 px-1.5 py-0.5" title="stop talking">✋</button>}
-        <button onClick={() => setSpeak(!speak)} className={`rounded-md border px-1.5 py-0.5 ${speak ? 'border-cyan-300 bg-cyan-500/20' : 'border-white/15'}`} title="read chat replies aloud">{speak ? '🔊' : '🔈'}</button>
-        {onOpen && <button onClick={onOpen} className="rounded-md border border-white/15 px-1.5 py-0.5" title="open the Prime Agent page">⤢</button>}
-        <button onClick={() => { if (confirm('Clear your conversation with Prime Agent? (Your saved memories stay.)')) liveSession.clearHistory(); }} className="rounded-md border border-white/15 px-1.5 py-0.5" title="clear my conversation">🗑</button>
-        <button onClick={() => setOpen(false)} className="rounded-md border border-white/15 px-1.5 py-0.5" title="minimise">▾</button>
-      </div>
-      {s.err && <p className="px-3 pt-2 text-[11.5px] text-amber-200">{s.err}</p>}
-      <div className="min-h-[120px] flex-1 space-y-1.5 overflow-y-auto px-3 py-2 text-[13px]">
-        {s.lines.length === 0 && (
-          <div className="space-y-2 text-slate-400">
-            <p>Assalam o Alaikum{userName ? ` ${userName.split(' ')[0]}` : ''}! Type or talk in any language. I can open any section, show real charts and patterns, give live setups, explain fundamentals, teach strategies, and build indicators, MT5 bots and apps for you — live.</p>
-            <div className="flex flex-wrap gap-1">{['What features come with my plan?', 'Open EUR/USD in Pro Chart and apply RSI', 'Draw an arrow in Freehand Canvas', 'Gold fundamentals', 'Build an EMA 9/21 cross indicator', 'Teach me market structure'].map((q) => <button key={q} type="button" disabled={s.thinking} onClick={() => liveSession.sendText(q)} className="rounded-full border border-white/15 px-2 py-0.5 text-[11px] text-slate-200 hover:border-cyan-300 disabled:opacity-50">{q}</button>)}</div>
-          </div>
-        )}
-        {s.lines.slice(-60).map((l, i) => (
-          <div key={i} dir="auto" className={l.who === 'you' ? 'ml-8 rounded-xl rounded-br-sm bg-cyan-500/15 px-2.5 py-1.5 text-cyan-50' : l.who === 'tool' ? 'text-[11px] text-emerald-300' : 'mr-4 rounded-xl rounded-bl-sm bg-white/[0.06] px-2.5 py-1.5 text-slate-100'}>
-            {l.who === 'tool' ? l.text : <Fmt t={l.text} />}
-          </div>
-        ))}
-        {s.thinking && <div className="mr-4 w-16 rounded-xl bg-white/[0.06] px-2.5 py-1.5 text-slate-400"><span className="animate-pulse">● ● ●</span></div>}
-        <div ref={bottom} />
-      </div>
-      <div className="border-t border-white/10 p-2">
-        <div className="flex gap-1.5">
-          <button onClick={dictate} className={`rounded-lg border px-2 text-sm ${dict ? 'animate-pulse border-rose-400 bg-rose-500/30' : 'border-white/15'}`} title="dictate a message">{dict ? '⏺' : '🗣'}</button>
-          <input dir="auto" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') send(); }} placeholder={s.state === 'live' ? 'Type, or just speak…' : 'Ask anything, or tell it what to build…'} className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/40 px-2.5 py-2 text-sm outline-none focus:border-cyan-400/60" />
-          <button onClick={send} disabled={!typed.trim()} className="rounded-lg bg-cyan-500 px-3 text-sm font-bold text-black disabled:opacity-40">Send</button>
+    <section className="prime-dock" role="dialog" aria-label="Ask Prime" data-testid="live-dock" onKeyDown={e => { if (e.key === 'Escape') dismiss(false); }}>
+      <header className="prime-head">
+        <span className="prime-mark"><Sparkles size={27} /></span>
+        <div className="prime-heading"><strong>Ask Prime</strong><small aria-live="polite">{status}</small></div>
+        <button title="New chat" aria-label="New chat" disabled={busy || dictating} onClick={() => void manage('new')}><Plus /></button>
+        <button title="Chat history" aria-label="Chat history" aria-pressed={history} onClick={() => { setHistory(!history); setDeleting(''); if (!history) void liveSession.loadChats(); }}><History /></button>
+        <button title="Minimize" aria-label="Minimize" onClick={() => dismiss(false)}><Minus /></button>
+        <button title={onCall ? 'Close and end call' : 'Close'} aria-label={onCall ? 'Close and end call' : 'Close'} onClick={() => dismiss(true)}><X /></button>
+      </header>
+      {(s.err || dictError) && <p role="alert" className="prime-error">{s.err || dictError}</p>}
+      {history ? <div className="prime-history">
+        <div className="prime-history-title"><h3>Chat history</h3><button onClick={() => setHistory(false)}><ChevronLeft size={15}/> Back</button></div>
+        {s.chats.length === 0 && <p>Your saved conversations will appear here.</p>}
+        {s.chats.map(c => <div className="prime-history-row" key={c.id}>
+          <button className="prime-chat-title" disabled={busy} onClick={() => void manage('open', c.id)}><b>{c.title}</b><small>{new Date(c.updated).toLocaleDateString()} {c.id === s.chatId ? ' · Current' : ''}</small></button>
+          {deleting === c.id ? <><button disabled={busy} onClick={() => void manage('delete', c.id)}>Delete</button><button aria-label="Cancel deletion" onClick={() => setDeleting('')}><X size={15}/></button></> :
+            <button disabled={busy} title="Delete conversation" aria-label={'Delete ' + c.title} onClick={() => setDeleting(c.id)}><Trash2 size={16}/></button>}
+        </div>)}
+      </div> : <>
+        <div ref={scroller} className="prime-thread">
+          <div className="prime-bubble prime-greeting">Hi! <span aria-hidden="true">👋</span><br/>How can I help you today?</div>
+          {!s.lines.length && <div className="prime-starters">{STARTERS.map((q, i) => {
+            const Icon = icons[i]; return <button key={q} disabled={s.thinking || s.managing} onClick={() => liveSession.sendText(q)}><Icon size={15}/>{q}</button>;
+          })}</div>}
+          <div role="log" aria-live="polite" aria-relevant="additions text">{s.lines.map((l,i) => <div key={i} dir="auto" className={'prime-bubble prime-' + l.who}><Fmt t={l.text}/></div>)}</div>
+          {s.thinking && <div className="prime-thinking" role="status">Working…</div>}
         </div>
-        <div className="mt-1.5 flex items-center gap-1.5">
-          {onCall
-            ? <button onClick={() => liveSession.stop()} className="rounded-lg bg-rose-500 px-3 py-1 text-xs font-bold">End voice call</button>
-            : <button onClick={() => void liveSession.start(role, userName)} className="rounded-lg bg-gradient-to-r from-fuchsia-500 to-cyan-500 px-3 py-1 text-xs font-bold">🎙 Voice call</button>}
-          <span className="ml-auto text-[10px] text-slate-500">Private to you · real data · not financial advice</span>
-        </div>
-      </div>
-    </div>,
-    document.body,
-  );
+        <footer className="prime-foot">
+          <div className="prime-controls">
+            <button disabled={dictating || s.managing || (!onCall && s.thinking)} onClick={() => onCall ? liveSession.stop() : void liveSession.start(role, userName)}>{onCall ? <Square/> : <Mic/>}{onCall ? 'End call' : 'Voice call'}</button>
+            {s.state === 'live' && <><button aria-label={s.muted ? 'Unmute microphone' : 'Mute microphone'} onClick={() => liveSession.toggleMute()}>{s.muted ? <MicOff/> : <AudioLines/>}</button>
+            <button disabled={!navigator.mediaDevices?.getDisplayMedia} onClick={() => void liveSession.toggleScreen()}><MonitorUp/>{s.screen ? 'Stop sharing' : 'Share screen'}</button></>}
+            {s.speaking && <button aria-label="Interrupt reply" title="Interrupt reply" onClick={() => liveSession.interrupt()}><Square/></button>}
+            {!onCall && <button disabled={s.thinking || s.managing} aria-label="Dictate a message" title="Dictate a message" aria-pressed={dictating} onClick={dictate}><AudioLines/></button>}
+            <button aria-label="Read replies aloud" title="Read replies aloud" aria-pressed={speak} onClick={() => setSpeak(!speak)}>{speak ? <Volume2/> : <VolumeX/>}</button>
+            {onOpen && <button aria-label="Open Prime Agent workspace" title="Open workspace" onClick={onOpen}><Maximize2/></button>}
+          </div>
+          <form className="prime-composer" onSubmit={e => { e.preventDefault(); if (!typed.trim() || s.thinking || s.managing) return; liveSession.sendText(typed.trim()); setTyped(''); }}>
+            <Sparkles size={17}/><input ref={composer} dir="auto" aria-label="Message Prime Agent" placeholder="Type your question…" value={typed} onChange={e => setTyped(e.target.value)} />
+            <button aria-label="Send message" disabled={!typed.trim() || s.thinking || s.managing}><SendHorizontal size={16}/></button>
+          </form>
+          <small className="prime-note"><Info size={11}/>Not financial advice. Trade responsibly.</small>
+        </footer>
+      </>}
+    </section>, document.body);
 };
 export default LiveAgent;

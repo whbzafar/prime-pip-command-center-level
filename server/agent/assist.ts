@@ -1,4 +1,5 @@
 import express, { Router, type Request, type Response } from 'express';
+import { conversations, listChats, changeChat, ConversationError, type PersonalSpace } from './conversations.js';
 import { GoogleGenAI } from '@google/genai';
 import { privateListGet, privateListUpdate } from '../durableStore.js';
 
@@ -59,14 +60,14 @@ const hits = new Map<string, number[]>();
 const limited = (k: string, perMin: number) => { const now = Date.now(); const a = (hits.get(k) || []).filter((t) => now - t < 60_000); a.push(now); hits.set(k, a); return a.length > perMin; };
 
 // ── personal space ──
-type Space = { history: { who: string; text: string; at: number }[]; memories: { text: string; at: number }[] };
+type Space = PersonalSpace;
 const EMPTY: Space = { history: [], memories: [] };
-async function readSpace(key: string): Promise<Space> { const l = await privateListGet(key); return { ...EMPTY, ...((l && l[0]) || {}) }; }
+async function readSpace(key: string): Promise<Space> { const l = await privateListGet(key); if (!l) throw new Error('storage unavailable'); return { ...EMPTY, ...(l[0] || {}) }; }
 async function writeSpace(key: string, fn: (s: Space) => Space): Promise<Space> {
   let out = EMPTY;
   for (let k = 0; k < 3; k++) { // the store can be cold for a moment: retry briefly
     try { await privateListUpdate(key, (l) => { out = fn({ ...EMPTY, ...(l[0] || {}) }); return [out]; }); return out; }
-    catch (e) { if (k === 2) throw e; await new Promise((r) => setTimeout(r, 400 * (k + 1))); }
+    catch (e) { if (e instanceof ConversationError || k === 2) throw e; await new Promise((r) => setTimeout(r, 400 * (k + 1))); }
   }
   return out;
 }
@@ -75,18 +76,37 @@ const clean = (s: unknown, n: number) => String(s ?? '').replace(/[\u0000-\u0008
 assistRouter.get('/me/state', async (req, res) => {
   if (!deps || !(await deps.requireMember(req, res))) return;
   const key = userKey(req); if (!key) return res.status(400).json({ ok: false, error: 'No user.' });
-  try { const s = await readSpace(key); res.json({ ok: true, history: s.history.slice(-80), memories: s.memories.slice(-60) }); }
-  catch { res.json({ ok: true, history: [], memories: [], note: 'storage unavailable' }); }
+  try {
+    const s = await readSpace(key);
+    const records = conversations(s);
+    const chats = listChats(records);
+    const active = records.find(chat => chat.id === (req.query.chat || chats[0]?.id));
+    res.json({ ok: true, chats, active: active?.id, history: active?.lines || [], memories: s.memories.slice(-60) });
+  } catch { res.status(503).json({ ok: false, error: 'Chat history is temporarily unavailable.' }); }
 });
-assistRouter.post('/me/history', express.json({ limit: '200kb' }), async (req, res) => {
+assistRouter.post('/me/history', express.json({ limit: '1mb' }), async (req, res) => {
   if (!deps || !(await deps.requireMember(req, res))) return;
   const key = userKey(req); if (!key) return res.status(400).json({ ok: false });
   if (limited(`hist:${key}`, 30)) return res.status(429).json({ ok: false });
   const lines = Array.isArray(req.body?.lines) ? req.body.lines : [];
   try {
-    await writeSpace(key, (s) => ({ ...s, history: req.body?.clear ? [] : lines.slice(-80).map((l: any) => ({ who: ['you', 'agent', 'tool'].includes(l?.who) ? l.who : 'agent', text: clean(l?.text, 2000), at: Number(l?.at) || Date.now() })) }));
-    res.json({ ok: true });
-  } catch { res.status(503).json({ ok: false, error: 'storage unavailable' }); }
+    const cleaned = lines.slice(-80).map((l: any) => ({ who: ['you', 'agent', 'tool'].includes(l?.who) ? l.who : 'agent', text: clean(l?.text, 2000), at: Number(l?.at) || Date.now() }));
+    if (req.body?.id === undefined) {
+      await writeSpace(key, s => {
+        if (s.conversations) throw new ConversationError(409, 'Refresh this tab to use the updated chat history.');
+        return { ...s, history: req.body?.clear ? [] : cleaned };
+      });
+      return res.json({ ok: true });
+    }
+    const { id, revision, remove } = req.body;
+    if (typeof id !== 'string' || !/^(original|[a-f0-9-]{36})$/.test(id) || !Number.isSafeInteger(revision) || revision < 0 || (!remove && !cleaned.length)) {
+      return res.status(400).json({ ok: false, error: 'Invalid conversation.' });
+    }
+    const updated = await writeSpace(key, s => changeChat(s, id, revision, remove ? null : cleaned));
+    res.json({ ok: true, chats: listChats(conversations(updated)) });
+  } catch (e) {
+    res.status(e instanceof ConversationError ? e.status : 503).json({ ok: false, error: e instanceof ConversationError ? e.message : 'Chat history could not be saved.' });
+  }
 });
 assistRouter.post('/me/memory', express.json({ limit: '10kb' }), async (req, res) => {
   if (!deps || !(await deps.requireMember(req, res))) return;

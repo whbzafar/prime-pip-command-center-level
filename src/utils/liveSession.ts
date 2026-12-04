@@ -1,6 +1,6 @@
 import { agentApi, queuePush } from './agentCloud';
 import { MARKET_TOOL_DECLS, runMarketTool } from './marketTools';
-import { openPrimeTab } from './primeTerminalActions';
+import { applyPrimeChart, drawOnPrimeCanvas, openPrimeTab } from './primeTerminalActions';
 import { BUILDER_TOOL_DECLS, runBuilderTool } from './builderTools';
 import { loadNotes, saveNotes, retrieve, type Note } from './agentMemory';
 
@@ -11,7 +11,9 @@ import { loadNotes, saveNotes, retrieve, type Note } from './agentMemory';
  */
 export interface Line { who: 'you' | 'agent' | 'tool'; text: string; at: number }
 export type State = 'off' | 'connecting' | 'live' | 'error';
-export interface Snapshot { state: State; speaking: boolean; hearing: boolean; screen: boolean; muted: boolean; lines: Line[]; err: string; model: string; voice: string; thinking: boolean; memories: string[]; userId: string }
+export interface ChatSummary { id: string; title: string; updated: number; revision: number }
+export const STARTERS = ['Open EUR/USD with RSI', 'Draw an arrow in Freehand Canvas', 'Open the live news calendar', 'What features come with my plan?'] as const;
+export interface Snapshot { chatId: string; chats: ChatSummary[]; managing: boolean; state: State; speaking: boolean; hearing: boolean; screen: boolean; muted: boolean; lines: Line[]; err: string; model: string; voice: string; thinking: boolean; memories: string[]; userId: string }
 export interface Handlers { onRule?: (rule: any) => void; onRunBacktest?: () => void; onPage?: (p: { title: string; html: string }) => void; onPreview?: (rule: any) => void }
 
 export const CATEGORIES: Record<string, string> = {
@@ -107,13 +109,13 @@ function markGrid(src: CanvasImageSource, w: number, h: number, here?: { x: numb
 }
 
 class Session {
-  snap: Snapshot = { state: 'off', speaking: false, hearing: false, screen: false, muted: false, lines: [], err: '', model: '', thinking: false, memories: [], userId: '', voice: (() => { try { return localStorage.getItem('ppfx_live_voice') || 'Kore'; } catch { return 'Kore'; } })() };
+  snap: Snapshot = { chatId: '', chats: [], managing: false, state: 'off', speaking: false, hearing: false, screen: false, muted: false, lines: [], err: '', model: '', thinking: false, memories: [], userId: '', voice: (() => { try { return localStorage.getItem('ppfx_live_voice') || 'Kore'; } catch { return 'Kore'; } })() };
   private subs = new Set<(s: Snapshot) => void>();
   private handlers: Handlers = {};
   private ws: WebSocket | null = null; private inCtx: AudioContext | null = null; private outCtx: AudioContext | null = null; private node: AudioWorkletNode | null = null;
   private mic: MediaStream | null = null; private disp: MediaStream | null = null; video: HTMLVideoElement | null = null; private frameTimer: any = null;
-  role: Role = 'owner'; userName = ''; private chat: any[] = []; private saveTimer: any = null; speakReplies = false; private heard = ''; private nudged = false; private lookAhead: { at: number; p: Promise<any> } | null = null;
-  private playHead = 0; private sources: AudioBufferSourceNode[] = []; private resumeHandle: string | null = null; private wanted = false; private modelIdx = 0; private hiRes = true;
+  role: Role = 'owner'; userName = ''; private chat: any[] = []; private revision = 0; private savedLines: Line[] | undefined; private saveQueue: Promise<void> = Promise.resolve(); private epoch = 0; speakReplies = false; private heard = ''; private nudged = false; private lookAhead: { at: number; p: Promise<any> } | null = null;
+  private playHead = 0; private sources: AudioBufferSourceNode[] = []; private resumeHandle: string | null = null; private wanted = false; private callId = 0; private modelIdx = 0; private hiRes = true;
 
   subscribe(fn: (s: Snapshot) => void) { this.subs.add(fn); fn(this.snap); return () => { this.subs.delete(fn); }; }
   setHandlers(h: Handlers) { this.handlers = h; return () => { if (this.handlers === h) this.handlers = {}; }; }
@@ -129,56 +131,106 @@ class Session {
   category = '';
   context(text: string) { const m = /opened the (.+) category/.exec(text); if (m) this.category = m[1]; if (this.snap.state === 'live') this.send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[${text}]` }] }], turnComplete: false } }); }
   sendText(t: string) {
-    if (!t.trim()) return;
+    if (!t.trim() || this.snap.thinking || this.snap.managing) return;
+    if (STARTERS.some(prompt => prompt === t.trim())) { void this.shortcut(t.trim()); return; }
     if (this.snap.state === 'live') { this.add('you', t); this.send({ realtimeInput: { text: t } }); return; }
-    if (t.trim() === 'What features come with my plan?') {
-      void this.showMemberCatalog(t);
-      return;
-    }
     void this.fastTurn(t);
   }
 
-  private async showMemberCatalog(question: string) {
-    if (this.busy || !this.snap.userId) return;
-    const userId = this.snap.userId;
+  private async shortcut(question: string) {
+    const epoch = this.epoch;
     this.busy = true;
     this.add('you', question);
     this.set({ thinking: true, err: '' });
     try {
-      const { plan, features, staff } = await agentApi('/catalog');
-      if (this.snap.userId !== userId) return;
-      const modules = [...(features || []), ...(staff || [])].map((feature: { name: string }) => feature.name);
-      const expiry = plan?.expiryDate ? ` · expires ${String(plan.expiryDate).slice(0, 10)}` : '';
-      this.add('agent', `Your plan: ${plan?.status || 'Unknown'}${expiry}.\n\n${modules.join(' · ')}`);
-      this.chat = [];
-      this.persist();
+      let answer: string;
+      if (question === STARTERS[0]) {
+        const result = await applyPrimeChart('EURUSD', 'rsi');
+        answer = result.error || result.result || 'The chart did not confirm the change.';
+      } else if (question === STARTERS[1]) {
+        const result = await drawOnPrimeCanvas('arrow');
+        answer = 'added' in result ? 'I added an editable arrow to your Freehand Canvas.' : result.error;
+      } else if (question === STARTERS[2]) {
+        answer = openPrimeTab('FUNDAMENTAL_CALENDAR') ? 'The live news calendar is open.' : 'The live news calendar is unavailable on this account.';
+      } else {
+        const { plan, features, staff } = await agentApi('/catalog');
+        const modules = [...(features || []), ...(staff || [])].map((feature: { name: string }) => feature.name);
+        answer = 'Your plan: ' + (plan?.status || 'Unknown') + (plan?.expiryDate ? ' · expires ' + String(plan.expiryDate).slice(0,10) : '') + '\n\n' + modules.join(' · ');
+      }
+      if (this.epoch !== epoch) return;
+      this.add('agent', answer); this.speak(answer); this.chat = [];
     } catch (error) {
-      if (this.snap.userId === userId) this.set({ err: error instanceof Error ? error.message : 'Plan details are unavailable right now.' });
+      if (this.epoch === epoch) this.add('tool', error instanceof Error ? error.message : 'Please try that action again.');
     } finally {
-      this.busy = false;
-      this.set({ thinking: false });
+      if (this.epoch === epoch) { this.busy = false; this.set({ thinking: false }); this.persist(); }
     }
   }
 
-  /** Switch to a user: their own history and memories only (never another user's). */
   async setUser(userId: string, role: Role, name: string) {
+    this.userName = name;
     if (this.snap.userId === userId && this.role === role) return;
     if (this.wanted) this.stop();
-    this.role = role; this.userName = name; this.chat = [];
-    this.set({ userId, lines: [], memories: [], err: '' });
-    if (!userId) return;
-    try {
-      const j = await agentApi('/me/state');
-      if (this.snap.userId !== userId) return; // user changed while loading
-      this.set({ lines: (j.history || []).map((l: any) => ({ who: l.who, text: l.text, at: l.at })), memories: (j.memories || []).map((m: any) => m.text) });
-    } catch { /* offline: start empty */ }
+    this.epoch++; this.role = role; this.chat = []; this.busy = false; this.revision = 0; this.savedLines = undefined;
+    this.saveQueue = Promise.resolve();
+    this.set({ userId, chatId: crypto.randomUUID(), chats: [], managing: false, lines: [], memories: [], err: '', thinking: false });
+    if (userId) await this.loadChats(true);
   }
-  setMemories(m: any[]) { this.set({ memories: (m || []).map((x: any) => (typeof x === 'string' ? x : x.text)) }); }
-  clearHistory() { this.chat = []; this.set({ lines: [] }); void agentApi('/me/history', { clear: true }).catch(() => undefined); }
+
+  async loadChats(resume = false) {
+    const epoch = this.epoch;
+    try {
+      const data = await agentApi('/me/state');
+      if (epoch !== this.epoch) return;
+      this.set({ chats: data.chats, memories: data.memories.map((m: {text: string}) => m.text) });
+      if (resume && data.active && !this.snap.lines.length && !this.wanted && !this.snap.managing) this.select(data.active, data.history, data.chats);
+    } catch (error) { if (epoch === this.epoch) this.set({ err: error instanceof Error ? error.message : 'History is unavailable.' }); }
+  }
+  private select(id: string, lines: Line[], chats: ChatSummary[]) {
+    this.epoch++; this.chat = []; this.revision = chats.find(c => c.id === id)?.revision || 0; this.savedLines = lines;
+    this.set({ chatId: id, lines, chats, managing: false, err: '' });
+  }
+  async manageChat(action: 'new' | 'open' | 'delete', id = '') {
+    if (this.snap.thinking || this.snap.managing || this.wanted) return false;
+    const epoch = this.epoch;
+    this.set({ managing: true, err: '' });
+    try {
+      if (action === 'new' || id !== this.snap.chatId) await this.save();
+      await this.saveQueue;
+      if (epoch !== this.epoch) return false;
+      if (action === 'new') this.select(crypto.randomUUID(), [], this.snap.chats);
+      else if (action === 'open') {
+        const data = await agentApi('/me/state?chat=' + encodeURIComponent(id));
+        if (epoch !== this.epoch) return false;
+        if (!data.active) { this.set({ chats: data.chats }); throw new Error('This conversation has been deleted.'); }
+        this.select(id, data.history, data.chats);
+      } else {
+        const chat = this.snap.chats.find(c => c.id === id);
+        if (!chat) return false;
+        const data = await agentApi('/me/history', { id, revision: chat.revision, remove: true });
+        if (epoch !== this.epoch) return false;
+        if (id === this.snap.chatId) this.select(crypto.randomUUID(), [], data.chats);
+        else this.set({ chats: data.chats });
+      }
+      return true;
+    } catch (error) { if (epoch === this.epoch) this.set({ err: error instanceof Error ? error.message : 'Chat history could not be updated.' }); return false; }
+    finally { if (epoch === this.epoch) this.set({ managing: false }); }
+  }
+  setMemories(m: any[]) { this.set({ memories: (m || []).map((x: any) => typeof x === 'string' ? x : x.text) }); }
+  private save() {
+    const epoch = this.epoch;
+    const run = this.saveQueue.then(async () => {
+      const { chatId, userId, lines } = this.snap;
+      if (epoch !== this.epoch || !userId || !lines.length || lines === this.savedLines) return;
+      const data = await agentApi('/me/history', { id: chatId, revision: this.revision, lines: lines.slice(-80).map(l => ({ ...l, text: l.text.slice(0, 2000) })) });
+      if (epoch !== this.epoch) return;
+      this.revision++; this.savedLines = lines; this.set({ chats: data.chats });
+    });
+    this.saveQueue = run.catch(() => undefined);
+    return run;
+  }
   private persist() {
-    if (!this.snap.userId) return;
-    clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => { const lines = this.snap.lines.slice(-80).map((l) => ({ who: l.who, text: l.text.slice(0, 2000), at: l.at })); void agentApi('/me/history', { lines }).catch(() => undefined); }, 2500);
+    const epoch = this.epoch;
+    void this.save().catch(error => { if (epoch === this.epoch) this.set({ err: error.message || 'Chat could not be saved.' }); });
   }
   private memoryText() { return this.snap.memories.length ? `\nWHAT YOU KNOW ABOUT THIS USER (from earlier conversations): ${this.snap.memories.map((m) => `- ${m}`).join('\n')}` : ''; }
   private sysText() { return (this.role === 'student' ? studentText(this.userName) : systemText(loadNotes(), savedRules())) + this.memoryText() + (this.category ? `\nThe user is currently in the ${this.category} section.` : ''); }
@@ -187,6 +239,7 @@ class Session {
   private busy = false;
   private async fastTurn(text: string) {
     if (this.busy) { this.add('tool', '⏳ one moment — finishing the last answer'); return; }
+    const epoch = this.epoch;
     this.busy = true; this.add('you', text); this.set({ thinking: true, err: '' });
     if (!this.chat.length) {
       const earlier = this.snap.lines.slice(-14, -1).filter((l) => l.who !== 'tool').map((l) => `${l.who === 'you' ? 'User' : 'You'}: ${l.text.slice(0, 400)}`).join('\n');
@@ -197,16 +250,17 @@ class Session {
     try {
       for (let round = 0; round < 8; round++) {
         const j = await agentApi('/assist', { role: this.role, system: this.sysText() + '\nThis is TEXT chat: answer clearly and concisely; short paragraphs or bullets are fine.', tools: decls, contents: this.chat.slice(-40) });
+        if (epoch !== this.epoch) return;
         this.chat.push(j.content);
         if (j.text && !j.calls?.length) { this.add('agent', j.text); this.speak(j.text); break; }
         if (j.text) this.add('agent', j.text);
         if (!j.calls?.length) break;
         const responses: any[] = [];
-        for (const c of j.calls) { const out = await this.runTool(c.name, c.args || {}); responses.push({ functionResponse: { name: c.name, id: c.id, response: { output: out } } }); }
+        for (const c of j.calls) { const out = await this.runTool(c.name, c.args || {}); if (epoch !== this.epoch) return; responses.push({ functionResponse: { name: c.name, id: c.id, response: { output: out } } }); }
         this.chat.push({ role: 'user', parts: responses });
       }
-    } catch (e: any) { this.add('tool', `⚠ ${e.message}`); this.chat.pop(); }
-    finally { this.busy = false; this.set({ thinking: false }); this.persist(); if (this.chat.length > 60) this.chat = this.chat.slice(-40); }
+    } catch (e: any) { if (epoch !== this.epoch) return; this.add('tool', `⚠ ${e.message}`); this.chat.pop(); }
+    finally { if (epoch !== this.epoch) return; this.busy = false; this.set({ thinking: false }); this.persist(); if (this.chat.length > 60) this.chat = this.chat.slice(-40); }
   }
   private speak(t: string) {
     if (!this.speakReplies || typeof speechSynthesis === 'undefined') return;
@@ -352,9 +406,11 @@ class Session {
   };
 
   private async connect() {
+    const callId = this.callId;
     this.set({ state: 'connecting', err: '' });
     let tok: any;
-    try { tok = await agentApi('/live/token', { model: MODELS[this.modelIdx], role: this.role }); } catch (e: any) { this.set({ state: 'error', err: `${e.message} You can keep typing below.` }); this.wanted = false; this.stopAll(); return; }
+    try { tok = await agentApi('/live/token', { model: MODELS[this.modelIdx], role: this.role }); } catch (e: any) { if (callId !== this.callId) return; this.set({ state: 'error', err: `${e.message} You can keep typing below.` }); this.wanted = false; this.stopAll(); return; }
+    if (callId !== this.callId || !this.wanted) return;
     const model = MODELS[this.modelIdx]; // the token is model-agnostic; use our own model id (the API response text is white-labelled)
     this.set({ model: 'Prime Agent' });
     const sock = new WebSocket(`${WS}?access_token=${encodeURIComponent(tok.token)}`); this.ws = sock;
@@ -367,7 +423,7 @@ class Session {
       contextWindowCompression: { slidingWindow: {} },
       sessionResumption: this.resumeHandle ? { handle: this.resumeHandle } : {},
     } }));
-    sock.onmessage = (e) => { if (!ready && String(e.data).includes('setupComplete')) ready = true; void this.onMessage(e); };
+    sock.onmessage = (e) => { if (this.ws !== sock) return; if (!ready && String(e.data).includes('setupComplete')) ready = true; void this.onMessage(e); };
     sock.onclose = (e) => {
       if (this.ws !== sock) return;
       if (!ready && this.wanted && this.hiRes) { this.hiRes = false; void this.connect(); return; } // retry the same model at standard detail
@@ -379,21 +435,25 @@ class Session {
   private reconnect() { const old = this.ws; this.ws = null; try { old?.close(); } catch { /* */ } if (this.wanted) void this.connect(); }
 
   async start(role: Role = 'owner', userName = '') {
-    if (this.wanted) return;
+    if (this.wanted || this.snap.managing || this.busy) return;
+    const callId = ++this.callId;
     this.role = role; this.userName = userName; this.heard = ''; this.nudged = false;
-    this.wanted = true; this.modelIdx = 0; this.hiRes = true; this.resumeHandle = null; this.set({ lines: [], err: '' });
+    this.wanted = true; this.modelIdx = 0; this.hiRes = true; this.resumeHandle = null; this.set({ state: 'connecting', err: '' });
     try {
-      this.mic = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      const mic = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      if (callId !== this.callId) { mic.getTracks().forEach(track => track.stop()); return; }
+      this.mic = mic;
       const ctx = new AudioContext({ sampleRate: 16000 }); this.inCtx = ctx;
       const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })); await ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
+      if (callId !== this.callId) return;
       this.node = new AudioWorkletNode(ctx, 'pcm16');
       this.node.port.onmessage = (e) => this.send({ realtimeInput: { audio: { data: b64(e.data), mimeType: 'audio/pcm;rate=16000' } } });
       ctx.createMediaStreamSource(this.mic).connect(this.node);
       this.outCtx = new AudioContext({ sampleRate: 24000 });
-    } catch (e: any) { this.wanted = false; this.stopAll(); this.set({ state: 'error', err: e?.name === 'NotAllowedError' ? 'Microphone permission was declined.' : `Microphone could not start: ${e?.message || e}` }); return; }
+    } catch (e: any) { if (callId !== this.callId) return; this.wanted = false; this.stopAll(); this.set({ state: 'error', err: e?.name === 'NotAllowedError' ? 'Microphone permission was declined.' : `Microphone could not start: ${e?.message || e}` }); return; }
     await this.connect();
   }
-  stop() { this.wanted = false; this.stopAll(); this.set({ state: 'off', hearing: false }); }
+  stop() { this.callId++; this.persist(); this.wanted = false; this.stopAll(); this.set({ state: 'off', hearing: false }); }
   toggleMute() { const m = !this.snap.muted; this.node?.port.postMessage(m); this.set({ muted: m }); }
   interrupt() { this.flushPlayback(); }
   private stopAll() {
@@ -404,13 +464,17 @@ class Session {
     this.flushPlayback(); try { this.inCtx?.close(); this.outCtx?.close(); } catch { /* */ } this.inCtx = null; this.outCtx = null; this.node = null;
   }
   async toggleScreen() {
+    if (this.snap.state !== 'live') return;
+    const callId = this.callId;
     if (this.snap.screen) { clearInterval(this.frameTimer); this.disp?.getTracks().forEach((t) => t.stop()); this.disp = null; this.set({ screen: false }); return; }
     try {
-      const s: MediaStream = await (navigator.mediaDevices as any).getDisplayMedia({ video: { frameRate: { ideal: 2, max: 5 }, cursor: 'always', width: { ideal: 1920 }, height: { ideal: 1080 } } as any, audio: false }); this.disp = s;
+      const s: MediaStream = await (navigator.mediaDevices as any).getDisplayMedia({ video: { frameRate: { ideal: 2, max: 5 }, cursor: 'always', width: { ideal: 1920 }, height: { ideal: 1080 } } as any, audio: false });
+      if (callId !== this.callId || !this.wanted || this.disp) { s.getTracks().forEach(track => track.stop()); return; }
+      this.disp = s;
       // a hidden video element owned by the session (not by any page), so frames keep flowing on every category
       if (!this.video) { this.video = document.createElement('video'); this.video.muted = true; this.video.playsInline = true; }
       this.video.srcObject = s; void this.video.play().catch(() => undefined);
-      s.getVideoTracks()[0].addEventListener('ended', () => { clearInterval(this.frameTimer); this.set({ screen: false }); });
+      s.getVideoTracks()[0].addEventListener('ended', () => { if (this.disp !== s) return; this.disp = null; clearInterval(this.frameTimer); this.set({ screen: false }); });
       const c = document.createElement('canvas');
       this.frameTimer = setInterval(() => {
         const v = this.video; if (!v || !v.videoWidth || this.ws?.readyState !== 1) return;
@@ -419,7 +483,7 @@ class Session {
         this.send({ realtimeInput: { video: { data: c.toDataURL('image/jpeg', 0.8).split(',')[1], mimeType: 'image/jpeg' } } });
       }, 1000);
       this.set({ screen: true }); this.add('tool', '🖥 Screen shared: the agent sees it every second, on every category.');
-    } catch { this.set({ err: 'Screen sharing was not started (declined, or not supported on this device; use a laptop).' }); }
+    } catch { if (callId !== this.callId) return; this.set({ err: 'Screen sharing was not started (declined, or not supported on this device; use a laptop).' }); }
   }
 }
 
