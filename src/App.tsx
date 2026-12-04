@@ -88,7 +88,12 @@ const CommunityReviewsModal = lazyModal<any>(() => import('./components/Communit
 const LearningHub = React.lazy(() => import('./components/learning/LearningHub').then((m) => ({ default: m.LearningHub })));
 const PerformanceLab = React.lazy(() => import('./components/PerformanceLab').then((m) => ({ default: m.PerformanceLab })));
 const loadMotivation = () => import('./components/motivation/MotivationHub');
-if (typeof window !== 'undefined') { const idle = (window as any).requestIdleCallback || ((f: () => void) => setTimeout(f, 4000)); idle(() => { void loadMotivation(); fetch('/api/motivation/feed?offset=0').catch(() => undefined); }); }
+if (typeof window !== 'undefined') {
+  const idle = window.requestIdleCallback?.bind(window) || ((callback: () => void) => setTimeout(callback, 4000));
+  idle(() => {
+    void fetch('/api/motivation/feed?offset=0').then(response => response.ok ? loadMotivation() : undefined).catch(() => undefined);
+  });
+}
 const MotivationHub = React.lazy(() => loadMotivation().then((m) => ({ default: m.MotivationHub })));
 // After first paint, quietly fetch the main category screens one by one so every tab opens instantly (skipped on Data Saver / 2G).
 if (typeof window !== 'undefined') {

@@ -3,6 +3,7 @@ import { registerChartShareRoutes, registerDrawingSyncRoutes } from "./server/ch
 import { registerTvFeedRoutes } from "./server/tvFeed.js";
 import { registerPartnerRoutes } from "./server/partners.js";
 import { registerPaymentRoutes } from "./server/payments.js";
+import { containerMemory, smallContainer } from './server/runtimeMemory.js';
 import { clearArchiveCache } from './server/history/archive.js';
 import { clearHistoryCache } from './server/history/historyService.js';
 import { clearPineCaches, trimIdlePineWorkers } from './server/pine/pineRunner.js';
@@ -11,8 +12,9 @@ let lastMemLog = 0;
 setInterval(() => {
   const m = process.memoryUsage();
   const mb = (n: number) => Math.round(n / 1048576);
-  if (m.heapUsed > 220 * 1048576 || m.rss > 440 * 1048576) {
-    clearArchiveCache(); clearHistoryCache(); clearPineCaches(); trimIdlePineWorkers();
+  const container = containerMemory();
+  if (m.heapUsed > 220 * 1048576 || m.rss > 440 * 1048576 || (container && container.limit <= 768 && container.free < 130)) {
+    clearArchiveCache(); clearHistoryCache(); clearPineCaches(); void trimIdlePineWorkers();
     console.warn(`[MemoryGuard] rss ${mb(m.rss)} MB, heap ${mb(m.heapUsed)} MB — caches and idle workers cleared`);
   } else if (Date.now() - lastMemLog > 10 * 60_000) {
     lastMemLog = Date.now();
@@ -287,6 +289,10 @@ import { privateListUpdate as secListUpdate } from './server/durableStore.js';
 const app = express();
 // White-label: provider/model names never reach users (error texts, notices, model labels).
 app.use('/api', (_req, res, next) => { const send = res.json.bind(res); res.json = ((b: any) => send(brandScrub(b))) as any; next(); });
+app.get("/api/health", (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ status: "ok", timestamp: new Date().toISOString() });
+});
 app.set("trust proxy", 1); // one proxy hop (Caddy / Cloudflare / Render): real visitor IPs for rate limits
 // Speed: the front end is compressed once at build time (scripts/precompress.mjs); this serves those ready-made .br/.gz files
 // directly, so the small server spends no CPU compressing the app on every visit. Registered before the on-the-fly compressor.
@@ -309,13 +315,23 @@ if (process.env.NODE_ENV === 'production') {
     res.setHeader('Content-Encoding', enc === 'br' ? 'br' : 'gzip');
     res.setHeader('Vary', 'Accept-Encoding');
     res.setHeader('Cache-Control', /[\\/]assets[\\/]/.test(file) ? 'public, max-age=31536000, immutable' : 'no-cache');
-    fs.createReadStream(gz).pipe(res);
+    const stream = fs.createReadStream(gz);
+    stream.once('error', error => {
+      if (res.headersSent) res.destroy(error);
+      else {
+        res.removeHeader('Content-Encoding');
+        res.removeHeader('Cache-Control');
+        next();
+      }
+    });
+    res.once('close', () => stream.destroy());
+    stream.pipe(res);
   });
 }
 // Speed: gzip every text reply (the app bundle, API JSON) — the biggest files shrink about 3-4x. Live streams are left alone.
 app.use(compression({ threshold: 1024, level: 3, filter: (req, res) => (String(res.getHeader('Content-Type') || '').includes('text/event-stream') ? false : compression.filter(req, res)) }));
 // Wait (once, ≤2.5 s on a cold start) for the Supabase reachability check so no request races it.
-app.use((_req, _res, next) => { supabaseReady.then(() => next(), () => next()); });
+app.use('/api', (_req, _res, next) => { supabaseReady.then(() => next(), () => next()); });
 const PORT = Number(process.env.PORT) || 3000;
 const presenceSockets = new Map<string, Set<WebSocket>>();
 
@@ -659,11 +675,6 @@ ${effectivePrompt}`;
     source: "tactical_rule_engine",
   });
 }
-
-// Health check
-app.get("/api/health", (req, res) => {
-  res.json({ status: "ok", timestamp: new Date().toISOString() });
-});
 
 // AI Trading Coach endpoints (both routes supported)
 app.post("/api/gemini/trading-coach", handleTradingCoach);
@@ -7545,11 +7556,13 @@ async function startServer() {
     app.use(express.static(distPath, {
       setHeaders: (res, file) => {
         if (/[\\/]assets[\\/].+\.(js|css|woff2?|png|jpe?g|svg|webp|mjs)$/i.test(file)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-        else if (/(index\.html|sw\.js|manifest\.json|registerSW\.js)$/i.test(file)) res.setHeader('Cache-Control', 'no-cache');
+        else if (/(index\.html|sw\.js|manifest\.json|registerSW\.js|version\.json)$/i.test(file)) res.setHeader('Cache-Control', 'no-cache');
       },
     }));
     app.get("*", (req, res) => {
-      res.sendFile(path.join(distPath, "index.html"));
+      if (req.path === '/api' || req.path.startsWith('/api/')) return res.status(404).json({ ok: false, error: 'Endpoint not found.' });
+      if (req.path.startsWith('/assets/') || path.extname(req.path)) return res.status(404).set('Cache-Control', 'no-store').end();
+      res.set('Cache-Control', 'no-cache').sendFile(path.join(distPath, "index.html"));
     });
   }
 
@@ -7581,9 +7594,13 @@ async function startServer() {
     // hourly bar), so the Trade Copilot opens instantly on XAUUSD instead of waiting ~2 min. One pair only,
     // because the 0.15 CPU host can only afford a single scan at a time.
     // Indicator engine warm-up: load the Vela engine and compile the SBT indicator in every worker before the first student asks.
-    if (process.env.PPFX_PINE_PREWARM !== '0' && (process.env.PPFX_PINE_PREWARM === '1' || require('os').totalmem() > 1.5 * 1024 ** 3)) setTimeout(() => { void (async () => { try { const { readScripts } = await import('./server/pine/pineStore.js'); const { prewarmPine } = await import('./server/pine/pineRunner.js'); const rows = await readScripts(); await prewarmPine(rows.slice(0, 4).map((r: any) => r.source).filter(Boolean)); console.log('[Pine] engine warm'); } catch { /* best effort */ } })(); }, 20_000).unref?.();
+    if (process.env.PPFX_PINE_PREWARM !== '0' && (process.env.PPFX_PINE_PREWARM === '1' || (!smallContainer() && require('os').totalmem() > 1.5 * 1024 ** 3))) setTimeout(() => { void (async () => { try { const { readScripts } = await import('./server/pine/pineStore.js'); const { prewarmPine } = await import('./server/pine/pineRunner.js'); const rows = await readScripts(); await prewarmPine(rows.slice(0, 4).map((r: any) => r.source).filter(Boolean)); console.log('[Pine] engine warm'); } catch { /* best effort */ } })(); }, 20_000).unref?.();
     if (process.env.PPFX_SBT_PREWARM !== '0') {
-      const warm = () => { import('./server/sbt/sbtScanner.js').then((m) => m.scanSymbol('XAUUSD')).catch(() => undefined); };
+      const warm = () => {
+        const memory = containerMemory();
+        if (memory && memory.limit <= 768 && memory.free < 145) return;
+        import('./server/sbt/sbtScanner.js').then((m) => m.scanSymbol('XAUUSD')).catch(() => undefined);
+      };
       setTimeout(warm, 8 * 60_000).unref?.();
       setInterval(warm, 3_600_000).unref?.();
     }

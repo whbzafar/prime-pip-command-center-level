@@ -89,10 +89,19 @@ export async function finishOnServer(blob: Blob, studio = false): Promise<Blob> 
   try {
     const t = getStoredToken(); const H = t ? { Authorization: `Bearer ${t}` } : {}; const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
     const id = await stageVideo(blob, ext); // in small pieces: one 100 MB request is refused by the host
-    const r = await fetch(`/api/admin/social/finish-staged?id=${id}${studio ? '&profile=studio' : ''}`, { method: 'POST', credentials: 'include', headers: H }); const j = await r.json().catch(() => ({})); if (!j.job) return blob;
-    for (let k = 0; k < 150; k++) {
-      await sleep(4000); const p = await (await fetch(`/api/admin/social/meta/publish-status?job=${j.job}`, { credentials: 'include', headers: H, cache: 'no-store' })).json();
-      if (p.done) { const vid = p.results?.video; if (!vid?.ok) return blob; const g = await fetch(`/api/public/staged/${vid.id}.mp4`); if (!g.ok || !g.headers.get('Content-Type')?.startsWith('video/')) return blob; const out = await g.blob(); return out.size > 1000 ? new Blob([out], { type: 'video/mp4' }) : blob; }
+    const r = await fetch(`/api/admin/social/finish-staged?id=${id}${studio ? '&profile=studio' : ''}`, { method: 'POST', credentials: 'include', headers: H, signal: AbortSignal.timeout(15_000) }); const j = await r.json().catch(() => ({})); if (!j.job) return blob;
+    const deadline = Date.now() + 8 * 60_000;
+    let misses = 0;
+    while (Date.now() < deadline) {
+      await sleep(4000);
+      const status = await fetch(`/api/admin/social/meta/publish-status?job=${j.job}`, {
+        credentials: 'include', headers: H, cache: 'no-store', signal: AbortSignal.timeout(12_000),
+      }).catch(() => null);
+      if (status?.status === 404 || status?.status === 401 || status?.status === 403) return blob;
+      const p = status?.ok ? await status.json().catch(() => null) : null;
+      if (!p) { if (++misses >= 3) return blob; continue; }
+      misses = 0;
+      if (p.done) { const vid = p.results?.video; if (!vid?.ok) return blob; const g = await fetch(`/api/public/staged/${vid.id}.mp4`, { signal: AbortSignal.timeout(45_000) }); if (!g.ok || !g.headers.get('Content-Type')?.startsWith('video/')) return blob; const out = await g.blob(); return out.size > 1000 ? new Blob([out], { type: 'video/mp4' }) : blob; }
     }
     return blob;
   } catch { return blob; }

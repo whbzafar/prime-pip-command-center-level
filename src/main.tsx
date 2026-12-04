@@ -12,6 +12,7 @@ import { startGovernor } from './utils/perfGovernor';
 import { startNetBar } from './utils/netBar';
 import { applyInterfaceTemplate } from './data/interfaceTemplates';
 import './utils/installApp';
+import { TabErrorBoundary } from './components/common/TabErrorBoundary';
 
 if (typeof window !== 'undefined') {
   window.addEventListener(
@@ -74,40 +75,41 @@ try {
 // code files, which no longer exist — sections then hang on "loading". Detect that and reload
 // once onto the new build (guarded so it can never loop).
 if (typeof window !== 'undefined') {
-  const reloadOnce = () => {
+  const reloadOnce = async () => {
     try {
+      const response = await fetch('/version.json', { cache: 'no-store', signal: AbortSignal.timeout(3500) });
+      if (!response.ok) return;
+      const { build } = await response.json();
+      // Keep the current page and its caches during a temporary origin outage.
+      if (!build || build === __PPFX_BUILD__) return;
       const last = Number(sessionStorage.getItem('ppfx_chunk_reload') || 0);
       if (Date.now() - last < 60_000) return;
       sessionStorage.setItem('ppfx_chunk_reload', String(Date.now()));
-    } catch { /* storage blocked */ }
-    window.location.reload();
+      window.location.reload();
+    } catch { /* Stay on this page when the current deployment cannot be verified. */ }
   };
-  window.addEventListener('vite:preloadError', (e: Event) => { e.preventDefault(); reloadOnce(); });
+  window.addEventListener('vite:preloadError', () => { void reloadOnce(); });
   window.addEventListener('unhandledrejection', (e) => {
     const msg = String((e as PromiseRejectionEvent).reason?.message || (e as PromiseRejectionEvent).reason || '');
-    if (/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|ChunkLoadError/i.test(msg)) reloadOnce();
+    if (/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|ChunkLoadError/i.test(msg)) void reloadOnce();
   });
 }
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {sharedChartId ? <React.Suspense fallback={null}><SharedChartViewer id={sharedChartId} /></React.Suspense> : <App />}
+    <TabErrorBoundary tabName="PrimePipFX" onReset={() => window.location.reload()}>
+      {sharedChartId ? <React.Suspense fallback={null}><SharedChartViewer id={sharedChartId} /></React.Suspense> : <App />}
+    </TabErrorBoundary>
   </StrictMode>,
 );
 
-// Service worker (network-first pages) + automatic pickup of new deployments.
+// Service worker recovery and detection of new deployments.
 declare const __PPFX_BUILD__: string;
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then((reg) => reg.update()).catch(() => {});
   });
-  // An updated worker that removed an old cache asks open tabs to reload once.
-  navigator.serviceWorker.addEventListener('message', (e) => {
-    if (e.data?.type === 'PPFX_SW_UPDATED' && !sessionStorage.getItem('ppfx_sw_reloaded')) {
-      sessionStorage.setItem('ppfx_sw_reloaded', '1');
-      window.location.reload();
-    }
-  });
+
 }
 
 // New deployment detection: compare this tab's build with /version.json every 2 minutes and on focus.
@@ -129,7 +131,6 @@ if (typeof window !== 'undefined' && process.env.NODE_ENV === 'production') {
         btn.style.cssText = 'cursor:pointer;border:0;border-radius:10px;padding:7px 12px;background:#22d3ee;color:#04111d;font:700 12.5px system-ui,sans-serif';
         btn.onclick = async () => {
           try { const regs = await navigator.serviceWorker?.getRegistrations(); await Promise.all((regs || []).map((r) => r.update())); } catch { /* ignore */ }
-          try { const keys = await caches.keys(); await Promise.all(keys.map((k) => caches.delete(k))); } catch { /* ignore */ }
           window.location.reload();
         };
         bar.appendChild(btn);

@@ -71,8 +71,18 @@ function versionFilePlugin(): Plugin {
   return {
     name: 'ppfx-version-file',
     apply: 'build',
-    generateBundle() {
-      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build: BUILD_ID, at: new Date().toISOString() }) });
+    generateBundle(_options, bundle) {
+      const shell = new Set<string>();
+      const visit = (name: string) => {
+        if (shell.has(name)) return;
+        const chunk = bundle[name];
+        if (chunk?.type !== 'chunk') return;
+        shell.add(name);
+        for (const asset of (chunk as typeof chunk & { viteMetadata?: { importedCss: Set<string> } }).viteMetadata?.importedCss || []) shell.add(asset);
+        chunk.imports.forEach(visit);
+      };
+      for (const chunk of Object.values(bundle)) if (chunk.type === 'chunk' && (chunk.isEntry || chunk.name === 'MainDashboard')) visit(chunk.fileName);
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build: BUILD_ID, at: new Date().toISOString(), shell: [...shell].map(name => '/' + name) }) });
     },
   };
 }
