@@ -53,7 +53,7 @@ export function stripStatsTables(model: any) {
   return { ...model, tables: keep };
 }
 const resultCache = new Map<string, { at: number; out: RunOutput }>();
-export const clearPineCaches = () => { resultCache.clear(); preparedCache.clear(); safePrepared.clear(); };
+export const clearPineCaches = () => { resultCache.clear(); preparedCache.clear(); safePrepared.clear(); sharedCache.clear(); };
 const RESULT_TTL = 45_000;
 const runKey = (input: RunInput, bars: any[]) => {
   const h = createHash('sha1');
@@ -212,6 +212,16 @@ type Slot = { w: Worker; busy: number; idle?: ReturnType<typeof setTimeout> };
 const pool: (Slot | null)[] = Array.from({ length: POOL_SIZE }, () => null);
 let seq = 0;
 const pending = new Map<number, { slot: number; done: (o: RunOutput) => void }>();
+/** Release idle Pine engine workers during memory pressure; active evaluations are left alone. */
+export function trimIdlePineWorkers() {
+  for (let i = 0; i < pool.length; i++) {
+    const slot = pool[i];
+    if (!slot || slot.busy !== 0) continue;
+    clearTimeout(slot.idle);
+    pool[i] = null;
+    void slot.w.terminate().catch(() => undefined);
+  }
+}
 function slotFor(i: number): Slot | null {
   if (pool[i]) return pool[i];
   const file = path.join(process.cwd(), 'dist', 'pine-worker.cjs');

@@ -2051,8 +2051,8 @@ export default function App() {
 
       {subscriptionEl}
       {(currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER' || currentUser?.isDeveloper)
-        ? <LiveDock role="owner" userName={currentUser?.name || currentUser?.username} hidden={activeTab === 'PRIME_AGENT'} onOpen={() => setActiveTab('PRIME_AGENT')} />
-        : (currentUser || isDemoMode) && <LiveDock role="student" userName={currentUser?.name || currentUser?.username} locked={!hasFullAccess(currentUser)} onLocked={() => setIsSubscriptionModalOpen(true)} />}
+        ? <LiveDock role="owner" userName={currentUser?.name || currentUser?.username} hidden={activeTab === 'PRIME_AGENT'} onOpen={() => setActiveTab('PRIME_AGENT')} onNavigate={(tab) => handleSelectTab(tab)} />
+        : (currentUser || isDemoMode) && <LiveDock role="student" userName={currentUser?.name || currentUser?.username} locked={!hasFullAccess(currentUser)} onLocked={() => setIsSubscriptionModalOpen(true)} onNavigate={(tab) => handleSelectTab(tab)} />}
       <ChartStage />
 
       {/* Automated Trade Limit & Loss Alert System */}

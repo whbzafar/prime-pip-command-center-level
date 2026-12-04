@@ -5,16 +5,15 @@ import { registerPartnerRoutes } from "./server/partners.js";
 import { registerPaymentRoutes } from "./server/payments.js";
 import { clearArchiveCache } from './server/history/archive.js';
 import { clearHistoryCache } from './server/history/historyService.js';
-import { clearPineCaches } from './server/pine/pineRunner.js';
-// Memory guard for the 512 MB server: drop rebuildable caches only when the JS heap itself is big
-// (most of the ~420 MB resident memory is fixed runtime overhead that clearing caches cannot free).
+import { clearPineCaches, trimIdlePineWorkers } from './server/pine/pineRunner.js';
+// Memory guard for the 512 MB server: drop rebuildable caches and idle compute workers near the cap.
 let lastMemLog = 0;
 setInterval(() => {
   const m = process.memoryUsage();
   const mb = (n: number) => Math.round(n / 1048576);
   if (m.heapUsed > 220 * 1048576 || m.rss > 440 * 1048576) {
-    clearArchiveCache(); clearHistoryCache(); clearPineCaches();
-    console.warn(`[MemoryGuard] rss ${mb(m.rss)} MB, heap ${mb(m.heapUsed)} MB — caches cleared`);
+    clearArchiveCache(); clearHistoryCache(); clearPineCaches(); trimIdlePineWorkers();
+    console.warn(`[MemoryGuard] rss ${mb(m.rss)} MB, heap ${mb(m.heapUsed)} MB — caches and idle workers cleared`);
   } else if (Date.now() - lastMemLog > 10 * 60_000) {
     lastMemLog = Date.now();
     console.log(`[Memory] rss ${mb(m.rss)} MB · heap ${mb(m.heapUsed)}/${mb(m.heapTotal)} MB · external ${mb(m.external)} MB · buffers ${mb(m.arrayBuffers)} MB`);
@@ -7455,7 +7454,6 @@ app.use('/api/sentiment', sentimentRouter);
 
 // Backtesting Replay Pro Data Service Routes (Dukascopy & Binance historical feeds)
 app.use('/api/backtest', backtestRouter);
-setAgentDeps({ getAi: () => getGeminiClient(), requireStaff });
 // Staff always pass; students need a real session with an active subscription.
 const memberCheck = (req: any, res: any): Promise<boolean> => new Promise((resolve) => {
   try {
@@ -7465,6 +7463,7 @@ const memberCheck = (req: any, res: any): Promise<boolean> => new Promise((resol
   let passed = false;
   requireActiveMember(req, res, () => { passed = true; resolve(true); }).then(() => { if (!passed) resolve(false); }, () => resolve(false));
 });
+setAgentDeps({ getAi: () => getGeminiClient(), requireStaff, requireMember: memberCheck });
 setStudioDeps({ getAi: () => getGeminiClient(), requireStaff, requireMember: memberCheck });
 app.use('/api/agent', studioRouter);
 app.use('/api/agent', agentRouter);
