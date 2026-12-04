@@ -20,3 +20,18 @@ describe('assist scheduler (many users at once)', () => {
     expect(order.indexOf('a1')).toBeLessThan(order.indexOf('a2')); expect(order[0]).toBe('b1');
   });
 });
+
+import { toOpenAi, toJsonSchema } from './assist';
+describe('free-provider failover conversion', () => {
+  it('converts tool schemas', () => { expect(toJsonSchema({ type: 'OBJECT', properties: { s: { type: 'STRING', enum: ['a'] } } })).toEqual({ type: 'object', properties: { s: { type: 'string', enum: ['a'] } } }); });
+  it('pairs function calls with their results', () => {
+    const m = toOpenAi('sys', [
+      { role: 'user', parts: [{ text: 'show gold' }] },
+      { role: 'model', parts: [{ functionCall: { name: 'show_chart', args: { symbol: 'XAUUSD' } } }] },
+      { role: 'user', parts: [{ functionResponse: { name: 'show_chart', response: { output: { ok: 1 } } } }] },
+    ]);
+    expect(m[0]).toEqual({ role: 'system', content: 'sys' });
+    expect(m[2].tool_calls[0].function).toEqual({ name: 'show_chart', arguments: '{"symbol":"XAUUSD"}' });
+    expect(m[3]).toMatchObject({ role: 'tool', tool_call_id: m[2].tool_calls[0].id });
+  });
+});

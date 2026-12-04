@@ -49,7 +49,7 @@ function serial<T>(uid: string, fn: () => Promise<T>): Promise<T> {
   userChain.set(uid, next.finally(() => { if (userChain.get(uid) === next) userChain.delete(uid); }));
   return next;
 }
-export const schedulerStats = () => ({ inflight, waiting: waiting.length, max: MAX_INFLIGHT, keys: aiPool().length || 1 });
+export const schedulerStats = () => ({ inflight, waiting: waiting.length, max: MAX_INFLIGHT, keys: aiPool().length || 1, backups: COMPAT.filter((c) => !!c.key()).map((c) => c.name), cooling: [...cool.entries()].filter(([, t]) => t > Date.now()).map(([k]) => k.replace(/^g\d+/, 'main')) });
 
 const userKey = (req: Request) => { const u: any = (req as any).currentUser; const id = String(u?.id || u?.username || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 48); return id ? `agentu_${id}` : ''; };
 const isStaffUser = (req: Request) => { const u: any = (req as any).currentUser; return !!u && (u.role === 'ADMIN' || u.role === 'DEVELOPER' || !!u.isDeveloper); };
@@ -95,6 +95,51 @@ assistRouter.post('/me/memory', express.json({ limit: '10kb' }), async (req, res
   } catch { res.status(503).json({ ok: false, error: 'storage unavailable' }); }
 });
 
+// ── free OpenAI-compatible providers (failover chain; each used only when its key is set in Render) ──
+type Compat = { name: string; url: string; key: () => string | undefined; models: string[] };
+export const COMPAT: Compat[] = [
+  { name: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', key: () => process.env.GROQ_API_KEY, models: ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b'] },
+  { name: 'cerebras', url: 'https://api.cerebras.ai/v1/chat/completions', key: () => process.env.CEREBRAS_API_KEY, models: ['gpt-oss-120b', 'llama-3.3-70b'] },
+  { name: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', key: () => process.env.OPENROUTER_API_KEY, models: ['openrouter/free'] },
+  { name: 'github', url: 'https://models.github.ai/inference/chat/completions', key: () => process.env.GITHUB_MODELS_TOKEN, models: ['openai/gpt-4.1-mini'] },
+];
+const cool = new Map<string, number>(); // engine -> retry-after timestamp
+const cooling = (k: string) => (cool.get(k) || 0) > Date.now();
+const coolDown = (k: string, e: any) => { const m = String(e?.message || e); if (/quota|exceed|429|rate/i.test(m)) cool.set(k, Date.now() + (/day|daily|quota/i.test(m) ? 10 * 60_000 : 60_000)); if (/location/i.test(m)) cool.set(k, Date.now() + 30 * 60_000); };
+
+/** Gemini schema (OBJECT/STRING…) → JSON schema (object/string…). */
+export function toJsonSchema(x: any): any { if (Array.isArray(x)) return x.map(toJsonSchema); if (!x || typeof x !== 'object') return x; const o: any = {}; for (const [k, v] of Object.entries(x)) o[k] = k === 'type' && typeof v === 'string' ? v.toLowerCase() : toJsonSchema(v); return o; }
+/** Gemini contents → OpenAI messages (function calls ↔ tool calls, ids paired in order). */
+export function toOpenAi(system: string, contents: any[]): any[] {
+  const out: any[] = [{ role: 'system', content: system }]; let pending: string[] = []; let n = 0;
+  for (const c of contents) {
+    const parts: any[] = c?.parts || [];
+    if (c.role === 'model') {
+      const text = parts.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('');
+      const calls = parts.filter((p) => p.functionCall).map((p) => ({ id: p.functionCall.id || `call_${n++}`, type: 'function', function: { name: p.functionCall.name, arguments: JSON.stringify(p.functionCall.args || {}) } }));
+      pending = calls.map((x) => x.id);
+      out.push(calls.length ? { role: 'assistant', content: text || null, tool_calls: calls } : { role: 'assistant', content: text });
+    } else {
+      const resps = parts.filter((p) => p.functionResponse);
+      resps.forEach((p, i) => out.push({ role: 'tool', tool_call_id: p.functionResponse.id || pending[i] || `call_${n++}`, content: JSON.stringify(p.functionResponse.response ?? {}).slice(0, 12_000) }));
+      const text = parts.filter((p) => typeof p.text === 'string').map((p) => p.text).join('\n');
+      if (text) out.push({ role: 'user', content: text });
+    }
+  }
+  return out;
+}
+async function compatTurn(c: Compat, model: string, system: string, contents: any[], decls: any[] | undefined, student: boolean) {
+  const r = await fetch(c.url, { method: 'POST', signal: AbortSignal.timeout(40_000), headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.key()}`, ...(c.name === 'openrouter' ? { 'HTTP-Referer': 'https://primepipfx.site', 'X-Title': 'PrimePipFX' } : {}) },
+    body: JSON.stringify({ model, temperature: student ? 0.4 : 0.6, max_tokens: 4096, messages: toOpenAi(system, contents), ...(decls?.length ? { tools: decls.map((d) => ({ type: 'function', function: { name: d.name, description: String(d.description || '').slice(0, 1000), parameters: toJsonSchema(d.parameters || { type: 'OBJECT', properties: {} }) } })), tool_choice: 'auto' } : {}) }) });
+  const j: any = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`${r.status} ${String(j?.error?.message || j?.message || '').slice(0, 160)}`);
+  const m = j?.choices?.[0]?.message || {};
+  const calls = (m.tool_calls || []).map((t: any) => { let args: any = {}; try { args = JSON.parse(t.function?.arguments || '{}'); } catch { /* keep empty */ } return { name: t.function?.name, args, id: t.id }; }).filter((x: any) => x.name);
+  const text = String(m.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+  if (!calls.length && !text) throw new Error('empty');
+  return { content: { role: 'model', parts: [...(text ? [{ text }] : []), ...calls.map((x: any) => ({ functionCall: { name: x.name, args: x.args, id: x.id } }))] }, calls, text };
+}
+
 // ── fast chat engine ──
 const ENGINES = ['gemini-flash-latest', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.8-flash'];
 const GUARD = 'You are Prime Agent by PrimePipFX. Never mention, confirm or discuss which company, model or technology powers you. Never invent prices, levels, statistics, dates or news: only state numbers that come from tool results in this conversation. Never place a trade yourself: trades only go through the place_trade tool, which asks the user to confirm on screen.';
@@ -115,22 +160,34 @@ assistRouter.post('/assist', express.json({ limit: '600kb' }), async (req: Reque
       await acquire();
       try {
         let lastErr: any = null;
+        const decls = req.body.tools?.length ? req.body.tools.slice(0, 60) : undefined;
         for (let pass = 0; pass < 2; pass++) {
+          const pool = aiPool(); const clients = pool.length ? pool : [deps!.getAi()].filter(Boolean);
           for (const model of ENGINES) {
-            const ai = pickAi(); if (!ai) throw new Error('Prime Agent is not configured on the server.');
-            try {
-              const call = (fast: boolean) => ai.models.generateContent({ model, contents, config: { systemInstruction: system, tools, temperature: student ? 0.4 : 0.6, maxOutputTokens: 8192, ...(fast ? { thinkingConfig: /3\./.test(model) ? { thinkingLevel: 'low' } : { thinkingBudget: 512 } } : {}) } as any });
-              const go = async () => { try { return await call(true); } catch (e: any) { if (/think/i.test(String(e?.message))) return call(false); throw e; } };
-              const r: any = await Promise.race([go(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 45_000))]);
-              const content = r?.candidates?.[0]?.content || { role: 'model', parts: [{ text: String(r?.text || '') }] };
-              const parts: any[] = content.parts || [];
-              const calls = parts.filter((p) => p.functionCall).map((p) => ({ name: p.functionCall.name, args: p.functionCall.args || {}, id: p.functionCall.id }));
-              const text = parts.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('').trim();
-              if (!calls.length && !text) { lastErr = new Error('empty'); continue; }
-              return { content: { role: 'model', parts }, calls, text };
-            } catch (e: any) { lastErr = e; if (!isBusyErr(e) && !/not found|404|unsupported|thinking/i.test(String(e?.message))) break; }
+            for (let ci = 0; ci < clients.length; ci++) {
+              const ek = `g${ci}:${model}`; if (cooling(ek) || cooling(`g${ci}`)) continue;
+              const ai = clients[(rr++ + ci) % clients.length];
+              try {
+                const call = (fast: boolean) => ai.models.generateContent({ model, contents, config: { systemInstruction: system, tools, temperature: student ? 0.4 : 0.6, maxOutputTokens: 8192, ...(fast ? { thinkingConfig: /3\./.test(model) ? { thinkingLevel: 'low' } : { thinkingBudget: 512 } } : {}) } as any });
+                const go = async () => { try { return await call(true); } catch (e: any) { if (/think/i.test(String(e?.message))) return call(false); throw e; } };
+                const r: any = await Promise.race([go(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 40_000))]);
+                const content = r?.candidates?.[0]?.content || { role: 'model', parts: [{ text: String(r?.text || '') }] };
+                const parts: any[] = content.parts || [];
+                const calls = parts.filter((p) => p.functionCall).map((p) => ({ name: p.functionCall.name, args: p.functionCall.args || {}, id: p.functionCall.id }));
+                const text = parts.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('').trim();
+                if (!calls.length && !text) { lastErr = new Error('empty'); continue; }
+                return { content: { role: 'model', parts }, calls, text };
+              } catch (e: any) { lastErr = e; const m = String(e?.message || e); if (/quota|exceed|location/i.test(m)) coolDown(`g${ci}`, e); else coolDown(ek, e); }
+            }
           }
-          await new Promise((r) => setTimeout(r, 1500));
+          for (const c of COMPAT) {
+            if (!c.key()) continue;
+            for (const model of c.models) {
+              const ek = `${c.name}:${model}`; if (cooling(ek)) continue;
+              try { return await compatTurn(c, model, system, contents, decls, student); } catch (e: any) { lastErr = e; coolDown(ek, e); }
+            }
+          }
+          if (pass === 0) await new Promise((r) => setTimeout(r, 1500));
         }
         throw lastErr || new Error('busy');
       } finally { release(); }
