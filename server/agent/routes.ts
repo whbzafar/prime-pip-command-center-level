@@ -45,12 +45,100 @@ agentRouter.post('/backtest', express.json({ limit: '2mb' }), (req: Request, res
 });
 
 // ── Chat (learn / ask / act) — owner-only; the server's Gemini key never reaches the browser ──
-type Deps = { getAi: () => any | null; requireStaff: (req: any, res: any) => Promise<boolean> };
+type Deps = { getAi: () => any | null; requireStaff: (req: any, res: any) => Promise<boolean>; requireMember: (req: any, res: any) => Promise<boolean> };
 let deps: Deps | null = null;
 export function setAgentDeps(d: Deps) { deps = d; }
 // Order matters: the light model first (it answered reliably in live tests while the larger ones returned 503 "high demand").
 const GEMINI_MODELS = ['gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-3.8-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
 const hits: number[] = [];
+const assistantHits = new Map<string, number[]>();
+
+// Kept in sync with the app's category list. Navigation targets are allow-listed below;
+// the model can suggest a destination but cannot invent an app action.
+const STUDENT_FEATURES = [
+  ['DASHBOARD', 'Dashboard', 'Market overview, current activity and account metrics.'],
+  ['JOURNAL', 'Trade Journal', 'Record and review trade decisions and outcomes.'],
+  ['SBT_MODELS', 'SBT Models', 'Structure-Based Trading models and learning material.'],
+  ['LOT_SIZE', 'Lot Size Calculator', 'Calculate position size from account balance and risk.'],
+  ['RISK', 'Risk Management', 'Risk limits, discipline rules and exposure tools.'],
+  ['PRE_TRADE_PLAN', 'Pre-Trade Plan', 'A checklist to prepare and review a trade plan.'],
+  ['FUNDAMENTAL_CALENDAR', 'Live News Calendar', 'Economic events and market news calendar.'],
+  ['FUNDAMENTAL_INDICATORS', 'Fundamental Indicator', 'Economic strength and currency comparison tools.'],
+  ['SIGNALS', 'Premium Signals', 'Published market setups and signal information.'],
+  ['PRO_TRADING', 'Premium TradingView', 'Interactive charts and market quotes.'],
+  ['BACKTESTING', 'Backtesting', 'Historical charts, indicators, drawing tools and bar replay.'],
+  ['META5_PREMIUM', 'Meta 5', 'MT5 terminal module; availability may be access-gated. Prime never places broker orders.'],
+  ['COMPOUNDING', 'Compounding Tools', 'Growth and compounding scenarios.'],
+  ['PERFORMANCE', 'Performance Report', 'Win rate, risk/reward and drawdown summaries.'],
+  ['REPORTS', 'Reports', 'Account and trading performance reports.'],
+  ['ACCOUNTS', 'Accounts', 'Manage accounts and account settings.'],
+  ['DAILY_DEV', 'Daily Development', 'Trading habits and routines.'],
+  ['PSYCHOLOGY', 'Psychological Center', 'Emotional state and cognitive review.'],
+  ['CALMING_TOOLS', 'Trading Tool Suite', 'Breathing, focus and preparation tools.'],
+  ['MOTIVATION', 'Motivation', 'Motivational resources.'],
+  ['RESEARCH', 'Academic Research', 'Academic market research search.'],
+  ['FREEHAND_WORKSPACE', 'Freehand Canvas', 'Draw, diagram and mark up ideas.'],
+  ['SITUATION_SAVER', 'Situation Saver', 'Save and review multi-timeframe market situations.'],
+  ['PAIR_SAVER', 'Pair Saver', 'Compare pair direction and scenario alignment.'],
+  ['PRO_LEARNING', 'Pro Trading Learning', 'Trading education and strategy lessons.'],
+  ['PRIME_TUTOR', 'Prime Tutor', 'Voice-based learning, playbook and journal guidance.'],
+  ['COMMUNITY', 'Trader Community Feed', 'Community updates and peer sharing; the app may show this as coming soon.'],
+  ['BOOK_SESSION', 'Book a Session', 'Arrange a mentorship consultation.'],
+  ['SETTINGS', 'Data Export & Backup', 'Export, back up and restore account data.'],
+  ['BACKTEST_REPLAY', 'Backtest Replay', 'Review historical market playback.'],
+  ['CHART_ANALYSIS', 'Chart Analysis', 'Analyze and annotate market charts.'],
+] as const;
+const NAV_IDS = new Set<string>(STUDENT_FEATURES.map(([id]) => id));
+const STAFF_NAV_IDS = new Set(['PRIME_AGENT', 'ADMIN', 'EVOLUTION']);
+
+agentRouter.get('/catalog', async (req, res) => {
+  if (!deps || !(await deps.requireMember(req, res))) return;
+  const u = (req as any).currentUser || {};
+  const staff = u.role === 'ADMIN' || u.role === 'DEVELOPER' || u.isDeveloper;
+  res.json({ ok: true, plan: { status: u.subscriptionStatus || (staff ? 'STAFF' : 'ACTIVE'), price: u.subscriptionPrice ?? null, expiryDate: u.expiryDate || null }, features: STUDENT_FEATURES.map(([id, name, description]) => ({ id, name, description })), ...(staff ? { staff: [{ id: 'PRIME_AGENT', name: 'Prime Agent Studio', description: 'Owner tools for teaching, strategy development and backtesting.' }, { id: 'ADMIN', name: 'Admin Panel', description: 'Owner-only account and platform controls.' }, { id: 'EVOLUTION', name: 'Evolution', description: 'Owner platform diagnostics and system management.' }] } : {}) });
+});
+
+agentRouter.post('/assistant', express.json({ limit: '20kb' }), async (req, res) => {
+  if (!deps || !(await deps.requireMember(req, res))) return;
+  const message = String(req.body?.message || '').trim().slice(0, 2000);
+  if (!message) return res.status(400).json({ ok: false, error: 'Type a question first.' });
+  const user = (req as any).currentUser || {};
+  const now = Date.now();
+  const key = String(user.id || user.username || req.ip || 'member').slice(0, 120);
+  const recent = (assistantHits.get(key) || []).filter((t) => now - t < 60_000);
+  if (recent.length >= 12) return res.status(429).json({ ok: false, error: 'You have reached the short-term message limit. Please try again in a moment.' });
+  recent.push(now); assistantHits.set(key, recent);
+  if (assistantHits.size > 5000) for (const [id, times] of assistantHits) if (!times.length || now - times[times.length - 1] > 60_000) assistantHits.delete(id);
+  const staff = user.role === 'ADMIN' || user.role === 'DEVELOPER' || user.isDeveloper;
+  const plan = `${user.subscriptionStatus || (staff ? 'STAFF' : 'ACTIVE')}${user.expiryDate ? ` (expires ${String(user.expiryDate).slice(0, 10)})` : ''}${Number.isFinite(Number(user.subscriptionPrice)) ? `; recorded price ${user.subscriptionPrice}` : ''}`;
+  const features = STUDENT_FEATURES.map(([id, name, description]) => `${id} | ${name}: ${description}`).join('\n');
+  const prompt = `You are Ask Prime, a concise guide inside the PrimePipFX trading education app. Answer app navigation and feature questions from this catalog. The signed-in member's verified plan is ${plan}. Explain the listed features, but honor any access or coming-soon notes and never promise features not listed. Do not infer billing periods. For navigation requests, set navigateTo only to an exact catalog ID. Never execute or claim to execute broker trades, place orders, change account security, or guarantee market outcomes. For trading education, be clear about uncertainty and simulation/backtesting. Return only JSON: {"reply":"...","navigateTo":null|"CATALOG_ID"}.\nCATALOG:\n${features}${staff ? '\nStaff modules: PRIME_AGENT, ADMIN, EVOLUTION.' : ''}\nMember asks: ${message}`;
+  const ai = deps.getAi();
+  if (!ai && !process.env.GROQ_API_KEY && !process.env.OPENROUTER_API_KEY) return res.status(503).json({ ok: false, error: 'The assistant service is not configured right now.' });
+  const started = Date.now();
+  const models = ['gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite'];
+  if (ai) for (const model of models) {
+    try {
+      const r = await Promise.race([ai.models.generateContent({ model, contents: prompt, config: { temperature: 0.2, responseMimeType: 'application/json' } }), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 18_000))]) as any;
+      const text = String(r?.text || '').trim();
+      if (text) {
+        const parsed = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ''));
+        return res.json({ ok: true, reply: String(parsed.reply || '').slice(0, 2000), navigateTo: NAV_IDS.has(parsed.navigateTo) || (staff && STAFF_NAV_IDS.has(parsed.navigateTo)) ? parsed.navigateTo : null });
+      }
+    } catch { if (Date.now() - started > 35_000) break; }
+  }
+  for (const provider of COMPAT) {
+    if (!provider.key()) continue;
+    for (const model of provider.models) {
+      try {
+        const text = await compat(provider, model, prompt, 0.2);
+        const parsed = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ''));
+        return res.json({ ok: true, reply: String(parsed.reply || '').slice(0, 2000), navigateTo: NAV_IDS.has(parsed.navigateTo) || (staff && STAFF_NAV_IDS.has(parsed.navigateTo)) ? parsed.navigateTo : null });
+      } catch { /* try the next configured provider/model */ }
+    }
+  }
+  return res.status(503).json({ ok: false, error: 'Prime could not reach an AI provider. Try again shortly.' });
+});
 
 /** OpenAI-compatible free tiers (text only). Each is used only if its key exists, and only after Gemini fails or is missing. */
 const COMPAT = [

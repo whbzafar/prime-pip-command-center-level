@@ -7455,7 +7455,6 @@ app.use('/api/sentiment', sentimentRouter);
 
 // Backtesting Replay Pro Data Service Routes (Dukascopy & Binance historical feeds)
 app.use('/api/backtest', backtestRouter);
-setAgentDeps({ getAi: () => getGeminiClient(), requireStaff });
 // Staff always pass; students need a real session with an active subscription.
 const memberCheck = (req: any, res: any): Promise<boolean> => new Promise((resolve) => {
   try {
@@ -7465,6 +7464,7 @@ const memberCheck = (req: any, res: any): Promise<boolean> => new Promise((resol
   let passed = false;
   requireActiveMember(req, res, () => { passed = true; resolve(true); }).then(() => { if (!passed) resolve(false); }, () => resolve(false));
 });
+setAgentDeps({ getAi: () => getGeminiClient(), requireStaff, requireMember: memberCheck });
 setStudioDeps({ getAi: () => getGeminiClient(), requireStaff, requireMember: memberCheck });
 app.use('/api/agent', studioRouter);
 app.use('/api/agent', agentRouter);

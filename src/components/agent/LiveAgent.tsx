@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { ArrowUp, Mic, Minus, Sparkles, X } from 'lucide-react';
 import { liveSession, LIVE_VOICES, type Handlers, type Snapshot } from '../../utils/liveSession';
+import type { MainNavTab } from '../Header';
 
 /**
  * Prime Agent · REALTIME panel. The call itself lives in liveSession (app-wide), so leaving this page,
@@ -56,50 +58,77 @@ export const LiveAgent: React.FC<Handlers> = ({ onRule, onRunBacktest, onPage, o
  * Floating Prime Agent on every category. Off → a launcher pill. On → a compact call card with the
  * conversation and a typing box. Students (active subscription) get the student agent; staff get the owner agent.
  */
-export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: 'owner' | 'student'; userName?: string; locked?: boolean; onLocked?: () => void }> = ({ hidden, onOpen, role, userName, locked, onLocked }) => {
+export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; onNavigate?: (tab: MainNavTab) => void; role: 'owner' | 'student'; userName?: string; locked?: boolean; onLocked?: () => void }> = ({ hidden, onOpen, onNavigate, role, userName, locked, onLocked }) => {
   const s = useLiveSession();
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [catalog, setCatalog] = useState<{ status: string; price: number | null; expiryDate: string | null } | null>(null);
+  const [messages, setMessages] = useState<Array<{ role: 'user' | 'agent'; text: string }>>([]);
   const bottom = useRef<HTMLDivElement | null>(null);
-  useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }); }, [s.lines.length, open]);
+  useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }); }, [s.lines.length, messages.length, open]);
   if (hidden) return null;
   const idle = s.state === 'off' || s.state === 'error';
-  if (idle && !s.err) {
+  const send = async (value = typed) => {
+    const message = value.trim(); if (!message || busy) return;
+    setTyped(''); setMessages((items) => [...items, { role: 'user', text: message }]); setBusy(true);
+    try {
+      const response = await fetch('/api/agent/assistant', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message }) });
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.error || `Assistant unavailable (${response.status})`);
+      setMessages((items) => [...items, { role: 'agent', text: result.reply || 'I could not form an answer.' }]);
+      if (result.navigateTo && onNavigate) {
+        onNavigate(result.navigateTo as MainNavTab);
+        setMessages((items) => [...items, { role: 'agent', text: 'I tried opening that section. If it did not appear, this account may not have access to it. Use the glowing Ask Prime button to come back.' }]);
+      }
+    } catch (error: any) { setMessages((items) => [...items, { role: 'agent', text: error?.message || 'Could not reach Prime right now. Please try again.' }]); }
+    finally { setBusy(false); }
+  };
+  const quick = ['Find Freehand Canvas', 'What features come with my plan?', 'Explain Backtesting', 'Open Meta 5'];
+  if (!open) {
     return createPortal(
-      <button data-testid="agent-launcher" onClick={() => (locked ? onLocked?.() : void liveSession.start(role, userName))}
-        className="fixed bottom-24 right-4 z-[9990] flex items-center gap-2 rounded-full border border-fuchsia-300/50 bg-gradient-to-r from-fuchsia-500 to-cyan-500 px-4 py-2.5 text-sm font-black text-white shadow-[0_0_30px_rgba(217,70,239,0.45)] hover:scale-105">
-        <span className="relative flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white/70" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-white" /></span>
-        {locked ? '🔒 Prime Agent' : '🎙 Ask Prime Agent'}
+      <button data-testid="agent-launcher" aria-label="Ask Prime Agent" onClick={() => locked ? onLocked?.() : (setOpen(true), void fetch('/api/agent/catalog', { credentials: 'include' }).then((r) => r.json()).then((j) => { if (j.ok) setCatalog(j.plan); }).catch(() => undefined))}
+        className="fixed bottom-24 right-4 z-[9990] flex h-14 w-14 items-center justify-center rounded-full border border-cyan-300/80 bg-[#07111f] text-cyan-100 shadow-[0_0_12px_rgba(34,211,238,.75),0_0_30px_rgba(168,85,247,.55)] transition hover:scale-105 focus:outline-none focus:ring-2 focus:ring-cyan-200">
+        <span className="absolute inset-1 rounded-full border border-fuchsia-400/80 shadow-[0_0_14px_rgba(217,70,239,.55)]" />
+        <span className="relative flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-fuchsia-600/60 to-cyan-500/70"><Mic size={18} strokeWidth={2.3} /><Sparkles className="absolute -right-1 -top-1 text-fuchsia-200" size={11} /></span>
+        {s.state === 'live' && <span className="absolute right-0 top-0 h-3 w-3 animate-pulse rounded-full border border-slate-950 bg-emerald-400" />}
       </button>,
       document.body,
     );
   }
-  const send = () => { if (typed.trim()) { liveSession.sendText(typed); setTyped(''); } };
   return createPortal(
-    <div className="fixed bottom-20 right-3 z-[9995] w-[min(94vw,370px)] rounded-2xl border border-fuchsia-400/40 bg-slate-950/95 p-3 text-white shadow-2xl backdrop-blur" data-testid="live-dock">
-      <div className="flex items-center gap-1.5 text-xs">
-        <span className={`h-2.5 w-2.5 rounded-full ${s.state === 'live' ? (s.speaking ? 'bg-cyan-300 animate-pulse' : 'bg-emerald-400') : s.state === 'error' ? 'bg-rose-500' : 'bg-amber-300 animate-pulse'}`} />
-        <b className="mr-auto">Prime Agent {s.state === 'live' ? (s.speaking ? 'speaking' : s.hearing ? 'hearing you' : 'listening') : s.state === 'connecting' ? 'connecting…' : ''}</b>
-        {s.state === 'live' && <button onClick={() => liveSession.toggleMute()} className="rounded-md border border-white/15 px-1.5 py-0.5" title="mute microphone">{s.muted ? '🔇' : '🎙'}</button>}
-        {s.state === 'live' && <button onClick={() => void liveSession.toggleScreen()} className="rounded-md border border-white/15 px-1.5 py-0.5" title="share screen">{s.screen ? '■🖥' : '🖥'}</button>}
-        {s.speaking && <button onClick={() => liveSession.interrupt()} className="rounded-md border border-white/15 px-1.5 py-0.5" title="stop talking">✋</button>}
-        <button onClick={() => setOpen(!open)} className="rounded-md border border-white/15 px-1.5 py-0.5">{open ? '▾' : '▴'}</button>
-        {onOpen && <button onClick={onOpen} className="rounded-md border border-white/15 px-1.5 py-0.5">Open</button>}
-        <button onClick={() => liveSession.stop()} className="rounded-md bg-rose-500 px-1.5 py-0.5 font-bold">{idle ? '✕' : 'End'}</button>
+    <>
+    <button aria-label="Close Ask Prime overlay" onClick={() => setOpen(false)} className="fixed inset-0 z-[9993] bg-slate-950/40 sm:hidden" />
+    <section className="fixed bottom-5 right-5 z-[9995] flex h-[min(660px,78dvh)] w-[min(360px,calc(100vw-24px))] flex-col overflow-hidden rounded-[22px] border border-cyan-300/80 bg-gradient-to-br from-fuchsia-500 via-cyan-400 to-blue-500 p-[1.5px] text-white shadow-[0_0_28px_rgba(34,211,238,.25),0_0_45px_rgba(168,85,247,.2)] max-sm:bottom-0 max-sm:right-0 max-sm:h-[min(82dvh,700px)] max-sm:w-full max-sm:rounded-b-none" data-testid="live-dock">
+      <div className="flex min-h-0 flex-1 flex-col rounded-[20px] bg-[#050b18]/[.98] backdrop-blur-xl">
+        <header className="flex items-center gap-2.5 border-b border-white/10 bg-slate-950/80 px-4 py-3">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500/30 to-cyan-400/25 text-cyan-100"><Sparkles size={22} /></span>
+          <span className="mr-auto leading-tight"><b className="block text-sm">Ask Prime</b><small className="text-[11px] text-slate-400">Your AI Market Assistant</small></span>
+          {onOpen && <button onClick={onOpen} className="rounded-md border border-white/15 px-2 py-1 text-[10px] text-slate-300 hover:bg-white/10">Studio</button>}
+          <button disabled={s.state === 'connecting'} title={s.state === 'live' ? 'Mute microphone' : s.state === 'connecting' ? 'Voice is connecting' : 'Start voice session'} aria-label={s.state === 'live' ? 'Mute microphone' : 'Start voice session'} onClick={() => s.state === 'live' ? liveSession.toggleMute() : s.state === 'off' || s.state === 'error' ? void liveSession.start(role, userName) : undefined} className="rounded-md p-2 text-cyan-200 hover:bg-white/10 disabled:opacity-40"><Mic size={17} /></button>
+          <button title="Minimize" aria-label="Minimize Ask Prime" onClick={() => setOpen(false)} className="rounded-md p-2 text-slate-300 hover:bg-white/10"><Minus size={17} /></button>
+          <button title="Close" aria-label="Close Ask Prime" onClick={() => { if (s.state === 'live' || s.state === 'connecting') liveSession.stop(); setOpen(false); }} className="rounded-md p-2 text-slate-300 hover:bg-white/10"><X size={17} /></button>
+        </header>
+        <div className="flex-1 space-y-3 overflow-y-auto px-3.5 py-3" aria-live="polite">
+          <div className="mr-8 rounded-xl rounded-tl-sm border border-white/10 bg-indigo-500/15 px-3 py-2.5 text-[13px] leading-relaxed text-slate-100">Hi{userName ? ` ${userName.split(' ')[0]}` : ''}! 👋<br />Ask about your plan, find a feature, or ask how a tool works.{catalog && <span className="mt-1 block text-[10px] text-slate-400">Plan: {catalog.status}{catalog.expiryDate ? ` · until ${catalog.expiryDate.slice(0, 10)}` : ''}</span>}</div>
+          {!messages.length && s.state !== 'live' && <div className="flex flex-wrap justify-center gap-2 py-1">{quick.map((q) => <button key={q} onClick={() => void send(q)} className="rounded-full border border-indigo-300/30 bg-slate-900/80 px-3 py-2 text-[11px] text-slate-200 transition hover:border-cyan-300/70 hover:text-white">{q}</button>)}</div>}
+          {messages.map((m, i) => <div key={i} dir="auto" className={`max-w-[90%] whitespace-pre-wrap rounded-xl px-3 py-2 text-[13px] leading-relaxed ${m.role === 'user' ? 'ml-auto rounded-tr-sm bg-gradient-to-r from-indigo-500/30 to-cyan-500/20' : 'mr-auto rounded-tl-sm border border-white/10 bg-slate-900/90 text-slate-100'}`}>{m.text}</div>)}
+          {s.state === 'live' && s.lines.slice(-12).map((l, i) => <div key={`live-${i}`} dir="auto" className={`max-w-[90%] whitespace-pre-wrap rounded-xl px-3 py-2 text-[12px] ${l.who === 'you' ? 'ml-auto bg-cyan-950/70' : 'mr-auto bg-emerald-950/60 text-emerald-100'}`}>{l.text}</div>)}
+          {(busy || s.state === 'connecting') && <p className="text-center text-xs text-cyan-200">{busy ? 'Prime is thinking…' : 'Connecting voice…'}</p>}
+          {s.err && <p className="text-xs text-rose-300">{s.err}</p>}
+          <div ref={bottom} />
+        </div>
+        <div className="border-t border-white/10 px-3 pb-2 pt-2">
+          <form onSubmit={(e) => { e.preventDefault(); void send(); }} className="flex items-center gap-2 rounded-full border border-cyan-400/70 bg-slate-900/90 p-1 shadow-[0_0_12px_rgba(34,211,238,.15)]">
+            <Sparkles className="ml-2 shrink-0 text-fuchsia-300" size={16} /><input dir="auto" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Type your question…" aria-label="Type your question" className="min-w-0 flex-1 bg-transparent py-2 text-[13px] text-white outline-none placeholder:text-slate-500" />
+            <button disabled={busy || !typed.trim()} aria-label="Send message" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-cyan-500 text-white disabled:opacity-40"><ArrowUp size={19} /></button>
+          </form>
+          <p className="pt-2 text-center text-[10px] text-slate-500">ⓘ Educational only. No financial advice or trades are placed.</p>
+          {s.state === 'live' && <div className="mt-1 flex justify-center gap-3 text-[10px] text-slate-400"><button onClick={() => void liveSession.toggleScreen()} className="underline">{s.screen ? 'Stop screen share' : 'Share screen'}</button><button onClick={() => liveSession.stop()} className="underline">End voice session</button></div>}
+        </div>
       </div>
-      {s.err && <p className="mt-1.5 text-[11.5px] text-rose-300">{s.err} {idle && <button className="underline" onClick={() => void liveSession.start(role, userName)}>Try again</button>}</p>}
-      {open && !idle && (
-        <>
-          <div className="mt-2 max-h-56 min-h-[60px] space-y-1 overflow-y-auto rounded-xl bg-black/30 p-2 text-[12.5px]">
-            {s.lines.length === 0 && <p className="text-slate-400">{s.state === 'live' ? 'Just talk, in any language. Try: “gold ka H1 chart dikhao”, “show engulfing candles”, “gold setup on TradingView”, “gold fundamentals”, “open lot size”.' : 'Connecting…'}</p>}
-            {s.lines.slice(-40).map((l, i) => <div key={i} dir="auto" className={l.who === 'you' ? 'text-cyan-100' : l.who === 'tool' ? 'text-[11px] text-emerald-300' : 'text-slate-100'}><span className="mr-1 text-[9.5px] uppercase tracking-wider text-slate-500">{l.who === 'you' ? 'You' : l.who === 'tool' ? '' : 'Agent'}</span>{l.text}</div>)}
-            <div ref={bottom} />
-          </div>
-          {s.state === 'live' && <div className="mt-2 flex gap-1.5"><input dir="auto" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') send(); }} placeholder="Type or just speak…" className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/40 px-2.5 py-1.5 text-sm outline-none focus:border-cyan-400/60" /><button onClick={send} className="rounded-lg bg-cyan-500 px-3 text-sm font-bold text-black">Send</button></div>}
-          <p className="mt-1.5 text-[10px] text-slate-500">Real data from the Command Center. Educational, not financial advice.</p>
-        </>
-      )}
-    </div>,
+    </section>
+    </>,
     document.body,
   );
 };
