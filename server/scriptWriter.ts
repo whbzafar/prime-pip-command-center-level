@@ -1,8 +1,9 @@
 import { compliant } from './socialAgent.js';
+import { COMPAT } from './agent/assist.js';
 
 export interface ScriptScene { say: string; caption: string; focus: 'left' | 'center' | 'right'; zoom: number; scroll: number; urdu?: string }
 export interface TopicScript { hooks: string[]; hooksUrdu?: string[]; scenes: ScriptScene[]; cta: string; ctaUrdu?: string; caption: string; hashtags: string[]; title: string; keywords: string[]; source: 'gemini' | 'free-ai' }
-export interface ScriptRequest { topic: { id: string; title: string; short: string; overview: string; features: string[] }; platform: string; language: 'en' | 'roman-urdu'; angle?: string; seed?: number }
+export interface ScriptRequest { topic: { id: string; title: string; short: string; overview: string; features: string[] }; platform: string; language: 'en' | 'roman-urdu'; angle?: string; seed?: number; trendNote?: string }
 
 const PLAYBOOK = `PLATFORM PLAYBOOK (from 2026 short-form research):
 - Viewers decide in 1.5-3 seconds. The first on-screen words matter more than the first spoken words because many people watch muted.
@@ -25,7 +26,7 @@ TOPIC (this video is ONLY about this feature): ${r.topic.title}
 What it is: ${r.topic.short}
 Details: ${r.topic.overview}
 Key features: ${r.topic.features.join(' | ')}
-Platform: ${r.platform}. ${r.angle ? `Angle: ${r.angle}.` : ''} Variation seed ${r.seed || 1} (make it clearly different from other seeds).
+${r.trendNote ? r.trendNote + '\n' : ''}Platform: ${r.platform}. ${r.angle ? `Angle: ${r.angle}.` : ''} Variation seed ${r.seed || 1} (make it clearly different from other seeds).
 ${lang}
 
 Return ONLY JSON:
@@ -69,6 +70,16 @@ export async function writeScript(ai: any, r: ScriptRequest): Promise<TopicScrip
   const prompt = buildPrompt(r);
   if (ai) for (const model of ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite']) {
     try { const res: any = await timeout(ai.models.generateContent({ model, contents: prompt, config: { temperature: 1, responseMimeType: 'application/json' } }), 25000); const s = parseScript(res.text, 'gemini'); if (s) return s; } catch { /* next */ }
+  }
+  // free OpenAI-compatible providers, each used only when its key is set in Render (Groq, Cerebras, OpenRouter, GitHub Models)
+  for (const c of COMPAT) {
+    const key = c.key(); if (!key) continue;
+    for (const model of c.models) {
+      try {
+        const res = await timeout(fetch(c.url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify({ model, temperature: 1, max_tokens: 2500, response_format: { type: 'json_object' }, messages: [{ role: 'user', content: prompt }] }) }), 30000);
+        if (!res.ok) continue; const j: any = await res.json(); const s = parseScript(String(j?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, ''), 'free-ai'); if (s) return s;
+      } catch { /* next */ }
+    }
   }
   for (const model of ['openai', 'mistral']) {
     try {

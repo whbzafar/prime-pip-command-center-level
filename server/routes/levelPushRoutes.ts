@@ -14,6 +14,7 @@ import webpush from 'web-push';
 import { redisCmd } from '../durableStore.js';
 import { rawStrategySource } from '../sbt/sbtScanner.js';
 import { verifyGithubOidc } from '../sbt/githubOidc.js';
+import { broadcastSetups } from '../whatsapp.js';
 
 export const levelPushRouter = Router();
 const REPO = 'whbzafar/prime-pip-command-center-level';
@@ -22,7 +23,7 @@ const K_LEVELS = 'ppfx:sbt:levels:v2', K_SUBS = 'ppfx:push:subs', K_SENT = 'ppfx
 
 // ───────── levels
 let mem: { at: number; body: any } | null = null;
-async function loadLevels(force = false): Promise<any | null> {
+export async function loadLevels(force = false): Promise<any | null> {
   if (!force && mem && Date.now() - mem.at < 60_000) return mem.body;
   let body: any = null;
   if (!force) { const r = await redisCmd(['GET', K_LEVELS]).catch(() => null); if (r) body = JSON.parse(r); }
@@ -107,7 +108,8 @@ levelPushRouter.post('/sbt/ingest', async (_req: Request, res: Response) => {
     if (!b) return res.status(503).json({ ok: false, error: 'No published result found.' });
     const fresh = (b.events || []).filter((e: any) => (b.fresh || []).includes(e.id) && Date.now() - e.time < 3 * 3_600_000);
     const r = await pushEvents(fresh);
-    res.json({ ok: true, generatedAt: b.generatedAt, pairs: b.pairs?.length, fresh: fresh.length, ...r });
+    const wa = await broadcastSetups(fresh).catch((e: any) => ({ events: 0, queued: 0, error: String(e?.message || e) }));
+    res.json({ ok: true, generatedAt: b.generatedAt, pairs: b.pairs?.length, fresh: fresh.length, ...r, whatsapp: wa });
   } catch (e: any) { res.status(500).json({ ok: false, error: String(e?.message || e) }); }
 });
 

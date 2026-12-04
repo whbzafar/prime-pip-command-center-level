@@ -31,6 +31,7 @@ import {
 import { UserAccount, ReferralRecord, AppointmentRecord, ModerationWarning } from '../types';
 import { getStoredToken, apiChangePassword, isUserAdmin } from '../utils/authClient';
 import { MembersPanel } from './admin/MembersPanel';
+import { WhatsAppPanel } from './admin/WhatsAppPanel';
 import { LiveAnalyticsPanel } from './admin/LiveAnalyticsPanel';
 import { LoginSecurityPanel } from './admin/LoginSecurityPanel';
 import { SocialAgentPanel } from './admin/SocialAgentPanel';
@@ -54,7 +55,7 @@ interface DeveloperAdminPanelProps {
 export const DeveloperAdminPanel: React.FC<DeveloperAdminPanelProps> = ({ currentUser, onClose, onUserUpdated }) => {
   const isAuthorized = isUserAdmin(currentUser);
 
-  const [activeTab, setActiveTab] = useState<'MEMBERS' | 'HUB' | 'CUSTOMERS' | 'CREATE' | 'APPOINTMENTS' | 'MODERATION' | 'REFERRALS' | 'ANALYTICS' | 'LOGIN_SECURITY' | 'SOCIAL_AGENT' | 'POPUP_PREVIEW' | 'DEVELOPER_SECURITY' | 'EVOLUTION' | 'PARTNERS' | 'HELP_INBOX' | 'PAYMENTS'>('MEMBERS');
+  const [activeTab, setActiveTab] = useState<'MEMBERS' | 'HUB' | 'CUSTOMERS' | 'CREATE' | 'APPOINTMENTS' | 'MODERATION' | 'REFERRALS' | 'ANALYTICS' | 'LOGIN_SECURITY' | 'SOCIAL_AGENT' | 'POPUP_PREVIEW' | 'DEVELOPER_SECURITY' | 'EVOLUTION' | 'PARTNERS' | 'HELP_INBOX' | 'PAYMENTS' | 'WHATSAPP'>('MEMBERS');
   const [customers, setCustomers] = useState<UserAccount[]>([]);
   const [referrals, setReferrals] = useState<ReferralRecord[]>([]);
   const [appointments, setAppointments] = useState<AppointmentRecord[]>([]);
@@ -729,6 +730,7 @@ export const DeveloperAdminPanel: React.FC<DeveloperAdminPanelProps> = ({ curren
 
         <button onClick={() => setActiveTab('PARTNERS')} data-testid="admin-tab-partners" className={`pb-3 px-3 font-bold uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 shrink-0 ${activeTab === 'PARTNERS' ? 'border-emerald-300 text-emerald-200' : 'border-transparent text-slate-400 hover:text-slate-200'}`}>PARTNERS</button>
         <button onClick={() => setActiveTab('HELP_INBOX')} data-testid="admin-tab-help" className={`pb-3 px-3 font-bold uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 shrink-0 ${activeTab === 'HELP_INBOX' ? 'border-cyan-300 text-cyan-200' : 'border-transparent text-slate-400 hover:text-slate-200'}`}>HELP INBOX</button>
+        <button onClick={() => setActiveTab('WHATSAPP')} data-testid="admin-tab-whatsapp" className={`pb-3 px-3 font-bold uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 shrink-0 ${activeTab === 'WHATSAPP' ? 'border-emerald-300 text-emerald-200' : 'border-transparent text-slate-400 hover:text-slate-200'}`}>WHATSAPP</button>
         <button onClick={() => setActiveTab('PAYMENTS')} data-testid="admin-tab-payments" className={`pb-3 px-3 font-bold uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 shrink-0 ${activeTab === 'PAYMENTS' ? 'border-cyan-300 text-cyan-200' : 'border-transparent text-slate-400 hover:text-slate-200'}`}>PAYMENTS</button>
         <button
           onClick={() => setActiveTab('SOCIAL_AGENT')}
@@ -820,6 +822,7 @@ export const DeveloperAdminPanel: React.FC<DeveloperAdminPanelProps> = ({ curren
       {activeTab === 'PARTNERS' && <PartnersAdmin />}
       {activeTab === 'HELP_INBOX' && <HelpInboxAdmin />}
       {activeTab === 'PAYMENTS' && <PaymentsAdmin />}
+      {activeTab === 'WHATSAPP' && <WhatsAppPanel />}
 
       {activeTab === 'CUSTOMERS' && (
         <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">

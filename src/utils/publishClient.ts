@@ -82,17 +82,36 @@ export async function startPublish(id: string, cfg: PubConfig, fb: PlatformMeta,
   const r = await fetch(info?.student ? '/api/student/social/publish' : '/api/admin/social/meta/publish', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', ...auth() }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({})); if (!j.job) throw new Error(j?.error || `HTTP ${r.status}`); return j.job as string;
 }
+/** Thrown when the server forgot the posting job (it restarted). The caller can send the video again. */
+export class JobLostError extends Error { constructor(m = 'The server restarted while posting.') { super(m); this.name = 'JobLostError'; } }
+/** True while the server is simply restarting or waking up (an HTML page, 502/503/504 or a dropped connection), which is not a failure of the post itself. */
+async function pollJson(url: string): Promise<{ transient: boolean; body?: any; status: number }> {
+  try {
+    const r = await fetch(url, { credentials: 'include', headers: { ...auth() }, cache: 'no-store', signal: AbortSignal.timeout(20_000) }); const text = await r.text();
+    let body: any = null; try { body = JSON.parse(text); } catch { return { transient: true, status: r.status }; }
+    if (r.status >= 502 && r.status <= 504) return { transient: true, status: r.status };
+    return { transient: false, body, status: r.status };
+  } catch { return { transient: true, status: 0 }; }
+}
+/** Waits until the server answers again after a restart (up to `ms`). */
+export async function waitServerUp(ms = 4 * 60_000): Promise<boolean> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { try { const r = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(8000) }); const t = await r.text(); if (r.ok && /^\s*\{/.test(t)) return true; } catch { /* still restarting */ } await new Promise((res) => setTimeout(res, 4000)); }
+  return false;
+}
 export async function waitPublish(job: string, onNote?: (n: string) => void): Promise<Record<string, { ok: boolean; id?: string; error?: string }>> {
-  // The server posts in the background (Instagram can take minutes); ask for progress until it is done.
-  const end = Date.now() + 15 * 60_000; let lastNote = ''; let fails = 0;
+  // The server posts in the background (Instagram can take minutes); ask for progress until it is done. A restarting server is waited out, not reported as an error.
+  const end = Date.now() + 25 * 60_000; let lastNote = ''; let down = 0;
   while (Date.now() < end) {
     await new Promise((res) => setTimeout(res, 4000));
-    try { const p = await fetch(`/api/admin/social/meta/publish-status?job=${job}`, { credentials: 'include', headers: { ...auth() }, cache: 'no-store' }); const pj = await p.json(); fails = 0;
-      if (!pj.ok) throw new Error(pj.error || 'status unavailable'); if (pj.note && pj.note !== lastNote) { lastNote = pj.note; onNote?.(pj.note); }
-      if (pj.done) { const { error, ...res } = pj.results || {}; if (error && !Object.keys(res).length) throw new Error(error.error); return res; }
-    } catch (e: any) { if (++fails >= 6) throw new Error(`Lost contact with the server while posting: ${String(e?.message || e)}`); }
+    const p = await pollJson(`/api/admin/social/meta/publish-status?job=${job}`);
+    if (p.transient) { down++; if (down === 3) onNote?.('The server is restarting, waiting for it…'); if (down >= 75) throw new JobLostError('The server did not come back in time.'); continue; }
+    down = 0; const pj = p.body;
+    if (!pj?.ok) { if (/unknown|expired/i.test(String(pj?.error || ''))) throw new JobLostError(); throw new Error(pj?.error || 'status unavailable'); }
+    if (pj.note && pj.note !== lastNote) { lastNote = pj.note; onNote?.(pj.note); }
+    if (pj.done) { const { error, ...res } = pj.results || {}; if (error && !Object.keys(res).length) throw new Error(error.error); return res; }
   }
-  throw new Error('Posting took longer than 15 minutes; check Facebook/Instagram directly.');
+  throw new Error('Posting took longer than 25 minutes; check Facebook/Instagram directly.');
 }
 
 export async function publishMeta(id: string, cfg: PubConfig, fb: PlatformMeta, ig: PlatformMeta, targets: string[], coverId?: string, onNote?: (n: string) => void, info?: { category: string; title: string; student?: boolean }): Promise<Record<string, { ok: boolean; id?: string; error?: string }>> {

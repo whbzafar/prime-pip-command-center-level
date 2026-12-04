@@ -608,7 +608,7 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
         // backdrop: blurred live screen + brand gradient
         const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, th.bg0); g.addColorStop(1, th.bg1); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
         sctx.drawImage(v, 0, 0, 64, 36); ctx.globalAlpha = 0.4; ctx.imageSmoothingQuality = 'low'; ctx.drawImage(small, 0, 0, W, H); ctx.globalAlpha = 1; ctx.imageSmoothingQuality = 'high';
-        const fxs: FxState = { W, H, U, accent: th.a, t, since, i, kind: s.kind, box: BOX, v, shot, take, skills: fxPick.skills, grade: fxPick.grade, edit: fxPick.edit }; try { fxBack(ctx, fxs); } catch { /* effects never stop a recording */ }
+        const fxs: FxState = { W, H, U, accent: th.a, t, prog: t / Math.max(1, total), since, i, kind: s.kind, box: BOX, v, shot, take, skills: fxPick.skills, grade: fxPick.grade, edit: fxPick.edit }; try { fxBack(ctx, fxs); } catch { /* effects never stop a recording */ }
         ctx.fillStyle = 'rgba(2,6,23,.58)'; ctx.fillRect(0, 0, W, H);
         const glow = ctx.createRadialGradient(W * 0.5, BOX.y, 0, W * 0.5, BOX.y, W * 0.8); glow.addColorStop(0, th.a + '33'); glow.addColorStop(1, 'transparent'); ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
 

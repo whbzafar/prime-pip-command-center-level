@@ -4,7 +4,7 @@ import { getTopics, templateScript, type Topic } from '../utils/topicContent';
 import { recordSeries, tourStore, type TourScript } from '../utils/tour';
 import { metaFor, makeThumbnail } from '../utils/publishPack';
 import { noFree } from '../utils/noFree';
-import { startPublish, waitPublish, stageVideo, defaultCfg } from '../utils/publishClient';
+import { startPublish, waitPublish, stageVideo, defaultCfg, waitServerUp, JobLostError } from '../utils/publishClient';
 import { getStoredToken } from '../utils/authClient';
 import { CategoryPicker } from './CategoryPicker';
 
@@ -54,11 +54,17 @@ export const StudentRecorder: React.FC = () => {
         tab: topic.tab, title: topic.title, theme: Math.floor(Math.random() * 6), features: topic.features, script: () => script(topic, seed + Math.floor(Math.random() * 1000)), finish: false, voice: true, audio: 'ai', secondsPerPart: 6, voiceLang: 'ur', format: '9:16', stop: stopRef.current, returnTab: 'DASHBOARD', onStatus: (m) => setStep(m),
         onVideo: async (blob, meta) => {
           const title = `${topic.title} — ${meta.label}`; setClips((c) => [...c, { title, url: URL.createObjectURL(blob), bytes: blob.size, ext: blob.type.includes('mp4') ? 'mp4' : 'webm' }]); const m = metaFor(topic.id, title).map((x) => ({ ...x, title: noFree(x.title), description: noFree(x.description) }));
-          setStep(`Sending “${meta.label}” to the academy channels…`); tourStore.uploading = true; let id: string; let coverId: string | undefined;
-          try { const cover = makeThumbnail(blob, `${topic.title}: ${meta.label}`).then((th) => stageVideo(th, 'jpg')).catch(() => undefined); [id, coverId] = await Promise.all([stageVideo(blob), cover]); } finally { tourStore.uploading = false; }
-          const job = startPublish(id, defaultCfg(), m.find((x) => x.platform === 'facebook')!, m.find((x) => x.platform === 'instagram')!, [], coverId, undefined, { category: topic.id, title, student: true, finishFirst: !blob.type.includes('mp4') });
+          setStep(`Sending “${meta.label}” to the academy channels…`); tourStore.uploading = true;
+          // one attempt = upload + start posting. If the server restarts (free hosting sleeps or runs out of memory) the attempt is repeated automatically.
+          const attempt = async (): Promise<string> => {
+            const cover = makeThumbnail(blob, `${topic.title}: ${meta.label}`).then((th) => stageVideo(th, 'jpg')).catch(() => undefined);
+            const [id, coverId] = await Promise.all([stageVideo(blob), cover]);
+            return startPublish(id, defaultCfg(), m.find((x) => x.platform === 'facebook')!, m.find((x) => x.platform === 'instagram')!, [], coverId, undefined, { category: topic.id, title, student: true, finishFirst: !blob.type.includes('mp4') });
+          };
+          const send = async (): Promise<string> => { let last: any; for (let k = 0; k < 3; k++) { try { if (k) { setStep('The server restarted. Waiting for it, then sending again…'); await waitServerUp(); } return await attempt(); } catch (e: any) { last = e; if (/Posting is not set up|limit reached/i.test(String(e?.message))) throw e; } } throw last; };
+          let job: Promise<string>; try { job = send(); await job.catch(() => undefined); } finally { tourStore.uploading = false; }
           jobs.push(job);
-          waits.push(job.then((j) => waitPublish(j)).then((r) => { const okN = Object.entries(r).filter(([, v]) => v.ok).length; const bad = Object.entries(r).filter(([, v]) => !v.ok).length; return { ok: okN > 0, text: bad && !okN ? 'not posted' : `${okN} platform${okN === 1 ? '' : 's'}` }; }).catch((e: any) => ({ ok: false, text: String(e?.message || e) })));
+          waits.push(job.then(async (j) => { try { return await waitPublish(j); } catch (e: any) { if (!(e instanceof JobLostError)) throw e; setStep('The server restarted while posting. Sending the video again…'); await waitServerUp(); return waitPublish(await send()); } }).then((r) => { const okN = Object.entries(r).filter(([, v]) => v.ok).length; const bad = Object.entries(r).filter(([, v]) => !v.ok).length; return { ok: okN > 0, text: bad && !okN ? 'not posted' : `${okN} platform${okN === 1 ? '' : 's'}` }; }).catch((e: any) => ({ ok: false, text: String(e?.message || e) })));
         },
       });
       setStep('Handing the videos to the server…'); const queued = await Promise.allSettled(jobs); const sent = queued.filter((q) => q.status === 'fulfilled').length; const bad0 = queued.find((q) => q.status === 'rejected') as PromiseRejectedResult | undefined;

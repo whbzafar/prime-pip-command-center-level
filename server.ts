@@ -1,4 +1,5 @@
 // Vercel deployment sync marker: keep Git-connected production on the latest main commit.
+import { buildBrief } from './server/trendBrain.js';
 import { registerChartShareRoutes, registerDrawingSyncRoutes } from "./server/chartShare.js";
 import { registerTvFeedRoutes } from "./server/tvFeed.js";
 import { registerPartnerRoutes } from "./server/partners.js";
@@ -242,7 +243,8 @@ import { historyRouter } from "./server/routes/historyRoutes.js";
 import { createPineRouter } from "./server/routes/pineRoutes.js";
 import { sbtGrants } from "./server/pine/sbtGrants.js";
 import { sbtRouter, uploadStrategy } from "./server/routes/sbtRoutes.js";
-import { levelPushRouter } from "./server/routes/levelPushRoutes.js";
+import { levelPushRouter, loadLevels } from "./server/routes/levelPushRoutes.js";
+import { registerWhatsAppRoutes, startWhatsAppWatcher } from "./server/whatsapp.js";
 import { createHubRouter } from "./server/routes/hubRoutes.js";
 import { breakingNewsRouter } from "./server/routes/breakingNewsRoutes.js";
 import { startMacroScheduler } from "./server/macro/macroService.js";
@@ -4040,10 +4042,12 @@ app.post('/api/admin/social-agent/script', requireActiveMember, async (req, res)
     const t = req.body?.topic || {}; if (!t.title) return res.status(400).json({ ok: false, error: 'topic required' });
     const topic = { id: String(t.id || ''), title: String(t.title).slice(0, 120), short: String(t.short || '').slice(0, 300), overview: String(t.overview || '').slice(0, 900), features: (Array.isArray(t.features) ? t.features : []).map(String).slice(0, 8) };
     const platform = ['facebook', 'instagram', 'youtube', 'tiktok'].includes(req.body?.platform) ? req.body.platform : 'tiktok';
-    const script = await writeScript(getGeminiClient(), { topic, platform, language: req.body?.language === 'roman-urdu' ? 'roman-urdu' : 'en', angle: req.body?.angle ? String(req.body.angle).slice(0, 80) : undefined, seed: Number(req.body?.seed) || 1 });
-    return script ? res.json({ ok: true, script }) : res.json({ ok: false, error: 'The AI writer did not answer in time. Using the built-in writer.' });
+    const brief = await buildBrief(platform as any).catch(() => null);
+    const script = await writeScript(getGeminiClient(), { trendNote: brief?.promptNote, topic, platform, language: req.body?.language === 'roman-urdu' ? 'roman-urdu' : 'en', angle: req.body?.angle ? String(req.body.angle).slice(0, 80) : undefined, seed: Number(req.body?.seed) || 1 });
+    return script ? res.json({ ok: true, script, brief: brief ? { trends: brief.trends.slice(0, 5), formats: brief.formats, editPlan: brief.editPlan, sources: brief.sources } : undefined }) : res.json({ ok: false, error: 'The AI writer did not answer in time. Using the built-in writer.' });
   } catch (e: any) { return res.status(500).json({ ok: false, error: String(e?.message || e) }); }
 });
+app.get('/api/admin/social-agent/trends', requireActiveMember, async (req, res) => { try { const p = ['facebook', 'instagram', 'youtube', 'tiktok'].includes(String(req.query.platform)) ? String(req.query.platform) : 'tiktok'; res.set('Cache-Control', 'no-store'); res.json({ ok: true, brief: await buildBrief(p as any) }); } catch (e: any) { res.status(500).json({ ok: false, error: String(e?.message || e) }); } });
 app.get('/api/admin/social-brain', requireDeveloper, (_req, res) => { res.set('Cache-Control', 'no-store'); const b = readBrain(); res.json({ ok: true, brand: b.brand, perfCount: b.perf.length }); });
 app.put('/api/admin/social-brain/brand', requireDeveloper, (req, res) => res.json({ ok: true, brand: saveBrand(req.body || {}) }));
 app.post('/api/admin/social-brain/perf', requireDeveloper, (req, res) => { const r = logPerf(req.body || {}); res.status(r.ok ? 200 : 400).json(r); });
@@ -4091,6 +4095,8 @@ app.post('/api/admin/social-brain/tts/test', requireDeveloper, async (_req, res)
   return res.json({ ok: !!audio, bytes: audio?.length || 0, ms: Date.now() - t0, trace, ...voiceStatus() });
 });
 registerPublishRoutes(app, requireDeveloper, requireActiveMember);
+registerWhatsAppRoutes(app, requireDeveloper, async () => { const b = await loadLevels(false); return b ? { events: b.events || [], pairs: b.pairs || [] } : null; });
+startWhatsAppWatcher(async () => { const b = await loadLevels(true); return b ? { events: b.events || [], pairs: b.pairs || [] } : null; });
 registerChartShareRoutes(app, requireActiveMember);
 registerDrawingSyncRoutes(app, requireActiveMember);
 registerTvFeedRoutes(app, requireActiveMember);
