@@ -24,7 +24,7 @@ export function aiPool(): any[] {
   if (pool) return pool;
   const env = process.env;
   const keys = [env.GEMINI_API_KEY, env.GOOGLE_API_KEY, env.GOOGLE_GENAI_API_KEY, env.API_KEY, ...[2, 3, 4, 5, 6, 7, 8].map((n) => env[`GEMINI_API_KEY_${n}`])].filter((k): k is string => !!k && k.length > 20);
-  pool = [...new Set(keys)].map((apiKey) => new GoogleGenAI({ apiKey }));
+  pool = [...new Set(keys)].map((apiKey) => new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } })); // same client settings as the rest of the app
   return pool;
 }
 let rr = 0;
