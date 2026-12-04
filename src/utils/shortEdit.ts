@@ -1,0 +1,129 @@
+import { FONT, rr } from './postVisuals';
+import { chunkCaption } from './timeline';
+import type { Box } from './sectionDirector';
+
+export interface ShortScene { say: string; caption: string; target: string }
+export interface ShortScript { hook: string; headline: string; scenes: ShortScene[]; cta: string }
+
+export function readSpokenRange(buffer: AudioBuffer) {
+  // Scan both ends in 10 ms windows. Keep room around consonants.
+  const size = Math.max(1, Math.round(buffer.sampleRate / 100));
+  const samples = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i));
+  const audible = (from: number) => samples.some(track => {
+    const end = Math.min(track.length, from + size);
+    let energy = 0;
+    for (let i = from; i < end; i++) energy += track[i] * track[i];
+    return energy / (end - from) > 0.000025;
+  });
+  let first = 0;
+  let last = Math.floor((buffer.length - 1) / size) * size;
+  while (first < last && !audible(first)) first += size;
+  while (last > first && !audible(last)) last -= size;
+  if (last - first < size * 25) return { offset: 0, duration: buffer.duration };
+  const start = Math.max(0, first - size * 8);
+  const end = Math.min(buffer.length, last + size * 13);
+  return { offset: start / buffer.sampleRate, duration: (end - start) / buffer.sampleRate };
+}
+
+export function shortCaptions(say: string, duration: number) {
+  const groups = chunkCaption(say, 4);
+  const total = groups.reduce((sum, line) => sum + line.length, 0);
+  let elapsed = 0;
+  return groups.map(text => {
+    const start = elapsed;
+    elapsed += duration * text.length / Math.max(1, total);
+    return { start, end: elapsed, text };
+  });
+}
+
+interface Frame {
+  width: number; height: number; title: string; headline: string; caption: string; index: number;
+  parts: number; phase: 'intro' | 'overview' | 'part' | 'outro'; progress: number; accent: string;
+  clip: CanvasImageSource; crop: Box; screen: Box; target?: Box | null;
+}
+
+function titleAt(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, width: number, size: number, color: string, max = 3) {
+  const lines: string[] = [];
+  let fontSize = size;
+  for (; fontSize >= size * .52; fontSize -= size * .07) {
+    ctx.font = '800 ' + fontSize + 'px ' + FONT;
+    lines.length = 0;
+    for (const word of text.split(/\s+/)) {
+      const i = lines.length - 1;
+      if (i < 0 || ctx.measureText(lines[i] + ' ' + word).width > width) lines.push(word);
+      else lines[i] += ' ' + word;
+    }
+    if (lines.length <= max) break;
+  }
+  ctx.fillStyle = color;
+  const shown = lines.slice(0, max);
+  shown.forEach((line, i) => ctx.fillText(i === max - 1 && lines.length > max ? line + '…' : line, x, y + i * fontSize * 1.04, width));
+}
+
+export function paintShortFrame(ctx: CanvasRenderingContext2D, f: Frame) {
+  const { width: w, height: h, screen, crop } = f;
+  const wide = w > h;
+  const u = Math.min(w, h) / 1080;
+  const margin = 68 * u;
+  const textX = wide ? w * .69 : margin;
+  const textWidth = wide ? w - textX - margin : w * .76;
+  ctx.save();
+  ctx.textBaseline = 'top';
+  const gradient = ctx.createLinearGradient(0, 0, w, h);
+  gradient.addColorStop(0, '#071017'); gradient.addColorStop(.65, '#121f29'); gradient.addColorStop(1, '#071017');
+  ctx.fillStyle = gradient; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = f.accent; ctx.fillRect(margin, 89 * u, 24 * u, 4 * u);
+  ctx.font = '800 ' + 23 * u + 'px ' + FONT;
+  ctx.fillText('PRIMEPIPFX', margin + 38 * u, 77 * u);
+  ctx.fillStyle = '#9eafbb'; ctx.fillText(f.title, margin + 225 * u, 77 * u, w * .53);
+
+  const actionText = f.phase === 'part' ? 'STEP ' + f.index + ' OF ' + f.parts : f.phase === 'outro' ? 'TRY IT IN THE TERMINAL' : 'TERMINAL WALKTHROUGH';
+  const headlineY = wide ? h * .27 : Math.max(146 * u, h * .102);
+  ctx.font = '700 ' + 21 * u + 'px ' + FONT; ctx.fillStyle = f.accent;
+  ctx.fillText(actionText, textX, headlineY - 38 * u, textWidth);
+  titleAt(ctx, f.headline, textX, headlineY, textWidth, (f.phase === 'intro' ? 83 : 62) * u, '#f6fafc', wide ? 5 : 2);
+
+  ctx.save();
+  rr(ctx, screen.x, screen.y, screen.w, screen.h, 21 * u);
+  ctx.clip();
+  ctx.imageSmoothingQuality = 'high';
+  ctx.fillStyle = '#09151e';
+  ctx.fillRect(screen.x, screen.y, screen.w, screen.h);
+  const scale = Math.min(screen.w / crop.w, screen.h / crop.h);
+  const sw = crop.w * scale;
+  const sh = crop.h * scale;
+  const sx = screen.x + (screen.w - sw) / 2;
+  const sy = screen.y + (screen.h - sh) / 2;
+  ctx.drawImage(f.clip, crop.x, crop.y, crop.w, crop.h, sx, sy, sw, sh);
+  if (f.target && f.phase === 'part') {
+    const t = f.target;
+    ctx.strokeStyle = f.accent;
+    ctx.lineWidth = 4 * u;
+    rr(ctx, sx + (t.x - crop.x) * scale, sy + (t.y - crop.y) * scale,
+      t.w * scale, t.h * scale, 12 * u);
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.strokeStyle = '#718497'; ctx.lineWidth = 2 * u;
+  rr(ctx, screen.x, screen.y, screen.w, screen.h, 21 * u); ctx.stroke();
+
+  if (f.caption) {
+    const y = wide ? h * .69 : h * .735;
+    const captionWidth = wide ? textWidth : w * .72;
+    ctx.fillStyle = '#070e16';
+    rr(ctx, textX - 9 * u, y - 8 * u, captionWidth + 18 * u, (wide ? 102 : 94) * u, 12 * u); ctx.fill();
+    if (/[\u0600-\u06ff]/.test(f.caption)) {
+      ctx.save(); ctx.direction = 'rtl'; ctx.textAlign = 'right';
+      ctx.font = '700 ' + 42 * u + 'px "Noto Nastaliq Urdu", "Segoe UI", sans-serif';
+      ctx.fillStyle = '#f6fafc';
+      ctx.fillText(f.caption, textX + captionWidth - 10 * u, y + 10 * u, captionWidth - 16 * u);
+      ctx.restore();
+    } else titleAt(ctx, f.caption, textX + 5 * u, y + 5 * u, captionWidth - 10 * u, 40 * u, '#f6fafc', 2);
+  }
+  const footer = wide ? h * .91 : h * .82;
+  ctx.fillStyle = '#aebec8'; ctx.font = '600 ' + 22 * u + 'px ' + FONT;
+  ctx.fillText('Educational only. Trading carries risk.', margin, footer, w - margin * 2);
+  ctx.fillStyle = '#2d4654'; ctx.fillRect(margin, footer + 33 * u, w - 2 * margin, 4 * u);
+  ctx.fillStyle = f.accent; ctx.fillRect(margin, footer + 33 * u, (w - 2 * margin) * f.progress, 4 * u);
+  ctx.restore();
+}
