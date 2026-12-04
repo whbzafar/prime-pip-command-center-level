@@ -46,7 +46,9 @@ const userChain = new Map<string, Promise<unknown>>();
 function serial<T>(uid: string, fn: () => Promise<T>): Promise<T> {
   const prev = userChain.get(uid) || Promise.resolve();
   const next = prev.catch(() => undefined).then(fn);
-  userChain.set(uid, next.finally(() => { if (userChain.get(uid) === next) userChain.delete(uid); }));
+  const settled = next.then(() => undefined, () => undefined);
+  userChain.set(uid, settled);
+  void settled.then(() => { if (userChain.get(uid) === settled) userChain.delete(uid); });
   return next;
 }
 export const schedulerStats = () => ({ inflight, waiting: waiting.length, max: MAX_INFLIGHT, keys: aiPool().length || 1, backups: COMPAT.filter((c) => !!c.key()).map((c) => c.name), cooling: [...cool.entries()].filter(([, t]) => t > Date.now()).map(([k]) => k.replace(/^g\d+/, 'main')) });

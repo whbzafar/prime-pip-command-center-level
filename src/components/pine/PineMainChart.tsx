@@ -26,6 +26,7 @@ import { TvLeftToolbar } from './TvLeftToolbar';
 import { registerIcon, registerRendererLayer, registerWidgetAction } from '@luxalgo/vela/plugin';
 import { PineWorkerEngine } from '@luxalgo/vela-pinets';
 import { catalogFor, makeProvider, makeTvProvider, normTf, prewarmPopular, prewarmTvPopular, velaTf, venueSymbol as dataVenueSymbol } from './pineData';
+import { takePrimeChartAction } from '../../utils/primeChartAction';
 import { DRAFT_ID, hideIndicator, indicatorStatus, loadLibrary, pineLib, setIndicatorStatus, showIndicator, type LibraryScript } from './pineLibrary';
 import { RemotePineEngine, REMOTE_LANG, remoteRef, withoutStatsPanels } from './remoteEngine';
 import { markOnScreen, priceAlerts, type AlertCondition, type PriceAlert } from './priceAlerts';
@@ -428,6 +429,54 @@ export const PineMainChart: React.FC<{
       Promise.resolve(chart.setMarket({ timeframe: tf, bars: HISTORY_BARS })).catch?.(() => {}).finally?.(() => window.setTimeout(ensureDrawings, 0));
     }
   }, [tf, ready, saveDrawings, ensureDrawings]);
+
+  useEffect(() => {
+    if (!ready || !entry || tvFeed) return;
+    const apply = async () => {
+      const chart = ws.current?.chart;
+      if (!chart || tickerRef.current !== entry.ticker) return;
+      const pending = takePrimeChartAction(entry.ticker);
+      if (!pending) return;
+      const { request, complete } = pending;
+      const results: string[] = [];
+      try {
+        if (chart.market?.symbol !== venueSymbol(entry.ticker)) {
+          await chart.setMarket({ symbol: venueSymbol(entry.ticker), bars: HISTORY_BARS });
+        }
+        if (tickerRef.current !== request.symbol || chart !== ws.current?.chart) {
+          complete('The chart changed before the request could be applied.');
+          return;
+        }
+        if (request.level !== undefined) {
+          const line = chart.drawings?.add?.('hline', { paneId: 'price', anchors: [{ time: Date.now(), price: request.level }] });
+          if (line) {
+            saveDrawings();
+            results.push(`marked ${request.level}`);
+          } else results.push('the chart could not add the price level');
+        }
+        if (request.indicator) {
+          const types = await chart.availableNativeIndicators();
+          if (tickerRef.current !== request.symbol || chart !== ws.current?.chart) {
+            complete(`${request.symbol}: ${[...results, 'the chart changed before the indicator could be applied'].join(' · ')}.`);
+            return;
+          }
+          const study = types.find(({ type, title }) => type === request.indicator ||
+            (request.indicator === 'bollinger' && /bollinger/i.test(title)));
+          if (study?.supported) {
+            if (!study.present) chart.addNativeIndicator(study.type);
+            results.push(chart.presentNativeIndicators().includes(study.type) ? `${study.title} is on the chart` : `${study.title} could not be added`);
+          } else results.push(`${request.indicator.toUpperCase()} is unavailable for this chart`);
+        }
+        complete(`${request.symbol} is open in Pro Chart${results.length ? ` · ${results.join(' · ')}` : ''}.`);
+      } catch {
+        complete(`${request.symbol}: ${[...results, 'the chart could not complete the request'].join(' · ')}.`);
+      }
+    };
+    const onRequest = () => { void apply(); };
+    window.addEventListener('ppfx:prime-chart-action', onRequest);
+    onRequest();
+    return () => window.removeEventListener('ppfx:prime-chart-action', onRequest);
+  }, [ready, entry, tvFeed, saveDrawings]);
 
   // ── indicators: exactly one instance of each shown indicator
   useEffect(() => {

@@ -32,6 +32,7 @@ class ProChartGuard extends React.Component<{ children: React.ReactNode; onFallb
 }
 import { pineLib, loadLibrary as loadPineLibrary, hideAll as hideAllPine } from './pine/pineLibrary';
 import { catalogFor } from './pine/pineData';
+import { hasPrimeChartAction } from '../utils/primeChartAction';
 import { TvChartTools } from './pine/TvChartTools';
 import { PineIndicatorChips } from './pine/PineIndicatorChips';
 import {
@@ -2790,7 +2791,12 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   // Open a pair chosen elsewhere in the app (Fundamentals, rankings, sentiment) — see openChart().
   const selectRef = useRef<(s: string) => void>(() => {});
   useEffect(() => {
-    const take = (sym?: string | null) => { if (sym) { selectRef.current(sym); try { sessionStorage.removeItem('ppfx_pending_chart'); } catch { /* ignore */ } } };
+    const take = (sym?: string | null) => {
+      if (!sym) return;
+      if (hasPrimeChartAction()) setChartEngine('pro');
+      selectRef.current(sym);
+      try { sessionStorage.removeItem('ppfx_pending_chart'); } catch { /* storage disabled */ }
+    };
     try { take(sessionStorage.getItem('ppfx_pending_chart')); } catch { /* ignore */ }
     const on = (e: Event) => take((e as CustomEvent).detail?.symbol);
     window.addEventListener('ppfx:open-chart', on);

@@ -115,7 +115,7 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
         {s.lines.length === 0 && (
           <div className="space-y-2 text-slate-400">
             <p>Assalam o Alaikum{userName ? ` ${userName.split(' ')[0]}` : ''}! Type or talk in any language. I can open any section, show real charts and patterns, give live setups, explain fundamentals, teach strategies, and build indicators, MT5 bots and apps for you — live.</p>
-            <div className="flex flex-wrap gap-1">{['Gold H1 chart dikhao', 'Show engulfing candles on gold', 'Gold setup on TradingView', 'Gold fundamentals', 'Build an EMA 9/21 cross indicator', 'Teach me market structure'].map((q) => <button key={q} onClick={() => liveSession.sendText(q)} className="rounded-full border border-white/15 px-2 py-0.5 text-[11px] text-slate-200 hover:border-cyan-300">{q}</button>)}</div>
+            <div className="flex flex-wrap gap-1">{['What features come with my plan?', 'Open EUR/USD in Pro Chart and apply RSI', 'Draw an arrow in Freehand Canvas', 'Gold fundamentals', 'Build an EMA 9/21 cross indicator', 'Teach me market structure'].map((q) => <button key={q} type="button" disabled={s.thinking} onClick={() => liveSession.sendText(q)} className="rounded-full border border-white/15 px-2 py-0.5 text-[11px] text-slate-200 hover:border-cyan-300 disabled:opacity-50">{q}</button>)}</div>
           </div>
         )}
         {s.lines.slice(-60).map((l, i) => (

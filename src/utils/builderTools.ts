@@ -8,15 +8,20 @@ import { buildEvent, tradeEvent, mt5Event, type BuildDetail, type BuildFile } fr
 import { openStage } from '../components/agent/ChartStage';
 import { agentApi } from './agentCloud';
 import { fetchBars, normSymbol, normTf } from './marketFeed';
+import { applyPrimeChart, drawOnPrimeCanvas } from './primeTerminalActions';
 
 export const RULE_CONDS = 'price_above_ema{period}, price_below_ema{period}, ema_cross_up{fast,slow}, ema_cross_down{fast,slow}, rsi_below{period,level}, rsi_above{period,level}, breakout_high{lookback}, breakout_low{lookback}, atr_above_avg{period,mult}, hours_utc{from,to}, liquidity_sweep_low{swing,lookback}, liquidity_sweep_high{swing,lookback}, bos_up{swing}, bos_down{swing}, choch_up{swing}, choch_down{swing}, fvg_retest_bull{maxAge}, fvg_retest_bear{maxAge}, ob_retest_bull{swing,maxAge}, ob_retest_bear{swing,maxAge}, macd_cross_up{fast,slow,signal}, macd_cross_down{fast,slow,signal}, bb_below_lower{period,mult}, bb_above_upper{period,mult}, adx_above{period,level}, stoch_below{period,level}, stoch_above{period,level}, engulfing_bull{}, engulfing_bear{}, pinbar_bull{ratio}, pinbar_bear{ratio}';
 const S = { type: 'STRING' } as const;
 const RULE_HELP = `rule_json = JSON string {"name": short name, "direction": "long"|"short", "entry": [conditions, ALL must be true], "stop": {"atrPeriod": 14, "atrMult": 1.5}, "targetR": 2, "maxBars": 48}. Each condition is {"type": <name>, ...params}, e.g. {"type":"ema_cross_up","fast":9,"slow":21} or {"type":"rsi_below","period":14,"level":30}. Available: ${RULE_CONDS}. For a two-sided idea build the long side (say the short side is the mirror).`;
 
 export const BUILDER_TOOL_DECLS = [
+  { name: 'member_catalog', description: 'Read the signed-in member’s verified subscription and terminal feature catalog. Use for questions about their plan, the modules they can use, or subscription expiry.', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'edit_pro_chart', description: "Use for an explicit request to open a chart with a built-in indicator or mark a specified price. Works in the terminal's Pro Chart. An external TradingView tab has its own controls.", parameters: { type: 'OBJECT', properties: { symbol: S, indicator: { type: 'STRING', enum: ['rsi', 'ema', 'sma', 'macd', 'bollinger'] }, price: { type: 'NUMBER' } }, required: ['symbol'] } },
+  { name: 'draw_freehand', description: 'Add an editable shape or text label to the real Freehand Canvas when the user asks you to draw there.', parameters: { type: 'OBJECT', properties: { shape: { type: 'STRING', enum: ['line', 'arrow', 'rectangle', 'circle', 'text'] }, text: S }, required: ['shape'] } },
+  { name: 'compare_backtests', description: `Compare one strategy across up to three market symbols and two timeframes. Report actual data coverage, costs, win rates, drawdown, loss exit reasons, and out-of-sample results. ${RULE_HELP}`, parameters: { type: 'OBJECT', properties: { rule_json: S, symbols: { type: 'ARRAY', items: S }, timeframes: { type: 'ARRAY', items: { type: 'STRING', enum: ['m5', 'm15', 'm30', 'h1', 'h4', 'd1', 'w1'] } }, cost_per_trade_r: { type: 'NUMBER' } }, required: ['rule_json', 'symbols', 'timeframes'] } },
   { name: 'build_indicator', description: `Build a custom trading indicator/strategy from the user's idea, LIVE on screen: it is backtested on real candles, its signals are drawn on the chart, and TradingView Pine Script + MT5 code are generated with Preview/Code and one-click "Apply on TradingView" / "Apply on MT5". ${RULE_HELP}`, parameters: { type: 'OBJECT', properties: { rule_json: S, symbol: S, timeframe: S }, required: ['rule_json'] } },
   { name: 'build_bot', description: `Build an automated MT5 trading bot (Expert Advisor) from the user's idea: same live build as build_indicator (backtest on real candles + chart), then the MQL5 EA is installed into their MT5 through their MT5 Bridge (compiled automatically) or downloaded. ${RULE_HELP}`, parameters: { type: 'OBJECT', properties: { rule_json: S, symbol: S, timeframe: S }, required: ['rule_json'] } },
-  { name: 'build_app', description: 'Build any app, tool, calculator, dashboard, game or web page the user asks for as ONE complete self-contained HTML file (inline CSS + JS, no external files except optional CDN libraries such as Chart.js, under 120KB, modern dark design, mobile friendly, working logic). It opens in the Build Studio with Preview / Code. To change it, call again with the full updated file.', parameters: { type: 'OBJECT', properties: { title: S, html: S }, required: ['title', 'html'] } },
+  { name: 'build_app', description: 'Build a webpage, calculator, dashboard, or browser game as one complete HTML file with inline CSS and JS, under 120KB. Build Studio previews it offline and shows its code. To revise it, call again with the full updated file.', parameters: { type: 'OBJECT', properties: { title: S, html: S }, required: ['title', 'html'] } },
   { name: 'write_code', description: 'Show code the user asked for (Pine Script, MQL5, Python, JavaScript...) in the Build Studio code view with Copy / Download (and Apply on TradingView for Pine, Apply on MT5 for MQL5). Use for custom code that is not a rule-based indicator, e.g. a drawing tool, a visual-only indicator, a utility script.', parameters: { type: 'OBJECT', properties: { title: S, filename: S, language: { type: 'STRING', enum: ['pine', 'mql5', 'python', 'js', 'html', 'text'] }, code: S }, required: ['title', 'filename', 'language', 'code'] } },
   { name: 'place_trade', description: 'Prepare a trade on the user\'s OWN MT5 account (through their MT5 Bridge). It shows a ticket on screen that THEY must confirm; nothing is sent without their click. Always include a stop loss. Only use when they clearly ask to place/execute a trade.', parameters: { type: 'OBJECT', properties: { symbol: S, side: { type: 'STRING', enum: ['buy', 'sell'] }, lots: { type: 'NUMBER' }, stop_loss: { type: 'NUMBER' }, take_profit: { type: 'NUMBER' }, reason: S }, required: ['symbol', 'side', 'lots', 'stop_loss'] } },
   { name: 'mt5_account', description: 'Read the user\'s own MT5 account through their bridge: balance, equity, open positions. Use for "my balance", "my open trades".', parameters: { type: 'OBJECT', properties: {} } },
@@ -65,6 +70,40 @@ async function buildRule(args: any, kind: 'indicator' | 'bot', log: (t: string) 
 }
 
 export async function runBuilderTool(name: string, args: any, log: (t: string) => void): Promise<any> {
+  if (name === 'member_catalog') {
+    const { plan, features, staff } = await agentApi('/catalog');
+    return { plan, features: [...(features || []), ...(staff || [])] };
+  }
+  if (name === 'edit_pro_chart') return applyPrimeChart(String(args.symbol || ''), args.indicator, args.price);
+  if (name === 'draw_freehand') return drawOnPrimeCanvas(String(args.shape || ''), args.text);
+  if (name === 'compare_backtests') {
+    const symbols = [...new Set<string>((Array.isArray(args.symbols) ? args.symbols : []).map(normSymbol).filter(Boolean))];
+    const timeframes = [...new Set<string>(Array.isArray(args.timeframes) ? args.timeframes : [])]
+      .filter((tf) => /^(m5|m15|m30|h1|h4|d1|w1)$/.test(tf)).map(normTf);
+    if (!symbols.length || symbols.length > 3 || !timeframes.length || timeframes.length > 2) return { error: 'Choose one to three supported markets and one or two timeframes.' };
+    const cost = args.cost_per_trade_r ?? 0;
+    if (typeof cost !== 'number' || !Number.isFinite(cost) || cost < 0 || cost > 1) return { error: 'Use a trading cost between 0 and 1R.' };
+    const { rule } = await agentApi('/validate', { rule: JSON.parse(args.rule_json) });
+    if (!rule) return { error: 'The strategy rule did not validate.' };
+    const results = [];
+    for (const symbol of symbols) {
+      for (const timeframe of timeframes) {
+        log(`Backtesting ${symbol} ${timeframe.toUpperCase()}`);
+        try {
+          const { bars, src } = await fetchBars(symbol, timeframe, 3000);
+          const candles = bars.slice(0, -1).map((bar) => ({ ...bar, timestamp: bar.time * 1000 }));
+          if (candles.length < 50) throw new Error('Fewer than 50 usable candles.');
+          const { report } = await agentApi('/backtest', { rule, candles, costPerTradeR: cost });
+          const lossExits: Record<string, number> = {};
+          for (const trade of report.trades) if (trade.r < 0) lossExits[trade.reason] = (lossExits[trade.reason] || 0) + 1;
+          results.push({ symbol, timeframe, source: src, bars: candles.length, from: new Date(report.from).toISOString(), to: new Date(report.to).toISOString(), stats: report.all, outOfSample: report.outOfSample, lossExits });
+        } catch (error) {
+          results.push({ symbol, timeframe, error: error instanceof Error ? error.message : 'Backtest failed.' });
+        }
+      }
+    }
+    return { costPerTradeR: cost, results, method: 'Prime historical simulator. Loss exits describe how simulated trades ended. Coverage is the actual data returned for each market.' };
+  }
   if (name === 'build_indicator') return buildRule(args, 'indicator', log);
   if (name === 'build_bot') return buildRule(args, 'bot', log);
   if (name === 'build_app') {
