@@ -60,7 +60,14 @@ const limited = (k: string, perMin: number) => { const now = Date.now(); const a
 type Space = { history: { who: string; text: string; at: number }[]; memories: { text: string; at: number }[] };
 const EMPTY: Space = { history: [], memories: [] };
 async function readSpace(key: string): Promise<Space> { const l = await privateListGet(key); return { ...EMPTY, ...((l && l[0]) || {}) }; }
-async function writeSpace(key: string, fn: (s: Space) => Space): Promise<Space> { let out = EMPTY; await privateListUpdate(key, (l) => { out = fn({ ...EMPTY, ...(l[0] || {}) }); return [out]; }); return out; }
+async function writeSpace(key: string, fn: (s: Space) => Space): Promise<Space> {
+  let out = EMPTY;
+  for (let k = 0; k < 3; k++) { // the store can be cold for a moment: retry briefly
+    try { await privateListUpdate(key, (l) => { out = fn({ ...EMPTY, ...(l[0] || {}) }); return [out]; }); return out; }
+    catch (e) { if (k === 2) throw e; await new Promise((r) => setTimeout(r, 400 * (k + 1))); }
+  }
+  return out;
+}
 const clean = (s: unknown, n: number) => String(s ?? '').replace(/[\u0000-\u0008\u000b-\u001f]/g, '').slice(0, n);
 
 assistRouter.get('/me/state', async (req, res) => {
