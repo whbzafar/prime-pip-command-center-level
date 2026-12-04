@@ -94,7 +94,7 @@ export const BuildStage: React.FC = () => {
               {d.files.length > 1 && <><div className="mb-1 mt-3 font-bold uppercase tracking-wider text-fuchsia-300">Files</div>{d.files.map((f, i) => <button key={f.name} onClick={() => { setFi(i); setView('code'); }} className={`mb-1 block w-full truncate rounded px-2 py-1 text-left ${i === fi ? 'bg-fuchsia-500/30' : 'hover:bg-white/5'}`}>{f.name}</button>)}</>}
             </aside>
             <div className="relative min-h-[240px] flex-1 overflow-hidden rounded-xl border border-white/10 bg-[#0b1020]">
-              {view === 'preview' && d.preview ? <iframe title="preview" sandbox="allow-scripts allow-forms allow-modals allow-popups" srcDoc={d.preview} className="absolute inset-0 h-full w-full bg-white" />
+              {view === 'preview' && d.preview ? <iframe title="Generated app preview" sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'">${d.preview}`} className="absolute inset-0 h-full w-full bg-white" />
                 : file ? <pre className="absolute inset-0 overflow-auto p-3 font-mono text-[12px] leading-5 text-slate-200">{lines.map((l, i) => <div key={i}><span className="mr-3 inline-block w-8 select-none text-right text-slate-600">{i + 1}</span>{l}</div>)}</pre>
                 : <div className="grid h-full place-items-center text-sm text-slate-400">Building…</div>}
             </div>

@@ -8,7 +8,7 @@
  */
 import React, { useMemo, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, BellOff, BellRing, Clock, Crosshair, XCircle } from 'lucide-react';
-import { useLevelAlerts, getLevelSettings, setLevelSettings, fmtPrice, levelTime, type PairScan, type LevelEvent } from '../../services/sbtSetups';
+import { useLevelAlerts, getLevelSettings, setLevelSettings, fmtPrice, levelTime, type PairScan, type LevelEvent, type LevelAlert } from '../../services/sbtSetups';
 import { LevelAlertsPanel } from '../sbt/LevelAlerts';
 
 type Sub = 'UPCOMING' | 'READY' | 'DEACTIVATED' | 'LOG';
@@ -60,14 +60,28 @@ export const TradeBoard: React.FC<{ onOpen: (s: string) => void }> = ({ onOpen }
   const st = useLevelAlerts();
   const [sub, setSub] = useState<Sub>('UPCOMING');
   const muted = getLevelSettings().muted;
-  const upcoming = useMemo(() => st.pairs.filter((p) => p.state === 'ok' && !p.hit && (p.level1 || p.level2) && !p.inTrade).sort((a, b) => {
+  const upcoming = useMemo(() => st.pairs.filter((p) => p.state === 'ok' && p.watching && !p.hit && (p.level1 || p.level2) && !p.inTrade).sort((a, b) => {
     const d = (p: PairScan) => { const zs = [p.level1, p.level2].filter(Boolean) as Array<{ top: number; bottom: number }>; if (p.lastClose == null || !zs.length) return 1e9; return Math.min(...zs.map((z) => (p.lastClose! >= z.bottom && p.lastClose! <= z.top ? 0 : Math.min(Math.abs(p.lastClose! - z.top), Math.abs(p.lastClose! - z.bottom))))) / (p.pip || 1); };
     return d(a) - d(b);
   }), [st.pairs]);
-  const ready = useMemo(() => st.pairs.filter((p) => p.hit).sort((a, b) => b.hit!.time - a.hit!.time), [st.pairs]);
+  // The published hourly feed carries confirmed activations as events; a subsequent scan can
+  // already clear `pair.hit`, so derive Ready from the event-backed alert list as well.
+  const ready = useMemo(() => {
+    const confirmed = new Map(st.alerts.map((alert) => [alert.id, alert]));
+    for (const pair of st.pairs) {
+      const hit = pair.hit;
+      if (!hit) continue;
+      const id = `${pair.symbol}-ACT-${hit.time}-${hit.level}`;
+      if (!confirmed.has(id)) confirmed.set(id, {
+        ...hit, id, symbol: pair.symbol, display: pair.display, side: pair.side, score: pair.score, time: hit.time + 3_600_000,
+      });
+    }
+    return [...confirmed.values()].sort((a, b) => b.time - a.time);
+  }, [st.alerts, st.pairs]);
   const events = useMemo(() => [...st.events].sort((a, b) => b.time - a.time), [st.events]);
   const deact = events.filter((e) => e.kind === 'DEACTIVATED' || e.kind === 'TRADE_CLOSED');
-  const readyEv = events.filter((e) => e.kind === 'READY' || e.kind === 'ACTIVATED');
+  const shownReady = new Set(ready.map((alert) => alert.id));
+  const readyEv = events.filter((e) => (e.kind === 'READY' || e.kind === 'ACTIVATED') && !shownReady.has(e.id));
   if (st.status === 'not_configured') return <LevelAlertsPanel dense onOpen={onOpen} />;
   const SUBS: [Sub, string, number][] = [['UPCOMING', 'Upcoming', upcoming.length], ['READY', 'Ready', ready.length], ['DEACTIVATED', 'Deactivated', deact.length], ['LOG', 'Log', events.length]];
   return (
@@ -112,19 +126,19 @@ export const TradeBoard: React.FC<{ onOpen: (s: string) => void }> = ({ onOpen }
 };
 
 /** Compact cards for pairs whose level was reached on the last closed H1 candle. */
-const LevelAlertsPanelHits: React.FC<{ ready: PairScan[]; onOpen: (s: string) => void }> = ({ ready, onOpen }) => (
-  <>{ready.map((p) => {
-    const h = p.hit!; const up = p.side > 0;
+const LevelAlertsPanelHits: React.FC<{ ready: LevelAlert[]; onOpen: (s: string) => void }> = ({ ready, onOpen }) => (
+  <>{ready.map((h) => {
+    const up = h.side > 0;
     return (
-      <button key={p.symbol} type="button" data-testid="trade-ready" onClick={() => onOpen(p.symbol)} className={`w-full text-left rounded-xl border-2 p-2.5 cursor-pointer ${up ? 'border-emerald-400/60 bg-emerald-950/60' : 'border-rose-400/60 bg-rose-950/60'}`}>
+      <button key={h.id} type="button" data-testid="trade-ready" onClick={() => onOpen(h.symbol)} className={`w-full text-left rounded-xl border-2 p-2.5 cursor-pointer ${up ? 'border-emerald-400/60 bg-emerald-950/60' : 'border-rose-400/60 bg-rose-950/60'}`}>
         <div className="flex items-center gap-2 flex-wrap">
           <span className={`px-2 py-0.5 rounded-md text-[12px] font-black ${up ? 'bg-emerald-400 text-emerald-950' : 'bg-rose-400 text-rose-950'}`}>{up ? 'BUY' : 'SELL'}</span>
-          <span className="text-[15px] font-extrabold text-white">{p.display}</span>
+          <span className="text-[15px] font-extrabold text-white">{h.display}</span>
           <span className="text-[11px] font-bold text-amber-200">Level {h.level} reached</span>
-          <span className="ml-auto text-[10px] text-slate-400">{ago(h.time + 3_600_000)}</span>
+          <span className="ml-auto text-[10px] text-slate-400">{ago(h.time)}</span>
         </div>
         <div className="mt-1 text-[11px] text-slate-200">H1 close {fmtPrice(h.price)} · zone {fmtPrice(h.zoneBottom)} – {fmtPrice(h.zoneTop)}{h.models.length ? ` · ${h.models.join(' + ')}` : ''}</div>
-        {Number.isFinite(h.stop) && Number.isFinite(h.target) && <div className="text-[11px] font-semibold text-white">Stop {fmtPrice(h.stop)} · take profit 1:2 {fmtPrice(h.target)}</div>}
+        {Number.isFinite(h.stop) && Number.isFinite(h.target) && <div className="text-[11px] font-semibold text-white">Stop {fmtPrice(h.stop as number)} · take profit 1:2 {fmtPrice(h.target as number)}</div>}
       </button>
     );
   })}</>

@@ -205,7 +205,6 @@ export default function App() {
   const [founderMin, setFounderMin] = useState(false);
   useEffect(() => { const f = () => { setFounderMin(false); setFounderOpen(true); }; window.addEventListener('ppfx-open-founder', f); return () => window.removeEventListener('ppfx-open-founder', f); }, []);
   // Prime Agent can open any category during a live call; the call itself keeps running.
-  useEffect(() => { const f = (e: Event) => { const t = (e as CustomEvent).detail; if (typeof t === 'string' && CATEGORIES[t]) setActiveTab(t as MainNavTab); }; window.addEventListener('ppfx-open-tab', f); return () => window.removeEventListener('ppfx-open-tab', f); }, []);
   useEffect(() => { if (CATEGORIES[activeTab]) liveSession.context(`The user opened the ${CATEGORIES[activeTab]} category`); }, [activeTab]);
   // Once the MT5 terminal has been opened, keep it mounted (hidden) across tab switches so the
   // user's MT5 session survives navigating the app instead of asking for login again.
@@ -514,7 +513,7 @@ export default function App() {
           ...summary,
           shortDesc: isAdminTab ? '🔒 Owner access only' : tab === 'COMMUNITY' ? '🔒 Coming soon' : '🔒 Subscription required',
         });
-        return;
+        return false;
       }
       if (tab === 'ACCOUNTS') {
         setIsAccountManagerOpen(true);
@@ -523,9 +522,21 @@ export default function App() {
       } else {
         setActiveTab(tab as any);
       }
+      return true;
     },
     [isDemoMode, currentUser]
   );
+
+  useEffect(() => {
+    const open = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      const tab = typeof detail === 'string' ? detail : detail?.tab;
+      const accepted = typeof tab === 'string' && Object.hasOwn(CATEGORIES, tab) && handleSelectTab(tab);
+      if (typeof detail?.result === 'function') detail.result(accepted);
+    };
+    window.addEventListener('ppfx-open-tab', open);
+    return () => window.removeEventListener('ppfx-open-tab', open);
+  }, [handleSelectTab]);
 
   // Safety net: whatever code path switched tab (deep link, banner button, restored state), a locked module never renders.
   useEffect(() => {
@@ -2052,8 +2063,8 @@ export default function App() {
 
       {subscriptionEl}
       {(currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER' || currentUser?.isDeveloper)
-        ? <LiveDock role="owner" userId={currentUser?.id} userName={currentUser?.name || currentUser?.username} hidden={activeTab === 'PRIME_AGENT'} onOpen={() => setActiveTab('PRIME_AGENT')} onNavigate={(tab) => handleSelectTab(tab)} />
-        : (currentUser || isDemoMode) && <LiveDock role="student" userId={currentUser?.id} userName={currentUser?.name || currentUser?.username} locked={!hasFullAccess(currentUser)} onLocked={() => setIsSubscriptionModalOpen(true)} onNavigate={(tab) => handleSelectTab(tab)} />}
+        ? <LiveDock role="owner" userId={currentUser?.id} userName={currentUser?.name || currentUser?.username} hidden={activeTab === 'PRIME_AGENT'} onOpen={() => setActiveTab('PRIME_AGENT')} />
+        : (currentUser || isDemoMode) && <LiveDock role="student" userId={currentUser?.id} userName={currentUser?.name || currentUser?.username} locked={!hasFullAccess(currentUser)} onLocked={() => setIsSubscriptionModalOpen(true)} />}
       <ChartStage />
       <BuildStage />
 

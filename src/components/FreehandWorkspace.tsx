@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { takePrimeCanvasAction } from '../utils/primeTerminalActions';
 import {
   MousePointer,
   Hand,
@@ -362,6 +363,7 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
     }
   });
 
+
   // Selection, Dragging & Resizing States (Move tool handles both single & marquee multi-selection!)
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
@@ -405,6 +407,24 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
       setClipboardToast(null);
     }, 2200);
   }, []);
+
+  // Ask Prime can create simple, editable canvas primitives. Keep this bridge intentionally
+  // narrow: it accepts only supported drawing tools and finite canvas coordinates.
+  useEffect(() => {
+    const applyAgentItems = () => {
+      const action = takePrimeCanvasAction();
+      if (!action) return;
+      if (isLocked) { action.complete(0); return; }
+      const valid = action.items;
+      setItems((current) => [...current, ...valid]);
+      setSelectedItemId(valid[0].id); setSelectedItemIds(valid.map((item) => item.id));
+      showToast(`Ask Prime added ${valid.length} item${valid.length === 1 ? '' : 's'} to the canvas`, 'success');
+      action.complete(valid.length);
+    };
+    window.addEventListener('ppfx-agent-canvas-create', applyAgentItems);
+    applyAgentItems();
+    return () => window.removeEventListener('ppfx-agent-canvas-create', applyAgentItems);
+  }, [showToast, isLocked]);
 
   const [isDraggingSelected, setIsDraggingSelected] = useState<boolean>(false);
   const [dragStartCoord, setDragStartCoord] = useState<{ x: number; y: number } | null>(null);

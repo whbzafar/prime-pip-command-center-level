@@ -95,7 +95,8 @@ agentRouter.get('/catalog', async (req, res) => {
   if (!deps || !(await deps.requireMember(req, res))) return;
   const u = (req as any).currentUser || {};
   const staff = u.role === 'ADMIN' || u.role === 'DEVELOPER' || u.isDeveloper;
-  res.json({ ok: true, plan: { status: u.subscriptionStatus || (staff ? 'STAFF' : 'ACTIVE'), price: u.subscriptionPrice ?? null, expiryDate: u.expiryDate || null }, features: STUDENT_FEATURES.map(([id, name, description]) => ({ id, name, description })), ...(staff ? { staff: [{ id: 'PRIME_AGENT', name: 'Prime Agent Studio', description: 'Owner tools for teaching, strategy development and backtesting.' }, { id: 'ADMIN', name: 'Admin Panel', description: 'Owner-only account and platform controls.' }, { id: 'EVOLUTION', name: 'Evolution', description: 'Owner platform diagnostics and system management.' }] } : {}) });
+  const features = STUDENT_FEATURES.filter(([id]) => id !== 'COMMUNITY').map(([id, name, description]) => ({ id, name, description }));
+  res.json({ ok: true, plan: { status: u.subscriptionStatus || (staff ? 'STAFF' : 'ACTIVE'), price: u.subscriptionPrice ?? null, expiryDate: u.expiryDate || null }, features, ...(staff ? { staff: [{ id: 'PRIME_AGENT', name: 'Prime Agent Studio', description: 'Owner tools for teaching, strategy development and backtesting.' }, { id: 'ADMIN', name: 'Admin Panel', description: 'Owner-only account and platform controls.' }, { id: 'EVOLUTION', name: 'Evolution', description: 'Owner platform diagnostics and system management.' }] } : {}) });
 });
 
 agentRouter.post('/assistant', express.json({ limit: '20kb' }), async (req, res) => {

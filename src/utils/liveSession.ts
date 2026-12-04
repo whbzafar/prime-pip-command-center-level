@@ -1,5 +1,6 @@
 import { agentApi, queuePush } from './agentCloud';
 import { MARKET_TOOL_DECLS, runMarketTool } from './marketTools';
+import { openPrimeTab } from './primeTerminalActions';
 import { BUILDER_TOOL_DECLS, runBuilderTool } from './builderTools';
 import { loadNotes, saveNotes, retrieve, type Note } from './agentMemory';
 
@@ -130,7 +131,33 @@ class Session {
   sendText(t: string) {
     if (!t.trim()) return;
     if (this.snap.state === 'live') { this.add('you', t); this.send({ realtimeInput: { text: t } }); return; }
+    if (t.trim() === 'What features come with my plan?') {
+      void this.showMemberCatalog(t);
+      return;
+    }
     void this.fastTurn(t);
+  }
+
+  private async showMemberCatalog(question: string) {
+    if (this.busy || !this.snap.userId) return;
+    const userId = this.snap.userId;
+    this.busy = true;
+    this.add('you', question);
+    this.set({ thinking: true, err: '' });
+    try {
+      const { plan, features, staff } = await agentApi('/catalog');
+      if (this.snap.userId !== userId) return;
+      const modules = [...(features || []), ...(staff || [])].map((feature: { name: string }) => feature.name);
+      const expiry = plan?.expiryDate ? ` · expires ${String(plan.expiryDate).slice(0, 10)}` : '';
+      this.add('agent', `Your plan: ${plan?.status || 'Unknown'}${expiry}.\n\n${modules.join(' · ')}`);
+      this.chat = [];
+      this.persist();
+    } catch (error) {
+      if (this.snap.userId === userId) this.set({ err: error instanceof Error ? error.message : 'Plan details are unavailable right now.' });
+    } finally {
+      this.busy = false;
+      this.set({ thinking: false });
+    }
   }
 
   /** Switch to a user: their own history and memories only (never another user's). */
@@ -258,7 +285,9 @@ class Session {
       if (name === 'mt5_account') { try { const j = await agentApi('/bridge/status'); return j.connected ? { account: j.account, positions: j.positions, lastSeen: j.lastSeen } : { error: 'MT5 Bridge is not connected' }; } catch (e: any) { return { error: e.message }; } }
       if (name === 'open_category') {
         const cat = String(args.category || ''); if (!CATEGORIES[cat] || (this.role === 'student' && !STUDENT_CATS[cat])) return { error: 'unknown category' };
-        window.dispatchEvent(new CustomEvent('ppfx-open-tab', { detail: cat })); this.add('tool', `🧭 Opened ${CATEGORIES[cat]}`); return { opened: CATEGORIES[cat], note: 'the call stays open' };
+        if (!openPrimeTab(cat)) return { error: `${CATEGORIES[cat]} is unavailable on this account.` };
+        this.add('tool', `🧭 Opened ${CATEGORIES[cat]}`);
+        return { opened: CATEGORIES[cat], note: 'the call stays open' };
       }
       if (name === 'look_closely') {
         if (this.lookAhead && Date.now() - this.lookAhead.at < 15_000) { const p = this.lookAhead.p; this.lookAhead = null; return await p; }
