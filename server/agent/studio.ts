@@ -257,12 +257,14 @@ studioRouter.post('/coach', express.json({ limit: '1mb' }), async (req, res) => 
 // ── 5. Realtime voice + screen (Gemini Live). The browser talks to Google directly with a short-lived token, so answers start in well under a second. ──
 export const LIVE_MODELS = ['gemini-3.1-flash-live-preview', 'gemini-3.8-live', 'gemini-2.5-flash-native-audio-preview-12-2025'];
 const geminiKey = () => process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.VITE_GEMINI_API_KEY || process.env.API_KEY || process.env.GOOGLE_GENAI_API_KEY || '';
+let liveRr = 0; // spread voice sessions across every configured key
 studioRouter.post('/live/token', express.json({ limit: '5kb' }), async (req, res) => {
   // Staff get the owner agent; subscribed students get the student agent (fewer starts per minute).
   const student = req.body?.role === 'student';
   if (!deps || !(await (student ? deps.requireMember(req, res) : deps.requireStaff(req, res)))) return;
   if (limited(`live:${who(req)}`, student ? 5 : 10)) return res.status(429).json({ ok: false, error: 'Too many calls started; wait a minute.' });
-  const key = geminiKey(); if (!key) return res.status(503).json({ ok: false, error: 'GEMINI_API_KEY is not set on the server.' });
+  const lk = [process.env.GEMINI_API_KEY, ...[2, 3, 4, 5, 6, 7, 8].map((n) => process.env[`GEMINI_API_KEY_${n}`])].filter((k): k is string => !!k && k.length > 20);
+  const key = lk.length ? lk[liveRr++ % lk.length] : geminiKey(); if (!key) return res.status(503).json({ ok: false, error: 'GEMINI_API_KEY is not set on the server.' });
   const want = String(req.body?.model || ''); const model = LIVE_MODELS.includes(want) ? want : LIVE_MODELS[0];
   try {
     const { GoogleGenAI } = await import('@google/genai');
@@ -351,60 +353,71 @@ studioRouter.post('/committee', express.json({ limit: '40kb' }), async (req, res
 //      owner confirmed in the app. Real accounts are refused unless the bridge is started with --allow-real. ──
 import { createHash, randomBytes } from 'node:crypto';
 type Job = { id: string; type: 'deploy_ea' | 'place_order' | 'close_position' | 'get_history'; payload: any; status: 'pending' | 'sent' | 'done' | 'failed'; result?: any; at: number };
-const bridge: { lastSeen: number; account: any; positions: any[]; jobs: Job[]; version: string } = { lastSeen: 0, account: null, positions: [], jobs: [], version: '' };
+type BridgeState = { lastSeen: number; account: any; positions: any[]; jobs: Job[]; version: string };
+// One bridge per user: staff share the owner's bridge ('owner'); every student has their own ('u<id>').
+const bridges = new Map<string, BridgeState>();
+const getBridge = (k: string) => { let b = bridges.get(k); if (!b) { b = { lastSeen: 0, account: null, positions: [], jobs: [], version: '' }; bridges.set(k, b); } return b; };
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
-let bridgeHash: string | null = null;
-async function loadBridgeHash() { if (bridgeHash !== null) return bridgeHash; const l = await privateListGet('agent_bridge').catch(() => null); bridgeHash = (l && l[0]?.hash) || ''; return bridgeHash; }
-const bridgeAuth = async (req: Request) => { const t = String(req.headers['x-bridge-token'] || ''); const h = await loadBridgeHash(); return !!t && !!h && sha(t) === h; };
-const addJob = (type: Job['type'], payload: any) => { const j: Job = { id: randomBytes(6).toString('hex'), type, payload, status: 'pending', at: Date.now() }; bridge.jobs = [j, ...bridge.jobs].slice(0, 40); return j; };
-export const bridgeConnected = () => Date.now() - bridge.lastSeen < 20_000;
+let bridgeHashes: Map<string, string> | null = null; // hash -> bridge key
+async function loadHashes() {
+  if (bridgeHashes) return bridgeHashes;
+  const l = (await privateListGet('agent_bridge').catch(() => null)) || [];
+  bridgeHashes = new Map(l.filter((x: any) => x?.hash).map((x: any) => [String(x.hash), String(x.key || 'owner')]));
+  return bridgeHashes;
+}
+const bridgeKey = (req: Request) => { const u: any = (req as any).currentUser; if (!u || u.role === 'ADMIN' || u.role === 'DEVELOPER' || u.isDeveloper) return 'owner'; return `u${String(u.id || u.username || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 40)}`; };
+const bridgeFromToken = async (req: Request): Promise<string | null> => { const t = String(req.headers['x-bridge-token'] || ''); if (!t) return null; return (await loadHashes()).get(sha(t)) || null; };
+const addJob = (b: BridgeState, type: Job['type'], payload: any) => { const j: Job = { id: randomBytes(6).toString('hex'), type, payload, status: 'pending', at: Date.now() }; b.jobs = [j, ...b.jobs].slice(0, 40); return j; };
+export const bridgeConnected = (k = 'owner') => Date.now() - getBridge(k).lastSeen < 20_000;
 
 studioRouter.post('/bridge/pair', express.json({ limit: '2kb' }), async (req, res) => {
-  if (!deps || !(await deps.requireStaff(req, res))) return;
-  const token = randomBytes(24).toString('hex');
-  try { await privateListUpdate('agent_bridge', () => [{ hash: sha(token), at: Date.now() }]); bridgeHash = sha(token); }
+  if (!deps || !(await deps.requireMember(req, res))) return;
+  const token = randomBytes(24).toString('hex'); const key = bridgeKey(req);
+  try { await privateListUpdate('agent_bridge', (l) => [...l.filter((x: any) => String(x?.key || 'owner') !== key), { key, hash: sha(token), at: Date.now() }].slice(-2000)); bridgeHashes = null; }
   catch { return res.status(503).json({ ok: false, error: 'Secure storage unavailable; try again.' }); }
   const origin = `${req.headers['x-forwarded-proto'] || req.protocol}://${req.headers['x-forwarded-host'] || req.headers.host}`;
   res.json({ ok: true, token, script: bridgeScript(origin, token) });
 });
 studioRouter.get('/bridge/status', async (req, res) => {
-  if (!deps || !(await deps.requireStaff(req, res))) return;
-  res.json({ ok: true, paired: !!(await loadBridgeHash()), connected: bridgeConnected(), lastSeen: bridge.lastSeen || null, version: bridge.version, account: bridge.account, positions: bridge.positions, jobs: bridge.jobs.slice(0, 15).map((j) => ({ id: j.id, type: j.type, status: j.status, at: j.at, result: j.type === 'get_history' && j.result?.trades ? { trades: j.result.trades.length } : j.result, summary: j.type === 'place_order' ? `${j.payload.side} ${j.payload.lots} ${j.payload.symbol}` : j.type === 'deploy_ea' ? j.payload.filename : j.type === 'close_position' ? `ticket ${j.payload.ticket}` : 'history' })) });
+  if (!deps || !(await deps.requireMember(req, res))) return;
+  const key = bridgeKey(req); const bridge = getBridge(key);
+  res.json({ ok: true, paired: [...(await loadHashes()).values()].includes(key), connected: bridgeConnected(key), lastSeen: bridge.lastSeen || null, version: bridge.version, account: bridge.account, positions: bridge.positions, jobs: bridge.jobs.slice(0, 15).map((j) => ({ id: j.id, type: j.type, status: j.status, at: j.at, result: j.type === 'get_history' && j.result?.trades ? { trades: j.result.trades.length } : j.result, summary: j.type === 'place_order' ? `${j.payload.side} ${j.payload.lots} ${j.payload.symbol}` : j.type === 'deploy_ea' ? j.payload.filename : j.type === 'close_position' ? `ticket ${j.payload.ticket}` : 'history' })) });
 });
 studioRouter.get('/bridge/job/:id', async (req, res) => {
-  if (!deps || !(await deps.requireStaff(req, res))) return;
-  const j = bridge.jobs.find((x) => x.id === req.params.id); if (!j) return res.status(404).json({ ok: false, error: 'Unknown job.' });
+  if (!deps || !(await deps.requireMember(req, res))) return;
+  const j = getBridge(bridgeKey(req)).jobs.find((x) => x.id === req.params.id); if (!j) return res.status(404).json({ ok: false, error: 'Unknown job.' });
   res.json({ ok: true, job: j });
 });
-const needBridge = (res: Response) => { if (!bridgeConnected()) { res.status(409).json({ ok: false, error: 'The MT5 Bridge is not connected. Start it on your PC (MT5 Bridge panel).' }); return false; } return true; };
+const needBridge = (req: Request, res: Response) => { if (!bridgeConnected(bridgeKey(req))) { res.status(409).json({ ok: false, error: 'The MT5 Bridge is not connected. Start it on your PC (MT5 Bridge panel).' }); return false; } return true; };
 studioRouter.post('/bridge/deploy', express.json({ limit: '300kb' }), async (req, res) => {
-  if (!deps || !(await deps.requireStaff(req, res))) return; if (!needBridge(res)) return;
+  if (!deps || !(await deps.requireMember(req, res))) return; if (!needBridge(req, res)) return;
   const filename = String(req.body?.filename || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 60); const code = String(req.body?.code || '');
   if (!/\.mq5$/.test(filename) || code.length < 50 || code.length > 250_000) return res.status(400).json({ ok: false, error: 'Need a .mq5 file.' });
-  res.json({ ok: true, jobId: addJob('deploy_ea', { filename, code }).id });
+  res.json({ ok: true, jobId: addJob(getBridge(bridgeKey(req)), 'deploy_ea', { filename, code }).id });
 });
 studioRouter.post('/bridge/order', express.json({ limit: '4kb' }), async (req, res) => {
-  if (!deps || !(await deps.requireStaff(req, res))) return; if (!needBridge(res)) return;
+  if (!deps || !(await deps.requireMember(req, res))) return; if (!needBridge(req, res)) return;
   const b = req.body || {};
   if (b.confirm !== true) return res.status(400).json({ ok: false, error: 'Orders need an explicit confirmation from you.' });
   const side = b.side === 'sell' ? 'sell' : b.side === 'buy' ? 'buy' : ''; const lots = +b.lots; const symbol = String(b.symbol || '').replace(/[^A-Za-z0-9._#-]/g, '').slice(0, 20);
   if (!side || !symbol || !(lots > 0 && lots <= 100)) return res.status(400).json({ ok: false, error: 'Need symbol, buy/sell and lots (0.01–100).' });
   const sl = +b.sl || 0, tp = +b.tp || 0;
   if (!(sl > 0)) return res.status(400).json({ ok: false, error: 'A stop loss is required.' });
-  res.json({ ok: true, jobId: addJob('place_order', { symbol, side, lots, sl, tp, comment: 'PrimeAgent' }).id });
+  res.json({ ok: true, jobId: addJob(getBridge(bridgeKey(req)), 'place_order', { symbol, side, lots, sl, tp, comment: 'PrimeAgent' }).id });
 });
 studioRouter.post('/bridge/close', express.json({ limit: '2kb' }), async (req, res) => {
-  if (!deps || !(await deps.requireStaff(req, res))) return; if (!needBridge(res)) return;
+  if (!deps || !(await deps.requireMember(req, res))) return; if (!needBridge(req, res)) return;
   const ticket = Math.floor(+req.body?.ticket); if (!(ticket > 0) || req.body?.confirm !== true) return res.status(400).json({ ok: false, error: 'Need a ticket and your confirmation.' });
-  res.json({ ok: true, jobId: addJob('close_position', { ticket }).id });
+  res.json({ ok: true, jobId: addJob(getBridge(bridgeKey(req)), 'close_position', { ticket }).id });
 });
 studioRouter.post('/bridge/history', express.json({ limit: '2kb' }), async (req, res) => {
-  if (!deps || !(await deps.requireStaff(req, res))) return; if (!needBridge(res)) return;
-  res.json({ ok: true, jobId: addJob('get_history', { days: Math.min(365, Math.max(1, Math.floor(+req.body?.days || 90))) }).id });
+  if (!deps || !(await deps.requireMember(req, res))) return; if (!needBridge(req, res)) return;
+  res.json({ ok: true, jobId: addJob(getBridge(bridgeKey(req)), 'get_history', { days: Math.min(365, Math.max(1, Math.floor(+req.body?.days || 90))) }).id });
 });
 // ── endpoints used by the bridge program itself ──
 studioRouter.post('/bridge/poll', express.json({ limit: '300kb' }), async (req, res) => {
-  if (!(await bridgeAuth(req))) return res.status(401).json({ ok: false, error: 'Bad bridge token. Pair again from the MT5 Bridge panel.' });
+  const bk = await bridgeFromToken(req); if (!bk) return res.status(401).json({ ok: false, error: 'Bad bridge token. Pair again from the MT5 Bridge panel.' });
+  const bridge = getBridge(bk);
   bridge.lastSeen = Date.now(); bridge.version = clip(req.body?.version, 20);
   if (req.body?.account && typeof req.body.account === 'object') bridge.account = req.body.account;
   if (Array.isArray(req.body?.positions)) bridge.positions = req.body.positions.slice(0, 100);
@@ -413,8 +426,8 @@ studioRouter.post('/bridge/poll', express.json({ limit: '300kb' }), async (req, 
   res.json({ ok: true, jobs: jobs.map((j) => ({ id: j.id, type: j.type, payload: j.payload })) });
 });
 studioRouter.post('/bridge/result', express.json({ limit: '2mb' }), async (req, res) => {
-  if (!(await bridgeAuth(req))) return res.status(401).json({ ok: false });
-  const j = bridge.jobs.find((x) => x.id === String(req.body?.id || '')); if (!j) return res.status(404).json({ ok: false });
+  const bk = await bridgeFromToken(req); if (!bk) return res.status(401).json({ ok: false });
+  const j = getBridge(bk).jobs.find((x) => x.id === String(req.body?.id || '')); if (!j) return res.status(404).json({ ok: false });
   j.status = req.body?.ok ? 'done' : 'failed'; j.result = req.body?.result ?? null;
   res.json({ ok: true });
 });

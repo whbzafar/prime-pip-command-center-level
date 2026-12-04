@@ -44,7 +44,7 @@ export const ChartStage: React.FC = () => {
     s.setData(d.bars.map((b) => ({ ...b, time: b.time as UTCTimestamp })));
     const hits = d.hits || [];
     const focusBar = d.focus ? d.bars.find((b) => b.time >= d.focus!) : undefined;
-    const marks: any[] = hits.map((h) => ({ time: h.time as UTCTimestamp, position: h.bias === 'bear' ? 'aboveBar' as const : 'belowBar' as const, color: h.bias === 'bull' ? '#22d3ee' : h.bias === 'bear' ? '#f472b6' : '#facc15', shape: h.bias === 'bull' ? 'arrowUp' as const : h.bias === 'bear' ? 'arrowDown' as const : 'circle' as const, text: PATTERNS[h.key].name }));
+    const marks: any[] = hits.map((h) => ({ time: h.time as UTCTimestamp, position: h.bias === 'bear' ? 'aboveBar' as const : 'belowBar' as const, color: h.bias === 'bull' ? '#22d3ee' : h.bias === 'bear' ? '#f472b6' : '#facc15', shape: h.bias === 'bull' ? 'arrowUp' as const : h.bias === 'bear' ? 'arrowDown' as const : 'circle' as const, text: h.name || PATTERNS[h.key].name }));
     if (focusBar) marks.push({ time: focusBar.time as UTCTimestamp, position: 'aboveBar', color: '#f59e0b', shape: 'square', text: `◆ ${new Date(d.focus! * 1000).toISOString().slice(5, 10)} (asked date)` });
     marks.sort((a, b) => a.time - b.time);
     if (marks.length) createSeriesMarkers(s, marks);
@@ -85,7 +85,7 @@ export const ChartStage: React.FC = () => {
           {view === 'chart' ? <div ref={box} className="absolute inset-0" /> : <iframe title="TradingView chart" src={tvEmbedUrl(d.symbol, d.tf)} className="absolute inset-0 h-full w-full" allowFullScreen />}
           {busy && <div className="absolute inset-0 grid place-items-center bg-black/40 text-sm">Loading…</div>}
         </div>
-        {(hits.length > 0 || d.setup || (d.patterns && d.patterns.length > 0)) && (
+        {(d.setup || (d.patterns && d.patterns.length > 0)) && (
           <aside className="max-h-48 w-full shrink-0 overflow-y-auto rounded-xl border border-white/10 bg-black/30 p-3 text-xs md:max-h-none md:w-72">
             {d.setup && (
               <div className="mb-3">

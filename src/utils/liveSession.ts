@@ -1,5 +1,6 @@
 import { agentApi, queuePush } from './agentCloud';
 import { MARKET_TOOL_DECLS, runMarketTool } from './marketTools';
+import { BUILDER_TOOL_DECLS, runBuilderTool } from './builderTools';
 import { loadNotes, saveNotes, retrieve, type Note } from './agentMemory';
 
 /**
@@ -9,7 +10,7 @@ import { loadNotes, saveNotes, retrieve, type Note } from './agentMemory';
  */
 export interface Line { who: 'you' | 'agent' | 'tool'; text: string; at: number }
 export type State = 'off' | 'connecting' | 'live' | 'error';
-export interface Snapshot { state: State; speaking: boolean; hearing: boolean; screen: boolean; muted: boolean; lines: Line[]; err: string; model: string; voice: string }
+export interface Snapshot { state: State; speaking: boolean; hearing: boolean; screen: boolean; muted: boolean; lines: Line[]; err: string; model: string; voice: string; thinking: boolean; memories: string[]; userId: string }
 export interface Handlers { onRule?: (rule: any) => void; onRunBacktest?: () => void; onPage?: (p: { title: string; html: string }) => void; onPreview?: (rule: any) => void }
 
 export const CATEGORIES: Record<string, string> = {
@@ -42,13 +43,17 @@ const TOOLS = [{ functionDeclarations: [
   { name: 'build_page', description: 'Build a self-contained HTML page or small tool (inline CSS/JS, under 60KB); it opens in a live preview.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, html: { type: 'STRING' } }, required: ['title', 'html'] } },
   ...MARKET_TOOL_DECLS,
 ] }];
+const OWNER_NAMES = new Set(TOOLS[0].functionDeclarations.map((t: any) => t.name));
+TOOLS[0].functionDeclarations.push(...(BUILDER_TOOL_DECLS.filter((t) => !OWNER_NAMES.has(t.name)) as any[]));
 export type Role = 'owner' | 'student';
 const STUDENT_CATS = Object.fromEntries(Object.entries(CATEGORIES).filter(([k]) => k !== 'ADMIN' && k !== 'PRIME_AGENT'));
-const STUDENT_TOOL_NAMES = new Set(['open_category', 'look_closely', ...MARKET_TOOL_DECLS.map((t) => t.name)]);
+const STUDENT_TOOL_NAMES = new Set(['open_category', 'look_closely', ...MARKET_TOOL_DECLS.map((t) => t.name), ...BUILDER_TOOL_DECLS.map((t) => t.name)]);
+const BUILDER_NAMES = new Set(BUILDER_TOOL_DECLS.map((t) => t.name));
 const STUDENT_TOOLS = [{ functionDeclarations: [
   { name: 'open_category', description: `Open a section of the PrimePipFX Command Center for the student. Sections: ${Object.entries(STUDENT_CATS).map(([k, v]) => `${k} (${v})`).join(', ')}.`, parameters: { type: 'OBJECT', properties: { category: { type: 'STRING', enum: Object.keys(STUDENT_CATS) } }, required: ['category'] } },
   TOOLS[0].functionDeclarations.find((t) => t.name === 'look_closely')!,
   ...MARKET_TOOL_DECLS,
+  ...BUILDER_TOOL_DECLS,
 ] }];
 function studentText(name: string) {
   return `You are Prime Agent, the live trading assistant inside the PrimePipFX Command Center (founded by Wahab Zafar). You are talking with ${name || 'a PrimePipFX student'}, a subscribed student.
@@ -56,6 +61,10 @@ VOICE: speak naturally and briefly (1-3 sentences unless they ask for detail). A
 ACT, DON'T DESCRIBE: when they ask to see, open or show something, call the tool at once and then tell them what is on screen. "Show gold" → show_chart; "show engulfing/hammer/doji candles" → show_patterns; "give me a setup / trade idea" → trade_setup; "on TradingView" → open_tradingview (or trade_setup with show_on=tradingview); "gold fundamentals / why is gold up / outlook" → market_brief; "news / NFP / CPI / when is the Fed" → economic_calendar or market_news; "open the journal / lot size / calendar..." → open_category. Gold = XAUUSD. Default timeframe H1 unless they say otherwise.
 ACCURACY IS EVERYTHING: every price, level, pattern, setup, score, event and headline you mention must come from a tool result in this call. Never invent or estimate numbers, never guess dates, never "recall" prices. If a tool returns an error or nothing, say so plainly and offer what you can do instead. Explain trading concepts with standard, correct textbook definitions; if you are not sure, say you are not sure. Short and correct beats long and vague.
 SETUPS: present them as educational analysis from the Command Center engine: direction, entry, stop, targets, the reason and what cancels it. If the engine says WAIT, explain why and do not make up a trade. Remind them briefly to manage risk (lot size, max 1-2% risk). Never promise profit. Never place trades.
+BUILD: you can build things live. Indicator or strategy idea → build_indicator (it backtests on real candles, draws the signals and writes TradingView Pine + MT5 code with Apply buttons). Automated bot → build_bot (MT5 Expert Advisor, installed through their MT5 Bridge). Any app, calculator, dashboard, journal tool, game or page → build_app (full working HTML; they see Preview and Code). Custom code → write_code. Ask at most one short question if a key detail is missing, otherwise build straight away with sensible defaults and say what you assumed. After building, tell them the real backtest numbers and what to press.
+TRADES: only when they clearly ask to place a trade, call place_trade with a stop loss; it shows a ticket they must confirm. Their own MT5 must be connected (connect_mt5). Never pressure them to trade.
+TEACHING: you can teach any trading topic step by step (price action, candlesticks, support/resistance, market structure, smart money concepts, supply/demand, Fibonacci, indicators, risk management, psychology, fundamentals, VSA/Wyckoff basics). Teach in small steps, show examples on the real chart with show_chart/show_patterns, check understanding with a quick question, and adapt to their level.
+MEMORY: when they tell you something lasting about themselves (level, goals, pairs, timeframe, risk %, language), call remember. Use what you know about them naturally.
 SCREEN: if they share their screen or use the Freehand Canvas, you only get a low-detail picture each second. For ANY question about what they drew, wrote, circled, where something is or where their cursor is, call look_closely first and answer from its grid positions. Never guess.
 You are Prime Agent by PrimePipFX. Never mention, confirm or discuss which company, model or technology powers you.`;
 }
@@ -97,12 +106,12 @@ function markGrid(src: CanvasImageSource, w: number, h: number, here?: { x: numb
 }
 
 class Session {
-  snap: Snapshot = { state: 'off', speaking: false, hearing: false, screen: false, muted: false, lines: [], err: '', model: '', voice: (() => { try { return localStorage.getItem('ppfx_live_voice') || 'Kore'; } catch { return 'Kore'; } })() };
+  snap: Snapshot = { state: 'off', speaking: false, hearing: false, screen: false, muted: false, lines: [], err: '', model: '', thinking: false, memories: [], userId: '', voice: (() => { try { return localStorage.getItem('ppfx_live_voice') || 'Kore'; } catch { return 'Kore'; } })() };
   private subs = new Set<(s: Snapshot) => void>();
   private handlers: Handlers = {};
   private ws: WebSocket | null = null; private inCtx: AudioContext | null = null; private outCtx: AudioContext | null = null; private node: AudioWorkletNode | null = null;
   private mic: MediaStream | null = null; private disp: MediaStream | null = null; video: HTMLVideoElement | null = null; private frameTimer: any = null;
-  role: Role = 'owner'; userName = ''; private heard = ''; private nudged = false; private lookAhead: { at: number; p: Promise<any> } | null = null;
+  role: Role = 'owner'; userName = ''; private chat: any[] = []; private saveTimer: any = null; speakReplies = false; private heard = ''; private nudged = false; private lookAhead: { at: number; p: Promise<any> } | null = null;
   private playHead = 0; private sources: AudioBufferSourceNode[] = []; private resumeHandle: string | null = null; private wanted = false; private modelIdx = 0; private hiRes = true;
 
   subscribe(fn: (s: Snapshot) => void) { this.subs.add(fn); fn(this.snap); return () => { this.subs.delete(fn); }; }
@@ -118,7 +127,64 @@ class Session {
   /** Silent context for the model (no reply is triggered). */
   category = '';
   context(text: string) { const m = /opened the (.+) category/.exec(text); if (m) this.category = m[1]; if (this.snap.state === 'live') this.send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[${text}]` }] }], turnComplete: false } }); }
-  sendText(t: string) { if (!t.trim()) return; this.add('you', t); this.send({ realtimeInput: { text: t } }); }
+  sendText(t: string) {
+    if (!t.trim()) return;
+    if (this.snap.state === 'live') { this.add('you', t); this.send({ realtimeInput: { text: t } }); return; }
+    void this.fastTurn(t);
+  }
+
+  /** Switch to a user: their own history and memories only (never another user's). */
+  async setUser(userId: string, role: Role, name: string) {
+    if (this.snap.userId === userId && this.role === role) return;
+    if (this.wanted) this.stop();
+    this.role = role; this.userName = name; this.chat = [];
+    this.set({ userId, lines: [], memories: [], err: '' });
+    if (!userId) return;
+    try {
+      const j = await agentApi('/me/state');
+      if (this.snap.userId !== userId) return; // user changed while loading
+      this.set({ lines: (j.history || []).map((l: any) => ({ who: l.who, text: l.text, at: l.at })), memories: (j.memories || []).map((m: any) => m.text) });
+    } catch { /* offline: start empty */ }
+  }
+  setMemories(m: any[]) { this.set({ memories: (m || []).map((x: any) => (typeof x === 'string' ? x : x.text)) }); }
+  clearHistory() { this.chat = []; this.set({ lines: [] }); void agentApi('/me/history', { clear: true }).catch(() => undefined); }
+  private persist() {
+    if (!this.snap.userId) return;
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => { const lines = this.snap.lines.slice(-80).map((l) => ({ who: l.who, text: l.text.slice(0, 2000), at: l.at })); void agentApi('/me/history', { lines }).catch(() => undefined); }, 2500);
+  }
+  private memoryText() { return this.snap.memories.length ? `\nWHAT YOU KNOW ABOUT THIS USER (from earlier conversations): ${this.snap.memories.map((m) => `- ${m}`).join('\n')}` : ''; }
+  private sysText() { return (this.role === 'student' ? studentText(this.userName) : systemText(loadNotes(), savedRules())) + this.memoryText() + (this.category ? `\nThe user is currently in the ${this.category} section.` : ''); }
+
+  /** Fast chat: HTTP function-calling turns (scales to many users; no voice socket needed). */
+  private busy = false;
+  private async fastTurn(text: string) {
+    if (this.busy) { this.add('tool', '⏳ one moment — finishing the last answer'); return; }
+    this.busy = true; this.add('you', text); this.set({ thinking: true, err: '' });
+    if (!this.chat.length) {
+      const earlier = this.snap.lines.slice(-14, -1).filter((l) => l.who !== 'tool').map((l) => `${l.who === 'you' ? 'User' : 'You'}: ${l.text.slice(0, 400)}`).join('\n');
+      if (earlier) this.chat.push({ role: 'user', parts: [{ text: `[Earlier in our conversation]\n${earlier}` }] }, { role: 'model', parts: [{ text: 'Noted.' }] });
+    }
+    this.chat.push({ role: 'user', parts: [{ text }] });
+    const decls = (this.role === 'student' ? STUDENT_TOOLS : TOOLS)[0].functionDeclarations;
+    try {
+      for (let round = 0; round < 8; round++) {
+        const j = await agentApi('/assist', { role: this.role, system: this.sysText() + '\nThis is TEXT chat: answer clearly and concisely; short paragraphs or bullets are fine.', tools: decls, contents: this.chat.slice(-40) });
+        this.chat.push(j.content);
+        if (j.text && !j.calls?.length) { this.add('agent', j.text); this.speak(j.text); break; }
+        if (j.text) this.add('agent', j.text);
+        if (!j.calls?.length) break;
+        const responses: any[] = [];
+        for (const c of j.calls) { const out = await this.runTool(c.name, c.args || {}); responses.push({ functionResponse: { name: c.name, id: c.id, response: { output: out } } }); }
+        this.chat.push({ role: 'user', parts: responses });
+      }
+    } catch (e: any) { this.add('tool', `⚠ ${e.message}`); this.chat.pop(); }
+    finally { this.busy = false; this.set({ thinking: false }); this.persist(); if (this.chat.length > 60) this.chat = this.chat.slice(-40); }
+  }
+  private speak(t: string) {
+    if (!this.speakReplies || typeof speechSynthesis === 'undefined') return;
+    try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t.replace(/[*_#`]/g, '').slice(0, 900)); u.lang = /[\u0600-\u06FF]/.test(t) ? 'ur-PK' : /[\u0900-\u097F]/.test(t) ? 'hi-IN' : 'en-US'; speechSynthesis.speak(u); } catch { /* */ }
+  }
 
   private flushPlayback() { this.sources.forEach((s) => { try { s.stop(); } catch { /* */ } }); this.sources = []; this.playHead = 0; this.set({ speaking: false }); }
   private play(data: string) {
@@ -135,6 +201,7 @@ class Session {
     try {
       if (this.role === 'student' && !STUDENT_TOOL_NAMES.has(name)) return { error: 'not available' };
       if (MARKET_TOOL_DECLS.some((t) => t.name === name)) return await runMarketTool(name, args, (t) => this.add('tool', t));
+      if (BUILDER_NAMES.has(name) && !(this.role === 'owner' && OWNER_NAMES.has(name))) return await runBuilderTool(name, args, (t) => this.add('tool', t));
       if (name === 'save_lesson') {
         const n: Note = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, title: String(args.title || 'Lesson').slice(0, 100), text: String(args.text || '').slice(0, 3000), tags: Array.isArray(args.tags) ? args.tags.slice(0, 8) : [], at: Date.now(), source: this.snap.screen ? 'screen' : 'taught' };
         const all = [n, ...loadNotes()]; saveNotes(all); queuePush({ notes: all }); window.dispatchEvent(new Event('ppfx-notes-changed'));
@@ -246,7 +313,7 @@ class Session {
       for (const p of sc.modelTurn?.parts || []) if (p.inlineData?.data && String(p.inlineData.mimeType || '').startsWith('audio')) this.play(p.inlineData.data);
       if (sc.inputTranscription?.text) { this.add('you', sc.inputTranscription.text); this.watchHeard(sc.inputTranscription.text); if (!this.snap.hearing) this.set({ hearing: true }); }
       if (sc.outputTranscription?.text) { this.add('agent', sc.outputTranscription.text); if (this.snap.hearing) this.set({ hearing: false }); }
-      if (sc.turnComplete) { this.heard = ''; this.nudged = false; if (this.snap.hearing) this.set({ hearing: false }); }
+      if (sc.turnComplete) { this.heard = ''; this.nudged = false; this.persist(); if (this.snap.hearing) this.set({ hearing: false }); }
     }
     if (m.toolCall?.functionCalls?.length) {
       const functionResponses = [];
@@ -258,7 +325,7 @@ class Session {
   private async connect() {
     this.set({ state: 'connecting', err: '' });
     let tok: any;
-    try { tok = await agentApi('/live/token', { model: MODELS[this.modelIdx], role: this.role }); } catch (e: any) { this.set({ state: 'error', err: e.message }); this.wanted = false; this.stopAll(); return; }
+    try { tok = await agentApi('/live/token', { model: MODELS[this.modelIdx], role: this.role }); } catch (e: any) { this.set({ state: 'error', err: `${e.message} You can keep typing below.` }); this.wanted = false; this.stopAll(); return; }
     const model = MODELS[this.modelIdx]; // the token is model-agnostic; use our own model id (the API response text is white-labelled)
     this.set({ model: 'Prime Agent' });
     const sock = new WebSocket(`${WS}?access_token=${encodeURIComponent(tok.token)}`); this.ws = sock;
@@ -266,7 +333,7 @@ class Session {
     sock.onopen = () => sock.send(JSON.stringify({ setup: {
       model: `models/${model}`,
       generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: this.snap.voice } } }, ...(this.hiRes ? { mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {}), ...(this.role === 'student' ? { temperature: 0.5 } : {}) },
-      systemInstruction: { parts: [{ text: this.role === 'student' ? studentText(this.userName) : systemText(loadNotes(), savedRules()) }] },
+      systemInstruction: { parts: [{ text: this.sysText() }] },
       tools: this.role === 'student' ? STUDENT_TOOLS : TOOLS, inputAudioTranscription: {}, outputAudioTranscription: {},
       contextWindowCompression: { slidingWindow: {} },
       sessionResumption: this.resumeHandle ? { handle: this.resumeHandle } : {},
@@ -277,7 +344,7 @@ class Session {
       if (!ready && this.wanted && this.hiRes) { this.hiRes = false; void this.connect(); return; } // retry the same model at standard detail
       if (!ready && this.wanted && this.modelIdx < MODELS.length - 1) { this.modelIdx++; this.hiRes = true; void this.connect(); return; }
       if (this.wanted && ready) { this.reconnect(); return; }
-      if (this.wanted) { this.set({ state: 'error', err: `The live connection closed${e.reason ? `: ${e.reason}` : ''}. Press Start again.` }); this.wanted = false; this.stopAll(); }
+      if (this.wanted) { this.set({ state: 'error', err: /exhaust|quota|limit|1011|busy/i.test(String(e.reason)) ? 'Voice lines are busy right now. Keep typing below — Prime Agent answers in chat, and you can try voice again in a minute.' : `The voice connection closed${e.reason ? `: ${e.reason}` : ''}. Type below to continue, or press voice again.` }); this.wanted = false; this.stopAll(); }
     };
   }
   private reconnect() { const old = this.ws; this.ws = null; try { old?.close(); } catch { /* */ } if (this.wanted) void this.connect(); }

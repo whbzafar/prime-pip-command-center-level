@@ -274,6 +274,7 @@ import { translateUrdu, urduSpeech, voiceStatus } from './server/voice.js';
 import { finishVideo } from './server/finish.js';
 import { registerDirectorRoutes } from './server/director/routes.js';
 import { brandScrub } from "./server/util/brand.js";
+import { assistRouter, setAssistDeps } from "./server/agent/assist.js";
 import { registerLabRoutes } from './server/director/lab.js';
 import { registerPublishRoutes } from './server/publish.js';
 import { readBrain, saveBrand, logPerf, weeklyReport, weeklyPlan, qualityCheck, classifyComments, campaign as socialCampaign, readLibrary, addAsset, moveAsset, removeAsset, queueWeek, type AssetStatus } from './server/socialBrain.js';
@@ -7465,6 +7466,8 @@ const memberCheck = (req: any, res: any): Promise<boolean> => new Promise((resol
 });
 setAgentDeps({ getAi: () => getGeminiClient(), requireStaff, requireMember: memberCheck });
 setStudioDeps({ getAi: () => getGeminiClient(), requireStaff, requireMember: memberCheck });
+setAssistDeps({ getAi: () => getGeminiClient(), requireStaff, requireMember: memberCheck });
+app.use('/api/agent', assistRouter);
 app.use('/api/agent', studioRouter);
 app.use('/api/agent', agentRouter);
 
