@@ -36,53 +36,6 @@ interface PreTradePlanProps {
   onNavigateToCot?: () => void;
 }
 
-const NEWS_SOURCES = [
-  {
-    name: 'PrimePipFX Live News Calendar (In-Terminal)',
-    desc: 'Real-time institutional economic calendar hosted directly within your command center terminal with event countdowns & deviations',
-    url: '#in-terminal-calendar',
-    tag: 'IN-TERMINAL • HOSTED',
-    isInternalCalendar: true,
-  },
-  {
-    name: 'Official Fundamental Analysis COT Report',
-    desc: 'Institutional CFTC Commitment of Traders report integrated directly into our fundamental analysis desk',
-    url: '#in-terminal-cot',
-    tag: 'FUNDAMENTAL COT • PRIMARY',
-    isInternalCot: true,
-  },
-  {
-    name: 'Forex Factory Calendar',
-    desc: 'High-impact macro event schedule & consensus deviations',
-    url: 'https://www.forexfactory.com/calendar',
-    tag: 'PRIMARY CALENDAR',
-  },
-  {
-    name: 'Forex Factory News',
-    desc: 'Live financial wire & central bank news dispatches',
-    url: 'https://www.forexfactory.com/news',
-    tag: 'BREAKING WIRE',
-  },
-  {
-    name: 'DailyFX Economic Calendar',
-    desc: 'Global volatility ratings & currency heatmaps',
-    url: 'https://www.dailyfx.com/economic-calendar',
-    tag: 'VOLATILITY',
-  },
-  {
-    name: 'Investing.com Global Desk',
-    desc: 'Central bank interest rate decisions & real-time actuals',
-    url: 'https://www.investing.com/economic-calendar/',
-    tag: 'CENTRAL BANKS',
-  },
-  {
-    name: 'FXStreet Real-Time Feed',
-    desc: 'Fast macro radar with deviation barometers',
-    url: 'https://www.fxstreet.com/economic-calendar',
-    tag: 'FAST EXECUTION',
-  },
-];
-
 export const PreTradePlan: React.FC<PreTradePlanProps> = ({
   account,
   rules = [],
@@ -446,8 +399,8 @@ export const PreTradePlan: React.FC<PreTradePlanProps> = ({
 
             {/* Dual In-Terminal Callout Cards: Fundamental COT Report & Live News Calendar */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {/* 1. Official Fundamental Analysis COT Report */}
-              <div className="p-3.5 rounded-xl bg-gradient-to-br from-blue-950/70 via-slate-900/90 to-cyan-950/50 border border-blue-500/40 flex flex-col justify-between gap-3 shadow-md shadow-blue-500/10">
+              {/* Live calendar first, followed by the official COT report. */}
+              <div className="order-2 p-3.5 rounded-xl bg-gradient-to-br from-blue-950/70 via-slate-900/90 to-cyan-950/50 border border-blue-500/40 flex flex-col justify-between gap-3 shadow-md shadow-blue-500/10">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <span className="px-2 py-0.5 rounded text-[10px] font-mono-code font-bold bg-blue-500/20 text-cyan-300 border border-blue-500/30 uppercase tracking-wider">
@@ -479,8 +432,7 @@ export const PreTradePlan: React.FC<PreTradePlanProps> = ({
                 </button>
               </div>
 
-              {/* 2. Live News Calendar (Hosted in Terminal) */}
-              <div className="p-3.5 rounded-xl bg-gradient-to-br from-emerald-950/70 via-slate-900/90 to-teal-950/50 border border-emerald-500/40 flex flex-col justify-between gap-3 shadow-md shadow-emerald-500/10">
+              <div className="order-1 p-3.5 rounded-xl bg-gradient-to-br from-emerald-950/70 via-slate-900/90 to-teal-950/50 border border-emerald-500/40 flex flex-col justify-between gap-3 shadow-md shadow-emerald-500/10">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <span className="px-2 py-0.5 rounded text-[10px] font-mono-code font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 uppercase tracking-wider">
@@ -514,93 +466,8 @@ export const PreTradePlan: React.FC<PreTradePlanProps> = ({
             </div>
 
             <p className="text-xs font-mono-code text-slate-400">
-              Click the institutional feeds below to inspect upcoming high-impact RED news events, central bank speeches, and COT data before marking this step as complete:
+              Review the live calendar first, then cross-check the official COT report before marking this step complete.
             </p>
-
-            {/* Links Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {NEWS_SOURCES.map((source: any) => {
-                if (source.isInternalCalendar) {
-                  return (
-                    <button
-                      key={source.name}
-                      type="button"
-                      onClick={() => {
-                        if (onNavigateToCalendar) onNavigateToCalendar();
-                        else window.dispatchEvent(new CustomEvent('primepipfx_navigate_tab', { detail: { tab: 'FUNDAMENTAL_CALENDAR' } }));
-                      }}
-                      className="p-3 rounded-xl bg-emerald-950/30 hover:bg-emerald-900/40 border border-emerald-500/40 text-left transition group cursor-pointer shadow-sm"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-military font-bold text-emerald-300 group-hover:text-emerald-200 transition">
-                          {source.name}
-                        </span>
-                        <Calendar className="w-3.5 h-3.5 text-emerald-400 group-hover:scale-110 transition" />
-                      </div>
-                      <span className="inline-block mt-1 text-[9px] font-mono-code text-emerald-300 bg-emerald-500/20 px-1.5 py-0.2 rounded border border-emerald-500/30">
-                        {source.tag}
-                      </span>
-                      <p className="text-[11px] text-slate-300 font-sans mt-1 leading-snug">
-                        {source.desc}
-                      </p>
-                    </button>
-                  );
-                }
-
-                if (source.isInternalCot) {
-                  return (
-                    <button
-                      key={source.name}
-                      type="button"
-                      onClick={() => {
-                        if (onNavigateToCot) onNavigateToCot();
-                        else {
-                          window.dispatchEvent(new CustomEvent('primepipfx_navigate_tab', { detail: { tab: 'FUNDAMENTAL_INDICATORS', subTab: 'COT_REPORT' } }));
-                          window.dispatchEvent(new CustomEvent('primepipfx_open_fundamental_tab', { detail: { tab: 'COT_REPORT' } }));
-                        }
-                      }}
-                      className="p-3 rounded-xl bg-blue-950/30 hover:bg-blue-900/40 border border-blue-500/40 text-left transition group cursor-pointer shadow-sm"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-military font-bold text-cyan-300 group-hover:text-cyan-200 transition">
-                          {source.name}
-                        </span>
-                        <ArrowRight className="w-3.5 h-3.5 text-cyan-400 group-hover:translate-x-0.5 transition" />
-                      </div>
-                      <span className="inline-block mt-1 text-[9px] font-mono-code text-cyan-300 bg-blue-500/20 px-1.5 py-0.2 rounded border border-blue-500/30">
-                        {source.tag}
-                      </span>
-                      <p className="text-[11px] text-slate-300 font-sans mt-1 leading-snug">
-                        {source.desc}
-                      </p>
-                    </button>
-                  );
-                }
-
-                return (
-                  <a
-                    key={source.name}
-                    href={source.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="p-3 rounded-xl bg-slate-950/70 hover:bg-slate-800/80 border border-slate-800 hover:border-blue-500/40 transition group cursor-pointer"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-military font-bold text-slate-200 group-hover:text-cyan-400 transition">
-                        {source.name}
-                      </span>
-                      <ExternalLink className="w-3.5 h-3.5 text-slate-500 group-hover:text-cyan-400 transition" />
-                    </div>
-                    <span className="inline-block mt-1 text-[9px] font-mono-code text-cyan-400/80 bg-blue-500/10 px-1.5 py-0.2 rounded border border-blue-500/20">
-                      {source.tag}
-                    </span>
-                    <p className="text-[11px] text-slate-400 font-sans mt-1 leading-snug">
-                      {source.desc}
-                    </p>
-                  </a>
-                );
-              })}
-            </div>
           </div>
 
           {/* Phase 1, Point 2: Time Frame Analysis Check */}
@@ -641,6 +508,14 @@ export const PreTradePlan: React.FC<PreTradePlanProps> = ({
             <p className="text-xs font-mono-code text-slate-400">
               Verify your multi-timeframe alignment hierarchy (Higher Timeframe Trend → Intermediate Structure → Lower Timeframe Execution):
             </p>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('primepipfx_navigate_tab', { detail: { tab: 'PRO_TRADING' } }))}
+              className="inline-flex items-center gap-2 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/20"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Open Premium TradingView
+            </button>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-800 space-y-1.5">

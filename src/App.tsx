@@ -86,24 +86,7 @@ const CommunityReviewsModal = lazyModal<any>(() => import('./components/Communit
 // Heavy category screens load on demand so the first screen opens fast (big win on phones).
 const LearningHub = React.lazy(() => import('./components/learning/LearningHub').then((m) => ({ default: m.LearningHub })));
 const PerformanceLab = React.lazy(() => import('./components/PerformanceLab').then((m) => ({ default: m.PerformanceLab })));
-const loadMotivation = () => import('./components/motivation/MotivationHub');
-if (typeof window !== 'undefined') { const idle = (window as any).requestIdleCallback || ((f: () => void) => setTimeout(f, 4000)); idle(() => { void loadMotivation(); fetch('/api/motivation/feed?offset=0').catch(() => undefined); }); }
-const MotivationHub = React.lazy(() => loadMotivation().then((m) => ({ default: m.MotivationHub })));
-// After first paint, quietly fetch the main category screens one by one so every tab opens instantly (skipped on Data Saver / 2G).
-if (typeof window !== 'undefined') {
-  const conn = (navigator as any).connection;
-  if (!(conn && (conn.saveData || /2g/.test(conn.effectiveType || '')))) {
-    const jobs: Array<() => Promise<unknown>> = [
-      () => import('./components/FundamentalIndicators'), () => import('./components/ProTradingView'), () => import('./components/FundamentalCalendar'),
-      () => import('./components/chartAnalysis/UnlimitedChartAnalysis'), () => import('./components/PsychologyCenter'), () => import('./components/PerformanceLab'),
-      () => import('./components/learning/LearningHub'), () => import('./components/calming/CalmingSuiteMaster'), () => import('./components/AiTradingCoach'),
-      () => import('./components/PersonalImprovementHub'), () => import('./components/PremiumSignalsHub'), () => import('./components/backtest/BacktestingSuite'),
-    ];
-    const idle: (f: () => void) => void = (window as any).requestIdleCallback ? (f) => (window as any).requestIdleCallback(f, { timeout: 4000 }) : (f) => setTimeout(f, 1500);
-    const run = (i: number) => { if (i >= jobs.length) return; idle(() => { jobs[i]().catch(() => undefined).finally(() => setTimeout(() => run(i + 1), 400)); }); };
-    window.addEventListener('load', () => setTimeout(() => run(0), 3500), { once: true });
-  }
-}
+const MotivationHub = React.lazy(() => import('./components/motivation/MotivationHub').then((m) => ({ default: m.MotivationHub })));
 const PsychologyCenter = React.lazy(() => import('./components/PsychologyCenter').then((m) => ({ default: m.PsychologyCenter })));
 const AiTradingCoach = React.lazy(() => import('./components/AiTradingCoach').then((m) => ({ default: m.AiTradingCoach })));
 const GoalsProgress = React.lazy(() => import('./components/GoalsProgress').then((m) => ({ default: m.GoalsProgress })));
@@ -127,70 +110,7 @@ const MetaTrader5Terminal = React.lazy(() => import('./components/meta5/MetaTrad
 const BacktestingReplayPro = React.lazy(() => import('./components/backtest/BacktestingReplayPro').then((m) => ({ default: m.BacktestingReplayPro })));
 const BacktestingSuite = React.lazy(() => import('./components/backtest/BacktestingSuite').then((m) => ({ default: m.BacktestingSuite })));
 const UnlimitedChartAnalysis = React.lazy(() => import('./components/chartAnalysis/UnlimitedChartAnalysis').then((m) => ({ default: m.UnlimitedChartAnalysis })));
-const SituationSaver = React.lazy(() => import('./components/situationSaver/SituationSaver').then((m) => ({ default: m.SituationSaver })));
-const PairSaver = React.lazy(() => import('./components/pairSaver/PairSaver').then((m) => ({ default: m.PairSaver })));
 const ProTradingView = React.lazy(() => import('./components/ProTradingView').then((m) => ({ default: m.ProTradingView })));
-// Background prefetch of the lazy tab bundles once the app is idle, so opening a category does not
-// wait on the network. Light bundles first; the chart engine (several MB) only on desktop / unmetered.
-const PREFETCH_LIGHT: Array<() => Promise<unknown>> = [
-  () => import('./components/MainDashboard'),
-  () => import('./components/TradeJournal'),
-  () => import('./components/AiTradingCoach'),
-  () => import('./components/BookSessionView'),
-  () => import('./components/CommunityChat'),
-  () => import('./components/CompoundingEngine'),
-  () => import('./components/DeveloperAdminPanel'),
-  () => import('./components/FreehandWorkspace'),
-  () => import('./components/FundamentalCalendar'),
-  () => import('./components/FundamentalIndicators'),
-  () => import('./components/GoalsProgress'),
-  () => import('./components/LotSizeCalculator'),
-  () => import('./components/PerformanceLab'),
-  () => import('./components/PersonalImprovementHub'),
-  () => import('./components/PreTradePlan'),
-  () => import('./components/PremiumSignalsHub'),
-  () => import('./components/ProTradingView'),
-  () => import('./components/PsychologyCenter'),
-  () => import('./components/TradingResearchCenter'),
-  () => import('./components/calming/CalmingSuiteMaster'),
-  () => import('./components/learning/LearningHub'),
-  () => import('./components/meta5/MetaTrader5Terminal'),
-  () => import('./components/pairSaver/PairSaver'),
-  () => import('./components/sbt/SbtModelsHub'),
-  () => import('./components/situationSaver/SituationSaver'),
-];
-const PREFETCH_HEAVY: Array<() => Promise<unknown>> = [
-  () => import('./components/pine/PineMainChart'), // the Pro chart engine (largest bundle) — ready before the first click
-  () => import('./components/chartAnalysis/UnlimitedChartAnalysis'),
-  () => import('./components/backtest/BacktestingSuite'),
-  () => import('./components/backtest/BacktestingReplayPro'),
-];
-let prefetchStarted = false;
-const prefetchTabBundles = (includeHeavy: boolean) => {
-  if (prefetchStarted || typeof window === 'undefined') return;
-  prefetchStarted = true;
-  const conn = (navigator as any).connection;
-  if (conn?.saveData) return;
-  const slow = /2g/.test(conn?.effectiveType || '');
-  if (slow) return;
-  const queue = includeHeavy ? [...PREFETCH_LIGHT, ...PREFETCH_HEAVY] : PREFETCH_LIGHT;
-  let i = 0;
-  const next = () => {
-    if (i >= queue.length) return;
-    const load = queue[i++];
-    load().catch(() => {}).finally(() => {
-      const ric = (window as any).requestIdleCallback as undefined | ((cb: () => void, o?: { timeout: number }) => number);
-      if (ric) ric(next, { timeout: 1500 }); else setTimeout(next, 250);
-    });
-  };
-  setTimeout(next, 700);
-};
-// Prefetch only once the person is signed in (login screen stays light: Lighthouse/mobile) and the page has finished loading.
-const startPrefetchWhenReady = (includeHeavy: boolean) => {
-  if (typeof window === 'undefined') return;
-  const tick = () => { if (document.readyState !== 'complete') return false; if (!getCurrentUser()) return false; prefetchTabBundles(includeHeavy); return true; };
-  const iv = window.setInterval(() => { if (tick()) window.clearInterval(iv); }, 1500);
-};
 
 const TabFallback = () => (
   <div className="flex items-center justify-center gap-2 py-24 text-xs font-mono-code text-slate-400"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>
@@ -203,23 +123,11 @@ export default function App() {
   const [founderOpen, setFounderOpen] = useState(false);
   const [founderMin, setFounderMin] = useState(false);
   useEffect(() => { const f = () => { setFounderMin(false); setFounderOpen(true); }; window.addEventListener('ppfx-open-founder', f); return () => window.removeEventListener('ppfx-open-founder', f); }, []);
-  // Prime Agent can open any category during a live call; the call itself keeps running.
-  useEffect(() => { const f = (e: Event) => { const t = (e as CustomEvent).detail; if (typeof t === 'string' && CATEGORIES[t]) setActiveTab(t as MainNavTab); }; window.addEventListener('ppfx-open-tab', f); return () => window.removeEventListener('ppfx-open-tab', f); }, []);
   useEffect(() => { if (CATEGORIES[activeTab]) liveSession.context(`The user opened the ${CATEGORIES[activeTab]} category`); }, [activeTab]);
   // Once the MT5 terminal has been opened, keep it mounted (hidden) across tab switches so the
   // user's MT5 session survives navigating the app instead of asking for login again.
   const [mt5Visited, setMt5Visited] = useState(false);
   useEffect(() => { if (activeTab === 'META5_PREMIUM') setMt5Visited(true); }, [activeTab]);
-  // Desktop: warm the MT5 PC terminal quietly in the background (parked invisible) so it is already loaded when opened.
-  useEffect(() => {
-    if (typeof window === 'undefined' || window.matchMedia('(max-width: 768px)').matches) return;
-    const conn = (navigator as any).connection;
-    if (conn?.saveData || /2g/.test(conn?.effectiveType || '')) return;
-    const t = window.setTimeout(() => setMt5Visited(true), 12_000);
-    return () => window.clearTimeout(t);
-  }, []);
-  useEffect(() => { startPrefetchWhenReady(!isLightweight); // eslint-disable-line react-hooks/exhaustive-deps
-  }, []);
   // Health + usage signals (errors on screen, which sections are opened). Declared up here: hooks must run before any early return.
   useEffect(() => { startInsights(); }, []);
   useEffect(() => { startBackupNotice(); }, []);
@@ -500,6 +408,10 @@ export default function App() {
   // Tab Selection with strict subscription guard
   const handleSelectTab = useCallback(
     (tab: MainNavTab | string) => {
+      if (tab === 'PAIR_SAVER' || tab === 'COMMUNITY') {
+        setActiveTab('DASHBOARD');
+        return;
+      }
       if (isCategoryLockedInDemo(tab, isDemoMode, currentUser)) {
         const isAdminTab = tab === 'ADMIN';
         const summary = CATEGORY_SUMMARIES[tab] || {
@@ -511,7 +423,7 @@ export default function App() {
         };
         setLockedCategoryModal({
           ...summary,
-          shortDesc: isAdminTab ? '🔒 Owner access only' : tab === 'COMMUNITY' ? '🔒 Coming soon' : '🔒 Subscription required',
+          shortDesc: isAdminTab ? '🔒 Owner access only' : '🔒 Subscription required',
         });
         return;
       }
@@ -525,6 +437,16 @@ export default function App() {
     },
     [isDemoMode, currentUser]
   );
+
+  // Prime Agent navigation uses the same subscription and modal guards as the main UI.
+  useEffect(() => {
+    const openTab = (event: Event) => {
+      const tab = (event as CustomEvent).detail;
+      if (typeof tab === 'string' && CATEGORIES[tab]) handleSelectTab(tab);
+    };
+    window.addEventListener('ppfx-open-tab', openTab);
+    return () => window.removeEventListener('ppfx-open-tab', openTab);
+  }, [handleSelectTab]);
 
   // Safety net: whatever code path switched tab (deep link, banner button, restored state), a locked module never renders.
   useEffect(() => {
@@ -1414,9 +1336,12 @@ export default function App() {
 
   return (
     <div className="prime-command-shell w-full max-w-full min-h-screen text-slate-100 flex flex-col selection:bg-blue-500/30 selection:text-cyan-200 relative overflow-x-clip">
-      <CommunicationNotifications currentUser={currentUser} onOpenCommunication={() => setActiveTab('COMMUNITY')} onOpenSubscription={() => setIsSubscriptionModalOpen(true)} />
-      {sessionChecked && currentUser && !isUserAdmin(currentUser) && !(currentUser.province && currentUser.city) && !popupSeen(`loc:${currentUser.id}`) && (
-        <LocationPromptModal user={currentUser} onSaved={(u) => { markPopup(`loc:${u.id}`); setCurrentUser(u); }} />
+      <CommunicationNotifications currentUser={currentUser} onOpenCommunication={() => handleSelectTab('CALLS')} onOpenNotifications={() => setIsNotificationsOpen((open) => !open)} onOpenSubscription={() => setIsSubscriptionModalOpen(true)} />
+      {sessionChecked && currentUser && !isUserAdmin(currentUser) && (
+        (!(currentUser.province && currentUser.city) && !popupSeen(`loc:${currentUser.id}`) ||
+          !currentUser.whatsapp && !popupSeen(`whatsapp:${currentUser.id}`)) && (
+          <LocationPromptModal user={currentUser} onSaved={(u) => { markPopup(`loc:${u.id}`); markPopup(`whatsapp:${u.id}`); setCurrentUser(u); }} />
+        )
       )}
 
       {/* 4-Side Animated Laser Perimeter Frame */}
@@ -1462,7 +1387,7 @@ export default function App() {
         }}
         onOpenProfile={() => setIsProfileModalOpen(true)}
         onOpenTraderProfile={() => setIsTraderProfileOpen(true)}
-        onOpenNotifications={() => setIsNotificationsOpen(true)}
+        onOpenNotifications={() => setIsNotificationsOpen((open) => !open)}
         onOpenAppearance={() => setIsAppearanceOpen(true)}
         onOpenAllCategories={() => setIsAllCategoriesOpen(true)}
       />
@@ -1574,7 +1499,7 @@ export default function App() {
             onNavigateToTab={(tab) => handleSelectTab(tab)}
             onOpenAccountModal={() => setIsAccountManagerOpen(true)}
             onOpenTraderProfile={() => setIsTraderProfileOpen(true)}
-            onOpenNotifications={() => setIsNotificationsOpen(true)}
+            onOpenNotifications={() => setIsNotificationsOpen((open) => !open)}
             onUpdateAccount={handleUpdateAccount}
           />
         )}
@@ -1598,7 +1523,7 @@ export default function App() {
         )}
 
         {activeTab === 'PRIME_TUTOR' && <StudentTutor />}
-        {activeTab === 'PRIME_AGENT' && (currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') && <PrimeAgent />}
+        {activeTab === 'PRIME_AGENT' && (currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') && <PrimeAgent userId={String(currentUser?.id || 'owner')} userName={currentUser?.name || currentUser?.username || 'PrimePipFX owner'} />}
 
         {activeTab === 'SBT_MODELS' && (
           <SbtModelsHub />
@@ -1616,33 +1541,6 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'SITUATION_SAVER' && (
-          <SituationSaver
-            activeAccount={activeAccount}
-            onOpenNewTrade={(prefill) => {
-              if (prefill) setPrefilledTradeData(prefill);
-              setIsEntryModalOpen(true);
-            }}
-            onNavigateTab={(tab) => handleSelectTab(tab)}
-          />
-        )}
-
-        {activeTab === 'PAIR_SAVER' && (
-          <PairSaver
-            onOpenNewTrade={(prefill) => {
-              if (prefill) setPrefilledTradeData(prefill);
-              setIsEntryModalOpen(true);
-            }}
-            onNavigateTab={(tab) => handleSelectTab(tab)}
-            onOpenCurrencyWorkspace={() => {
-              handleSelectTab('FUNDAMENTAL_INDICATORS');
-            }}
-            onSaveSituationForPair={() => {
-              handleSelectTab('SITUATION_SAVER');
-            }}
-          />
-        )}
-
         {activeTab === 'FREEHAND_WORKSPACE' && (
           <FreehandWorkspace
             userKey={currentUser?.id || currentUser?.email || 'guest'}
@@ -1654,18 +1552,8 @@ export default function App() {
           <LearningHub onNavigateTab={(tab) => handleSelectTab(tab)} />
         )}
 
-        {/* TRADER COMMUNITY FEED — locked for everyone (admins included) until launch */}
-        {activeTab === 'COMMUNITY' && (
-          <div className="max-w-2xl mx-auto mt-10 rounded-3xl p-[1px] bg-gradient-to-br from-cyan-500/40 via-violet-500/30 to-amber-400/40">
-            <div className="rounded-[23px] bg-[#070b14] px-6 py-10 text-center">
-              <div className="mx-auto w-14 h-14 rounded-2xl bg-gradient-to-br from-violet-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-violet-500/30">
-                <Lock className="w-6 h-6 text-white" />
-              </div>
-              <div className="mt-4 inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.2em] px-2.5 py-1 rounded-full border border-amber-400/50 bg-amber-500/10 text-amber-200">Coming soon</div>
-              <h2 className="mt-3 text-2xl font-extrabold text-slate-50">Trader Community Feed</h2>
-              <p className="mt-2 text-[13px] text-slate-400 leading-relaxed">Friends, private messages, groups, voice &amp; video calls and the Hub are being prepared for launch. This section is locked for everyone until it is ready.</p>
-            </div>
-          </div>
+        {activeTab === 'CALLS' && (
+          <CommunityChat currentUser={currentUser} onOpenLogin={() => setIsLoginModalOpen(true)} callsOnly />
         )}
 
         {activeTab === 'BOOK_SESSION' && (
@@ -1949,9 +1837,9 @@ export default function App() {
         <NotificationsPanel
           onClose={() => setIsNotificationsOpen(false)}
           onNavigate={(link) => {
-            if (link === "/community") handleSelectTab("COMMUNITY");
-            else if (link === "/trade") handleSelectTab("DASHBOARD");
-            else console.log("Navigate to", link);
+            if (link === '/community') handleSelectTab('CALLS');
+            else if (link === '/trade') handleSelectTab('DASHBOARD');
+            else if (/^[A-Z][A-Z0-9_]*$/.test(link)) handleSelectTab(link);
           }}
         />
       )}
@@ -2051,8 +1939,8 @@ export default function App() {
 
       {subscriptionEl}
       {(currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER' || currentUser?.isDeveloper)
-        ? <LiveDock role="owner" userName={currentUser?.name || currentUser?.username} hidden={activeTab === 'PRIME_AGENT'} onOpen={() => setActiveTab('PRIME_AGENT')} />
-        : (currentUser || isDemoMode) && <LiveDock role="student" userName={currentUser?.name || currentUser?.username} locked={!hasFullAccess(currentUser)} onLocked={() => setIsSubscriptionModalOpen(true)} />}
+        ? <LiveDock role="owner" userId={String(currentUser?.id || 'owner')} userName={currentUser?.name || currentUser?.username} hidden={activeTab === 'PRIME_AGENT'} onOpen={() => setActiveTab('PRIME_AGENT')} />
+        : (currentUser || isDemoMode) && <LiveDock role="student" userId={String(currentUser?.id || '')} userName={currentUser?.name || currentUser?.username} locked={!hasFullAccess(currentUser)} onLocked={() => setIsSubscriptionModalOpen(true)} />}
       <ChartStage />
 
       {/* Automated Trade Limit & Loss Alert System */}

@@ -14,6 +14,7 @@ import webpush from 'web-push';
 import { redisCmd } from '../durableStore.js';
 import { rawStrategySource } from '../sbt/sbtScanner.js';
 import { verifyGithubOidc } from '../sbt/githubOidc.js';
+import { deliverWhatsAppTradeEvent, type WhatsAppTradeEvent, type AlertCandle } from '../whatsappTradeAlerts.js';
 
 export const levelPushRouter = Router();
 const REPO = 'whbzafar/prime-pip-command-center-level';
@@ -101,13 +102,36 @@ async function pushEvents(events: any[]) {
   return { sent, devices: Object.keys(all).length };
 }
 
-levelPushRouter.post('/sbt/ingest', async (_req: Request, res: Response) => {
+levelPushRouter.post('/sbt/ingest', async (req: Request, res: Response) => {
   try {
+    const tok = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    const verified = await verifyGithubOidc(tok, { audience: 'primepipfx-sbt', repository: REPO, workflowFile: 'sbt-levels.yml', ref: 'refs/heads/main' });
+    if (verified.ok === false) return res.status(401).json({ ok: false, error: verified.error });
     const b = await loadLevels(true);
     if (!b) return res.status(503).json({ ok: false, error: 'No published result found.' });
     const fresh = (b.events || []).filter((e: any) => (b.fresh || []).includes(e.id) && Date.now() - e.time < 3 * 3_600_000);
     const r = await pushEvents(fresh);
-    res.json({ ok: true, generatedAt: b.generatedAt, pairs: b.pairs?.length, fresh: fresh.length, ...r });
+    const whatsapp: Array<{ status: string; sent: number; eligible: number; failed?: number }> = [];
+    for (const event of fresh.filter((e: any) => e.kind === 'ACTIVATED' || e.kind === 'DEACTIVATED')) {
+      try {
+        whatsapp.push(await deliverWhatsAppTradeEvent(
+          event as WhatsAppTradeEvent,
+          (b.alertCharts?.[event.id] || []) as AlertCandle[],
+        ));
+      } catch (error) {
+        console.error(`[WhatsApp alerts] Event ${String(event.id).slice(0, 100)} could not be dispatched:`, error instanceof Error ? error.message : 'unknown error');
+        whatsapp.push({ status: 'failed', sent: 0, eligible: 0, failed: 1 });
+      }
+    }
+    const failed = whatsapp.reduce((total, result) => total + (result.failed || (result.status === 'failed' ? 1 : 0)), 0);
+    const summary = {
+      status: whatsapp.some((result) => result.status === 'not_configured') ? 'not_configured' : failed ? 'partial' : 'complete',
+      events: whatsapp.length,
+      sent: whatsapp.reduce((total, result) => total + result.sent, 0),
+      failed,
+    };
+    if (failed) return res.status(502).json({ ok: false, generatedAt: b.generatedAt, whatsapp: summary });
+    return res.json({ ok: true, generatedAt: b.generatedAt, pairs: b.pairs?.length, fresh: fresh.length, whatsapp: summary, ...r });
   } catch (e: any) { res.status(500).json({ ok: false, error: String(e?.message || e) }); }
 });
 

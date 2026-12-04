@@ -29,8 +29,6 @@ export const ALLOWED_DEMO_CATEGORIES: string[] = [
   'ACCOUNTS',
   'RESEARCH',
   'FREEHAND_WORKSPACE',
-  'SITUATION_SAVER',
-  'PAIR_SAVER',
   'PRO_LEARNING',
   'BOOK_SESSION',
   'SETTINGS',
@@ -48,7 +46,6 @@ export const isCategoryLockedInDemo = (
 ): boolean => {
   const effectiveUser = user !== undefined ? user : getStoredUser();
   if (categoryId === 'ADMIN') return !isUserAdmin(effectiveUser); // Admin Panel: owner only, never for subscribers
-  if (categoryId === 'COMMUNITY') return true; // Trader Community Feed: coming soon for everyone
   if (hasFullAccess(effectiveUser)) return false; // paid subscribers (and the owner) get everything else, Meta 5 included
   return !ALLOWED_DEMO_CATEGORIES.includes(categoryId);
 };
@@ -275,25 +272,6 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
     overview: 'A free-flowing canvas to draw liquidity pools, map multi-timeframe structures, and brainstorm trade ideas.',
     keyFeatures: ['Vector drawing tools', 'Chart snapshot pasting', 'Exportable diagram sheets'],
   },
-  SITUATION_SAVER: {
-    id: 'SITUATION_SAVER',
-    name: '17. Situation Saver',
-    shortDesc: 'Vault of historical market structures, liquidity setups, and playbook situations.',
-    overview: 'Save and categorize unique market situations, unexpected news spikes, and textbook setups so you can study them and recognize them instantly when they recur.',
-    keyFeatures: [
-      'Organize setups by market condition (Trend, Consolidation, News Spike)',
-      'Tag with execution notes and key learning takeaways',
-      'Searchable personal library of recurring market archetypes',
-      'Cloud synchronized and offline accessible',
-    ],
-  },
-  PAIR_SAVER: {
-    id: 'PAIR_SAVER',
-    name: '18. Pair Saver',
-    shortDesc: 'Custom multi-pair watchlist and technical bias tracker.',
-    overview: 'Track your favorite pairs, correlated assets, and key levels across sessions.',
-    keyFeatures: ['Watchlist grouping', 'Live quote tracking', 'Technical bias tags'],
-  },
   PRO_LEARNING: {
     id: 'PRO_LEARNING',
     name: '19. Pro Trading Learning',
@@ -306,18 +284,6 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
       'Direct mentor review and homework submission channels',
     ],
   },
-  COMMUNITY: {
-    id: 'COMMUNITY',
-    name: '20. Trader Community Feed',
-    shortDesc: 'Live dispatches, verified student network, and real-time market sharing.',
-    overview: 'Connect with verified students and institutional traders. Share analysis, discuss active market conditions, exchange trade ideas, and celebrate milestones together.',
-    keyFeatures: [
-      'Live peer chat feed and setup sharing',
-      'Friend requests and private trader messaging',
-      'Online verified trader presence indicators',
-      'Direct announcements and updates from the mentorship desk',
-    ],
-  },
   BOOK_SESSION: {
     id: 'BOOK_SESSION',
     name: '21. Book a Session',
@@ -328,6 +294,18 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
       'Personal trade journal autopsy and chart audit',
       'Prop firm challenge preparation strategy',
       'Priority WhatsApp support channel access',
+    ],
+  },
+  CALLS: {
+    id: 'CALLS',
+    name: '24. Calls & Contacts',
+    shortDesc: 'Subscription-gated contacts, online presence, private messaging, groups, and one-to-one voice/video calls.',
+    overview: 'Connect with accepted contacts, check their available presence, message privately, organize groups, and start a one-to-one voice or video call with optional screen sharing. Calls require an active subscription and accepted friendship.',
+    keyFeatures: [
+      'Friends and presence list with direct message and call actions',
+      'Create and manage contact groups',
+      'One-to-one voice/video calls with screen sharing',
+      'Incoming-call alerts while signed in',
     ],
   },
   SETTINGS: {

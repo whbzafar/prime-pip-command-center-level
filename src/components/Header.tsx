@@ -30,7 +30,7 @@ import {
   PenTool,
   MessageSquare,
   BarChart2,
-  Users,
+  PhoneCall,
   RefreshCw,
   TrendingUp,
   Cpu,
@@ -97,15 +97,13 @@ export type MainNavTab =
   | 'SBT_MODELS'
   | 'PRIME_AGENT'
   | 'PRIME_TUTOR'
-  | 'COMMUNITY'
+  | 'CALLS'
   | 'BOOK_SESSION'
   | 'ACCOUNTS'
   | 'SETTINGS'
   | 'ADMIN'
   | 'EVOLUTION'
   | 'PRO_LEARNING'
-  | 'SITUATION_SAVER'
-  | 'PAIR_SAVER'
   | 'PRO_TRADING'
   | 'BACKTEST_REPLAY'
   | 'BACKTESTING'
@@ -464,11 +462,9 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'MOTIVATION' as MainNavTab, label: '18b. MOTIVATION', icon: Sparkles, highlight: true },
     { id: 'RESEARCH' as MainNavTab, label: '19. ACADEMIC RESEARCH', icon: Compass, highlight: true },
     { id: 'FREEHAND_WORKSPACE' as MainNavTab, label: '20. FREEHAND CANVAS', icon: PenTool },
-    { id: 'SITUATION_SAVER' as MainNavTab, label: '21. SITUATION SAVER', icon: Bookmark, highlight: true },
-    { id: 'PAIR_SAVER' as MainNavTab, label: '22. PAIR SAVER', icon: Compass, highlight: true },
     { id: 'PRO_LEARNING' as MainNavTab, label: '23. PRO TRADING LEARNING', icon: GraduationCap, highlight: true, comingSoon: false, locked: false },
     { id: 'PRIME_TUTOR' as MainNavTab, label: '23b. PRIME TUTOR (ASK WAHAB AI)', icon: GraduationCap, highlight: true },
-    { id: 'COMMUNITY' as MainNavTab, label: '24. TRADER COMMUNITY FEED', icon: Users, comingSoon: true },
+    { id: 'CALLS' as MainNavTab, label: '24. CALLS & CONTACTS', icon: PhoneCall, highlight: true },
     { id: 'BOOK_SESSION' as MainNavTab, label: '25. BOOK A SESSION', icon: MessageSquare, highlight: true },
     { id: 'SETTINGS' as MainNavTab, label: '26. DATA EXPORT & BACKUP', icon: Settings2 },
     ...((currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') ? [{ id: 'PRIME_AGENT' as MainNavTab, label: '28. PRIME AGENT (BETA)', icon: Brain, highlight: true }] : []),
@@ -504,7 +500,7 @@ export const Header: React.FC<HeaderProps> = ({
             if (onOpenAllCategories) onOpenAllCategories();
           }}
           className="flex items-center gap-1.5 sm:gap-2 min-w-0 hover:opacity-85 transition cursor-pointer text-left group"
-          title="Click to explore all 22 categories & modules"
+          title="Click to explore terminal categories & modules"
         >
           <div className="w-5 h-5 rounded bg-blue-500/10 border border-blue-500/30 flex items-center justify-center text-cyan-400 shrink-0 group-hover:border-cyan-400/50">
             {React.createElement(
@@ -549,7 +545,23 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Main Header Block (Status, Prayer Bar, Logo, Sessions, & Category Bar) */}
       <div className="w-full bg-[#0B0F19] relative z-10">
         {/* Daily Astronomical Islamic Prayer Tracker Bar */}
-        <DailyPrayerBar />
+        <div className="flex items-center gap-1 border-b border-slate-800/80 bg-[#050811] pr-2 sm:pr-3">
+          <div className="min-w-0 flex-1">
+            <DailyPrayerBar />
+          </div>
+          {onOpenAppearance && (
+            <button
+              type="button"
+              onClick={onOpenAppearance}
+              aria-label="Open themes and appearance"
+              title="Choose a terminal theme"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2 py-1.5 text-[10px] font-bold text-cyan-200 transition hover:border-cyan-400/60 hover:bg-cyan-500/20"
+            >
+              <Palette className="h-3.5 w-3.5" />
+              <span>THEMES</span>
+            </button>
+          )}
+        </div>
 
       {/* Phones: one compact row instead of three rows of status pills and tools */}
       <div className="px-2.5 sm:px-4 py-1 border-b border-slate-800/60 bg-[#020617] flex items-center gap-2 text-[10px] font-mono-code text-slate-400">
@@ -1314,10 +1326,10 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={onOpenAllCategories}
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-cyan-500/50 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 font-mono-code text-[11px] font-bold tracking-wider transition cursor-pointer shrink-0 ml-1 shadow-sm"
-                title="Explore all 22 categories"
+                title="Explore all categories"
               >
                 <Layers className="w-3.5 h-3.5 text-cyan-300" />
-                <span>EXPLORE ALL (22)</span>
+                <span>EXPLORE ALL</span>
               </button>
             )}
           </div>

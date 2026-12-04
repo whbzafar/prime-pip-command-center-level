@@ -6,6 +6,7 @@ import {
   UserX,
   Search,
   MessageSquare,
+  PhoneCall,
   Video,
   Check,
   X,
@@ -52,7 +53,7 @@ interface UserSearchResult {
 interface FriendSystemProps {
   currentUser?: UserAccount | null;
   onStartPrivateChat: (friend: { id: string; username: string; displayName: string }) => void;
-  onStartCall?: (friend: { id: string; username: string; displayName: string }) => void;
+  onStartCall?: (friend: { id: string; username: string; displayName: string }, callType?: 'voice' | 'video') => void;
 }
 
 const authHeaders = (): Record<string, string> => {
@@ -394,19 +395,36 @@ export const FriendSystem: React.FC<FriendSystemProps> = ({
                     </button>
 
                     {onStartCall && (
-                      <button
-                        onClick={() =>
-                          onStartCall({
+                      <>
+                        <button
+                          onClick={() =>
+                            onStartCall({
+                              id: f.friendId,
+                              username: f.friendUsername,
+                              displayName: f.friendDisplayName,
+                            }, 'voice')
+                          }
+                          title="Start voice call"
+                          aria-label={`Start voice call with ${f.friendDisplayName}`}
+                          className="p-2 rounded-lg bg-slate-950 hover:bg-emerald-500/10 text-slate-300 hover:text-emerald-400 border border-slate-800 transition cursor-pointer"
+                        >
+                          <PhoneCall className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() =>
+                            onStartCall({
                             id: f.friendId,
                             username: f.friendUsername,
                             displayName: f.friendDisplayName,
-                          })
-                        }
-                        title="Start Video / Screen Share Call"
-                        className="p-2 rounded-lg bg-slate-950 hover:bg-sky-500/10 text-slate-300 hover:text-sky-400 border border-slate-800 transition cursor-pointer"
-                      >
-                        <Video className="w-4 h-4" />
-                      </button>
+                            }, 'video')
+                          }
+                          title="Start video or screen-share call"
+                          aria-label={`Start video call with ${f.friendDisplayName}`}
+                          className="p-2 rounded-lg bg-slate-950 hover:bg-sky-500/10 text-slate-300 hover:text-sky-400 border border-slate-800 transition cursor-pointer"
+                        >
+                          <Video className="w-4 h-4" />
+                        </button>
+                      </>
                     )}
 
                     <button

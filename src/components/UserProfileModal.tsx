@@ -411,7 +411,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   <Compass className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-xs font-military font-bold text-slate-200 truncate">SYSTEM TOUR & 21 CATEGORIES</p>
+                  <p className="text-xs font-military font-bold text-slate-200 truncate">SYSTEM TOUR & CATEGORY GUIDE</p>
                   <p className="text-[11px] font-mono-code text-slate-400 truncate">Replay orientation walkthrough anytime</p>
                 </div>
               </div>

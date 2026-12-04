@@ -61,6 +61,7 @@ import {
   isActiveCommunityMember,
   updatePresencePrivacy,
   updateUserLocation,
+  updateWhatsAppTradeAlerts,
   registerSelf,
   recordLogin,
   syncUsersFromDurable,
@@ -218,6 +219,7 @@ import {
   uploadMediaSupabase,
   readMediaObjectSupabase,
 } from "./server/supabaseCommunityService.js";
+import { localCallSignals } from "./server/webrtcSignals.js";
 import {
   extractTradingViewScreenshotWithVision,
   validateScreenshotTradeSetup,
@@ -242,6 +244,7 @@ import { createPineRouter } from "./server/routes/pineRoutes.js";
 import { sbtGrants } from "./server/pine/sbtGrants.js";
 import { sbtRouter, uploadStrategy } from "./server/routes/sbtRoutes.js";
 import { levelPushRouter } from "./server/routes/levelPushRoutes.js";
+import { whatsappTradeAlertConfig } from "./server/whatsappTradeAlerts.js";
 import { createHubRouter } from "./server/routes/hubRoutes.js";
 import { breakingNewsRouter } from "./server/routes/breakingNewsRoutes.js";
 import { startMacroScheduler } from "./server/macro/macroService.js";
@@ -5487,6 +5490,51 @@ app.post('/api/user/location', async (req, res) => {
   }
 });
 
+app.get('/api/user/whatsapp-trade-alerts', async (req, res) => {
+  try {
+    await syncUsersFromDurable(0);
+    const user = resolveRequestUser(req);
+    if (!user) return res.status(401).json({ ok: false, error: 'Please log in again.' });
+    if (!isActiveCommunityMember(user) || user.role !== 'CUSTOMER' || user.isDeveloper) {
+      return res.status(403).json({ ok: false, error: 'An active subscriber account is required.' });
+    }
+    const number = user.whatsapp || '';
+    const phone = /^\+[1-9]\d{7,14}$/.test(number) ? `${number.slice(0, 3)}••••${number.slice(-4)}` : '';
+    return res.json({
+      ok: true,
+      optIn: user.whatsappTradeAlertsOptIn === true,
+      phone,
+      phoneNeedsInternationalFormat: Boolean(number) && !phone,
+      providerConfigured: whatsappTradeAlertConfig().configured,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Could not load WhatsApp alert settings.' });
+  }
+});
+
+app.put('/api/user/whatsapp-trade-alerts', async (req, res) => {
+  try {
+    await syncUsersFromDurable(0);
+    const user = resolveRequestUser(req);
+    if (!user) return res.status(401).json({ ok: false, error: 'Please log in again.' });
+    if (!isActiveCommunityMember(user) || user.role !== 'CUSTOMER' || user.isDeveloper) {
+      return res.status(403).json({ ok: false, error: 'An active subscriber account is required.' });
+    }
+    const updated = updateWhatsAppTradeAlerts(user.id, { optIn: req.body?.optIn, whatsapp: req.body?.whatsapp });
+    if (!updated.ok) return res.status(400).json({ ok: false, error: updated.error });
+    const number = updated.user?.whatsapp || '';
+    const phone = /^\+[1-9]\d{7,14}$/.test(number) ? `${number.slice(0, 3)}••••${number.slice(-4)}` : '';
+    return res.json({
+      ok: true,
+      optIn: updated.user?.whatsappTradeAlertsOptIn === true,
+      phone,
+      providerConfigured: whatsappTradeAlertConfig().configured,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Could not update WhatsApp alert settings.' });
+  }
+});
+
 app.patch('/api/user/presence-privacy', async (req, res) => {
   try {
     const token = getAuthToken(req);
@@ -6260,32 +6308,23 @@ app.get('/api/friends/list', async (req, res) => {
     try { recordUserHeartbeat(user.id); } catch {}
 
     if (isSupabaseCommunityEnabled) {
-      let friends: any[] = [];
-      let incomingRequests: any[] = [];
-      let outgoingRequests: any[] = [];
-
       try {
         await getSupabaseTraderById(user.id);
       } catch (error: any) {
         console.warn('[FRIENDS] profile refresh skipped:', error?.message || error);
       }
 
-      try {
-        const rows = await listSupabaseFriends(user.id);
-        friends = Array.isArray(rows) ? rows : [];
-      } catch (error: any) {
-        console.error('[FRIENDS] friendship lookup failed:', error?.message || error);
-      }
-
-      try {
-        const requests = await getSupabaseFriendRequests(user.id);
-        incomingRequests = Array.isArray(requests?.incomingRequests) ? requests.incomingRequests : [];
-        outgoingRequests = Array.isArray(requests?.outgoingRequests) ? requests.outgoingRequests : [];
-      } catch (error: any) {
-        console.error('[FRIENDS] request lookup failed:', error?.message || error);
-      }
-
-      return res.json({ ok: true, friends, incomingRequests, outgoingRequests, backend: 'supabase' });
+      const [friends, requests] = await Promise.all([
+        listSupabaseFriends(user.id),
+        getSupabaseFriendRequests(user.id),
+      ]);
+      return res.json({
+        ok: true,
+        friends: Array.isArray(friends) ? friends : [],
+        incomingRequests: Array.isArray(requests?.incomingRequests) ? requests.incomingRequests : [],
+        outgoingRequests: Array.isArray(requests?.outgoingRequests) ? requests.outgoingRequests : [],
+        backend: 'supabase',
+      });
     }
 
     let data: any = { friends: [], incomingRequests: [], outgoingRequests: [] };
@@ -6656,8 +6695,17 @@ app.post('/api/messages/private', async (req, res) => {
     const messageText = text || (msgType === 'VOICE' ? '🎙 Voice message' : msgType === 'IMAGE' ? 'Photo message' : 'File attachment');
     if (isSupabaseCommunityEnabled) {
       let attachmentPath = audioUrl || (audioAttachmentId ? '/api/media/voice/' + audioAttachmentId : undefined);
+      let savedAttachmentSize = attachmentSize;
       if (photoBase64 && !attachmentPath) attachmentPath = saveImageAttachmentFile(photoBase64);
-      if (fileBase64 && !attachmentPath && attachmentName) attachmentPath = saveFileAttachmentFile(fileBase64, attachmentName).url;
+      if (fileBase64 && !attachmentPath && attachmentName) {
+        const fileId = 'file-' + randomUUID();
+        attachmentPath = await uploadMediaSupabase({
+          id: fileId,
+          data: fileBase64,
+          mimeType: attachmentMimeType || 'application/octet-stream',
+        });
+        savedAttachmentSize = Buffer.from(fileBase64.includes(',') ? fileBase64.split(',')[1] : fileBase64, 'base64').length;
+      }
       await upsertTraderProfile({ id: user.id, username: user.username, displayName: user.name || user.username, role: user.role });
       const receiverProfile = await getSupabaseTraderById(receiverId);
       if (!receiverProfile?.username) {
@@ -6670,8 +6718,8 @@ app.post('/api/messages/private', async (req, res) => {
         messageType: msgType,
         attachmentPath,
         attachmentName,
-        attachmentMimeType: audioMimeType || attachmentMimeType,
-        attachmentSize: audioSize || attachmentSize,
+        attachmentMimeType: msgType === 'VOICE' ? audioMimeType : attachmentMimeType,
+        attachmentSize: msgType === 'VOICE' ? audioSize : savedAttachmentSize,
       });
       try {
         await createAppNotification({ userId: receiverId, type: 'MESSAGE', title: 'New message from @' + user.username, body: messageText.slice(0, 180), data: { senderId: user.id, senderUsername: user.username, conversationWith: user.id } });
@@ -6696,6 +6744,7 @@ app.post('/api/messages/private', async (req, res) => {
       audioUrl: audioUrl || (audioAttachmentId ? '/api/media/voice/' + audioAttachmentId : undefined),
       fileBase64: fileBase64 || undefined,
       attachmentName: attachmentName || undefined,
+      attachmentMimeType: attachmentMimeType || undefined,
       attachmentSize: attachmentSize || undefined,
     });
 
@@ -6894,7 +6943,15 @@ app.post('/api/webrtc/call', async (req, res) => {
       try { await createAppNotification({ userId: receiverId, type: 'CALL', title: 'Incoming ' + type + ' call', body: '@' + user.username + ' is calling you.', data: { callId, callerId: user.id, callerUsername: user.username, callType: type } }); } catch {}
       return res.json({ ok: true, session, backend: 'supabase' });
     }
-    const session = initiateWebRTCCall({ callerId: user.id, callerUsername: user.username, receiverId, receiverUsername, offer, isScreenSharing });
+    const session = initiateWebRTCCall({
+      callerId: user.id,
+      callerUsername: user.username,
+      receiverId,
+      receiverUsername,
+      offer,
+      callType: callType === 'voice' ? 'voice' : 'video',
+      isScreenSharing,
+    });
     return res.json({ ok: true, session, backend: 'local-fallback' });
   } catch (err) { return res.status(500).json({ ok: false, error: err?.message }); }
 });
@@ -6911,7 +6968,7 @@ app.get('/api/webrtc/status/:callId', async (req, res) => {
     const session = getCallSession(req.params.callId);
     if (!session) return res.status(404).json({ ok: false, error: 'Call not found' });
     if (session.callerId !== user.id && session.receiverId !== user.id) return res.status(403).json({ ok: false, error: 'You are not a participant in this call.' });
-    return res.json({ ok: true, session, backend: 'local-fallback' });
+    return res.json({ ok: true, session: { ...session, signals: localCallSignals(session) }, backend: 'local-fallback' });
   } catch (err) { return res.status(500).json({ ok: false, error: err?.message }); }
 });
 
@@ -6951,7 +7008,7 @@ app.post('/api/webrtc/candidate', async (req, res) => {
       if (!existing || (existing.callerId !== user.id && existing.receiverId !== user.id)) return res.status(403).json({ ok: false, error: 'You are not a participant in this call.' });
       const expectedCaller = existing.callerId === user.id;
       if (expectedCaller !== Boolean(isCaller)) return res.status(403).json({ ok: false, error: 'Invalid signaling participant.' });
-      await addCallSignalSupabase(callId, existing.callerId, existing.receiverId, 'CANDIDATE', candidate);
+      await addCallSignalSupabase(callId, existing.callerId, existing.receiverId, 'CANDIDATE', { candidate, isCaller: Boolean(isCaller) });
       return res.json({ ok: true, backend: 'supabase' });
     }
     const session = callId ? getCallSession(callId) : null;
@@ -7494,7 +7551,11 @@ app.post('/api/sbt/strategy', requireDeveloper, uploadStrategy);
 app.use('/api', levelPushRouter);
 app.use('/api/sbt', sbtRouter);
 app.use('/api', createHubRouter(requireDeveloper));
-app.use('/api/pine', createPineRouter((req) => getCommunityUser(req) as any));
+app.use('/api/pine', createPineRouter(
+  (req) => getCommunityUser(req) as any,
+  undefined,
+  (req, res, next) => { void memberCheck(req, res).then((ok) => { if (ok) next(); }); },
+));
 
 // Initialize background sentiment polling
 sentimentService.init();

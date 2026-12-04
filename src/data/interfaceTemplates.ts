@@ -11,6 +11,10 @@ export interface InterfaceTemplate {
   border: string;
   ink: string;
   inkMuted: string;
+  chartUp?: string;
+  chartDown?: string;
+  chartGrid?: string;
+  chartText?: string;
   badge?: string;
   isGlass?: boolean;
   isBright?: boolean;
@@ -20,6 +24,168 @@ export interface InterfaceTemplate {
 }
 
 export const INTERFACE_TEMPLATES: InterfaceTemplate[] = [
+  {
+    id: 'design-horizon-mist',
+    label: 'Horizon Mist',
+    category: 'MINIMAL',
+    badge: 'CALM • DAY',
+    description: 'Soft mist-blue surfaces and warm horizon accents, tuned for long, low-glare chart sessions.',
+    accent: '#087f8c',
+    accentSecondary: '#d99a45',
+    bg: '#eaf2f2',
+    surface: '#f5f9f8',
+    elevated: '#dce9e9',
+    border: '#c4d6d7',
+    ink: '#16323a',
+    inkMuted: '#58727a',
+    chartUp: '#16866e',
+    chartDown: '#cf5558',
+    chartGrid: 'rgba(63, 101, 108, 0.14)',
+    chartText: '#526b73',
+    isBright: true,
+    glowColor: 'rgba(8, 127, 140, 0.12)',
+  },
+  {
+    id: 'design-quiet-autonomy',
+    label: 'Quiet Autonomy',
+    category: 'MINIMAL',
+    badge: 'CALM • NIGHT',
+    description: 'Quiet slate-blue panels, a clear cyan signal accent, and restrained contrast for focused analysis.',
+    accent: '#65c9d0',
+    accentSecondary: '#d8b77c',
+    bg: '#0c1722',
+    surface: '#142330',
+    elevated: '#1b2d3a',
+    border: '#2a414e',
+    ink: '#e8f0f2',
+    inkMuted: '#9aafb7',
+    chartUp: '#48c7a2',
+    chartDown: '#f07878',
+    chartGrid: 'rgba(177, 205, 215, 0.13)',
+    chartText: '#9aafb7',
+    glowColor: 'rgba(101, 201, 208, 0.16)',
+  },
+  {
+    id: 'design-arch-sunrise',
+    label: 'Arch Sunrise',
+    category: 'FINANCIAL',
+    badge: 'SUNRISE • PRO',
+    description: 'Deep blue-grey structure with a measured amber glow, inspired by a calm sunrise over the markets.',
+    accent: '#f2a64a',
+    accentSecondary: '#80c6d3',
+    bg: '#101923',
+    surface: '#192631',
+    elevated: '#243541',
+    border: '#354955',
+    ink: '#f3f0e9',
+    inkMuted: '#aab8bc',
+    chartUp: '#57c6a5',
+    chartDown: '#ee7474',
+    chartGrid: 'rgba(203, 218, 220, 0.12)',
+    chartText: '#aab8bc',
+    glowColor: 'rgba(242, 166, 74, 0.18)',
+  },
+  {
+    id: 'design-mindful-sky',
+    label: 'Mindful Sky',
+    category: 'BRIGHT',
+    badge: 'SOFT • DAY',
+    description: 'Airy sky-blue surfaces with gentle lilac and coral accents, balanced for readable data and relaxed focus.',
+    accent: '#547fd1',
+    accentSecondary: '#b16fba',
+    bg: '#edf4fb',
+    surface: '#ffffff',
+    elevated: '#e4edf7',
+    border: '#cfdaeb',
+    ink: '#1d2c46',
+    inkMuted: '#60718b',
+    chartUp: '#17856b',
+    chartDown: '#d75768',
+    chartGrid: 'rgba(78, 105, 145, 0.14)',
+    chartText: '#61728a',
+    isBright: true,
+    glowColor: 'rgba(84, 127, 209, 0.14)',
+  },
+  {
+    id: 'design-crimson-exchange',
+    label: 'Crimson Exchange',
+    category: 'FINANCIAL',
+    badge: 'BOLD • EXCHANGE',
+    description: 'Near-black graphite with precise crimson highlights and conventional green/red market-state colors.',
+    accent: '#ff3157',
+    accentSecondary: '#ff8b67',
+    bg: '#100d13',
+    surface: '#1b151d',
+    elevated: '#281c27',
+    border: '#48303d',
+    ink: '#f7eef1',
+    inkMuted: '#b6a4ad',
+    chartUp: '#4bd1a2',
+    chartDown: '#ff526c',
+    chartGrid: 'rgba(233, 207, 220, 0.12)',
+    chartText: '#b6a4ad',
+    glowColor: 'rgba(255, 49, 87, 0.18)',
+  },
+  {
+    id: 'design-violet-orbit',
+    label: 'Violet Orbit',
+    category: 'VIBRANT',
+    badge: 'VIOLET • DIGITAL',
+    description: 'Midnight indigo, violet selection states, and cool chart accents for a polished digital-asset feel.',
+    accent: '#a78bfa',
+    accentSecondary: '#55d6e8',
+    bg: '#100d20',
+    surface: '#1a1630',
+    elevated: '#252043',
+    border: '#3a315c',
+    ink: '#f1efff',
+    inkMuted: '#aaa4c8',
+    chartUp: '#47d6ad',
+    chartDown: '#ff718e',
+    chartGrid: 'rgba(196, 184, 255, 0.14)',
+    chartText: '#aaa4c8',
+    glowColor: 'rgba(167, 139, 250, 0.19)',
+  },
+  {
+    id: 'design-amber-ledger',
+    label: 'Amber Ledger',
+    category: 'FINANCIAL',
+    badge: 'WARM • ANALYTICS',
+    description: 'Warm charcoal and copper-amber accents, with uncluttered cards designed for dense financial dashboards.',
+    accent: '#e9a43b',
+    accentSecondary: '#d67d58',
+    bg: '#171512',
+    surface: '#211e19',
+    elevated: '#2d2821',
+    border: '#494035',
+    ink: '#f4eee3',
+    inkMuted: '#b6aa97',
+    chartUp: '#65c99a',
+    chartDown: '#f07469',
+    chartGrid: 'rgba(222, 206, 180, 0.12)',
+    chartText: '#b6aa97',
+    glowColor: 'rgba(233, 164, 59, 0.17)',
+  },
+  {
+    id: 'design-citrus-liquidity',
+    label: 'Citrus Liquidity',
+    category: 'CYBER',
+    badge: 'LIME • HIGH CONTRAST',
+    description: 'Deep near-black surfaces with a focused lime signal color and crisp, high-contrast chart states.',
+    accent: '#c5f542',
+    accentSecondary: '#69d6c3',
+    bg: '#0b0e0b',
+    surface: '#141914',
+    elevated: '#202820',
+    border: '#344334',
+    ink: '#eff5e9',
+    inkMuted: '#a3b09b',
+    chartUp: '#8be05b',
+    chartDown: '#ff7272',
+    chartGrid: 'rgba(205, 227, 188, 0.13)',
+    chartText: '#a3b09b',
+    glowColor: 'rgba(197, 245, 66, 0.16)',
+  },
   // ── BRAND NEW: LIQUID GLASS (REF: IMAGE 1) ──────────────────────────
   {
     id: 'liquid-glass',
@@ -939,11 +1105,18 @@ export const applyInterfaceTemplate = (templateOrId: string | InterfaceTemplate,
   root.style.setProperty('--bg', activeBg);
   root.style.setProperty('--bg-surface', activeSurface);
   root.style.setProperty('--bg-elevated', activeElevated);
+  root.style.setProperty('--bg-input', activeSurface);
   root.style.setProperty('--border-color', activeBorder);
   root.style.setProperty('--accent', template.accent);
   root.style.setProperty('--accent-secondary', template.accentSecondary);
   root.style.setProperty('--ink', activeInk);
   root.style.setProperty('--ink-muted', template.inkMuted);
+  root.style.setProperty('--chart-up', template.chartUp || '#22c55e');
+  root.style.setProperty('--chart-down', template.chartDown || '#ef4444');
+  root.style.setProperty('--chart-grid', template.chartGrid || 'rgba(148, 163, 184, 0.18)');
+  root.style.setProperty('--chart-text', template.chartText || template.inkMuted);
+  root.style.setProperty('--theme-glow', template.glowColor || 'transparent');
+  root.style.setProperty('--shadow-surface', `0 8px 28px ${template.glowColor || 'rgba(0, 0, 0, 0.12)'}`);
   if (template.isGlass) {
     root.style.setProperty('--glass-blur', 'blur(16px) saturate(180%)');
     root.style.setProperty('--glass-blur-sm', 'blur(14px)');

@@ -938,6 +938,9 @@ export interface UserAccount {
   province?: string;
   city?: string;
   whatsapp?: string;
+  whatsappTradeAlertsOptIn?: boolean;
+  whatsappTradeAlertsOptInAt?: string;
+  whatsappTradeAlertsOptOutAt?: string;
   locationUpdatedAt?: string;
   mustChangePassword?: boolean;
   createdAt: string;

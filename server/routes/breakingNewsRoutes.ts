@@ -67,7 +67,8 @@ const CATEGORY: [RegExp, string][] = [
   [/\b(bitcoin|crypto)\b/i, 'Crypto'],
 ];
 
-let cache: { at: number; items: NewsItem[]; sources: Record<string, number | string> } | null = null;
+type NewsCache = { at: number; items: NewsItem[]; sources: Record<string, number | string>; warming?: boolean };
+let cache: NewsCache | null = null;
 
 async function readFeed(f: Feed): Promise<NewsItem[]> {
   const r = await fetch(f.url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; PrimePipFX/1.0)', Accept: 'application/rss+xml, application/xml, text/xml' }, signal: AbortSignal.timeout(8000) });
@@ -97,13 +98,19 @@ const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9 ]/g, '').split(' '
 // Speed: a visitor never waits on the ~20 news sites. Fresh (< 60 s) answers come from memory; an older answer is served at once while ONE
 // background refresh updates it (concurrent requests share it); only the very first request after a restart has to wait.
 let inflightNews: Promise<NonNullable<typeof cache>> | null = null;
-export async function getBreakingNews(force = false): Promise<NonNullable<typeof cache>> {
+export async function getBreakingNews(force = false): Promise<NewsCache> {
   if (!force && cache && Date.now() - cache.at < 60_000) return cache;
   if (!inflightNews) inflightNews = buildBreakingNews().finally(() => { inflightNews = null; });
   if (!force && cache) return cache;
-  return inflightNews;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const firstLoad = await Promise.race([
+    inflightNews,
+    new Promise<null>((resolve) => { timeout = setTimeout(() => resolve(null), 1_500); }),
+  ]);
+  if (timeout) clearTimeout(timeout);
+  return firstLoad || { at: Date.now(), items: [], sources: { status: 'refreshing' }, warming: true };
 }
-async function buildBreakingNews(): Promise<NonNullable<typeof cache>> {
+async function buildBreakingNews(): Promise<NewsCache> {
   const sources: Record<string, number | string> = {};
   const results = await Promise.allSettled(FEEDS.map(async (f) => { const items = await readFeed(f); sources[f.source] = items.length; return items; }));
   results.forEach((r, i) => { if (r.status === 'rejected') sources[FEEDS[i].source] = String((r.reason as any)?.message || r.reason).slice(0, 60); });
@@ -123,8 +130,8 @@ export const breakingNewsRouter = Router();
 breakingNewsRouter.get('/breaking', async (_req, res) => {
   try {
     const c = await getBreakingNews();
-    res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120');
-    res.json({ ok: true, updatedAt: new Date(c.at).toISOString(), count: c.items.length, sources: c.sources, items: c.items });
+    res.setHeader('Cache-Control', c.warming ? 'no-store' : 'public, s-maxage=60, stale-while-revalidate=120');
+    res.json({ ok: true, warming: !!c.warming, updatedAt: new Date(c.at).toISOString(), count: c.items.length, sources: c.sources, items: c.items });
   } catch (err: any) {
     res.status(503).json({ ok: false, error: err?.message || 'News feeds unavailable' });
   }

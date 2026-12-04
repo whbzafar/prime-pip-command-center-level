@@ -10,6 +10,7 @@ import {
   X,
   Volume2,
   Video,
+  Phone,
   User,
   ShieldCheck,
   ArrowLeft,
@@ -39,12 +40,17 @@ interface PrivateMessage {
   audioDurationSeconds?: number;
   audioSize?: number;
   audioUrl?: string;
+  attachmentMimeType?: string;
+  attachmentUrl?: string;
+  attachmentName?: string;
+  attachmentSize?: number;
   timePkt: string;
   datePkt: string;
   timestamp: number;
   read: boolean;
   readAt?: number;
   listenedAt?: number;
+  deliveryStatus?: 'sending' | 'sent';
 }
 
 interface PrivateChatProps {
@@ -56,6 +62,7 @@ interface PrivateChatProps {
   };
   onBack: () => void;
   onStartCall?: () => void;
+  onStartVoiceCall?: () => void;
 }
 
 const communityAuthHeaders = (): Record<string, string> => {
@@ -68,6 +75,7 @@ export const PrivateChat: React.FC<PrivateChatProps> = ({
   activeContact,
   onBack,
   onStartCall,
+  onStartVoiceCall,
 }) => {
   const [messages, setMessages] = useState<PrivateMessage[]>(() => {
     if (!currentUser || !activeContact) return [];
@@ -83,42 +91,63 @@ export const PrivateChat: React.FC<PrivateChatProps> = ({
   });
   const [inputText, setInputText] = useState('');
   const [selectedPhoto, setSelectedPhoto] = useState<string | null>(null);
-  const [selectedLocalFile, setSelectedLocalFile] = useState<{ base64: string; name: string } | null>(null);
+  const [selectedLocalFile, setSelectedLocalFile] = useState<{ base64: string; name: string; mimeType: string; size: number } | null>(null);
   const [isRecordingAudio, setIsRecordingAudio] = useState(false);
   const [audioBase64, setAudioBase64] = useState<string | null>(null);
   const [audioDuration, setAudioDuration] = useState<number>(0);
   const [recordedMimeType, setRecordedMimeType] = useState<string>('audio/webm;codecs=opus');
   const [isSending, setIsSending] = useState(false);
   const [micNotice, setMicNotice] = useState<string | null>(null);
+  const [chatError, setChatError] = useState<string | null>(null);
   const [isBlocked, setIsBlocked] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const recordingTimerRef = useRef<any>(null);
   const chatBottomRef = useRef<HTMLDivElement | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const shouldStickToBottomRef = useRef(true);
+  const fetchInFlightRef = useRef(false);
+  const pendingMessageIdsRef = useRef(new Set<string>());
 
   const fetchPrivateMessages = async () => {
-    if (!currentUser || !activeContact) return;
+    if (!currentUser || !activeContact || fetchInFlightRef.current) return;
+    fetchInFlightRef.current = true;
     try {
       const res = await fetch(`/api/messages/private/${activeContact.id}`, {
         credentials: 'include',
         headers: communityAuthHeaders(),
       });
-      if (res.ok) {
-        const data = await res.json();
-        const msgs = data.messages || [];
-        setMessages(msgs);
-        
-        // If there are unread messages directed to us, mark them read
-        const hasUnread = msgs.some((m: PrivateMessage) => 
-          m.receiverId === currentUser.id && m.senderId === activeContact.id && !m.read
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Conversation unavailable (${res.status}).`);
+      const msgs: PrivateMessage[] = Array.isArray(data.messages) ? data.messages : [];
+      setChatError(null);
+      msgs.forEach((message) => pendingMessageIdsRef.current.delete(message.id));
+      setMessages((prev) => {
+        const serverIds = new Set(msgs.map((message) => message.id));
+        const pending = prev.filter((message) => pendingMessageIdsRef.current.has(message.id) && !serverIds.has(message.id));
+        const merged = [...msgs, ...pending].sort((a, b) => a.timestamp - b.timestamp);
+        const unchanged = prev.length === merged.length && prev.every((message, index) =>
+          message.id === merged[index]?.id &&
+          message.read === merged[index]?.read &&
+          message.readAt === merged[index]?.readAt &&
+          message.listenedAt === merged[index]?.listenedAt
         );
-        if (hasUnread) {
-          markMessagesRead();
-        }
-      }
+        if (unchanged) return prev;
+        try {
+          localStorage.setItem(`primepipfx_private_${currentUser.id}_${activeContact.id}`, JSON.stringify(merged.slice(-100)));
+        } catch {}
+        return merged;
+      });
+
+      const hasUnread = msgs.some((m) =>
+        m.receiverId === currentUser.id && m.senderId === activeContact.id && !m.read
+      );
+      if (hasUnread) markMessagesRead();
     } catch (err) {
-      console.error('Error fetching private messages:', err);
+      setChatError(err instanceof Error ? err.message : 'Unable to load this conversation.');
+    } finally {
+      fetchInFlightRef.current = false;
     }
   };
 
@@ -178,11 +207,12 @@ export const PrivateChat: React.FC<PrivateChatProps> = ({
       }
     }, 1500);
     return () => clearInterval(interval);
-  }, [activeContact.id, currentUser]);
+  }, [activeContact.id, currentUser?.id]);
 
   useEffect(() => {
-    chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+    if (!shouldStickToBottomRef.current) return;
+    chatBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages.length]);
 
   const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -265,13 +295,20 @@ export const PrivateChat: React.FC<PrivateChatProps> = ({
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    
+    if (file.size > 15 * 1024 * 1024) {
+      setMicNotice('Files must be 15 MB or smaller.');
+      setTimeout(() => setMicNotice(null), 3500);
+      e.target.value = '';
+      return;
+    }
     
     const reader = new FileReader();
     reader.onload = () => {
       setSelectedLocalFile({
         base64: reader.result as string,
-        name: file.name
+        name: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        size: file.size,
       });
     };
     reader.onerror = () => {
@@ -365,6 +402,8 @@ export const PrivateChat: React.FC<PrivateChatProps> = ({
       audioUrl: voiceMeta.audioUrl,
       fileBase64: selectedLocalFile?.base64 || undefined,
       attachmentName: selectedLocalFile?.name || undefined,
+      attachmentMimeType: selectedLocalFile?.mimeType || undefined,
+      attachmentSize: selectedLocalFile?.size || undefined,
       timePkt: getKarachiTime(),
       datePkt: getKarachiDate(),
     };
@@ -385,12 +424,19 @@ export const PrivateChat: React.FC<PrivateChatProps> = ({
       audioDurationSeconds: voiceMeta.audioDurationSeconds || (audioDuration > 0 ? audioDuration : undefined),
       audioSize: voiceMeta.audioSize,
       audioUrl: voiceMeta.audioUrl,
+      attachmentMimeType: selectedLocalFile?.mimeType,
+      attachmentUrl: undefined,
+      attachmentName: selectedLocalFile?.name,
+      attachmentSize: selectedLocalFile?.size,
       timePkt: getKarachiTime(),
       datePkt: getKarachiDate(),
       timestamp: Date.now(),
       read: false,
+      deliveryStatus: 'sending',
     };
 
+    pendingMessageIdsRef.current.add(optimisticPrivateMsg.id);
+    shouldStickToBottomRef.current = true;
     setMessages((prev) => {
       const updated = [...prev, optimisticPrivateMsg];
       try {
@@ -418,13 +464,16 @@ export const PrivateChat: React.FC<PrivateChatProps> = ({
         throw new Error(data.error || 'Message could not be delivered.');
       }
       if (data?.message?.id) {
+        pendingMessageIdsRef.current.delete(optimisticPrivateMsg.id);
+        pendingMessageIdsRef.current.add(data.message.id);
         setMessages((prev) => prev.map((message) =>
           message.id === optimisticPrivateMsg.id
-            ? { ...data.message, read: Boolean(data.message.read), readAt: data.message.readAt, listenedAt: data.message.listenedAt }
+            ? { ...data.message, deliveryStatus: 'sent', read: Boolean(data.message.read), readAt: data.message.readAt, listenedAt: data.message.listenedAt }
             : message
         ));
       }
     } catch (err) {
+      pendingMessageIdsRef.current.delete(optimisticPrivateMsg.id);
       setMessages((prev) => prev.filter((m) => m.id !== optimisticPrivateMsg.id));
       setMicNotice(err instanceof Error ? err.message : 'Message could not be delivered.');
       setTimeout(() => setMicNotice(null), 4000);
@@ -442,10 +491,12 @@ export const PrivateChat: React.FC<PrivateChatProps> = ({
         <div className="flex items-center gap-3">
           <button
             onClick={onBack}
-            className="p-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-slate-100 transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 p-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 text-slate-300 hover:text-slate-100 transition cursor-pointer"
             title="Back to Contacts"
+            aria-label="Back to contacts"
           >
             <ArrowLeft className="w-4 h-4" />
+            <span className="text-[11px]">Contacts</span>
           </button>
 
           <div className="w-9 h-9 rounded-full bg-slate-800 border border-blue-500/40 flex items-center justify-center text-cyan-400 font-bold text-xs">
@@ -470,6 +521,17 @@ export const PrivateChat: React.FC<PrivateChatProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
+          {onStartVoiceCall && (
+            <button
+              onClick={onStartVoiceCall}
+              disabled={isBlocked}
+              title="Start voice call"
+              aria-label="Start voice call"
+              className="p-2 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 transition cursor-pointer disabled:opacity-40"
+            >
+              <Phone className="w-4 h-4" />
+            </button>
+          )}
           {onStartCall && (
             <button
               onClick={onStartCall}
@@ -505,9 +567,21 @@ export const PrivateChat: React.FC<PrivateChatProps> = ({
           {micNotice}
         </div>
       )}
+      {chatError && (
+        <div role="alert" className="px-3 py-2 bg-rose-500/10 border-b border-rose-500/30 text-rose-200 text-xs">
+          {chatError}
+        </div>
+      )}
 
       {/* Messages Scroll Area */}
-      <div className="flex-1 p-4 overflow-y-auto space-y-3 bg-slate-950/60 font-mono-code">
+      <div
+        ref={chatScrollRef}
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          shouldStickToBottomRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 120;
+        }}
+        className="flex-1 min-h-0 p-4 overflow-y-auto space-y-3 bg-slate-950/60 font-mono-code"
+      >
         {messages.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-500 text-xs">
             <ShieldCheck className="w-8 h-8 mb-2 text-cyan-400/60" />
@@ -531,7 +605,7 @@ export const PrivateChat: React.FC<PrivateChatProps> = ({
                     <span className="flex items-center gap-1">
                       <CheckCheck className={`w-3 h-3 ${m.listenedAt || m.read ? 'text-sky-400' : 'text-slate-500'}`} />
                       <span className={`text-[9px] ${m.listenedAt ? 'text-emerald-400' : m.read ? 'text-sky-400' : 'text-slate-500'}`}>
-                        {m.listenedAt && m.type === 'VOICE' ? 'Listened' : m.read ? 'Read' : 'Delivered'}
+                        {m.listenedAt && m.type === 'VOICE' ? 'Listened' : m.read ? 'Read' : m.deliveryStatus === 'sending' ? 'Sending…' : 'Delivered'}
                       </span>
                     </span>
                   )}
@@ -667,7 +741,7 @@ export const PrivateChat: React.FC<PrivateChatProps> = ({
 
           <label className="p-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-400 hover:text-cyan-400 cursor-pointer transition">
             <Paperclip className="w-4 h-4" />
-            <input type="file" onChange={handleFileSelect} className="hidden" />
+            <input type="file" aria-label="Attach a file" onChange={handleFileSelect} className="hidden" />
           </label>
           {/* Voice recording button */}
           {!isRecordingAudio ? (

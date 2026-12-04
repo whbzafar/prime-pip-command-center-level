@@ -95,6 +95,80 @@ body.tv-fullscreen {
   width: 100% !important;
 }
 
+/* Reference-inspired terminal palettes share the existing layout and use
+   theme tokens for panels, typography, and chart UI without animated effects. */
+html[data-theme^='design-'] body {
+  min-height: 100%;
+  background-color: var(--bg) !important;
+  color: var(--ink);
+}
+
+html[data-theme^='design-'] .prime-command-shell {
+  background-color: var(--bg) !important;
+  background-image:
+    radial-gradient(900px 520px at 8% 0%, color-mix(in srgb, var(--theme-glow) 72%, transparent), transparent 68%),
+    linear-gradient(155deg, color-mix(in srgb, var(--accent) 4%, transparent), transparent 58%);
+  color: var(--ink);
+}
+
+html[data-theme^='design-'] .prime-command-shell :where([class*='bg-slate-950'], [class*='bg-slate-900'], [class*='bg-black']) {
+  background-color: var(--bg-surface) !important;
+}
+
+html[data-theme^='design-'] .prime-command-shell :where([class*='bg-white'], [class*='bg-gray-50'], [class*='bg-gray-100']) {
+  background-color: var(--bg-surface) !important;
+}
+
+html[data-theme^='design-'] .prime-command-shell :where([class*='bg-slate-800'], [class*='bg-slate-700']) {
+  background-color: var(--bg-elevated) !important;
+}
+
+html[data-theme^='design-'] .prime-command-shell :where([class*='text-slate-100'], [class*='text-slate-200']) {
+  color: var(--ink) !important;
+}
+
+html[data-theme^='design-'] .prime-command-shell :where([class*='text-white'], [class*='text-gray-900'], [class*='text-gray-800']) {
+  color: var(--ink) !important;
+}
+
+html[data-theme^='design-'] .prime-command-shell :where([class*='text-slate-400'], [class*='text-slate-500']) {
+  color: var(--ink-muted) !important;
+}
+
+html[data-theme^='design-'] .prime-command-shell :where([class*='text-gray-400'], [class*='text-gray-500'], [class*='text-gray-600']) {
+  color: var(--ink-muted) !important;
+}
+
+html[data-theme^='design-'] .prime-command-shell :where([class*='border-slate-']) {
+  border-color: var(--border-color) !important;
+}
+
+html[data-theme^='design-'] .prime-command-shell :where([class*='border-gray-']) {
+  border-color: var(--border-color) !important;
+}
+
+html[data-theme^='design-'] .prime-command-shell .recharts-cartesian-grid line {
+  stroke: var(--chart-grid) !important;
+}
+
+html[data-theme^='design-'] .prime-command-shell :where(.recharts-cartesian-axis-line, .recharts-cartesian-axis-tick-line) {
+  stroke: var(--border-color) !important;
+}
+
+html[data-theme^='design-'] .prime-command-shell .recharts-cartesian-axis-tick text {
+  fill: var(--chart-text) !important;
+}
+
+html[data-theme^='design-'] .prime-command-shell .recharts-tooltip-wrapper :where(div) {
+  border-color: var(--border-color);
+}
+
+html[data-theme^='design-'] .prime-command-shell .recharts-default-tooltip {
+  background-color: var(--bg-elevated) !important;
+  color: var(--ink) !important;
+  border-color: var(--border-color) !important;
+}
+
 /* ──────────────────────────────────────────────────────────────────────────
    GLOBAL CSS VARIABLE DEFINITIONS FOR ALL 23 INTERFACE TEMPLATES
    Allows instant zero-lag theme switching via documentElement.dataset.theme

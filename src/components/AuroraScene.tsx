@@ -18,7 +18,7 @@ function startScene(): () => void {
   if (!ctx) return () => canvas.remove();
   let comet: { x: number; y: number; vx: number; vy: number; life: number } | null = null; let w = 0, h = 0, dpr = 1, raf = 0, last = 0, px = 0, py = 0, tx = 0, ty = 0, settled = false;
   const small = window.innerWidth < 700;
-  const N = small ? 34 : 70;
+  const N = small ? 24 : 48;
   const pts = Array.from({ length: N }, () => ({ x: (Math.random() - 0.5) * 2, y: (Math.random() - 0.5) * 1.2, z: Math.random(), s: 0.4 + Math.random() * 1.1 }));
   const resize = () => { dpr = 1; w = window.innerWidth; h = window.innerHeight; canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
   const onMove = (e: PointerEvent) => { tx = (e.clientX / w - 0.5) * 2; ty = (e.clientY / h - 0.5) * 2; };
@@ -82,7 +82,7 @@ function startScene(): () => void {
     }
     for (let i = 0; i < proj.length; i++) for (let j = i + 1; j < proj.length; j++) {
       const dx = proj[i].x - proj[j].x, dy = proj[i].y - proj[j].y, d = dx * dx + dy * dy;
-      if (d < 9000) { ctx.strokeStyle = `rgba(167,139,250,${(1 - d / 9000) * 0.16 * Math.min(proj[i].a, proj[j].a)})`; ctx.beginPath(); ctx.moveTo(proj[i].x, proj[i].y); ctx.lineTo(proj[j].x, proj[j].y); ctx.stroke(); }
+      if (d < 6400) { ctx.strokeStyle = `rgba(167,139,250,${(1 - d / 6400) * 0.16 * Math.min(proj[i].a, proj[j].a)})`; ctx.beginPath(); ctx.moveTo(proj[i].x, proj[i].y); ctx.lineTo(proj[j].x, proj[j].y); ctx.stroke(); }
     }
     for (const p of proj) { ctx.fillStyle = `rgba(165,243,252,${p.a * 0.7})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill(); }
   };

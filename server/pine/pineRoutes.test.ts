@@ -9,6 +9,14 @@ const SRC = `//@version=5
 indicator("Secret SBT", overlay=true)
 mySecretFactor = 0.777
 plot(ta.sma(close, 10) * mySecretFactor / mySecretFactor)`;
+const RULE = {
+  name: 'Student RSI Reversal',
+  direction: 'long',
+  entry: [{ type: 'rsi_below', period: 14, level: 30 }],
+  stop: { atrPeriod: 14, atrMult: 1.5 },
+  targetR: 2,
+  maxBars: 50,
+};
 
 const granted = new Set<string>();
 const memGrants = {
@@ -31,8 +39,14 @@ beforeAll(async () => {
     if (who === 'admin') return { id: 'a1', username: 'boss', role: 'ADMIN' };
     if (who === 'student') return { id: 's1', username: 'kid', role: 'CUSTOMER' };
     if (who === 'student2') return { id: 's2', username: 'kid2', role: 'CUSTOMER' };
+    if (who === 'unpaid') return { id: 's3', username: 'free', role: 'CUSTOMER' };
     return null;
-  }, memGrants));
+  }, memGrants, (req, res, next) => {
+    const identity = String(req.headers['x-test-user'] || '');
+    if (!identity) res.status(401).json({ ok: false, error: 'Please sign in.' });
+    else if (['admin', 'student', 'student2'].includes(identity)) next();
+    else res.status(403).json({ ok: false, error: 'An active subscription is required.' });
+  }));
   await new Promise<void>((r) => { server = app.listen(0, () => r()); });
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -96,5 +110,29 @@ describe('private Pine indicators', () => {
     expect(await run.text()).not.toContain('mySecretFactor');
     await call('admin', 'PUT', '/api/pine/grants/s1', { granted: false });
     expect((await call('student', 'POST', '/api/pine/run', { id, market: { symbol: 'EURUSD', timeframe: '60' }, bars })).status).toBe(404);
+  });
+
+  it('lets a subscribed student create and run only their own generated rule indicator', async () => {
+    const saved = await call('student', 'POST', '/api/pine/student-scripts', { rule: RULE, source: SRC });
+    expect(saved.status).toBe(200);
+    const script = await saved.json();
+    expect(script.script.id).toMatch(/^student_/);
+    expect(JSON.stringify(script)).not.toContain('mySecretFactor');
+
+    const ownList = await call('student', 'GET', '/api/pine/scripts').then((r) => r.json());
+    expect(ownList.scripts.some((s: any) => s.id === script.script.id)).toBe(true);
+    expect(JSON.stringify(ownList)).not.toContain('strategy("Student RSI Reversal"');
+
+    const otherList = await call('student2', 'GET', '/api/pine/scripts').then((r) => r.json());
+    expect(otherList.scripts.some((s: any) => s.id === script.script.id)).toBe(false);
+    expect((await call('student2', 'POST', '/api/pine/run', { id: script.script.id, market: { symbol: 'EURUSD', timeframe: '60' }, bars })).status).toBe(404);
+
+    const run = await call('student', 'POST', '/api/pine/run', { id: script.script.id, market: { symbol: 'EURUSD', timeframe: '60' }, bars });
+    expect(run.status).toBe(200);
+    expect(await run.text()).not.toContain('strategy("Student RSI Reversal"');
+  });
+
+  it('rejects student indicator creation for accounts without an active member session', async () => {
+    expect((await call('unpaid', 'POST', '/api/pine/student-scripts', { rule: RULE })).status).toBe(403);
   });
 });

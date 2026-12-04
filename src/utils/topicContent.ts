@@ -5,7 +5,7 @@ export type Platform = 'instagram' | 'facebook' | 'tiktok' | 'youtube';
 export interface Topic { id: string; tab: string; title: string; short: string; overview: string; features: string[]; tags: string[] }
 export interface TopicPost { headline: string; hooks: string[]; caption: string; hashtags: string[]; title: string; onScreen: string[]; text: string }
 
-const EXCLUDE = new Set(['ADMIN', 'SETTINGS', 'ACCOUNTS', 'COMMUNITY']);
+const EXCLUDE = new Set(['ADMIN', 'SETTINGS', 'ACCOUNTS', 'COMMUNITY', 'CALLS']);
 const EXTRA_TAGS: Record<string, string[]> = {
   DASHBOARD: ['tradingdashboard', 'equitycurve'], JOURNAL: ['tradejournal', 'tradingjournal'], SBT_MODELS: ['smartmoney', 'primepipsbt', 'fvg'],
   LOT_SIZE: ['lotsize', 'positionsizing'], RISK: ['riskmanagement', 'drawdown'], PRE_TRADE_PLAN: ['tradingplan', 'disciplinedtrading'],
@@ -13,8 +13,8 @@ const EXTRA_TAGS: Record<string, string[]> = {
   PRO_TRADING: ['tradingview', 'charting'], BACKTESTING: ['backtesting', 'strategytesting'], BACKTEST_REPLAY: ['backtesting', 'barreplay'],
   CHART_ANALYSIS: ['technicalanalysis', 'chartanalysis'], COMPOUNDING: ['compounding', 'moneymanagement'], PERFORMANCE: ['tradingperformance', 'tradingstats'],
   DAILY_DEV: ['tradinghabits', 'selfimprovement'], PSYCHOLOGY: ['tradingpsychology', 'mindset'], CALMING_TOOLS: ['tradingtools', 'focus'],
-  RESEARCH: ['tradingeducation', 'research'], FREEHAND_WORKSPACE: ['chartdrawing', 'freehand'], SITUATION_SAVER: ['tradesetups', 'tradingnotes'],
-  PAIR_SAVER: ['currencypairs', 'watchlist'], PRO_LEARNING: ['forexeducation', 'learntotrade'], BOOK_SESSION: ['tradingmentor', 'coaching'], META5_PREMIUM: ['metatrader5', 'mt5'],
+  RESEARCH: ['tradingeducation', 'research'], FREEHAND_WORKSPACE: ['chartdrawing', 'freehand'],
+  PRO_LEARNING: ['forexeducation', 'learntotrade'], BOOK_SESSION: ['tradingmentor', 'coaching'], META5_PREMIUM: ['metatrader5', 'mt5'],
 };
 const BASE_TAGS = ['forex', 'xauusd', 'gold', 'trading', 'forextrading', 'primepipfx', 'daytrading', 'tradingtools'];
 const clean = (s: string) => s.replace(/^\s*\d+[a-z]?\.\s*/i, '').replace(/\s*\((pro|owner)\)\s*/i, ' ').replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();

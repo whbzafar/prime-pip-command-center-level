@@ -61,7 +61,7 @@ const num = (v: number | null, suf = '') => (v === null || v === undefined ? 'â€
 function loadLessons(): Lesson[] { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; } }
 function saveLessons(l: Lesson[], push = true) { try { localStorage.setItem(KEY, JSON.stringify(l.slice(0, 200))); } catch { /* storage full or blocked */ } if (push) queuePush({ lessons: l.slice(0, 200) }); }
 
-export const PrimeAgent: React.FC = () => {
+export const PrimeAgent: React.FC<{ userId?: string; userName?: string }> = ({ userId = 'owner', userName = 'PrimePipFX owner' }) => {
   const [notes, setNotes] = useState('');
   const [rule, setRule] = useState<RuleDraft>(EMPTY);
   const [questions, setQuestions] = useState<{ field: string; ask: string }[]>([]);
@@ -175,7 +175,7 @@ export const PrimeAgent: React.FC = () => {
         <button onClick={() => setTab('lab')} className={`rounded-full px-4 py-1.5 text-sm ${tab === 'lab' ? 'bg-cyan-500 font-semibold text-black' : 'border border-white/15 text-slate-300'}`}>Rule lab (backtest)</button>
       </div>
 
-      <LiveAgent onRule={agentRule} onRunBacktest={runFromAgent} onPage={setLivePage} />
+      <LiveAgent userId={userId} userName={userName} onRule={agentRule} onRunBacktest={runFromAgent} onPage={setLivePage} />
       <IndicatorPreview rule={previewRule} />
       <Mt5BridgePanel />
       {livePage && (

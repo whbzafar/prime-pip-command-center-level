@@ -39,6 +39,8 @@ export interface SbtScan {
   signals: SbtSignal[]; ms: number; source: 'library' | 'bundled'; guarded: boolean;
   /** Close / high / low of the newest closed H1 candle (where price is now). */
   lastClose?: number; lastHigh?: number; lastLow?: number; pip?: number;
+  /** Small closed-candle window used only to render confirmed alert charts. */
+  chartBars?: Array<Pick<Bar, 'time' | 'open' | 'high' | 'low' | 'close'>>;
   /** The newest closed candle is older than it should be while the market is open: do not act on this answer. */
   stale: boolean;
 }
@@ -379,5 +381,9 @@ async function doScan(symbol: string, bar: number): Promise<SbtScan | SbtFail> {
   }
   void h1All;
   console.log(`[SBT] ${symbol} scan done in ${Date.now() - t0} ms`);
-  return { ok: true, ...parsed, pip, lastClose: lastBar?.close, lastHigh: lastBar?.high, lastLow: lastBar?.low, bar, bars: h1.length, ms: Date.now() - t0, source: script.source, guarded, stale };
+  return {
+    ok: true, ...parsed, pip, lastClose: lastBar?.close, lastHigh: lastBar?.high, lastLow: lastBar?.low,
+    chartBars: h1.slice(-64).map(({ time, open, high, low, close }) => ({ time, open, high, low, close })),
+    bar, bars: h1.length, ms: Date.now() - t0, source: script.source, guarded, stale,
+  };
 }
