@@ -568,7 +568,9 @@ export async function debugMarketUrl(url: string): Promise<any> {
   try {
     const r = await fetch(url, { headers, signal: AbortSignal.timeout(25000) });
     const t = await r.text();
-    return { status: r.status, length: t.length, head: t.slice(0, 1800) };
+    const hint = decodeURIComponent(new URL(url).hash.slice(1));
+    const at = hint ? t.indexOf(hint) : -1;
+    return { status: r.status, length: t.length, head: t.slice(0, 1800), ctx: at >= 0 ? t.slice(Math.max(0, at - 200), at + 1400) : undefined };
   } catch (e: any) { return { error: String(e?.message || e) }; }
 }
 export { fetchText };
