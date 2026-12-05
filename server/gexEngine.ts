@@ -7,7 +7,10 @@
    ESTIMATES of hedging pressure, not observed dealer inventory. The page says so too. */
 
 export interface Contract { exp: number; strike: number; type: "C" | "P"; oi: number; bid?: number; ask?: number; last?: number; volume?: number }
-export const RATE = 0.04; // risk-free rate assumption used by the model (shown on the page)
+export const RATE = 0.04; // fallback risk-free rate
+let rateNow = RATE; // replaced by the live 3-month Treasury bill yield when the server has it
+export const getRate = () => rateNow;
+export const setRate = (r: number) => { if (Number.isFinite(r) && r >= 0 && r <= 0.12) rateNow = r; };
 const YEAR_MS = 365 * 24 * 3600_000;
 
 const SQRT2PI = Math.sqrt(2 * Math.PI);
@@ -17,14 +20,26 @@ function cdf(x: number): number { // Abramowitz-Stegun 7.1.26 via erf, accurate 
   const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-z * z);
   return 0.5 * (1 + s * y);
 }
-export function bsPrice(S: number, K: number, T: number, v: number, type: "C" | "P", r = RATE): number {
+export function bsPrice(S: number, K: number, T: number, v: number, type: "C" | "P", r = rateNow): number {
   const sd = v * Math.sqrt(T); const d1 = (Math.log(S / K) + (r + 0.5 * v * v) * T) / sd; const d2 = d1 - sd; const df = Math.exp(-r * T);
   return type === "C" ? S * cdf(d1) - K * df * cdf(d2) : K * df * cdf(-d2) - S * cdf(-d1);
 }
-export function bsGamma(S: number, K: number, T: number, v: number, r = RATE): number {
+export function bsGamma(S: number, K: number, T: number, v: number, r = rateNow): number {
   if (!(S > 0 && K > 0 && T > 0 && v > 0)) return 0;
   const sd = v * Math.sqrt(T); const d1 = (Math.log(S / K) + (r + 0.5 * v * v) * T) / sd; return pdf(d1) / (S * sd);
 }
+/** Vanna: change of delta per 1.00 change in volatility. Same value for calls and puts. */
+export function bsVanna(S: number, K: number, T: number, v: number, r = rateNow): number {
+  if (!(S > 0 && K > 0 && T > 0 && v > 0)) return 0;
+  const sd = v * Math.sqrt(T); const d1 = (Math.log(S / K) + (r + 0.5 * v * v) * T) / sd; const d2 = d1 - sd; return -pdf(d1) * d2 / v;
+}
+/** Charm: change of delta per calendar day as time passes (no dividends). */
+export function bsCharmDay(S: number, K: number, T: number, v: number, r = rateNow): number {
+  if (!(S > 0 && K > 0 && T > 0 && v > 0)) return 0;
+  const sd = v * Math.sqrt(T); const d1 = (Math.log(S / K) + (r + 0.5 * v * v) * T) / sd; const d2 = d1 - sd;
+  return (-pdf(d1) * (2 * r * T - d2 * sd) / (2 * T * sd)) / 365;
+}
+
 /** Implied volatility by bisection; null when the price is outside what the model can produce. */
 export function impliedVol(price: number, S: number, K: number, T: number, type: "C" | "P", r = RATE): number | null {
   const intrinsic = Math.max(0, type === "C" ? S - K * Math.exp(-r * T) : K * Math.exp(-r * T) - S);
@@ -52,6 +67,8 @@ export interface GexResult {
   callWall: number | null; putWall: number | null; flip: number | null; magnet: number | null; maxPain: number | null;
   pcrOi: number; callOi: number; putOi: number; expectedMove: { pct: number; abs: number; dte: number } | null;
   nearTermShare: number; regime: "positive" | "negative" | "neutral"; ivAtm: number | null;
+  /** $ change in the dealers' hedge (shares x price) for a 1 volatility-point rise; sign convention as for gamma */ vannaNet: number;
+  /** $ change in the dealers' hedge from one calendar day passing */ charmNet: number;
 }
 
 /** $ gamma exposure for a 1% move in the underlying: gamma x open interest x 100 shares x spot^2 x 1%. */
@@ -70,9 +87,10 @@ export function computeGex(all: Contract[], spot: number, now: number, opts: { m
   }
   const used = cs.filter((c) => ivBy.has(key(c)));
   const byStrike = new Map<number, Row>(); const byExp = new Map<number, { net: number; abs: number; oi: number }>();
-  let callOi = 0, putOi = 0, callGex = 0, putGex = 0;
+  let callOi = 0, putOi = 0, callGex = 0, putGex = 0, vannaNet = 0, charmNet = 0;
   for (const c of used) {
     const v = ivBy.get(key(c))!; const T = timeTo(c.exp, now); const g = dollar(bsGamma(spot, c.strike, T, v), c.oi, spot);
+    const sgn = c.type === "C" ? 1 : -1; vannaNet += sgn * bsVanna(spot, c.strike, T, v) * 0.01 * c.oi * 100 * spot; charmNet += sgn * bsCharmDay(spot, c.strike, T, v) * c.oi * 100 * spot;
     const r = byStrike.get(c.strike) || { strike: c.strike, call: 0, put: 0, net: 0, abs: 0, callOi: 0, putOi: 0 };
     if (c.type === "C") { r.call += g; r.callOi += c.oi; callOi += c.oi; callGex += g; } else { r.put -= g; r.putOi += c.oi; putOi += c.oi; putGex -= g; }
     r.net = r.call + r.put; r.abs = r.call - r.put; byStrike.set(c.strike, r);
@@ -116,7 +134,7 @@ export function computeGex(all: Contract[], spot: number, now: number, opts: { m
   const nearAbs = expiries.filter((e) => e.dte <= 2).reduce((a, e) => a + e.abs, 0);
   const atSpot = profile[40]?.net ?? totalNet;
   const regime: GexResult["regime"] = Math.abs(atSpot) < 0.04 * totalAbs ? "neutral" : atSpot > 0 ? "positive" : "negative";
-  return { spot, asOf: now, contracts: cs.length, used: used.length, expiries, totalNet, totalAbs, callGex, putGex, rows, profile, callWall, putWall, flip, magnet, maxPain, pcrOi: callOi ? putOi / callOi : 0, callOi, putOi, expectedMove, nearTermShare: totalAbs ? nearAbs / totalAbs : 0, regime, ivAtm };
+  return { spot, asOf: now, contracts: cs.length, used: used.length, expiries, totalNet, totalAbs, callGex, putGex, rows, profile, callWall, putWall, flip, magnet, maxPain, pcrOi: callOi ? putOi / callOi : 0, callOi, putOi, expectedMove, nearTermShare: totalAbs ? nearAbs / totalAbs : 0, regime, ivAtm, vannaNet, charmNet };
 }
 
 /** Plain-language reading of the numbers (rule based, no invented data). */
@@ -132,6 +150,8 @@ export function readout(g: GexResult): { headline: string; bias: string; lines: 
   if (g.putWall !== null) lines.push(`Put wall ${f(g.putWall)}: the strike with the most put gamma. Watch for a bounce or, if it breaks, a faster drop.`);
   if (g.magnet !== null) lines.push(`Biggest gamma strike ${f(g.magnet)}: price tends to gravitate to it into expiry.`);
   if (g.expectedMove) lines.push(`Options imply about ±${(g.expectedMove.pct * 100).toFixed(2)}% (±${f(g.expectedMove.abs)}) by the next expiry (${g.expectedMove.dte} days).`);
+  if (Number.isFinite(g.vannaNet) && g.vannaNet !== 0) lines.push(g.vannaNet > 0 ? "Vanna is positive: if implied volatility keeps falling, dealer hedging tends to add buying (a tailwind); a volatility spike would reverse that." : "Vanna is negative: if implied volatility falls, dealer hedging tends to add selling; a volatility spike would add buying pressure.");
+  if (Number.isFinite(g.charmNet) && g.charmNet !== 0) lines.push(g.charmNet > 0 ? "Charm is positive: as time passes into expiry, dealer hedging tends to add buying (often felt into weekends and expiry days)." : "Charm is negative: as time passes into expiry, dealer hedging tends to add selling.");
   if (g.nearTermShare > 0.4) lines.push(`${Math.round(g.nearTermShare * 100)}% of the gamma expires within 2 days, so these levels can change fast and reset after expiry.`);
   lines.push("A level is a place to watch, not an entry. Wait for your own confirmation (structure break, rejection, retest) before acting.");
   return { headline, bias, lines };
@@ -164,5 +184,5 @@ export function mergeGex(parts: GexResult[], base: number): GexResult {
   const em = lead.expectedMove ? { pct: lead.expectedMove.pct, abs: lead.expectedMove.pct * base, dte: lead.expectedMove.dte } : null;
   const callOi = parts.reduce((a, p) => a + p.callOi, 0), putOi = parts.reduce((a, p) => a + p.putOi, 0);
   const nearAbs = expiries.filter((e) => e.dte <= 2).reduce((a, e) => a + e.abs, 0); const atSpot = profile[40]?.net ?? totalNet;
-  return { spot: base, asOf: Math.max(...parts.map((p) => p.asOf)), contracts: parts.reduce((a, p) => a + p.contracts, 0), used: parts.reduce((a, p) => a + p.used, 0), expiries, totalNet, totalAbs, callGex: parts.reduce((a, p) => a + p.callGex, 0), putGex: parts.reduce((a, p) => a + p.putGex, 0), rows, profile, callWall, putWall, flip, magnet, maxPain, pcrOi: callOi ? putOi / callOi : 0, callOi, putOi, expectedMove: em, nearTermShare: totalAbs ? nearAbs / totalAbs : 0, regime: Math.abs(atSpot) < 0.04 * totalAbs ? "neutral" : atSpot > 0 ? "positive" : "negative", ivAtm: lead.ivAtm };
+  return { spot: base, asOf: Math.max(...parts.map((p) => p.asOf)), contracts: parts.reduce((a, p) => a + p.contracts, 0), used: parts.reduce((a, p) => a + p.used, 0), expiries, totalNet, totalAbs, callGex: parts.reduce((a, p) => a + p.callGex, 0), putGex: parts.reduce((a, p) => a + p.putGex, 0), rows, profile, callWall, putWall, flip, magnet, maxPain, pcrOi: callOi ? putOi / callOi : 0, callOi, putOi, expectedMove: em, nearTermShare: totalAbs ? nearAbs / totalAbs : 0, regime: Math.abs(atSpot) < 0.04 * totalAbs ? "neutral" : atSpot > 0 ? "positive" : "negative", ivAtm: lead.ivAtm, vannaNet: parts.reduce((a, p) => a + (p.vannaNet || 0), 0), charmNet: parts.reduce((a, p) => a + (p.charmNet || 0), 0) };
 }

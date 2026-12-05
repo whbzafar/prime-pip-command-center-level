@@ -9,9 +9,9 @@ interface Row { strike: number; call: number; put: number; net: number; abs: num
 interface Res {
   spot: number; contracts: number; used: number; expiries: { exp: number; dte: number; net: number; abs: number; oi: number }[]; totalNet: number; totalAbs: number; callGex: number; putGex: number;
   rows: Row[]; profile: { spot: number; net: number }[]; callWall: number | null; putWall: number | null; flip: number | null; magnet: number | null; maxPain: number | null;
-  pcrOi: number; callOi: number; putOi: number; expectedMove: { pct: number; abs: number; dte: number } | null; nearTermShare: number; regime: 'positive' | 'negative' | 'neutral'; ivAtm: number | null;
+  pcrOi: number; callOi: number; putOi: number; expectedMove: { pct: number; abs: number; dte: number } | null; nearTermShare: number; regime: 'positive' | 'negative' | 'neutral'; ivAtm: number | null; vannaNet?: number; charmNet?: number;
 }
-interface Payload { ok: true; symbol: string; name: string; note: string; group: string; spot: number; spotAt: string; marketOpen: boolean; source: string; model: string; fetchedAt: number; stale?: boolean; usedFallback?: string; sourceNote?: string; convert: { to: string; inverse?: boolean } | null; parts?: { sym: string; spot: number }[]; result: Res; read: { headline: string; bias: string; lines: string[] } }
+interface Payload { history?: { days: number; percentile: number | null; netMin: number; netMax: number; series: { d: string; net: number; spot: number }[] }; ok: true; symbol: string; name: string; note: string; group: string; spot: number; spotAt: string; marketOpen: boolean; source: string; model: string; fetchedAt: number; stale?: boolean; usedFallback?: string; sourceNote?: string; convert: { to: string; inverse?: boolean } | null; parts?: { sym: string; spot: number }[]; result: Res; read: { headline: string; bias: string; lines: string[] } }
 interface SymInfo { sym: string; name: string; group?: string; feed?: string; native?: boolean; inverse?: boolean; note: string }
 
 const FALLBACK: SymInfo[] = [{ sym: 'SPX', name: 'S&P 500 index', group: 'Indices', feed: 'SPX', native: true, note: '' }, { sym: 'NDX', name: 'NASDAQ-100 index', group: 'Indices', feed: 'NDX', native: true, note: '' }, { sym: 'GOLD', name: 'Gold (all gold ETFs)', group: 'Gold & Silver', feed: 'XAUUSD', note: '' }];
@@ -180,6 +180,10 @@ const GexRadar: React.FC = () => {
               <Stat label="Put / Call open interest" value={g.pcrOi.toFixed(2)} />
               <Stat label={g.expectedMove ? `Implied move · ${g.expectedMove.dte}d` : 'Implied move'} value={g.expectedMove ? `±${(g.expectedMove.pct * 100).toFixed(2)}%` : '—'} />
               <Stat label="Gamma expiring ≤ 2 days" value={`${Math.round(g.nearTermShare * 100)}%`} />
+              <Stat label="Vanna (per +1 vol point)" value={g.vannaNet === undefined ? '—' : money(g.vannaNet)} tone={(g.vannaNet ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'} />
+              <Stat label="Charm (per day)" value={g.charmNet === undefined ? '—' : money(g.charmNet)} tone={(g.charmNet ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'} />
+              <Stat label={d.history ? `Net gamma vs last ${d.history.days} days` : 'Net gamma vs history'} value={d.history && d.history.percentile !== null ? `${Math.round(d.history.percentile)}th percentile` : 'building history'} />
+              <Stat label="ATM implied volatility" value={g.ivAtm ? `${(g.ivAtm * 100).toFixed(1)}%` : '—'} />
             </div>
           </div>
 

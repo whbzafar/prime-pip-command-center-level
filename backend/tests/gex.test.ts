@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { bsPrice, bsGamma, impliedVol, computeGex, mergeGex, readout, type Contract } from '../../server/gexEngine';
+import { bsPrice, bsGamma, bsVanna, bsCharmDay, impliedVol, computeGex, mergeGex, readout, type Contract } from '../../server/gexEngine';
 import { parseChain, parseYahoo, parseCboe, closeOf, usMarketOpen, SYMBOLS } from '../../server/gexService';
 
 const now = Date.UTC(2026, 10, 27, 15, 0, 0); const day = 86400_000;
@@ -85,5 +85,19 @@ describe('Cboe parser', () => {
   it('reads root, expiry, call/put and strike from the option symbol', () => {
     const c = parseCboe([{ option: 'SPXW261218C07300000', bid: 1, ask: 1.2, open_interest: 500, last_trade_price: 1.1, volume: 3 }, { option: 'SPX261218P06800000', bid: 4, ask: 4.5, open_interest: 90 }, { option: 'SPX261218P06800000', open_interest: 0 }, { option: 'garbage', open_interest: 9 }]);
     expect(c.length).toBe(2); expect(c[0]).toMatchObject({ strike: 7300, type: 'C', oi: 500 }); expect(c[0].exp).toBe(closeOf(2026, 11, 18)); expect(c[1]).toMatchObject({ strike: 6800, type: 'P' });
+  });
+});
+
+describe('vanna and charm', () => {
+  const delta = (S: number, K: number, T: number, v: number, r: number) => { const sd = v * Math.sqrt(T); const d1 = (Math.log(S / K) + (r + 0.5 * v * v) * T) / sd; const z = d1 / Math.SQRT2; const t = 1 / (1 + 0.3275911 * Math.abs(z)); const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-z * z); return 0.5 * (1 + (z < 0 ? -y : y)); };
+  it('vanna matches a finite difference of call delta in volatility', () => {
+    const S = 700, K = 720, T = 0.1, v = 0.2, r = 0.04, h = 1e-4;
+    const fd = (delta(S, K, T, v + h, r) - delta(S, K, T, v - h, r)) / (2 * h);
+    expect(bsVanna(S, K, T, v, r)).toBeCloseTo(fd, 3);
+  });
+  it('charm matches a finite difference of call delta as one day passes', () => {
+    const S = 700, K = 720, T = 0.1, v = 0.2, r = 0.04, dt = 1 / 365;
+    const fd = delta(S, K, T - dt, v, r) - delta(S, K, T, v, r);
+    expect(bsCharmDay(S, K, T, v, r)).toBeCloseTo(fd, 4);
   });
 });

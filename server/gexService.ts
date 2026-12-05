@@ -1,5 +1,7 @@
 import type { Express } from "express";
-import { computeGex, mergeGex, readout, RATE, type Contract, type GexResult } from "./gexEngine.js";
+import { computeGex, mergeGex, readout, getRate, setRate, type Contract, type GexResult } from "./gexEngine.js";
+import { fredSeries } from "./fundamentalLiveFeed.js";
+import { safeReadJsonFile, safeWriteJsonFile } from "./dataPath.js";
 
 /* Live GEX data, all free and keyless:
    - Nasdaq.com option chain: US ETFs and stocks, every US option exchange combined, about 15 minutes delayed.
@@ -180,9 +182,25 @@ async function cboeChain(sym: string, now: number): Promise<{ spot: number; at: 
   return { spot, at: String(j?.data?.last_trade_time || j?.timestamp || ""), open: usMarketOpen(now), contracts };
 }
 
+/** Daily record of net gamma per symbol, kept on disk, so today's reading can be put in context. */
+export interface GexHistorySummary { days: number; percentile: number | null; netMin: number; netMax: number; series: { d: string; net: number; spot: number }[] }
+const HIST_FILE = "gex_history.json";
+function recordHistory(sym: string, net: number, spot: number, now: number): GexHistorySummary {
+  const all = safeReadJsonFile<Record<string, { d: string; net: number; spot: number }[]>>(HIST_FILE, {});
+  const arr = all[sym] || []; const d = new Date(now).toISOString().slice(0, 10);
+  const last = arr[arr.length - 1];
+  if (last && last.d === d) { last.net = net; last.spot = spot; } else arr.push({ d, net, spot });
+  all[sym] = arr.slice(-400);
+  try { safeWriteJsonFile(HIST_FILE, all); } catch { /* history is a bonus, never fatal */ }
+  const nets = all[sym].map((x) => x.net);
+  const percentile = nets.length >= 5 ? (nets.filter((x) => x <= net).length / nets.length) * 100 : null;
+  return { days: nets.length, percentile, netMin: Math.min(...nets), netMax: Math.max(...nets), series: all[sym].slice(-60) };
+}
+let lastHistWrite = new Map<string, number>();
+
 export interface GexPayload {
   ok: true; symbol: string; name: string; note: string; group: string; spot: number; spotAt: string; marketOpen: boolean; source: string; model: string; fetchedAt: number; stale?: boolean; usedFallback?: string; sourceNote?: string;
-  /** feed symbol the levels convert to (null when the chain is already in market units) */ convert: { to: string; inverse?: boolean } | null; parts?: { sym: string; spot: number }[]; result: GexResult; read: ReturnType<typeof readout>;
+  /** feed symbol the levels convert to (null when the chain is already in market units) */ history?: GexHistorySummary; convert: { to: string; inverse?: boolean } | null; parts?: { sym: string; spot: number }[]; result: GexResult; read: ReturnType<typeof readout>;
 }
 
 async function chainFor(src: Provider, q: string, cls: "etf" | "stocks", now: number) { return src === "yahoo" ? yahooChain(q, now) : src === "cboe" ? cboeChain(q, now) : nasdaqChain(q, cls, now); }
@@ -197,7 +215,7 @@ async function one(src: Provider, q: string, cls: "etf" | "stocks", now: number)
 async function build(def: SymbolDef): Promise<GexPayload> {
   const now = Date.now(); let usedFallback: string | undefined;
   const label = (s: Provider) => (s === "yahoo" ? "Yahoo Finance option chain" : s === "cboe" ? "Cboe delayed option chain" : "Nasdaq.com option chain (all US option exchanges)");
-  const model = `Black-Scholes gamma, volatility solved from quoted prices, r=${(RATE * 100).toFixed(1)}%, no dividends, next ${WINDOW_DAYS} days, strikes within ±18%`;
+  const model = `Black-Scholes gamma, volatility solved from quoted prices, r=${(getRate() * 100).toFixed(2)}% (3-month T-bill), no dividends, next ${WINDOW_DAYS} days, strikes within ±18%`;
   if (def.parts) {
     const got = await Promise.allSettled(def.parts.map((p) => one("nasdaq", p, "etf", now)));
     const ok = got.map((g, i) => (g.status === "fulfilled" ? { sym: def.parts![i], ...g.value } : null)).filter(Boolean) as { sym: string; res: GexResult; spot: number; at: string; open: boolean }[];
@@ -226,7 +244,7 @@ export async function gexFor(symRaw: string, force = false): Promise<GexPayload>
   const hit = cache.get(sym); if (hit && !force && Date.now() - hit.at < freshMs()) return hit.data;
   if (hit && force && Date.now() - hit.at < 30_000) return hit.data; // a refresh button cannot hammer the source
   let p = inflight.get(sym);
-  if (!p) { p = build(defOf(sym)).then((d) => { cache.set(sym, { at: Date.now(), data: d }); if (cache.size > 40) cache.delete(cache.keys().next().value as string); return d; }).finally(() => inflight.delete(sym)); inflight.set(sym, p); }
+  if (!p) { p = build(defOf(sym)).then((d) => { if (Date.now() - (lastHistWrite.get(sym) || 0) > 30 * 60_000) { lastHistWrite.set(sym, Date.now()); try { d.history = recordHistory(sym, d.result.totalNet, d.spot, Date.now()); } catch { /* ignore */ } } else { const h = cache.get(sym)?.data.history; if (h) d.history = h; } cache.set(sym, { at: Date.now(), data: d }); if (cache.size > 40) cache.delete(cache.keys().next().value as string); return d; }).finally(() => inflight.delete(sym)); inflight.set(sym, p); }
   try { return await p; } catch (e) { if (hit && Date.now() - hit.at < STALE_OK_MS) return { ...hit.data, stale: true }; throw e; }
 }
 
@@ -239,7 +257,11 @@ async function warm(all: boolean) {
     for (let i = 0; i < WARM.length; i += 2) { await Promise.all(WARM.slice(i, i + 2).map(one)); await new Promise((r) => setTimeout(r, 800)); } // two at a time: fast, still gentle on memory and the free sources
   } finally { warming = false; }
 }
+async function refreshRate(): Promise<void> {
+  try { const p = await fredSeries("DTB3", 1); if (p && p.length) setRate(p[0].value / 100); } catch { /* keep the last rate */ }
+}
 export function startGexWarmer(): void {
+  void refreshRate(); setInterval(() => void refreshRate(), 6 * 3600_000).unref?.();
   setTimeout(() => void warm(true), 6_000);
   setInterval(() => { if (usMarketOpen()) void warm(false); }, 90_000);
 }
