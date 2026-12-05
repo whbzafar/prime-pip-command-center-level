@@ -4011,7 +4011,7 @@ app.get('/api/motivation/similar', async (req, res) => {
   res.set('Cache-Control', 'public, max-age=300');
   try { res.json({ ok: true, items: await motivationSimilar(title, String(req.query.vibe || '')) }); } catch { res.json({ ok: true, items: [] }); }
 });
-setTimeout(() => { void motivationPrewarm(); setInterval(() => void motivationPrewarm(), 35 * 60_000); }, 20_000);
+setTimeout(() => { void motivationPrewarm(); setInterval(() => void motivationPrewarm(), 35 * 60_000); }, 4 * 60_000); // after the boot-time feeds settle (free host: ~0.15 CPU)
 app.get('/api/motivation/trending', async (_req, res) => {
   res.set('Cache-Control', 'public, max-age=300');
   try { res.json({ ok: true, ...(await motivationTrending()) }); } catch { res.json({ ok: true, topics: [], hot: [] }); }
@@ -4123,7 +4123,7 @@ app.post('/api/admin/social-brain/urdu', requireActiveMember, async (req, res) =
   res.json({ ok: true, texts: out, translated: out.map((o, i) => o !== list[i]) });
 });
 app.delete('/api/admin/social-agent/post/:id', requireDeveloper, (req, res) => { saDelete(req.params.id); res.json({ ok: true }); });
-setTimeout(() => { setInterval(() => void saTick(getGeminiClient()), 60_000); }, 30_000);
+setTimeout(() => { setInterval(() => void saTick(getGeminiClient()), 60_000); }, 150_000);
 
 // ---- Device-reported location (the browser asked the person first) ----
 const geoSeen = new Map<string, number>(); const revCache = new Map<string, { city: string; region: string; country: string; countryCode: string }>();
@@ -7619,9 +7619,9 @@ async function startServer() {
     startMarketFundamentalsRefresh(4);
     console.log("[EvolutionEngine] Autonomous safe-sandbox scheduler started (5 minute interval)");
     void verifyCftcDatasetAtBoot();
-    setTimeout(() => { void import('./server/routes/breakingNewsRoutes.js').then((m) => { void m.getBreakingNews().catch(() => undefined); void m.getPakistanNews().catch(() => undefined); }).catch(() => undefined); }, 6_000).unref?.();
+    setTimeout(() => { void import('./server/routes/breakingNewsRoutes.js').then((m) => { void m.getBreakingNews().catch(() => undefined); void m.getPakistanNews().catch(() => undefined); }).catch(() => undefined); }, 120_000).unref?.();
     // Speed: load the calendar window students open first, so the first visitor after a restart gets it from memory instead of waiting on the live feed.
-    setTimeout(() => { void fetchWeekEvents(new Date(Date.now() - 3 * 86400000).toISOString(), new Date(Date.now() + 7 * 86400000).toISOString()).catch(() => undefined); }, 4_000).unref?.();
+    setTimeout(() => { void fetchWeekEvents(new Date(Date.now() - 3 * 86400000).toISOString(), new Date(Date.now() + 7 * 86400000).toISOString()).catch(() => undefined); }, 75_000).unref?.();
     // Keep the gold level scan warm: one real scan 8 min after boot (after the data feeds have warmed), then once per hour (the cache is per
     // hourly bar), so the Trade Copilot opens instantly on XAUUSD instead of waiting ~2 min. One pair only,
     // because the 0.15 CPU host can only afford a single scan at a time.

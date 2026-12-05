@@ -1,3 +1,4 @@
+import { calm } from './util/calm.js';
 import type { Express } from "express";
 import { computeGex, mergeGex, readout, getRate, setRate, type Contract, type GexResult } from "./gexEngine.js";
 import { fredSeries } from "./fundamentalLiveFeed.js";
@@ -254,7 +255,7 @@ async function warm(all: boolean) {
   if (warming) return; warming = true;
   try {
     const one = async (s: string) => { const hit = cache.get(s); if (!all && hit && Date.now() - hit.at < freshMs() * 0.9) return; try { await gexFor(s, true); } catch { /* next */ } };
-    for (let i = 0; i < WARM.length; i += 2) { await Promise.all(WARM.slice(i, i + 2).map(one)); await new Promise((r) => setTimeout(r, 800)); } // two at a time: fast, still gentle on memory and the free sources
+    for (let i = 0; i < WARM.length; i += 1) { await calm(); await one(WARM[i]); await new Promise((r) => setTimeout(r, 800)); } // two at a time: fast, still gentle on memory and the free sources
   } finally { warming = false; }
 }
 async function refreshRate(): Promise<void> {
@@ -262,7 +263,7 @@ async function refreshRate(): Promise<void> {
 }
 export function startGexWarmer(): void {
   void refreshRate(); setInterval(() => void refreshRate(), 6 * 3600_000).unref?.();
-  setTimeout(() => void warm(true), 6_000);
+  setTimeout(() => void warm(true), 150_000); // after boot: the options maths is heavy on the throttled free host
   setInterval(() => { if (usMarketOpen()) void warm(false); }, 90_000);
 }
 

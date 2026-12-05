@@ -118,39 +118,20 @@ function loadBaseEvents(): CalendarEvent[] {
   return safeReadJsonFile<CalendarEvent[]>('economic_calendar.json', []);
 }
 
+// Built once: constructing an Intl.DateTimeFormat costs milliseconds, and this runs for every calendar event (thousands at boot).
+const KHI = 'Asia/Karachi';
+const FMT_TIME = new Intl.DateTimeFormat('en-US', { timeZone: KHI, hour: 'numeric', minute: '2-digit', hour12: true });
+const FMT_DATE = new Intl.DateTimeFormat('en-US', { timeZone: KHI, month: 'short', day: 'numeric', year: 'numeric' });
+const FMT_DOW = new Intl.DateTimeFormat('en-US', { timeZone: KHI, weekday: 'short', month: 'short', day: 'numeric' });
+const FMT_KEY = new Intl.DateTimeFormat('en-CA', { timeZone: KHI, year: 'numeric', month: '2-digit', day: '2-digit' });
+
 export function formatToKarachiTime(utcTimestamp: number) {
   const date = new Date(utcTimestamp);
-
-  const timeParts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Karachi',
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  }).format(date);
-
+  const timeParts = FMT_TIME.format(date);
   const timeShortPkt = timeParts.replace(/\s+/g, '').toLowerCase(); // e.g., "5:30pm"
-  const datePkt = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Karachi',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  }).format(date);
-
-  const dayOfWeekPkt = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Karachi',
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  })
-    .format(date)
-    .replace(',', '');
-
-  const pktParts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Karachi',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date);
+  const datePkt = FMT_DATE.format(date);
+  const dayOfWeekPkt = FMT_DOW.format(date).replace(',', '');
+  const pktParts = FMT_KEY.formatToParts(date);
 
   const y = pktParts.find((p) => p.type === 'year')?.value || String(date.getUTCFullYear());
   const m = pktParts.find((p) => p.type === 'month')?.value || '01';

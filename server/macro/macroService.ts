@@ -366,6 +366,11 @@ export function startMacroScheduler(): void {
   // (calendar, FRED, prices, CoT, yields, crypto) start now; the heavy ones follow a few minutes later.
   if (!SERVERLESS) {
     const t0 = Date.now();
+    deferUntil.fred = t0 + 25_000;
+    deferUntil.prices = t0 + 50_000;
+    deferUntil.cot = t0 + 75_000;
+    deferUntil.yields = t0 + 100_000;
+    deferUntil.crypto = t0 + 125_000;
     deferUntil.sentiment = t0 + 3 * 60_000;
     deferUntil.fundsnap = t0 + 5 * 60_000;
     deferUntil.supp = t0 + 6 * 60_000;
