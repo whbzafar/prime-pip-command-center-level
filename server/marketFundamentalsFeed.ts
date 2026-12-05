@@ -173,12 +173,12 @@ export function parseEiaTable(html: string): Point[] {
   const clean = (x: string) => x.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
   for (const tr of html.match(/<tr[\s\S]*?<\/tr>/gi) || []) {
     const cells = (tr.match(/<td[\s\S]*?<\/td>/gi) || []).map(clean);
-    const m = /^(\d{4})\s*([A-Za-z]{3})-?$/.exec(cells[0] || '');
+    const m = /^(\d{4})-?\s*([A-Za-z]{3})$/.exec(cells[0] || '');
     if (!m || !MON[m[2]]) continue;
     for (let i = 1; i + 1 < cells.length; i += 2) {
-      const d = /^\d{1,2}$/.test(cells[i]) ? cells[i].padStart(2, '0') : null;
+      const dm = /^(\d{2})\/(\d{2})$/.exec(cells[i]);
       const v = parseFloat(cells[i + 1].replace(/,/g, ''));
-      if (d && Number.isFinite(v)) pts.push({ date: `${m[1]}-${MON[m[2]]}-${d}`, value: v });
+      if (dm && Number.isFinite(v)) pts.push({ date: `${m[1]}-${dm[1]}-${dm[2]}`, value: v });
     }
   }
   pts.sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -563,7 +563,7 @@ export function startMarketFundamentalsRefresh(everyHours = 4): void {
 export async function debugMarketUrl(url: string): Promise<any> {
   let h = '';
   try { h = new URL(url).hostname; } catch { return 'bad url'; }
-  if (!/(^|\.)(nasdaq\.com|stlouisfed\.org|okx\.com|coingecko\.com|llama\.fi|alternative\.me|yahoo\.com|cboe\.com|ecb\.europa\.eu|sec\.gov|eia\.gov)$/.test(h)) return 'host not allowed';
+  if (!/(^|\.)(nasdaq\.com|stlouisfed\.org|okx\.com|coingecko\.com|llama\.fi|alternative\.me|yahoo\.com|cboe\.com|ecb\.europa\.eu|multpl\.com|sec\.gov|eia\.gov)$/.test(h)) return 'host not allowed';
   const headers = /nasdaq/.test(h) ? NH : { 'User-Agent': UA, Accept: 'application/json,text/csv,*/*' };
   try {
     const r = await fetch(url, { headers, signal: AbortSignal.timeout(25000) });
