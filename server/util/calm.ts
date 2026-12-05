@@ -14,3 +14,17 @@ export async function calm(maxWaitMs = 6_000, lagLimitMs = 120): Promise<void> {
     await new Promise<void>((r) => setTimeout(r, 300));
   }
 }
+
+let lagTimer: NodeJS.Timeout | null = null;
+/** Logs when the event loop was blocked for more than ~2 s, so stalls that fail Render's 5 s health check show up in the logs. */
+export function startLagWatch(): void {
+  if (lagTimer) return;
+  let last = Date.now();
+  lagTimer = setInterval(() => {
+    const now = Date.now();
+    const lag = now - last - 1000;
+    last = now;
+    if (lag > 2_000) console.warn(`[Lag] event loop was blocked for about ${(lag / 1000).toFixed(1)} s`);
+  }, 1000);
+  lagTimer.unref?.();
+}

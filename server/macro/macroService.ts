@@ -8,6 +8,7 @@
  * Serverless (Netlify / Vercel): no timers survive, so each request refreshes whatever
  * is stale before answering (same freshness rules, bounded by a time budget).
  */
+import { startLagWatch } from '../util/calm.js';
 import { safeReadJsonFile, safeWriteJsonFile } from '../dataPath.js';
 import { CURRENCY_SPECS, COMMODITY_SPECS, CRYPTO_SPECS, INDEX_SPECS, STOCK_SPECS, buildPolicyMap } from './assets.js';
 import { GLOBAL_STOCK_SPECS, BASKET_SPECS, applyBasketConfidence } from './globalStocks.js';
@@ -80,17 +81,29 @@ let rcDirty = false;
 function computeNow(): void {
   try { snapshot = computeSnapshot(); lastCompute = Date.now(); } catch (e: any) { console.warn('[Fundamentals] compute failed:', e?.message || e); }
 }
+let computing: Promise<void> | null = null;
+/** Non-blocking pass for the long-running server; overlapping requests share the pass already in progress. */
+function computeNowAsync(): Promise<void> {
+  if (SERVERLESS) { computeNow(); return Promise.resolve(); }
+  if (computing) return computing;
+  computing = (async () => {
+    try { snapshot = await computeSnapshotAsync(); lastCompute = Date.now(); } catch (e: any) { console.warn('[Fundamentals] compute failed:', e?.message || e); }
+    finally { computing = null; }
+  })();
+  return computing;
+}
 /**
  * Re-score everything. A full scoring pass blocks the server for seconds on the free host's slow CPU, and
  * every source that finished used to trigger one — so pages froze while data was arriving. Now bursts are
  * merged into one pass, at most once every 12 s (immediately when nothing has been computed yet).
  */
 function recompute(): void {
-  if (SERVERLESS || !snapshot) { computeNow(); return; }
+  if (SERVERLESS) { computeNow(); return; }
+  if (!snapshot) { void computeNowAsync(); return; }
   rcDirty = true;
   if (rcTimer) return;
   const wait = Math.max(1_500, 12_000 - (Date.now() - lastCompute));
-  rcTimer = setTimeout(() => { rcTimer = null; if (rcDirty) { rcDirty = false; computeNow(); } }, wait);
+  rcTimer = setTimeout(() => { rcTimer = null; if (rcDirty) { rcDirty = false; void computeNowAsync(); } }, wait);
 }
 
 function sourceSucceededSince(sourceId: string, since: number): boolean {
@@ -141,7 +154,12 @@ function refreshSources(force: boolean): { calendar: Promise<void>; all: Promise
   return { calendar, all: Promise.all(jobs).then(() => undefined) };
 }
 
-export function computeSnapshot(now = Date.now()): MacroSnapshot {
+/**
+ * One scoring pass written as a generator: it `yield`s every few assets so the long-running server can hand control back to
+ * the event loop (health checks, user requests) between steps. On the free host (~0.15 CPU) a whole pass in one go blocked
+ * the server for longer than Render's 5 s health-check timeout, which restarted it in a loop.
+ */
+function* computeSteps(now: number): Generator<void, MacroSnapshot, void> {
   const events = getAllEvents();
   const results = new Map<string, AssetResult>();
   const ctx: EngineContext = { now, events, results, policy: new Map() };
@@ -149,17 +167,22 @@ export function computeSnapshot(now = Date.now()): MacroSnapshot {
 
   // Order matters: currencies first (USD is mirrored by USD-priced assets, JPY by Nikkei),
   // then indices (US500 is mirrored by stocks), then the rest.
-  for (const s of CURRENCY_SPECS) results.set(s.symbol, scoreAsset(s, ctx));
-  for (const s of INDEX_SPECS) results.set(s.symbol, scoreAsset(s, ctx));
-  for (const s of [...COMMODITY_SPECS, ...CRYPTO_SPECS, ...STOCK_SPECS, ...GLOBAL_STOCK_SPECS]) results.set(s.symbol, scoreAsset(s, ctx));
+  let n = 0;
+  for (const s of CURRENCY_SPECS) { results.set(s.symbol, scoreAsset(s, ctx)); if (++n % 4 === 0) yield; }
+  for (const s of INDEX_SPECS) { results.set(s.symbol, scoreAsset(s, ctx)); if (++n % 4 === 0) yield; }
+  for (const s of [...COMMODITY_SPECS, ...CRYPTO_SPECS, ...STOCK_SPECS, ...GLOBAL_STOCK_SPECS]) { results.set(s.symbol, scoreAsset(s, ctx)); if (++n % 4 === 0) yield; }
   // Basket indices aggregate the stock scores above, so they are scored last.
-  for (const s of BASKET_SPECS) results.set(s.symbol, scoreAsset(s, ctx));
+  for (const s of BASKET_SPECS) { results.set(s.symbol, scoreAsset(s, ctx)); if (++n % 4 === 0) yield; }
   applyBasketConfidence(results as any);
+  yield;
 
   const w30 = buildCorrelation(30);
+  yield;
   const w90 = buildCorrelation(90);
+  yield;
   const assets = Array.from(results.values());
   const releases = detectReleases(assets, now);
+  yield;
 
   // Upcoming tracked releases (next 7 days)
   const tracked: Array<{ asset: string; title: string; scheduledAt: string; forecast: number | null; previous: number | null; importance: string }> = [];
@@ -188,6 +211,23 @@ export function computeSnapshot(now = Date.now()): MacroSnapshot {
     sources: getSourceHealth(),
     methodologyVersion: METHODOLOGY_VERSION,
   };
+}
+
+
+/** Synchronous full pass (serverless, tests and one-off callers). */
+export function computeSnapshot(now = Date.now()): MacroSnapshot {
+  const g = computeSteps(now);
+  for (;;) { const r = g.next(); if (r.done) return r.value; }
+}
+
+/** Same pass, but gives the event loop a turn every few assets (long-running server). */
+async function computeSnapshotAsync(now = Date.now()): Promise<MacroSnapshot> {
+  const g = computeSteps(now);
+  for (;;) {
+    const r = g.next();
+    if (r.done) return r.value;
+    await new Promise<void>((res) => setImmediate(res));
+  }
 }
 
 function detectReleases(assets: AssetResult[], now: number): ReleaseEvent[] {
@@ -264,7 +304,7 @@ function persist(): void {
 
 export async function refreshAndCompute(force = false): Promise<MacroSnapshot> {
   await refreshSources(force).all;
-  if (force) computeNow(); else recompute();
+  if (force) await computeNowAsync(); else recompute();
   return snapshot ?? emptySnapshot();
 }
 
@@ -297,7 +337,7 @@ export async function getSnapshot(maxAgeMs = SERVERLESS ? 5 * 60_000 : 60_000, b
   const waitFor = SERVERLESS ? all : calendar;
   const wait = SERVERLESS ? budgetMs : snapshot ? Math.min(budgetMs, 3_000) : budgetMs;
   await Promise.race([waitFor, new Promise((r) => setTimeout(r, wait))]);
-  recompute();
+  if (SERVERLESS) recompute(); else await computeNowAsync();
   return snapshot ?? emptySnapshot();
 }
 
@@ -318,6 +358,7 @@ function emptySnapshot(): MacroSnapshot {
 
 export function startMacroScheduler(): void {
   if (timer) return;
+  startLagWatch();
   // Free host (~0.15 CPU): do not start every heavy source at once at boot. A restart loop (health-check timeouts) was
   // caused by EDGAR filings, company snapshots, sentiment and supplemental data all parsing together. Light sources
   // (calendar, FRED, prices, CoT, yields, crypto) start now; the heavy ones follow a few minutes later.
