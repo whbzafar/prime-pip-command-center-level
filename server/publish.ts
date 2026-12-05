@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { Express, RequestHandler } from "express";
-import express from "express";
+import { bufferedMediaBody } from "./mediaUpload.js";
 import { mkdir, writeFile, appendFile, unlink, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -80,7 +80,7 @@ export function registerPublishRoutes(app: Express, requireDeveloper: RequestHan
     try { await privateListUpdate("social_publish_cfg", () => [clean]); res.json({ ok: true }); }
     catch { res.status(503).json({ ok: false, error: "Private storage is not available on the server yet" }); }
   });
-  app.post("/api/admin/social/stage", requireDeveloper, express.raw({ type: () => true, limit: "25mb" }), async (req, res) => {
+  app.post("/api/admin/social/stage", requireDeveloper, bufferedMediaBody("25mb"), async (req, res) => {
     const body = req.body as Buffer; if (!Buffer.isBuffer(body) || body.length < 1000) return res.status(400).json({ ok: false, error: "No video received" });
     await sweep(); await mkdir(DIR, { recursive: true }); const ext = String(req.query.ext || "mp4") === "jpg" ? "jpg" : "mp4"; const id = randomUUID().replace(/-/g, ""); const path = join(DIR, `${id}.${ext}`); await writeFile(path, body); staged.set(id, { path, at: Date.now(), ext });
     const base = (process.env.PUBLIC_BASE_URL || `${req.headers["x-forwarded-proto"] || req.protocol}://${req.get("host")}`).replace(/\/$/, "");
@@ -88,7 +88,7 @@ export function registerPublishRoutes(app: Express, requireDeveloper: RequestHan
   });
   /* Large videos arrive in small pieces (the host rejects single uploads over ~100 MB). Pieces are appended in order, the last one finishes the file. */
   const parts = new Map<string, { path: string; next: number; at: number; ext: string }>();
-  app.post("/api/admin/social/stage-chunk", requireMember, express.raw({ type: () => true, limit: "20mb" }), async (req, res) => {
+  app.post("/api/admin/social/stage-chunk", requireMember, bufferedMediaBody("20mb"), async (req, res) => {
     const uid = String(req.query.uid || "").replace(/[^a-z0-9]/gi, "").slice(0, 40); const i = Number(req.query.i), n = Number(req.query.n); const ext = ({ jpg: "jpg", webm: "webm" } as Record<string, string>)[String(req.query.ext || "mp4")] || "mp4"; const body = req.body as Buffer;
     if (!uid || !Number.isInteger(i) || !Number.isInteger(n) || n < 1 || n > 80 || !Buffer.isBuffer(body) || !body.length) return res.status(400).json({ ok: false, error: "Bad upload piece" });
     try {

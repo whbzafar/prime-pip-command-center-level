@@ -3,6 +3,7 @@ import { Router, type Request, type Response } from 'express';
 import { archiveBefore } from '../history/archive.js';
 import { dukaRange } from '../history/historyService.js';
 import { redisCmd } from '../durableStore.js';
+import { smallContainer } from '../runtimeMemory.js';
 import { EDGE_UNIVERSE, NO_EDGE, aggregate, signals, simulate, statsOf, type Bar, type EdgeConfig } from '../strategy/quantEdge.js';
 
 export const quantEdgeRouter = Router();
@@ -18,7 +19,7 @@ async function h1History(sym: string): Promise<{ bars: Bar[]; live: number }> {
 }
 
 const fullTrades = new Map<string, any[]>();
-async function analyse(cfg: EdgeConfig) {
+async function computeAnalysis(cfg: EdgeConfig) {
   const { bars: h1, live } = await h1History(cfg.symbol);
   let bars = aggregate(h1, cfg.tf);
   const ms = cfg.tf === 'H4' ? 4 * 3_600_000 : 86_400_000;
@@ -59,6 +60,21 @@ async function analyse(cfg: EdgeConfig) {
     curve: curve.filter((_, i) => i % step === 0 || i === curve.length - 1),
     recent: trades.slice(-12).reverse().map((t) => ({ dir: t.dir, entryTime: t.entryTime, entry: fx(t.entry), exitTime: t.exitTime, exit: fx(t.exit ?? undefined), r: Number((t.r as number).toFixed(2)), reason: t.reason })),
   };
+}
+
+// The overview and chart markers can ask for the same market simultaneously.
+// On the small instance, keep only one full history and simulation in flight.
+const pendingAnalyses = new Map<string, ReturnType<typeof computeAnalysis>>();
+let analysisTail: Promise<unknown> = Promise.resolve();
+function analyse(cfg: EdgeConfig) {
+  const existing = pendingAnalyses.get(cfg.symbol);
+  if (existing) return existing;
+  const run = (smallContainer()
+    ? analysisTail.then(() => computeAnalysis(cfg))
+    : computeAnalysis(cfg)).finally(() => pendingAnalyses.delete(cfg.symbol));
+  analysisTail = run.catch(() => undefined);
+  pendingAnalyses.set(cfg.symbol, run);
+  return run;
 }
 
 let mem: { at: number; body: any } | null = null;

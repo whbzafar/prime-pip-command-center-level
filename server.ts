@@ -276,6 +276,7 @@ import { readState as saState, getConfig as saConfig, setConfig as saSetConfig, 
 import { writeScript } from './server/scriptWriter.js';
 import { translateUrdu, urduSpeech, voiceStatus } from './server/voice.js';
 import { finishVideo } from './server/finish.js';
+import { bufferedMediaBody } from './server/mediaUpload.js';
 import { registerDirectorRoutes } from './server/director/routes.js';
 import { brandScrub } from "./server/util/brand.js";
 import { assistRouter, setAssistDeps } from "./server/agent/assist.js";
@@ -4104,7 +4105,7 @@ registerPartnerRoutes(app, requireDeveloper);
 registerDirectorRoutes(app, requireDeveloper, () => getGeminiClient());
 registerLabRoutes(app, requireDeveloper, () => getGeminiClient());
 registerPaymentRoutes(app, requireDeveloper);
-app.post('/api/admin/social-brain/finish', requireDeveloper, express.raw({ type: () => true, limit: '25mb' }), async (req, res) => {
+app.post('/api/admin/social-brain/finish', requireDeveloper, bufferedMediaBody('25mb'), async (req, res) => {
   const body = req.body as Buffer;
   if (!Buffer.isBuffer(body) || body.length < 1000) return res.status(400).json({ ok: false, error: 'No video received' });
   try {
