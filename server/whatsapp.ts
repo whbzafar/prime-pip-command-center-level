@@ -171,7 +171,7 @@ async function pump() {
         if (j.tries >= 3) { queue.shift(); stats.failed++; await logLine({ to: mask(j.number), what: j.label, ok: false, note: lastError }); if (j.claim) void redisCmd(['SREM', j.claim, j.number]).catch(() => null); }
         else { await sleep(3000 * j.tries); }
       }
-      await sleep(1200 + Math.random() * 1800);
+      await sleep(700 + Math.random() * 900);
     }
   } finally { pumping = false; }
 }
@@ -224,6 +224,7 @@ export async function broadcastSetups(events: LevelEvent[], now = Date.now()): P
     const key = `ppfx:wa:sent:${ev.id}`; const fresh: Recipient[] = [];
     for (const p of people) if (await claim(key, p.number)) fresh.push(p);
     if (!fresh.length) continue;
+    fresh.sort((x, y) => (x.kind === 'owner' ? 0 : 1) - (y.kind === 'owner' ? 0 : 1)); // the owner's copy goes first, then every member
     const image = await setupImageFor(ev); const caption = setupCaption(ev);
     for (const p of fresh) { enqueue({ number: p.number, text: caption, image: image || undefined, tries: 0, claim: key, label: `${ev.kind} ${ev.display} L${ev.level}` }); queued++; }
   }
@@ -266,5 +267,5 @@ export function pickSample(lv: { events: LevelEvent[]; pairs: any[] } | null): L
 /** Watcher: if the hourly job published but its call to the server was missed, the setup still goes out within minutes. */
 export function startWhatsAppWatcher(latest: () => Promise<{ events: LevelEvent[]; pairs: any[] } | null>) {
   const tick = async () => { try { const lv = await latest(); if (lv?.events?.length) await broadcastSetups(lv.events); } catch (e) { console.warn('[WhatsApp] watcher:', (e as Error)?.message); } };
-  setTimeout(() => { void initWhatsApp(); void tick(); }, 20_000); setInterval(() => void tick(), 3 * 60_000).unref?.();
+  setTimeout(() => { void initWhatsApp(); void tick(); }, 20_000); setInterval(() => void tick(), 30_000).unref?.(); // checks for a newly published setup every 30 s, so alerts leave within seconds of it being published
 }
