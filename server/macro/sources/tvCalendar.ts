@@ -6,7 +6,7 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { fetchJson, markFailure, markSuccess, registerSource, toNum } from './http.js';
+import { fetchJson, fetchText, markFailure, markSuccess, registerSource, toNum } from './http.js';
 
 export const TV_SOURCE_ID = 'tradingview_calendar';
 registerSource(
@@ -154,6 +154,30 @@ let lastTopUpTry = 0;
  * .github/workflows/calendar-data.yml). It makes a restart on a small free server instant instead of
  * re-downloading ~17 big windows from TradingView.
  */
+
+/**
+ * Pull the objects out of a `{"events":[{...},...]}` document in slices of ~120k characters, handing the event loop a
+ * turn between slices. The release history is ~7 MB; parsing it in one go blocked the throttled free host (~0.15 CPU)
+ * for 10+ s, longer than Render's 5 s health-check timeout, which restarted the server in a loop.
+ */
+async function parseEventsChunked(text: string): Promise<any[]> {
+  const key = text.indexOf('"events"');
+  const open = key < 0 ? -1 : text.indexOf('[', key);
+  if (open < 0) { const j = JSON.parse(text); return Array.isArray(j?.events) ? j.events : []; }
+  const out: any[] = [];
+  let depth = 0, inStr = false, esc = false, start = -1, sliceEnd = open + 120_000;
+  for (let i = open + 1; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (inStr) { if (esc) esc = false; else if (c === 92) esc = true; else if (c === 34) inStr = false; }
+    else if (c === 34) inStr = true;
+    else if (c === 123) { if (depth++ === 0) start = i; }
+    else if (c === 125) { if (--depth === 0 && start >= 0) { try { out.push(JSON.parse(text.slice(start, i + 1))); } catch { /* skip a damaged row */ } start = -1; } }
+    else if (c === 93 && depth === 0) break;
+    if (i >= sliceEnd) { await new Promise<void>((r) => setImmediate(r)); sliceEnd = i + 120_000; }
+  }
+  return out;
+}
+
 /** The newest snapshot is also baked into every deploy (data/calendar_seed.json), so a slow download never leaves a restart empty. */
 export function loadCalendarSeed(): number {
   for (const p of [path.join(process.cwd(), 'data', 'calendar_seed.json'), path.join(process.cwd(), 'dist', 'calendar_seed.json')]) {
@@ -169,12 +193,28 @@ export function loadCalendarSeed(): number {
   return 0;
 }
 
+
+export async function loadCalendarSeedAsync(): Promise<number> {
+  for (const p of [path.join(process.cwd(), 'data', 'calendar_seed.json'), path.join(process.cwd(), 'dist', 'calendar_seed.json')]) {
+    try {
+      const text = await fs.promises.readFile(p, 'utf8').catch(() => '');
+      if (!text) continue;
+      const rows = await parseEventsChunked(text);
+      const evs = rows.filter((e: any) => e && typeof e.id === 'string' && Number.isFinite(e.timestamp) && typeof e.key === 'string') as TvEvent[];
+      if (evs.length < 500) continue;
+      for (let i = 0; i < evs.length; i += 2000) { merge(evs.slice(i, i + 2000)); await new Promise<void>((r) => setImmediate(r)); }
+      return evs.length;
+    } catch { /* try next */ }
+  }
+  return 0;
+}
+
 export async function loadCalendarSnapshot(): Promise<number> {
-  const j = await withDeadline(fetchJson<any>(CAL_SNAPSHOT_URL, { timeoutMs: 40_000, retries: 1 }), 75_000, 'calendar snapshot');
-  const rows: any[] = Array.isArray(j?.events) ? j.events : [];
+  const text = await withDeadline(fetchText(CAL_SNAPSHOT_URL, { timeoutMs: 40_000, retries: 1 }), 75_000, 'calendar snapshot');
+  const rows: any[] = await parseEventsChunked(text);
   const evs = rows.filter((e) => e && typeof e.id === 'string' && Number.isFinite(e.timestamp) && typeof e.key === 'string') as TvEvent[];
   if (evs.length < 500) throw new Error('Calendar snapshot is empty or malformed');
-  merge(evs);
+  for (let i = 0; i < evs.length; i += 2000) { merge(evs.slice(i, i + 2000)); await new Promise<void>((r) => setImmediate(r)); }
   lastSnapshotLoad = Date.now();
   return evs.length;
 }
@@ -189,7 +229,7 @@ export async function refreshCalendar(opts: { force?: boolean; minLiveIntervalMs
         // 1) the pre-collected history (fast, one request). Refreshed hourly so new prints land quickly.
         if (store.size === 0 || now - lastSnapshotLoad > 60 * 60_000) {
           try { await loadCalendarSnapshot(); lastHistoryLoad = Date.now(); if (store.size > 0 && !opts.force) return; }
-          catch (e: any) { console.warn('[Calendar] snapshot unavailable:', e?.message || e); if (store.size === 0) { const n = loadCalendarSeed(); if (n) { console.warn(`[Calendar] using the ${n}-event seed shipped with this deploy`); lastHistoryLoad = Date.now(); return; } } }
+          catch (e: any) { console.warn('[Calendar] snapshot unavailable:', e?.message || e); if (store.size === 0) { const n = await loadCalendarSeedAsync(); if (n) { console.warn(`[Calendar] using the ${n}-event seed shipped with this deploy`); lastHistoryLoad = Date.now(); return; } } }
         }
         if (store.size > 0 && !opts.force && now - lastHistoryLoad <= HISTORY_TTL) return;
         // 2) otherwise download the history window by window from TradingView.
