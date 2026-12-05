@@ -114,7 +114,9 @@ function runJob(name: string, fn: () => Promise<unknown>, sourceId?: string, eve
   return p;
 }
 
-const isDue = (name: string, force: boolean) => force || Date.now() >= (due[name] ?? 0);
+/** Boot-time deferral for heavy sources: wins over `force`, so a restart does not start everything at once. */
+const deferUntil: Record<string, number> = {};
+const isDue = (name: string, force: boolean) => Date.now() >= (deferUntil[name] ?? 0) && (force || Date.now() >= (due[name] ?? 0));
 
 /** Launch every due source; returns { calendar, all } promises (neither ever rejects). */
 function refreshSources(force: boolean): { calendar: Promise<void>; all: Promise<void> } {
@@ -316,6 +318,16 @@ function emptySnapshot(): MacroSnapshot {
 
 export function startMacroScheduler(): void {
   if (timer) return;
+  // Free host (~0.15 CPU): do not start every heavy source at once at boot. A restart loop (health-check timeouts) was
+  // caused by EDGAR filings, company snapshots, sentiment and supplemental data all parsing together. Light sources
+  // (calendar, FRED, prices, CoT, yields, crypto) start now; the heavy ones follow a few minutes later.
+  if (!SERVERLESS) {
+    const t0 = Date.now();
+    deferUntil.sentiment = t0 + 3 * 60_000;
+    deferUntil.fundsnap = t0 + 5 * 60_000;
+    deferUntil.supp = t0 + 6 * 60_000;
+    deferUntil.edgar = t0 + 8 * 60_000;
+  }
   refreshAndCompute(true).catch((e) => console.warn('[Fundamentals] initial refresh failed:', e?.message || e));
   timer = setInterval(() => {
     refreshAndCompute(false).catch((e) => console.warn('[Fundamentals] refresh failed:', e?.message || e));

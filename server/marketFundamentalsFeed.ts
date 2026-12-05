@@ -4,6 +4,7 @@
  * Rules: nothing is invented. A metric that cannot be fetched is null and the page shows "—".
  * Every score below is a transparent weighted blend of real inputs (see `method`).
  */
+import { calm } from './util/calm.js';
 import { safeReadJsonFile, safeWriteJsonFile } from './dataPath.js';
 import { fredSeries, fetchText, type Point } from './fundamentalLiveFeed.js';
 
@@ -160,8 +161,8 @@ async function loadFred(): Promise<Record<string, Point[]>> {
     { id: FRED_M2, years: 3 },
   ];
   const q = [...jobs];
-  const worker = async () => { for (let j = q.shift(); j; j = q.shift()) { const p = await fredSeries(j.id, j.years); if (p) out[j.id] = p; } };
-  await Promise.all([worker(), worker(), worker(), worker()]);
+  const worker = async () => { for (let j = q.shift(); j; j = q.shift()) { await calm(); const p = await fredSeries(j.id, j.years); if (p) out[j.id] = p; } };
+  await Promise.all([worker(), worker()]);
   await Promise.all(EIA_WEEKLY.map(async (id) => { const p = await eiaWeekly(id); if (p) out[id] = p; }));
   return out;
 }
@@ -544,9 +545,13 @@ export async function refreshMarketFundamentals(): Promise<MarketFundamentals | 
     status.fred = `${Object.keys(F).length} series`;
     let commodities = prev?.commodities, indices = prev?.indices, crypto = prev?.crypto, stocks = prev?.stocks;
     let ndxHist: Point[] | undefined;
+    await calm();
     try { const c = await buildCommodities(F); commodities = c.commodities; status.commodities = 'ok'; } catch (e: any) { status.commodities = `kept previous: ${String(e?.message || e).slice(0, 80)}`; }
+    await calm();
     try { const i = await buildIndices(F); indices = i.indices; ndxHist = i.hists.NAS100; status.indices = 'ok'; } catch (e: any) { status.indices = `kept previous: ${String(e?.message || e).slice(0, 80)}`; }
+    await calm();
     try { crypto = await buildCrypto(F, ndxHist); status.crypto = 'ok'; } catch (e: any) { status.crypto = `kept previous: ${String(e?.message || e).slice(0, 80)}`; }
+    await calm();
     try { stocks = await buildStocks(F); status.stocks = 'ok'; } catch (e: any) { status.stocks = `kept previous: ${String(e?.message || e).slice(0, 80)}`; }
     const result: MarketFundamentals = { updatedAt: new Date().toISOString(), commodities, indices, crypto, stocks, status, durationMs: Date.now() - t0 };
     safeWriteJsonFile(STORE, result);
@@ -561,7 +566,7 @@ export async function refreshMarketFundamentals(): Promise<MarketFundamentals | 
 
 export function startMarketFundamentalsRefresh(everyHours = 4): void {
   const run = () => void refreshMarketFundamentals().then((r) => console.log(`[MARKET-FUNDAMENTALS] ${r ? JSON.stringify(r.status) : 'no data'}`)).catch(() => undefined);
-  setTimeout(run, 90_000).unref?.();
+  setTimeout(run, 8 * 60_000).unref?.(); // after the boot-time feeds have settled (free host: ~0.15 CPU)
   setInterval(run, everyHours * 3_600_000).unref?.();
 }
 

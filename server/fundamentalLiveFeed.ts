@@ -9,6 +9,7 @@
  *  - The refresh runs by itself at startup and every few hours, never throws, and keeps the
  *    last real data if every source is unreachable.
  */
+import { calm } from './util/calm.js';
 import { OFFICIAL_INDICATOR_REGISTRY } from '../src/data/fundamentalRegistryData.js';
 import { safeReadJsonFile, safeWriteJsonFile } from './dataPath.js';
 
@@ -460,6 +461,7 @@ export async function refreshLiveObservations(options: { currency?: string } = {
   const queue = Array.from(groups.values());
   const worker = async () => {
     for (let list = queue.shift(); list; list = queue.shift()) {
+      await calm();
       let lastReason: 'failed' | 'stale' = 'failed';
       let done = false;
       for (const spec of list) {
@@ -509,8 +511,8 @@ export async function refreshLiveObservations(options: { currency?: string } = {
       if (!done) (lastReason === 'stale' ? staleIds : failedIds).push(list[0].id);
     }
   };
-  await Promise.all([worker(), worker(), worker(), worker()]);
-
+  await Promise.all([worker(), worker()]);
+  await calm();
 
   // Calendar pass: fills every indicator that has no time-series source and attaches consensus forecasts.
   const calendarEvents = await fetchCalendarEvents();
@@ -647,7 +649,7 @@ export function startFundamentalAutoRefresh(everyHours = 6): void {
       running = false;
     }
   };
-  setTimeout(() => void run(), 45_000).unref?.();
+  setTimeout(() => void run(), 4 * 60_000).unref?.(); // after boot work has settled (free host: ~0.15 CPU)
   setInterval(() => void run(), everyHours * 3_600_000).unref?.();
 }
 
