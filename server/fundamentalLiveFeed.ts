@@ -574,7 +574,7 @@ export async function refreshLiveObservations(options: { currency?: string } = {
   const seen: Record<string, string[]> = {};
   for (const e of calendarEvents) {
     const l = (seen[e.currency] = seen[e.currency] || []);
-    if (!l.includes(e.name) && l.length < 200) l.push(e.name);
+    if (!l.includes(e.name) && l.length < 900) l.push(e.name);
   }
 
   // Merge: fresh live data wins; keep earlier *real* data for a series that failed this round

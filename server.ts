@@ -2135,8 +2135,18 @@ function buildDefaultFundamentalObservations(): any[] {
   return [];
 }
 
-app.get('/api/fundamental/live-status', (_req, res) => {
-  res.json({ ok: true, status: getLiveFeedStatus() });
+app.get('/api/fundamental/live-status', (req, res) => {
+  const st: any = getLiveFeedStatus();
+  const cur = String(req.query.cur || '').toUpperCase();
+  const g = String(req.query.g || '');
+  if (st && cur) {
+    let re: RegExp | null = null;
+    try { re = g ? new RegExp(g, 'i') : null; } catch { re = null; }
+    const names = ((st.calendarNamesSeen || {})[cur] || []).filter((n: string) => !re || re.test(n)).map((n: string) => n.slice(0, Math.ceil(n.length / 2) + 4).trim());
+    return res.json({ ok: true, cur, count: names.length, names });
+  }
+  if (st) { const { calendarNamesSeen, ...rest } = st; return res.json({ ok: true, status: rest }); }
+  res.json({ ok: true, status: null });
 });
 
 app.get('/api/fundamental/observations', (_req, res) => {
