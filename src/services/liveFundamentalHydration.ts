@@ -21,6 +21,20 @@ const TEN_Y: Record<string, string> = {
 };
 const STALE_STAMP = '2025-02-22T08:00:00.000Z';
 
+
+/** GET JSON with retries: the CDN rate-limits bursts (HTTP 429), so back off and try again instead of giving up. */
+async function getJsonRetry(url: string, tries = 4): Promise<any | null> {
+  for (let i = 0; i < tries; i++) {
+    try {
+      const r = await fetch(url, { credentials: 'include' });
+      if (r.ok) return await r.json();
+      if (r.status !== 429 && r.status < 500) return null;
+    } catch { /* retry */ }
+    await new Promise((res) => setTimeout(res, 3000 * (i + 1) ** 2));
+  }
+  return null;
+}
+
 let timer: any = null;
 
 export async function hydrateLiveDefaults(): Promise<{ cot: number; rates: number; assets: number }> {
@@ -59,8 +73,7 @@ export async function hydrateLiveDefaults(): Promise<{ cot: number; rates: numbe
   }
 
   try {
-    const r = await fetch('/api/fundamental/observations', { credentials: 'include' });
-    const j = r.ok ? await r.json() : null;
+    const j = await getJsonRetry('/api/fundamental/observations');
     const byId = new Map<string, any>((j?.observations || []).map((o: any) => [o.indicatorId, o]));
     for (const rec of DEFAULT_INTEREST_RATES) {
       const pol = byId.get(`${rec.currency}_POLICY_RATE`);
@@ -89,8 +102,7 @@ export async function hydrateLiveDefaults(): Promise<{ cot: number; rates: numbe
 
   // Indices / stocks / crypto cards: overwrite the old static records with the live 4-hourly market feed.
   try {
-    const r = await fetch('/api/fundamental/market');
-    const m = r.ok ? await r.json() : null;
+    const m = await getJsonRetry('/api/fundamental/market');
     if (m?.ok) {
       const pick = (rec: any): any => {
         const sym = String(rec.symbol);
@@ -154,6 +166,6 @@ export async function hydrateLiveDefaults(): Promise<{ cot: number; rates: numbe
 /** Run once at start-up and then every 30 minutes (the underlying feeds refresh every 4-6 hours / weekly). */
 export function startLiveHydration(): void {
   if (timer || typeof window === 'undefined') return;
-  hydrateLiveDefaults();
+  setTimeout(() => { void hydrateLiveDefaults(); }, 4000);
   timer = setInterval(hydrateLiveDefaults, 30 * 60 * 1000);
 }
