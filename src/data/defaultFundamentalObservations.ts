@@ -90,53 +90,43 @@ export const DEFAULT_OBSERVATIONS: IndicatorObservation[] = OFFICIAL_INDICATOR_R
   };
 });
 
+/**
+ * Blank COT templates (isEntered:false -> never scored). Real values are filled in place at runtime by
+ * hydrateLiveDefaults() from the CFTC Commitments of Traders feed; no old baseline numbers are kept here.
+ */
 export const DEFAULT_COT_RECORDS: CotPositioningRecord[] = (
   ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD', 'XAU', 'XAG', 'OIL'] as const
-).map((code) => {
-  const v = VERIFIED_COT[code] || {};
-  return {
-    id: `cot_${code.toLowerCase()}`,
-    currency: code as any,
-    contractName: v.contractName || `${code} Futures (CME/CFTC)`,
-    reportDate: v.reportDate || '2025-02-18',
-    releaseDate: v.releaseDate || '2025-02-21',
-    openInterest: v.openInterest || 120000,
-    nonCommercialLong: v.nonCommercialLong || 45000,
-    nonCommercialShort: v.nonCommercialShort || 40000,
-    commercialLong: v.commercialLong || 55000,
-    commercialShort: v.commercialShort || 60000,
-    dealerLong: Math.round((v.commercialLong || 50000) * 0.45),
-    dealerShort: Math.round((v.commercialShort || 50000) * 0.48),
-    assetManagerLong: Math.round((v.nonCommercialLong || 45000) * 0.55),
-    assetManagerShort: Math.round((v.nonCommercialShort || 40000) * 0.50),
-    leveragedFundsLong: Math.round((v.nonCommercialLong || 45000) * 0.45),
-    leveragedFundsShort: Math.round((v.nonCommercialShort || 40000) * 0.50),
-    otherReportablesLong: 8500,
-    otherReportablesShort: 7900,
-    nonReportableLong: 14200,
-    nonReportableShort: 15100,
-    sourceUrl: v.sourceUrl || 'https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm',
-    notes: v.notes || `Verified CFTC Commitment of Traders positioning for ${code}.`,
-    updatedAt: '2025-02-22T08:00:00.000Z',
-    isEntered: true,
-  };
-});
+).map((code) => ({
+  id: `cot_${code.toLowerCase()}`,
+  currency: code as any,
+  contractName: `${code} Futures (CME/CFTC)`,
+  reportDate: '',
+  releaseDate: '',
+  openInterest: 0,
+  nonCommercialLong: 0,
+  nonCommercialShort: 0,
+  commercialLong: 0,
+  commercialShort: 0,
+  dealerLong: 0,
+  dealerShort: 0,
+  assetManagerLong: 0,
+  assetManagerShort: 0,
+  leveragedFundsLong: 0,
+  leveragedFundsShort: 0,
+  otherReportablesLong: 0,
+  otherReportablesShort: 0,
+  nonReportableLong: 0,
+  nonReportableShort: 0,
+  sourceUrl: 'https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm',
+  notes: 'Waiting for the live CFTC feed.',
+  updatedAt: '',
+  isEntered: false,
+}));
 
-export const DEFAULT_RETAIL_POSITIONING: RetailPositioningRecord[] = [
-  { asset: 'USD', longPercent: 42, shortPercent: 58, updatedAt: '2025-02-22T08:00:00.000Z', isEntered: true },
-  { asset: 'EUR', longPercent: 56, shortPercent: 44, updatedAt: '2025-02-22T08:00:00.000Z', isEntered: true },
-  { asset: 'GBP', longPercent: 47, shortPercent: 53, updatedAt: '2025-02-22T08:00:00.000Z', isEntered: true },
-  { asset: 'JPY', longPercent: 39, shortPercent: 61, updatedAt: '2025-02-22T08:00:00.000Z', isEntered: true },
-  { asset: 'CHF', longPercent: 54, shortPercent: 46, updatedAt: '2025-02-22T08:00:00.000Z', isEntered: true },
-  { asset: 'CAD', longPercent: 63, shortPercent: 37, updatedAt: '2025-02-22T08:00:00.000Z', isEntered: true },
-  { asset: 'AUD', longPercent: 66, shortPercent: 34, updatedAt: '2025-02-22T08:00:00.000Z', isEntered: true },
-  { asset: 'NZD', longPercent: 68, shortPercent: 32, updatedAt: '2025-02-22T08:00:00.000Z', isEntered: true },
-  { asset: 'GOLD', longPercent: 44, shortPercent: 56, updatedAt: '2025-02-22T08:00:00.000Z', isEntered: true },
-  { asset: 'SILVER', longPercent: 48, shortPercent: 52, updatedAt: '2025-02-22T08:00:00.000Z', isEntered: true },
-  { asset: 'CRUDE_OIL', longPercent: 64, shortPercent: 36, updatedAt: '2025-02-22T08:00:00.000Z', isEntered: true },
-];
+/** Retail long/short positioning has no free live source, so nothing is pre-filled (enter real values manually if you have them). */
+export const DEFAULT_RETAIL_POSITIONING: RetailPositioningRecord[] = [];
 
-export const DEFAULT_SENTIMENT_RECORDS: MarketSentimentRecord[] = [
+const LEGACY_SENTIMENT_TEMPLATES: MarketSentimentRecord[] = [
   {
     id: 'sent_usd',
     currency: 'USD',
@@ -258,25 +248,44 @@ export const DEFAULT_SENTIMENT_RECORDS: MarketSentimentRecord[] = [
     isEntered: true,
   },
 ];
+/**
+ * Currency news/sentiment has no free live source. The old hand-written 2025 commentary is NOT shown as data:
+ * every record is a blank template (isEntered:false, confidence 0) that never affects scoring.
+ */
+export const DEFAULT_SENTIMENT_RECORDS: MarketSentimentRecord[] = LEGACY_SENTIMENT_TEMPLATES.map((r) => ({
+  ...r,
+  globalRiskRegime: 'NEUTRAL',
+  currencySentiment: 'NEUTRAL',
+  newsSentiment: 'NEUTRAL',
+  centralBankTone: 'NEUTRAL',
+  sentimentConfidence: 0,
+  source: 'No live source',
+  date: '',
+  time: '',
+  notes: 'No live sentiment feed; enter manually if needed.',
+  updatedAt: '',
+  isEntered: false,
+}));
 
+
+/** Blank rate templates (isEntered:false -> never scored); filled in place from live observations by hydrateLiveDefaults(). */
 export const DEFAULT_INTEREST_RATES: InterestRateRecord[] = Object.values(VERIFIED_RATES).map((r) => ({
   currency: r.currency as CurrencyCode,
   centralBankName: r.centralBankName,
-  currentPolicyRate: r.currentPolicyRate,
-  previousPolicyRate: r.previousPolicyRate,
-  expectedNextRate: r.expectedNextRate,
-  expectedRateChangeBps: r.expectedRateChangeBps,
-  nextMeetingDate: r.nextMeetingDate,
-  centralBankBias: r.centralBankBias,
-  recentGuidance: r.recentGuidance,
-  balanceSheetDirection: r.centralBankBias === 'HAWKISH' ? 'CONTRACTING_QT' : r.centralBankBias === 'DOVISH' ? 'EXPANDING' : 'NEUTRAL',
-  yield2Y: r.yield2Y,
-  yield5Y: r.yield5Y,
-  yield10Y: r.yield10Y,
-  realYield10Y: r.realYield10Y,
+  currentPolicyRate: 0,
+  previousPolicyRate: 0,
+  expectedNextRate: 0,
+  expectedRateChangeBps: 0,
+  nextMeetingDate: '',
+  centralBankBias: 'NEUTRAL' as const,
+  recentGuidance: 'Waiting for live policy-rate data.',
+  balanceSheetDirection: 'NEUTRAL' as const,
+  yield2Y: 0,
+  yield5Y: 0,
+  yield10Y: 0,
   sourceUrl: r.sourceUrl,
-  updatedAt: '2025-02-22T08:00:00.000Z',
-  isEntered: true,
+  updatedAt: '',
+  isEntered: false,
 }));
 
 export const DEFAULT_COMMODITY_OBSERVATIONS: CommodityObservation[] = [
@@ -795,7 +804,7 @@ export const DEFAULT_MULTI_ASSET_FUNDAMENTALS: MultiAssetFundamentalRecord[] = [
   },
 ];
 
-export const DEFAULT_PAIR_SENTIMENT_RECORDS = Object.values(VERIFIED_31_PAIR_SENTIMENT);
+export const DEFAULT_PAIR_SENTIMENT_RECORDS: any[] = []; // retail pair sentiment has no free live source; never pre-filled
 export const DEFAULT_COT_REPORTS = DEFAULT_COT_RECORDS;
 export const DEFAULT_SENTIMENT_OVERVIEW = DEFAULT_SENTIMENT_RECORDS;
 

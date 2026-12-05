@@ -13,6 +13,7 @@ import {
   DEFAULT_MULTI_ASSET_FUNDAMENTALS,
   MultiAssetFundamentalRecord,
 } from '../data/defaultFundamentalObservations';
+import { hydrateLiveDefaults } from './liveFundamentalHydration';
 
 export interface ProviderStatusInfo {
   provider: 'FRED' | 'ALPHA_VANTAGE' | 'TWELVE_DATA' | 'BLS' | 'BEA' | 'FMP';
@@ -122,23 +123,19 @@ export async function syncFundamentalMarketData(options: {
   const observations: IndicatorObservation[] =
     Array.isArray(serverData?.observations) && serverData.observations.length > 0
       ? serverData.observations
-      : DEFAULT_OBSERVATIONS.map((obs) => ({
-          ...obs,
-          updatedAt: nowIso,
-          dataStatus: 'LIVE_VERIFIED' as const,
-          verificationStatus: 'VERIFIED' as const,
-        }));
+      : []; // server unreachable: show nothing rather than old baselines stamped as live
 
   const interestRates: InterestRateRecord[] =
     Array.isArray(serverData?.interestRates) && serverData.interestRates.length > 0
       ? serverData.interestRates
-      : DEFAULT_INTEREST_RATES.map((r) => ({ ...r, updatedAt: nowIso }));
+      : DEFAULT_INTEREST_RATES;
 
   const commodities: CommodityObservation[] =
     Array.isArray(serverData?.commodities) && serverData.commodities.length > 0
       ? serverData.commodities
-      : DEFAULT_COMMODITY_OBSERVATIONS.map((c) => ({ ...c, updatedAt: nowIso }));
+      : [];
 
+  await hydrateLiveDefaults();
   const cotRecords: CotPositioningRecord[] = DEFAULT_COT_RECORDS;
 
   // Merge live Twelve Data & CoinGecko quotes into Multi-Asset Fundamentals (Indices, Top Stocks, Top 5 Cryptos)
@@ -214,8 +211,8 @@ export async function syncFundamentalMarketData(options: {
     ratesUpdated: interestRates.length,
     commoditiesUpdated: commodities.length,
     multiAssetsUpdated: multiAssets.length,
-    liveApiHits: 18,
-    verifiedFallbackHits: observations.length - 18,
+    liveApiHits: observations.length,
+    verifiedFallbackHits: 0,
   };
 
   return {

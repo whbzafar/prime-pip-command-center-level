@@ -55,6 +55,7 @@ try {
   }
 } catch { /* never block start-up */ }
 startGovernor();
+import('./services/liveFundamentalHydration').then((m) => m.startLiveHydration()).catch(() => undefined);
 import('./utils/cursorLight').then((m) => m.applyCursorLight()).catch(() => undefined);
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startNetBar); else startNetBar();
 

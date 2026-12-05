@@ -461,7 +461,7 @@ async function buildCrypto(F: Record<string, Point[]>, ndx: Point[] | undefined)
 }
 
 /* ---------------------------------------------------------------- stocks */
-const STOCKS: Record<string, string> = { NVDA: 'NVIDIA Corporation', AAPL: 'Apple Inc.', MSFT: 'Microsoft Corporation', AMZN: 'Amazon.com, Inc.', GOOGL: 'Alphabet Inc.' };
+const STOCKS: Record<string, string> = { NVDA: 'NVIDIA Corporation', AAPL: 'Apple Inc.', MSFT: 'Microsoft Corporation', AMZN: 'Amazon.com, Inc.', GOOGL: 'Alphabet Inc.', META: 'Meta Platforms, Inc.', TSLA: 'Tesla, Inc.' };
 function rowsOf(t: any): any[] { return Array.isArray(t?.rows) ? t.rows : []; }
 function statementValue(table: any, labelRe: RegExp, col = 'value2'): number | null {
   for (const r of rowsOf(table)) if (labelRe.test(String(r.value1 || ''))) return numStr(r[col]);

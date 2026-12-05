@@ -1,3 +1,4 @@
+import { getMarketFundamentals } from './marketFundamentalsFeed.js';
 import { OFFICIAL_INDICATOR_REGISTRY } from '../src/data/fundamentalRegistryData.js';
 import {
   VERIFIED_INDICATORS,
@@ -377,93 +378,69 @@ export async function syncAndVerifyFundamentalData(options: {
   const liveBreakeven5Y = breakeven5YData?.points?.[0]?.value;
   const liveWtiPrice = twelveQuotes['WTI/USD'] ?? wtiFredData?.points?.[0]?.value;
 
+  // Rates: every number comes from the live observation store. Fields with no free live source are left blank
+  // (0 / empty) rather than filled with an old baseline, and the bias is derived from the actual last rate move.
+  const TEN_Y_IDS: Record<string, string> = {
+    USD: 'USD_10Y_YIELD', EUR: 'EUR_10Y_BUND', GBP: 'GBP_10Y_GILT', JPY: 'JPY_10Y_JGB',
+    CHF: 'CHF_10Y_YIELD', CAD: 'CAD_10Y_YIELD', AUD: 'AUD_10Y_ACGB_YIELD', NZD: 'NZD_10Y_YIELD',
+  };
   const updatedInterestRates = Object.values(VERIFIED_RATES).map((r: any) => {
     const isUsd = r.currency === 'USD';
+    const pol = obsById.get(`${r.currency}_POLICY_RATE`);
+    const cur = pol?.actual;
+    const prev = pol?.previous;
+    const have = typeof cur === 'number';
+    const diff = have && typeof prev === 'number' ? cur - prev : 0;
+    const bias = diff > 0 ? 'HAWKISH' : diff < 0 ? 'DOVISH' : 'NEUTRAL';
+    const ten = obsById.get(TEN_Y_IDS[r.currency])?.actual;
     return {
       currency: r.currency,
       centralBankName: r.centralBankName,
-      currentPolicyRate: obsById.get(`${r.currency}_POLICY_RATE`)?.actual ?? (isUsd && liveUsPolicy !== undefined ? liveUsPolicy : r.currentPolicyRate),
-      previousPolicyRate: obsById.get(`${r.currency}_POLICY_RATE`)?.previous ?? r.previousPolicyRate,
-      expectedNextRate: r.expectedNextRate,
-      expectedRateChangeBps: r.expectedRateChangeBps,
-      nextMeetingDate: r.nextMeetingDate,
-      centralBankBias: r.centralBankBias,
-      recentGuidance: r.recentGuidance,
-      balanceSheetDirection:
-        r.centralBankBias === 'HAWKISH'
-          ? 'CONTRACTING_QT'
-          : r.centralBankBias === 'DOVISH'
-          ? 'EXPANDING'
-          : 'NEUTRAL',
-      yield2Y: isUsd && liveUs2Y !== undefined ? liveUs2Y : r.yield2Y,
-      yield5Y: r.yield5Y,
-      yield10Y: isUsd && liveUs10Y !== undefined ? liveUs10Y : r.yield10Y,
-      realYield10Y: isUsd && liveReal10Y !== undefined ? Number(liveReal10Y.toFixed(2)) : r.realYield10Y,
+      currentPolicyRate: have ? cur : 0,
+      previousPolicyRate: typeof prev === 'number' ? prev : (have ? cur : 0),
+      expectedNextRate: have ? cur : 0,
+      expectedRateChangeBps: 0,
+      nextMeetingDate: '',
+      centralBankBias: bias,
+      recentGuidance: have
+        ? `Policy rate ${cur}% (previous ${typeof prev === 'number' ? prev : 'n/a'}%, as of ${pol?.releaseDate || 'latest release'}); bias derived from the last rate move. Forward guidance and market pricing are not auto-sourced here.`
+        : 'No live policy-rate value available.',
+      balanceSheetDirection: bias === 'HAWKISH' ? 'CONTRACTING_QT' : bias === 'DOVISH' ? 'EXPANDING' : 'NEUTRAL',
+      yield2Y: isUsd && liveUs2Y !== undefined ? liveUs2Y : 0,
+      yield5Y: 0,
+      yield10Y: typeof ten === 'number' ? ten : 0,
+      realYield10Y: isUsd && liveReal10Y !== undefined ? Number(liveReal10Y.toFixed(2)) : undefined,
       sourceUrl: r.sourceUrl,
       updatedAt: nowIso,
-      isEntered: true,
+      isEntered: have,
     };
   });
 
-  // 4. Build updated Commodities (GOLD, SILVER, CRUDE_OIL)
+  // Commodities: price, bias and drivers come from the live 4-hourly market feed (falling back to live quotes);
+  // descriptive "tone" fields that have no free data source are omitted instead of being invented.
+  const mkt: any = getMarketFundamentals();
+  const toSent = (b?: string) => (/BULL/.test(b || '') ? 'BULLISH' : /BEAR/.test(b || '') ? 'BEARISH' : 'NEUTRAL');
+  const mk = (id: string, symbol: string, name: string, key: string, fallbackPrice: number | undefined) => {
+    const m = mkt?.commodities?.[key];
+    const price = m?.price ?? fallbackPrice ?? 0;
+    return {
+      id, symbol, name,
+      referenceDate: m?.priceDate || todayStr,
+      price: Number(Number(price).toFixed(2)),
+      sentiment: m ? toSent(m.bias) : undefined,
+      sentimentConfidence: m ? Math.round(Math.min(100, Math.abs(m.score ?? 0) + 40)) : undefined,
+      sentimentSourceUrl: 'https://fred.stlouisfed.org/',
+      sentimentUpdatedAt: mkt?.updatedAt,
+      usRealYield10Y: liveReal10Y !== undefined ? Number(liveReal10Y.toFixed(2)) : undefined,
+      inflationBreakeven5Y: liveBreakeven5Y !== undefined ? Number(liveBreakeven5Y.toFixed(2)) : undefined,
+      notes: m ? `Live model score ${m.score} (${m.bias}); price ${m.priceDate}. Source: ${m.priceSource || 'market feed'}.` : 'Live market feed unavailable; price from live quote only.',
+      updatedAt: nowIso,
+    };
+  };
   const updatedCommodities = [
-    {
-      id: 'comm_gold',
-      symbol: 'GOLD',
-      name: 'Gold (XAU/USD)',
-      referenceDate: todayStr,
-      price: twelveQuotes['XAU/USD'] ?? VERIFIED_COMMODITIES.GOLD.price,
-      sentiment: VERIFIED_COMMODITIES.GOLD.sentiment,
-      sentimentConfidence: 96,
-      sentimentSourceUrl: VERIFIED_COMMODITIES.GOLD.sentimentSourceUrl,
-      usRealYield10Y: liveReal10Y !== undefined ? Number(liveReal10Y.toFixed(2)) : VERIFIED_COMMODITIES.GOLD.usRealYield10Y,
-      inflationBreakeven5Y:
-        liveBreakeven5Y !== undefined ? Number(liveBreakeven5Y.toFixed(2)) : VERIFIED_COMMODITIES.GOLD.inflationBreakeven5Y,
-      centralBankDemandTone: VERIFIED_COMMODITIES.GOLD.centralBankDemandTone,
-      industrialDemandTone: VERIFIED_COMMODITIES.GOLD.industrialDemandTone,
-      geopoliticalRiskLevel: VERIFIED_COMMODITIES.GOLD.geopoliticalRiskLevel,
-      supplyDemandBalance: VERIFIED_COMMODITIES.GOLD.supplyDemandBalance,
-      notes: VERIFIED_COMMODITIES.GOLD.notes,
-      updatedAt: nowIso,
-    },
-    {
-      id: 'comm_silver',
-      symbol: 'SILVER',
-      name: 'Silver (XAG/USD)',
-      referenceDate: todayStr,
-      price: twelveQuotes['XAG/USD'] ?? VERIFIED_COMMODITIES.SILVER.price,
-      sentiment: VERIFIED_COMMODITIES.SILVER.sentiment,
-      sentimentConfidence: 94,
-      sentimentSourceUrl: VERIFIED_COMMODITIES.SILVER.sentimentSourceUrl,
-      usRealYield10Y: liveReal10Y !== undefined ? Number(liveReal10Y.toFixed(2)) : VERIFIED_COMMODITIES.SILVER.usRealYield10Y,
-      inflationBreakeven5Y:
-        liveBreakeven5Y !== undefined ? Number(liveBreakeven5Y.toFixed(2)) : VERIFIED_COMMODITIES.SILVER.inflationBreakeven5Y,
-      centralBankDemandTone: VERIFIED_COMMODITIES.SILVER.centralBankDemandTone,
-      industrialDemandTone: VERIFIED_COMMODITIES.SILVER.industrialDemandTone,
-      geopoliticalRiskLevel: VERIFIED_COMMODITIES.SILVER.geopoliticalRiskLevel,
-      supplyDemandBalance: VERIFIED_COMMODITIES.SILVER.supplyDemandBalance,
-      notes: VERIFIED_COMMODITIES.SILVER.notes,
-      updatedAt: nowIso,
-    },
-    {
-      id: 'comm_oil',
-      symbol: 'CRUDE_OIL',
-      name: 'Crude Oil (WTI / USOIL)',
-      referenceDate: todayStr,
-      price: liveWtiPrice !== undefined ? Number(liveWtiPrice.toFixed(2)) : VERIFIED_COMMODITIES.CRUDE_OIL.price,
-      sentiment: VERIFIED_COMMODITIES.CRUDE_OIL.sentiment,
-      sentimentConfidence: 92,
-      sentimentSourceUrl: VERIFIED_COMMODITIES.CRUDE_OIL.sentimentSourceUrl,
-      usRealYield10Y: liveReal10Y !== undefined ? Number(liveReal10Y.toFixed(2)) : VERIFIED_COMMODITIES.CRUDE_OIL.usRealYield10Y,
-      inflationBreakeven5Y:
-        liveBreakeven5Y !== undefined ? Number(liveBreakeven5Y.toFixed(2)) : VERIFIED_COMMODITIES.CRUDE_OIL.inflationBreakeven5Y,
-      inventoriesWeeklySurpriseMb: VERIFIED_COMMODITIES.CRUDE_OIL.inventoriesWeeklySurpriseMb,
-      opecPolicyTone: VERIFIED_COMMODITIES.CRUDE_OIL.opecPolicyTone,
-      geopoliticalRiskLevel: VERIFIED_COMMODITIES.CRUDE_OIL.geopoliticalRiskLevel,
-      supplyDemandBalance: VERIFIED_COMMODITIES.CRUDE_OIL.supplyDemandBalance,
-      notes: VERIFIED_COMMODITIES.CRUDE_OIL.notes,
-      updatedAt: nowIso,
-    },
+    mk('comm_gold', 'GOLD', 'Gold (XAU/USD)', 'GOLD', twelveQuotes['XAU/USD']),
+    mk('comm_silver', 'SILVER', 'Silver (XAG/USD)', 'SILVER', twelveQuotes['XAG/USD']),
+    mk('comm_oil', 'CRUDE_OIL', 'Crude Oil (WTI / USOIL)', 'CRUDE_OIL', liveWtiPrice),
   ];
 
   const report: LiveSyncProviderReport = {
@@ -485,8 +462,8 @@ export async function syncAndVerifyFundamentalData(options: {
     observations: updatedObservations,
     interestRates: updatedInterestRates,
     commodities: updatedCommodities,
-    cotRecords: Object.values(VERIFIED_COT),
-    pairSentiments: Object.values(VERIFIED_31_PAIR_SENTIMENT),
+    cotRecords: [], // live CFTC data is mapped on the client from /api/cot/latest
+    pairSentiments: [], // no free source for retail positioning; never fabricated
     twelveQuotes,
     cryptoSpot,
     meta: updatedMeta,
