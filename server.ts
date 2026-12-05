@@ -75,6 +75,7 @@ import { durableStatus, flushDurable, getShared, hasPendingWrites, recentLogins,
 import { waitUntil as vercelWaitUntil } from "@vercel/functions";
 import { getCustomerData, saveCustomerData } from "./server/customerDataService.js";
 import { startFundamentalAutoRefresh, getLiveFeedStatus } from './server/fundamentalLiveFeed.js';
+import { startMarketFundamentalsRefresh, getMarketFundamentals, refreshMarketFundamentals, debugNasdaq } from './server/marketFundamentalsFeed.js';
 import { safeReadJsonFile, safeWriteJsonFile } from "./server/dataPath.js";
 import type { StoredUser } from "./server/authService.js";
 import {
@@ -2135,6 +2136,20 @@ function buildDefaultFundamentalObservations(): any[] {
   return [];
 }
 
+app.get('/api/fundamental/market', (_req, res) => {
+  const d = getMarketFundamentals();
+  if (!d) return res.json({ ok: false, message: 'First refresh is still running; try again in a minute.' });
+  res.set('Cache-Control', 'public, max-age=60');
+  res.json({ ok: true, ...d });
+});
+app.post('/api/fundamental/market/refresh', async (_req, res) => {
+  const d = await refreshMarketFundamentals();
+  res.json({ ok: !!d, status: d?.status, updatedAt: d?.updatedAt });
+});
+app.get('/api/fundamental/market-debug', async (req, res) => {
+  const p = String(req.query.p || '');
+  res.json(await debugNasdaq(p));
+});
 app.get('/api/fundamental/live-status', (req, res) => {
   const st: any = getLiveFeedStatus();
   const cur = String(req.query.cur || '').toUpperCase();
@@ -7599,6 +7614,7 @@ async function startServer() {
     startAutonomousEvolution();
     startCommandCenter();
     startFundamentalAutoRefresh(6);
+    startMarketFundamentalsRefresh(4);
     console.log("[EvolutionEngine] Autonomous safe-sandbox scheduler started (5 minute interval)");
     void verifyCftcDatasetAtBoot();
     setTimeout(() => { void import('./server/routes/breakingNewsRoutes.js').then((m) => { void m.getBreakingNews().catch(() => undefined); void m.getPakistanNews().catch(() => undefined); }).catch(() => undefined); }, 6_000).unref?.();

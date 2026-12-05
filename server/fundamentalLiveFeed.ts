@@ -95,7 +95,7 @@ const DELAYED_AGE_DAYS: Record<Freq, number> = { D: 7, M: 60, Q: 130 };
 
 interface Point { date: string; value: number }
 
-async function fetchText(url: string, timeoutMs = 15000): Promise<string | null> {
+export async function fetchText(url: string, timeoutMs = 15000): Promise<string | null> {
   // One retry with a longer timeout: some official portals are occasionally slow.
   for (const t of [timeoutMs, timeoutMs + 12000]) {
     const controller = new AbortController();
@@ -669,3 +669,18 @@ export async function debugRawFetch(url: string): Promise<string> {
   const t = await fetchText(url);
   return t ? t.slice(0, 1500) : 'no response';
 }
+
+/** Newest-first daily/monthly points for any FRED series (free CSV, no key). */
+export async function fredSeries(id: string, years = 3): Promise<Point[] | null> {
+  const text = await fetchText(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${encodeURIComponent(id)}&cosd=${sinceDate(years)}`);
+  if (!text) return null;
+  const rows: Point[] = [];
+  for (const line of text.trim().split('\n').slice(1)) {
+    const [d, v] = line.split(',');
+    const val = parseFloat((v || '').trim());
+    if (d && Number.isFinite(val)) rows.push({ date: d.trim(), value: val });
+  }
+  rows.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  return rows.length ? rows : null;
+}
+export type { Point };
