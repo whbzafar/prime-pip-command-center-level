@@ -74,6 +74,7 @@ import { geoFromHeaders, recordPing, presenceByUser, summary as analyticsSummary
 import { durableStatus, flushDurable, getShared, hasPendingWrites, recentLogins, redisCmd } from "./server/durableStore.js";
 import { waitUntil as vercelWaitUntil } from "@vercel/functions";
 import { getCustomerData, saveCustomerData } from "./server/customerDataService.js";
+import { startFundamentalAutoRefresh, getLiveFeedStatus } from './server/fundamentalLiveFeed.js';
 import { safeReadJsonFile, safeWriteJsonFile } from "./server/dataPath.js";
 import type { StoredUser } from "./server/authService.js";
 import {
@@ -2129,39 +2130,14 @@ app.post('/api/fundamental/generate-sentiment', async (req, res) => {
 // ----------------------------------------------------
 // FUNDAMENTAL INTELLIGENCE — PERSISTENT OBSERVATIONS STORE & PATCHING
 // ----------------------------------------------------
+// Never fabricate observations: an empty list means "no data yet", and the live feed fills it with real values.
 function buildDefaultFundamentalObservations(): any[] {
-  const result: any[] = [];
-  const currencies = ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD'];
-  for (const curr of currencies) {
-    const list = OFFICIAL_INDICATOR_REGISTRY.filter((d: any) => d.currency === curr);
-    list.forEach((d: any, idx: number) => {
-      const verified = (VERIFIED_INDICATORS as any)[d.id] || (VERIFIED_INDICATORS as any)[`${d.currency}_${d.shortLabel}`] || {};
-      result.push({
-        id: `obs_${d.id}`,
-        indicatorId: d.id,
-        indicatorName: d.name,
-        currency: d.currency,
-        referencePeriod: verified.referencePeriod || 'Current Period',
-        releaseDate: verified.releaseDate || new Date().toISOString().slice(0, 10),
-        releaseTime: '08:30 GMT',
-        actual: typeof verified.actual === 'number' ? verified.actual : (d.defaultValue ?? 2.5),
-        forecast: typeof verified.forecast === 'number' ? verified.forecast : (d.defaultValue ?? 2.5),
-        previous: typeof verified.previous === 'number' ? verified.previous : (d.defaultValue ?? 2.5),
-        revisedPrevious: typeof verified.revisedPrevious === 'number' ? verified.revisedPrevious : null,
-        unit: d.unit || verified.unit || '%',
-        dataSource: verified.sourceName || d.officialSourceName || 'Official Statistical Office',
-        sourceUrl: d.officialSourceUrl || 'https://www.tradingeconomics.com',
-        notes: verified.notes || `${d.name} baseline data point.`,
-        updatedAt: new Date().toISOString(),
-        dataRetrievalTimestamp: new Date().toISOString(),
-        dataStatus: 'OFFICIAL_SOURCE',
-        verificationStatus: 'VERIFIED',
-        confidence: 96,
-      });
-    });
-  }
-  return result;
+  return [];
 }
+
+app.get('/api/fundamental/live-status', (_req, res) => {
+  res.json({ ok: true, status: getLiveFeedStatus() });
+});
 
 app.get('/api/fundamental/observations', (_req, res) => {
   try {
@@ -3248,13 +3224,13 @@ app.get('/api/fundamental/admin-published', (_req, res) => {
       ok: true,
       data: {
         editorName: 'Senior Institutional Desk (Admin)',
-        macroBias: 'USD HAWKISH (+42) • EUR NEUTRAL (+4) • JPY CAUTIOUS NORMALIZATION (-38)',
-        monetaryPolicyOutlook: 'Federal Reserve maintaining plateau with data-dependent terminal hold; ECB pricing cautious 25bps adjustments; Bank of Japan conducting measured policy normalization.',
-        growthAndInflationStance: 'US resilience supported by robust services employment; Eurozone manufacturing plateauing; Japanese wage growth accelerating core domestic price pressure.',
-        keyCatalysts: 'Upcoming FOMC press conference, US Nonfarm Payrolls, Tokyo Core CPI, and transatlantic 10Y real yield spread divergence.',
-        guidance: 'Prioritize trend continuation on high-yielding currencies against low-yielding funding currencies. Maintain strict risk parameters under 1.5% per position.',
-        recommendedFocus: 'USD/JPY carry continuation, EUR/USD range liquidity, and XAU/USD real yield sensitivity.',
-        updatedAt: new Date().toISOString(),
+        macroBias: 'No admin commentary published yet.',
+        monetaryPolicyOutlook: 'Awaiting the desk\'s published view. Live data tables below are computed automatically from official sources.',
+        growthAndInflationStance: '—',
+        keyCatalysts: '—',
+        guidance: '—',
+        recommendedFocus: '—',
+        updatedAt: '',
       },
     });
   } catch (err: any) {
@@ -7273,6 +7249,16 @@ app.get('/api/fundamental/provider-status', (_req, res) => {
   }
 });
 
+app.post('/api/fundamental/refresh-now', async (_req, res) => {
+  try {
+    const { refreshLiveObservations } = await import('./server/fundamentalLiveFeed.js');
+    const { report } = await refreshLiveObservations();
+    return res.json({ ok: true, report });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message });
+  }
+});
+
 app.post('/api/fundamental/sync-live-providers', async (req, res) => {
   try {
     const currency = String(req.body?.currency || 'ALL').toUpperCase();
@@ -7592,6 +7578,7 @@ async function startServer() {
     console.log(`[PRIMEPIPFX COMMAND CENTER] Server active on port ${PORT}`);
     startAutonomousEvolution();
     startCommandCenter();
+    startFundamentalAutoRefresh(6);
     console.log("[EvolutionEngine] Autonomous safe-sandbox scheduler started (5 minute interval)");
     void verifyCftcDatasetAtBoot();
     setTimeout(() => { void import('./server/routes/breakingNewsRoutes.js').then((m) => { void m.getBreakingNews().catch(() => undefined); void m.getPakistanNews().catch(() => undefined); }).catch(() => undefined); }, 6_000).unref?.();

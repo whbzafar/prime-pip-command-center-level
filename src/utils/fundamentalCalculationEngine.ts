@@ -18,7 +18,6 @@ import {
 } from '../types/fundamentalIndicatorTypes';
 import { CURRENCIES, OFFICIAL_INDICATOR_REGISTRY, DEFAULT_CATEGORY_WEIGHTS } from '../data/fundamentalRegistryData';
 
-const CURRENT_TIMESTAMP_MS = Date.now();
 
 /**
  * Canonical 28-pair universe shared by the pair differential engine and
@@ -99,7 +98,7 @@ export function calculateIndicatorScore(
         // Standardized z-score mapping (-2.5 to +2.5 maps to -100 to +100)
         rawScore = Math.max(-100, Math.min(100, standardizedSurprise * 40));
         if (change !== null) {
-          rawScore = rawScore * 0.75 + Math.sign(change) * Math.min(25, Math.abs(change) * 10);
+          rawScore = rawScore * 0.75 + Math.sign(change) * Math.min(25, (Math.abs(change) / stdDev) * 10);
         }
       } else if (change !== null) {
         rawScore = Math.max(-80, Math.min(80, (change / stdDev) * 35));
@@ -124,9 +123,9 @@ export function calculateIndicatorScore(
     case 'LOWER_IS_BULLISH': {
       // Inverted direction: lower actual vs forecast/previous is bullish (e.g. unemployment)
       if (standardizedSurprise !== null) {
-        rawScore = Math.max(-100, Math.min(100, -standardizedSurprise * 45));
+        rawScore = Math.max(-100, Math.min(100, -standardizedSurprise * 40));
         if (change !== null) {
-          rawScore = rawScore * 0.75 - Math.sign(change) * Math.min(25, Math.abs(change) * 15);
+          rawScore = rawScore * 0.75 - Math.sign(change) * Math.min(25, (Math.abs(change) / stdDev) * 10);
         }
       } else if (change !== null) {
         rawScore = Math.max(-80, Math.min(80, -(change / stdDev) * 40));
@@ -186,7 +185,7 @@ export function calculateIndicatorScore(
 
   // Calculate age in days
   const releaseTime = new Date(observation.releaseDate || observation.updatedAt).getTime();
-  const ageDays = Math.max(0, Math.floor((CURRENT_TIMESTAMP_MS - releaseTime) / (1000 * 60 * 60 * 24)));
+  const ageDays = Math.max(0, Math.floor((Date.now() - releaseTime) / (1000 * 60 * 60 * 24)));
 
   let status: 'CURRENT' | 'RECENT' | 'STALE' | 'MISSING' = 'CURRENT';
   const staleThresholdDays = definition.frequency === 'Quarterly' ? 120 : definition.frequency === 'Annual' ? 400 : 45;
@@ -1000,7 +999,7 @@ export function calculateSentimentMetrics(raw: {
   // Contrarian sentiment score (-100 to +100)
   // High retail longs (>70%) indicates retail trap / contrarian bearish pressure (-score)
   // High retail shorts (<30% long) indicates contrarian bullish edge (+score)
-  let sentimentScore = Math.round(-netSentiment * 1.25);
+  let sentimentScore = Math.round(shortPct - longPct); // same contrarian formula as calculateRetailContrarianScore
   sentimentScore = Math.max(-100, Math.min(100, sentimentScore));
 
   let sentimentRegime: 'CROWD_LONG_BEARISH_EDGE' | 'NEUTRAL' | 'CROWD_SHORT_BULLISH_EDGE' = 'NEUTRAL';
@@ -1029,7 +1028,7 @@ export function calculateLongTermPairRankings(
   const pairs = PRIMARY_PAIR_MATRIX_20;
 
   // Keep all 20 rows visible. A pair is only actionable once both currencies
-  // meet the 75% fundamental-data gate; otherwise the row is explicitly marked
+  // meet the 30% minimum fundamental-data coverage gate; otherwise the row is explicitly marked
   // INSUFFICIENT instead of being silently removed or treated as neutral.
   const results = pairs.map(([base, quote]) => {
     const baseScore = currencyScores[base]?.score ?? 0;
@@ -1088,7 +1087,8 @@ export function calculateLongTermPairRankings(
 
 
     const pairCoverage = Math.round(((currencyScores[base]?.dataCoveragePercent ?? 0) + (currencyScores[quote]?.dataCoveragePercent ?? 0)) / 2);
-    const hasData = (currencyScores[base]?.completedIndicators ?? 0) > 0 || (currencyScores[quote]?.completedIndicators ?? 0) > 0 || pairCoverage > 0 || (currencyScores[base]?.score !== 0 || currencyScores[quote]?.score !== 0);
+    // Both currencies must have real data behind them (minimum 30% indicator coverage each); one-sided data is not a pair view.
+    const hasData = (currencyScores[base]?.dataCoveragePercent ?? 0) >= 30 && (currencyScores[quote]?.dataCoveragePercent ?? 0) >= 30;
     const dataStatus: 'READY' | 'INSUFFICIENT' = hasData ? 'READY' : 'INSUFFICIENT';
 
     let bias: 'STRONG_BULLISH' | 'BULLISH' | 'NEUTRAL' | 'BEARISH' | 'STRONG_BEARISH' = 'NEUTRAL';

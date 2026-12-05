@@ -405,13 +405,13 @@ const ADMIN_FUNDAMENTAL_STORAGE_KEY = 'primepip_admin_fundamental_intelligence_v
 export async function fetchAdminFundamentalData(): Promise<AdminFundamentalRecord> {
   const defaultRecord: AdminFundamentalRecord = {
     editorName: 'Senior Institutional Desk (Admin)',
-    macroBias: 'USD HAWKISH (+42) • EUR NEUTRAL (+4) • JPY CAUTIOUS NORMALIZATION (-38)',
-    monetaryPolicyOutlook: 'Federal Reserve maintaining plateau with data-dependent terminal hold; ECB pricing cautious 25bps adjustments; Bank of Japan conducting measured policy normalization.',
-    growthAndInflationStance: 'US resilience supported by robust services employment; Eurozone manufacturing plateauing; Japanese wage growth accelerating core domestic price pressure.',
-    keyCatalysts: 'Upcoming FOMC press conference, US Nonfarm Payrolls, Tokyo Core CPI, and transatlantic 10Y real yield spread divergence.',
-    guidance: 'Prioritize trend continuation on high-yielding currencies against low-yielding funding currencies. Maintain strict risk parameters under 1.5% per position.',
-    recommendedFocus: 'USD/JPY carry continuation, EUR/USD range liquidity, and XAU/USD real yield sensitivity.',
-    updatedAt: new Date().toISOString(),
+    macroBias: 'No admin commentary published yet.',
+    monetaryPolicyOutlook: 'Awaiting the desk\'s published view. Live data tables below are computed automatically from official sources.',
+    growthAndInflationStance: '—',
+    keyCatalysts: '—',
+    guidance: '—',
+    recommendedFocus: '—',
+    updatedAt: '',
   };
 
   try {

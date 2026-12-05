@@ -8,6 +8,7 @@ import {
 } from './verifiedFundamentalBaselines.js';
 import { safeReadJsonFile, safeWriteJsonFile } from './dataPath.js';
 import { syncFundamentalProfile } from './fundamentalDataArchitecture.js';
+import { refreshLiveObservations } from './fundamentalLiveFeed.js';
 
 export interface ProviderStatusInfo {
   provider: 'FRED' | 'ALPHA_VANTAGE' | 'TWELVE_DATA' | 'BLS' | 'BEA' | 'FMP';
@@ -334,52 +335,12 @@ export async function syncAndVerifyFundamentalData(options: {
   let liveApiHits = 0;
   let verifiedFallbackHits = 0;
 
-  // 1. Pull live FRED series in parallel for mapped indicators + yields + WTI
-  const activeMappings = FRED_INDICATOR_MAPPINGS.filter(
-    (m) => targetCurrency === 'ALL' || m.currency === targetCurrency
-  );
-
-  const liveFredResults = new Map<
-    string,
-    { actual: number; previous: number; date: string; sourceLabel: string; seriesId: string }
-  >();
-
-  await Promise.all(
-    activeMappings.map(async (mapping) => {
-      const fredData = await fetchFredSeriesPoints(mapping.fredSeriesId);
-      if (fredData) {
-        const transformed = transformSeriesPoints(fredData.points, mapping.transform);
-        if (transformed && Number.isFinite(transformed.actual)) {
-          liveFredResults.set(mapping.indicatorId, {
-            ...transformed,
-            sourceLabel: fredData.sourceLabel,
-            seriesId: mapping.fredSeriesId,
-          });
-          providersUsed.add(fredData.sourceLabel);
-          liveApiHits += 1;
-          return;
-        }
-      }
-
-      if (mapping.alphaVantageFunction) {
-        const avData = await fetchAlphaVantageMacro(mapping.alphaVantageFunction);
-        if (avData && Number.isFinite(avData.actual)) {
-          liveFredResults.set(mapping.indicatorId, {
-            ...avData,
-            seriesId: mapping.alphaVantageFunction,
-          });
-          providersUsed.add(avData.sourceLabel);
-          liveApiHits += 1;
-        }
-      }
-    })
-  );
-
   // Also fetch 10Y Real Yield (DFII10), 5Y Breakeven (T5YIE), and WTI Crude (DCOILWTICO)
-  const [tips10YData, breakeven5YData, wtiFredData, twelveQuotes, cryptoSpot] = await Promise.all([
+  const [tips10YData, breakeven5YData, wtiFredData, us2yData, twelveQuotes, cryptoSpot] = await Promise.all([
     fetchFredSeriesPoints('DFII10'),
     fetchFredSeriesPoints('T5YIE'),
     fetchFredSeriesPoints('DCOILWTICO'),
+    fetchFredSeriesPoints('DGS2'),
     fetchTwelveDataPrices(['XAU/USD', 'XAG/USD', 'WTI/USD', 'NVDA', 'AAPL', 'MSFT', 'AMZN', 'GOOGL', 'META', 'TSLA']),
     fetchCoinGeckoCryptoSpot(),
   ]);
@@ -393,108 +354,15 @@ export async function syncAndVerifyFundamentalData(options: {
     liveApiHits += Object.keys(cryptoSpot).length;
   }
 
-  // 2. Build / update all 81 indicator observations
-  const existingStore = safeReadJsonFile<any[]>('fundamental_observations_store.json', []);
-  const existingMap = new Map<string, any>();
-  if (Array.isArray(existingStore)) {
-    for (const item of existingStore) {
-      if (item?.indicatorId) existingMap.set(item.indicatorId, item);
-    }
-  }
-
-  const updatedObservations: any[] = [];
-  let indicatorsUpdated = 0;
-
-  for (const def of OFFICIAL_INDICATOR_REGISTRY) {
-    const existing = existingMap.get(def.id);
-    const shouldUpdate = targetCurrency === 'ALL' || def.currency === targetCurrency;
-
-    if (!shouldUpdate && existing) {
-      updatedObservations.push(existing);
-      continue;
-    }
-
-    const liveMatch = liveFredResults.get(def.id);
-    const verifiedBaseline =
-      (VERIFIED_INDICATORS as any)[def.id] ||
-      (VERIFIED_INDICATORS as any)[def.code] ||
-      (VERIFIED_INDICATORS as any)[`${def.currency}_${def.shortLabel}`];
-
-    const rateFallback = (VERIFIED_RATES as any)[def.currency];
-    const fallbackActual =
-      verifiedBaseline?.actual ??
-      existing?.actual ??
-      (def.category === 'MONETARY_POLICY'
-        ? rateFallback?.currentPolicyRate ?? 3.5
-        : def.category === 'RATES_YIELDS'
-        ? def.id.includes('2Y')
-          ? rateFallback?.yield2Y ?? 3.5
-          : rateFallback?.yield10Y ?? 3.8
-        : 2.5);
-
-    const actual = liveMatch ? liveMatch.actual : Number(fallbackActual);
-    const previous = liveMatch
-      ? liveMatch.previous
-      : Number(verifiedBaseline?.previous ?? existing?.previous ?? actual);
-    const forecast = Number(verifiedBaseline?.forecast ?? existing?.forecast ?? previous);
-
-    if (!liveMatch) {
-      verifiedFallbackHits += 1;
-      providersUsed.add(verifiedBaseline?.sourceName || def.officialSourceName || 'Official Statistical Office');
-    }
-
-    const obsRecord = {
-      id: existing?.id || `obs_${def.id}`,
-      indicatorId: def.id,
-      indicatorName: def.name,
-      currency: def.currency,
-      category: def.category,
-      frequency: def.frequency,
-      referencePeriod: liveMatch
-        ? `Release ${liveMatch.date}`
-        : verifiedBaseline?.referencePeriod || existing?.referencePeriod || 'Latest Verified Release',
-      releaseDate: liveMatch ? liveMatch.date : verifiedBaseline?.releaseDate || existing?.releaseDate || todayStr,
-      releaseTime: '08:30 GMT',
-      actual,
-      forecast,
-      previous,
-      revisedPrevious: verifiedBaseline?.revisedPrevious ?? existing?.revisedPrevious ?? null,
-      unit: def.unit || verifiedBaseline?.unit || '%',
-      dataSource: liveMatch
-        ? liveMatch.sourceLabel
-        : verifiedBaseline?.sourceName || def.officialSourceName || 'Official Statistical Office',
-      sourceName: liveMatch
-        ? liveMatch.sourceLabel
-        : verifiedBaseline?.sourceName || def.officialSourceName || 'Official Statistical Office',
-      sourceUrl: liveMatch
-        ? `https://fred.stlouisfed.org/series/${liveMatch.seriesId}`
-        : verifiedBaseline?.sourceUrl || def.officialSourceUrl || 'https://fred.stlouisfed.org',
-      sourceType: 'OFFICIAL',
-      notes: liveMatch
-        ? `Verified live via ${liveMatch.sourceLabel} (Series: ${liveMatch.seriesId}) on ${todayStr}`
-        : verifiedBaseline?.notes || `${def.name} verified official release.`,
-      updatedAt: nowIso,
-      dataRetrievalTimestamp: nowIso,
-      dataStatus: 'LIVE_VERIFIED',
-      verificationStatus: 'VERIFIED',
-      confidence: liveMatch ? 99 : 96,
-      isEntered: true,
-    };
-
-    updatedObservations.push(obsRecord);
-    indicatorsUpdated += 1;
-  }
-
-  // Persist observations to server JSON store
-  safeWriteJsonFile('fundamental_observations_store.json', updatedObservations);
-  const prevMeta = safeReadJsonFile<any>('fundamental_observations_meta.json', { totalPatches: 0 });
-  const updatedMeta = {
-    lastPatchedAt: nowIso,
-    lastPatchedSource: `Automated API Sync (${Array.from(providersUsed).slice(0, 3).join(', ')})`,
-    totalPatches: (prevMeta.totalPatches || 0) + 1,
-    lastPatchedCount: indicatorsUpdated,
-  };
-  safeWriteJsonFile('fundamental_observations_meta.json', updatedMeta);
+  // 2. Real data only: refresh the observation store from the live feed (no placeholders, no fake labels)
+  const feed = await refreshLiveObservations({ currency: targetCurrency });
+  const updatedObservations: any[] = feed.observations;
+  const indicatorsUpdated = feed.report.live;
+  liveApiHits += feed.report.live;
+  verifiedFallbackHits = 0;
+  if (feed.report.live > 0) providersUsed.add('FRED / ECB / BIS (automatic live feed)');
+  const updatedMeta = safeReadJsonFile<any>('fundamental_observations_meta.json', { totalPatches: 0 });
+  const obsById = new Map<string, any>(updatedObservations.map((o) => [o.indicatorId, o]));
 
   // Trigger architecture profile sync in background
   try {
@@ -502,9 +370,9 @@ export async function syncAndVerifyFundamentalData(options: {
   } catch {}
 
   // 3. Build updated Interest Rates across all 8 G8 Currencies
-  const liveUsPolicy = liveFredResults.get('usd_fed_funds_rate')?.actual;
-  const liveUs2Y = liveFredResults.get('usd_2y_yield')?.actual;
-  const liveUs10Y = liveFredResults.get('usd_10y_yield')?.actual;
+  const liveUsPolicy = obsById.get('USD_POLICY_RATE')?.actual;
+  const liveUs2Y = us2yData?.points?.[0]?.value;
+  const liveUs10Y = obsById.get('USD_10Y_YIELD')?.actual;
   const liveReal10Y = tips10YData?.points?.[0]?.value;
   const liveBreakeven5Y = breakeven5YData?.points?.[0]?.value;
   const liveWtiPrice = twelveQuotes['WTI/USD'] ?? wtiFredData?.points?.[0]?.value;
@@ -514,8 +382,8 @@ export async function syncAndVerifyFundamentalData(options: {
     return {
       currency: r.currency,
       centralBankName: r.centralBankName,
-      currentPolicyRate: isUsd && liveUsPolicy !== undefined ? liveUsPolicy : r.currentPolicyRate,
-      previousPolicyRate: r.previousPolicyRate,
+      currentPolicyRate: obsById.get(`${r.currency}_POLICY_RATE`)?.actual ?? (isUsd && liveUsPolicy !== undefined ? liveUsPolicy : r.currentPolicyRate),
+      previousPolicyRate: obsById.get(`${r.currency}_POLICY_RATE`)?.previous ?? r.previousPolicyRate,
       expectedNextRate: r.expectedNextRate,
       expectedRateChangeBps: r.expectedRateChangeBps,
       nextMeetingDate: r.nextMeetingDate,
