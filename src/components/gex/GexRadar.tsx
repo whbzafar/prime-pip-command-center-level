@@ -4,6 +4,7 @@ import { RefreshCw, Copy, Check, Info, ShieldAlert, TrendingUp, TrendingDown, Ta
 import type { TourFacts } from './GexTour';
 
 const GexTour = lazy(() => import('./GexTour'));
+const MarketsGuideView = lazy(() => import('../fundamental/MarketsGuideView'));
 
 interface Row { strike: number; call: number; put: number; net: number; abs: number; callOi: number; putOi: number }
 interface Res {
@@ -31,6 +32,7 @@ const GexRadar: React.FC = () => {
   const [copied, setCopied] = useState(false);
   const [showEdu, setShowEdu] = useState(false);
   const [tour, setTour] = useState(false);
+  const [guide, setGuide] = useState(false);
   const [offerTour, setOfferTour] = useState(() => { try { return !localStorage.getItem('ppfx_gex_tour_seen'); } catch { return false; } });
   const [, tick] = useState(0);
   const req = useRef(0); const abort = useRef<AbortController | null>(null); const factorFor = useRef<{ at: number; f: number } | null>(null); const fails = useRef(0); const retry = useRef<number | undefined>(undefined);
@@ -122,6 +124,7 @@ const GexRadar: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2">
             {d && <span data-gex="status" className={`text-[10px] font-mono-code px-2 py-1 rounded border ${stale ? 'text-amber-300 border-amber-500/40' : d.marketOpen ? 'text-emerald-300 border-emerald-500/40' : 'text-slate-400 border-slate-700'}`}>{stale ? 'STALE · ' : d.marketOpen ? '● LIVE · ' : 'MARKET CLOSED · last session · '}updated {ago(d.fetchedAt)}</span>}
             <span data-gex="actions" className="inline-flex flex-wrap items-center gap-2"><button type="button" onClick={openTour} data-testid="gex-tour-btn" className="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-1.5 rounded-lg bg-cyan-500 text-slate-950 hover:bg-cyan-400 shadow-lg shadow-cyan-500/30"><GraduationCap className="w-4 h-4" />Take the tour</button>
+            <button type="button" onClick={() => setGuide(true)} data-testid="gex-guide-btn" className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg border border-teal-400/60 bg-teal-500/10 text-teal-200 hover:bg-teal-500/20 cursor-pointer">📘 Markets Guide</button>
             <button type="button" onClick={copyLevels} disabled={!g} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-slate-700 text-slate-200 hover:border-cyan-500/60 disabled:opacity-40">{copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}{copied ? 'Copied' : 'Copy levels'}</button>
             <button type="button" onClick={() => load(true)} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-slate-700 text-slate-200 hover:border-cyan-500/60"><RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />Refresh</button></span>
           </div>
@@ -237,6 +240,14 @@ const GexRadar: React.FC = () => {
           </div>
         </>
       )}
+      {guide && createPortal(
+        <div className="fixed inset-0 z-[95] bg-black/70 backdrop-blur-sm overflow-y-auto" role="dialog" aria-modal="true" aria-label="Markets Guide" onClick={() => setGuide(false)}>
+          <div className="mx-auto my-4 w-[min(96vw,1000px)] rounded-3xl border border-slate-700 bg-slate-950 p-3 sm:p-5" onClick={(e) => e.stopPropagation()}>
+            <div className="flex justify-end"><button type="button" onClick={() => setGuide(false)} className="text-xs font-bold text-slate-300 hover:text-white cursor-pointer px-2 py-1">Close ✕</button></div>
+            <Suspense fallback={<div className="h-48 animate-pulse rounded-2xl bg-slate-900" />}><MarketsGuideView /></Suspense>
+          </div>
+        </div>, document.body)}
+      <div className="flex justify-center"><button type="button" onClick={() => setGuide(true)} className="text-xs font-bold text-teal-300 hover:text-teal-200 cursor-pointer">📘 New to markets? Open the Markets Guide — how forex, crypto, stocks &amp; indices work</button></div>
       {tour && facts && <Suspense fallback={null}><GexTour facts={facts} onClose={() => setTour(false)} /></Suspense>}
       {tour && !facts && createPortal(<div className="fixed bottom-4 inset-x-4 mx-auto max-w-sm z-[90] rounded-2xl border border-cyan-500/40 bg-slate-950/95 p-4 text-sm text-slate-200">Loading today's numbers for the tour… <button type="button" onClick={() => setTour(false)} className="ml-2 text-cyan-300 underline">close</button></div>, document.body)}
     </div>

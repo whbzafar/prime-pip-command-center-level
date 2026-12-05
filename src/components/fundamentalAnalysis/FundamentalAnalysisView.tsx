@@ -1,6 +1,6 @@
 import { isUserAdmin, getCurrentUser } from '../../utils/authClient';
 const Arcade = React.lazy(() => import('../arcade/Arcade'));
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BriefButton } from './Brief';
 import {
   Activity, BarChart3, Bitcoin, Building2, CalendarClock, Coins, Gem, GitCompareArrows, Grid3x3, Info, Radio, RefreshCw,
@@ -17,13 +17,18 @@ import { AuditView } from './AuditView';
 import { PicksView, REGION_LABEL, type PickRow } from './PicksView';
 import { BiasPill, BullBearBar, StatusDot, fetchJsonSafe, peekJson, prefetchFundamentals, fmtNum, fmtPkt, fmtScore, scoreColor, timeAgo } from './ui';
 
-type Tab = AssetClass | 'PKNEWS' | 'PICKS' | 'PAIRS' | 'RANKINGS' | 'SENTIMENT' | 'CORRELATIONS' | 'AUDIT' | 'SOURCES';
+const IndiaMarketsView = lazy(() => import('../fundamental/IndiaMarketsView'));
+const AutoUpdateJobsView = lazy(() => import('../fundamental/AutoUpdateJobsView'));
+
+type Tab = AssetClass | 'INDIA' | 'JOBS' | 'PKNEWS' | 'PICKS' | 'PAIRS' | 'RANKINGS' | 'SENTIMENT' | 'CORRELATIONS' | 'AUDIT' | 'SOURCES';
 
 const TABS: Array<{ id: Tab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'FOREX', label: 'Forex', icon: Coins },
   { id: 'COMMODITIES', label: 'Commodities', icon: Gem },
   { id: 'INDICES', label: 'Indices', icon: BarChart3 },
   { id: 'STOCKS', label: 'Stocks', icon: Building2 },
+  { id: 'INDIA', label: '🇮🇳 Indian Market', icon: Building2 },
+  { id: 'JOBS', label: 'Jobs', icon: Activity },
   { id: 'CRYPTO', label: 'Crypto', icon: Bitcoin },
   { id: 'PICKS', label: 'Top Picks · Long-Term', icon: Crown },
   { id: 'PKNEWS', label: 'Pakistan News', icon: Newspaper },
@@ -44,7 +49,8 @@ export const FundamentalAnalysisView: React.FC = () => {
   const [loading, setLoading] = useState(() => !peekJson('/api/macro/overview'));
   const [refreshing, setRefreshing] = useState(false);
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
-  const [tab, setTab] = useState<Tab>('FOREX');
+  const [tab, setTab] = useState<Tab>(() => { try { const v = sessionStorage.getItem('ppfx:fa-subtab'); if (v === 'INDIA' || v === 'JOBS') { sessionStorage.removeItem('ppfx:fa-subtab'); return v; } if (sessionStorage.getItem('ppfx:india-focus')) return 'INDIA'; } catch { /* ignore */ } return 'FOREX'; });
+  useEffect(() => { const on = (e: any) => { const t = e?.detail?.tab; if (t === 'INDIA' || t === 'JOBS') setTab(t); }; const ind = () => setTab('INDIA'); window.addEventListener('ppfx:fa-subtab', on); window.addEventListener('ppfx:india-open', ind); return () => { window.removeEventListener('ppfx:fa-subtab', on); window.removeEventListener('ppfx:india-open', ind); }; }, []);
   const [selected, setSelected] = useState<Record<string, string>>({ FOREX: 'USD', COMMODITIES: 'XAU', INDICES: 'US500', STOCKS: 'AAPL', CRYPTO: 'BTC' });
   const [detail, setDetail] = useState<{ asset: AssetResult; mirrors: Record<string, AssetResult>; institutional?: any } | null>(null);
   const [alerts, setAlerts] = useState<ReleaseEvent[]>([]);
@@ -328,6 +334,8 @@ export const FundamentalAnalysisView: React.FC = () => {
         </div>
       )}
 
+      {tab === 'INDIA' && <Suspense fallback={<div className="h-64 rounded-3xl border border-slate-800 bg-slate-900/40 animate-pulse" />}><IndiaMarketsView /></Suspense>}
+      {tab === 'JOBS' && <Suspense fallback={<div className="h-64 rounded-3xl border border-slate-800 bg-slate-900/40 animate-pulse" />}><AutoUpdateJobsView /></Suspense>}
       {tab === 'PKNEWS' && <PakistanNewsView />}
       {tab === 'AUDIT' && <AuditView />}
       {tab === 'PICKS' && <PicksView onOpen={(r: PickRow) => {

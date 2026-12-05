@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchJsonSafe, peekJson } from './fundamentalAnalysis/ui';
+import { useIndiaBias, openIndiaSymbol, type BiasItem } from './fundamental/IndiaBias';
 
 /**
  * Financial Universe — every asset (or pair) the Fundamentals engine has scored, drawn as one bubble.
@@ -9,7 +10,7 @@ import { fetchJsonSafe, peekJson } from './fundamentalAnalysis/ui';
  */
 type Side = 'bull' | 'bear' | 'neutral';
 type Cls = 'FOREX' | 'COMMODITIES' | 'INDICES' | 'STOCKS' | 'CRYPTO';
-interface Item { kind: 'asset' | 'pair'; symbol: string; label: string; name: string; assetClass: Cls; score: number; bullishPct: number; bearishPct: number; side: Side; confidence: number }
+interface Item { kind: 'asset' | 'pair'; symbol: string; label: string; name: string; assetClass: Cls; score: number; bullishPct: number; bearishPct: number; side: Side; confidence: number; india?: boolean }
 interface Universe { generatedAt: string; assets: Item[]; pairs: Item[] }
 type SideFilter = 'ALL' | Side;
 
@@ -63,6 +64,10 @@ export const FinancialUniverse: React.FC<{ onNavigate?: (tab: any) => void }> = 
   const [flash, setFlash] = useState<Record<string, number>>({});
   const [asOf, setAsOf] = useState('');
   const [busy, setBusy] = useState(false);
+  const [inTerm, setInTerm] = useState<'short' | 'long'>('short');
+  const [onlyIndia, setOnlyIndia] = useState(false);
+  const { data: indiaData } = useIndiaBias(60_000);
+  const indiaItems = useMemo<Item[]>(() => (indiaData?.items ?? []).map((b: BiasItem) => { const h = b[inTerm]; return { kind: 'asset' as const, symbol: `IN:${b.symbol}`, label: b.kind === 'index' ? b.name.replace('Nifty ', 'N.') : b.symbol, name: `🇮🇳 ${b.name}`, assetClass: (b.kind === 'index' ? 'INDICES' : 'STOCKS') as Cls, score: h.score, bullishPct: h.bullishPct, bearishPct: h.bearishPct, side: h.side, confidence: h.coverage, india: true }; }), [indiaData, inTerm]);
 
   useEffect(() => {
     let alive = true;
@@ -91,7 +96,7 @@ export const FinancialUniverse: React.FC<{ onNavigate?: (tab: any) => void }> = 
     f(); const ro = new ResizeObserver(f); ro.observe(b); return () => ro.disconnect();
   }, []);
 
-  const base = useMemo(() => (uni ? (scope === 'asset' ? uni.assets : uni.pairs) : []), [uni, scope]);
+  const base = useMemo(() => (onlyIndia ? indiaItems : uni ? (scope === 'asset' ? [...uni.assets, ...indiaItems] : uni.pairs) : []), [uni, scope, indiaItems, onlyIndia]);
   const inClass = useMemo(() => base.filter((i) => cls === 'ALL' || i.assetClass === cls), [base, cls]);
   const counts = useMemo(() => ({ all: inClass.length, bull: inClass.filter((i) => i.side === 'bull').length, bear: inClass.filter((i) => i.side === 'bear').length, neutral: inClass.filter((i) => i.side === 'neutral').length }), [inClass]);
   const visible = useMemo(() => inClass.filter((i) => side === 'ALL' || i.side === side), [inClass, side]);
@@ -106,6 +111,7 @@ export const FinancialUniverse: React.FC<{ onNavigate?: (tab: any) => void }> = 
 
   const key = (i: Item) => `${i.kind}:${i.symbol}`;
   const open = (i: Item) => {
+    if (i.india) { openIndiaSymbol(i.symbol.replace(/^IN:/, '')); return; }
     try { sessionStorage.setItem(FOCUS_KEY, JSON.stringify({ kind: i.kind, symbol: i.symbol, assetClass: i.assetClass, t: Date.now() })); } catch { /* ignore */ }
     window.dispatchEvent(new CustomEvent('ppfx:fa-focus'));
     onNavigate?.('FUNDAMENTAL_INDICATORS');
@@ -144,7 +150,7 @@ export const FinancialUniverse: React.FC<{ onNavigate?: (tab: any) => void }> = 
       <div className="relative px-4 sm:px-6 mt-3 flex items-center gap-2">
         <div className="flex shrink-0 rounded-full border border-slate-600 overflow-hidden" role="group" aria-label="What to show">
           {(['pair', 'asset'] as const).map((k) => (
-            <button key={k} type="button" onClick={() => { setScope(k); setCls('ALL'); setPinned(null); }} aria-pressed={scope === k} data-testid={`universe-scope-${k}`}
+            <button key={k} type="button" onClick={() => { setScope(k); setCls('ALL'); setOnlyIndia(false); setPinned(null); }} aria-pressed={scope === k} data-testid={`universe-scope-${k}`}
               className={`px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-wider cursor-pointer ${scope === k ? 'bg-cyan-400/25 text-cyan-100' : 'text-slate-400 hover:text-slate-200'}`}>{k === 'pair' ? 'Pairs' : 'Single assets'}</button>
           ))}
         </div>
@@ -152,6 +158,13 @@ export const FinancialUniverse: React.FC<{ onNavigate?: (tab: any) => void }> = 
           {chip('ALL', scope === 'pair' ? 'All pairs' : 'All markets', base.length)}
           {CLASSES.filter((c) => clsCount(c) > 0).map((c) => chip(c, scope === 'pair' ? CLS_PAIR[c] : CLS_LABEL[c], clsCount(c)))}
         </div>
+        {(indiaItems.length > 0) && (
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button type="button" aria-pressed={onlyIndia} onClick={() => { setOnlyIndia((v) => !v); setCls('ALL'); setPinned(null); }} data-testid="universe-india"
+              className={`px-3 py-1 rounded-full border text-[10px] font-bold uppercase tracking-wider cursor-pointer ${onlyIndia ? 'border-orange-400/70 bg-orange-400/15 text-orange-200' : 'border-slate-700 text-slate-400 hover:text-slate-200'}`}>🇮🇳 India · {indiaItems.length}</button>
+            {(onlyIndia || scope === 'asset') && <div className="flex rounded-full border border-slate-600 overflow-hidden">{(['short', 'long'] as const).map((k) => <button key={k} type="button" onClick={() => setInTerm(k)} className={`px-2 py-1 text-[10px] font-bold uppercase cursor-pointer ${inTerm === k ? 'bg-cyan-400/25 text-cyan-100' : 'text-slate-400'}`}>{k === 'short' ? 'Short' : 'Long'}</button>)}</div>}
+          </div>
+        )}
       </div>
       <div ref={box} className="relative h-[400px] sm:h-[480px] w-full mt-1" onPointerLeave={() => setHover(null)}>
         {!uni && !error && <div className="absolute inset-0 grid place-items-center text-sm text-slate-400">Loading live fundamentals…</div>}
@@ -196,7 +209,7 @@ export const FinancialUniverse: React.FC<{ onNavigate?: (tab: any) => void }> = 
               <div className="mt-1 flex justify-between text-[12px] font-semibold tabular-nums">
                 <span style={{ color: COL.bull }}>{Math.round(i.bullishPct)}% bullish</span><span style={{ color: COL.bear }}>{100 - Math.round(i.bullishPct)}% bearish</span>
               </div>
-              <div className="mt-1.5 text-[11px] text-slate-300">Overall: <b style={{ color: COL[i.side] }}>{SIDE_WORD[i.side]}</b> · score {i.score > 0 ? '+' : ''}{Math.round(i.score)} · data confidence {i.confidence}%</div>
+              <div className="mt-1.5 text-[11px] text-slate-300">Overall{i.india ? ` (${inTerm}-term)` : ''}: <b style={{ color: COL[i.side] }}>{SIDE_WORD[i.side]}</b> · score {i.score > 0 ? '+' : ''}{Math.round(i.score)} · data confidence {i.confidence}%</div>
               <button type="button" onClick={() => open(i)} className="mt-2 w-full rounded-lg border border-[#d4af37]/50 bg-[#d4af37]/10 px-2 py-1.5 text-[10px] font-bold uppercase tracking-widest text-[#f3d98a] hover:bg-[#d4af37]/20 cursor-pointer">Open full analysis</button>
             </div>
           );

@@ -8,12 +8,14 @@ import React, { useState } from 'react';
 import { Globe2, MapPin, Radio } from 'lucide-react';
 import { BreakingNewsPanel } from '../calendar/BreakingNewsPanel';
 import { PakistanNewsView } from '../fundamentalAnalysis/PakistanNews';
+import { IndiaBiasFeed } from '../fundamental/IndiaBias';
 
-type Sub = 'BREAKING' | 'WORLD' | 'PAKISTAN';
+type Sub = 'BREAKING' | 'WORLD' | 'PAKISTAN' | 'INDIA';
 const SUBS: { id: Sub; label: string; icon: React.ReactNode }[] = [
   { id: 'BREAKING', label: 'Breaking', icon: <Radio className="h-3 w-3 text-rose-400" /> },
   { id: 'WORLD', label: 'World & geopolitics', icon: <Globe2 className="h-3 w-3 text-sky-400" /> },
   { id: 'PAKISTAN', label: 'Pakistan', icon: <MapPin className="h-3 w-3 text-emerald-400" /> },
+  { id: 'INDIA', label: 'India markets', icon: <MapPin className="h-3 w-3 text-orange-400" /> },
 ];
 
 export const NewsHub: React.FC<{ initial?: Sub }> = ({ initial = 'BREAKING' }) => {
@@ -31,6 +33,7 @@ export const NewsHub: React.FC<{ initial?: Sub }> = ({ initial = 'BREAKING' }) =
       {sub === 'BREAKING' && <BreakingNewsPanel key="b" />}
       {sub === 'WORLD' && <BreakingNewsPanel key="w" initialCat="Geopolitics" />}
       {sub === 'PAKISTAN' && <PakistanNewsView compact />}
+      {sub === 'INDIA' && <IndiaBiasFeed />}
     </div>
   );
 };

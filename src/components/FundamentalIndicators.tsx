@@ -2,16 +2,13 @@ import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { CotReportModule } from './cot/CotReportModule';
 import { SentimentBoard } from './fundamentalAnalysis/SentimentBoard';
 import { LiquidGlassThemeToggle } from './LiquidGlassThemeToggle';
-import { ShieldAlert, Activity, Layers, Gauge, Orbit, FlaskConical, Radar, Globe2, Compass, Cog } from 'lucide-react';
+import { ShieldAlert, Activity, Layers, Gauge, Orbit, FlaskConical, Radar } from 'lucide-react';
 import { ScenarioLab } from './ScenarioLab';
 import { FinancialUniverse } from './FinancialUniverse';
 import { FundamentalAnalysisView } from './fundamentalAnalysis/FundamentalAnalysisView';
 
 export type FundamentalDashboardTab = 'ANALYSIS' | 'SEVERITY_REPORT' | 'SENTIMENT' | 'GEX' | 'UNIVERSE' | 'SCENARIO' | 'INDIA' | 'GUIDE' | 'JOBS';
 type FiTab = FundamentalDashboardTab;
-const IndiaMarketsView = lazy(() => import('./fundamental/IndiaMarketsView'));
-const MarketsGuideView = lazy(() => import('./fundamental/MarketsGuideView'));
-const AutoUpdateJobsView = lazy(() => import('./fundamental/AutoUpdateJobsView'));
 const GexRadar = lazy(() => import('./gex/GexRadar'));
 export const FI_TAB_KEY = 'ppfx:fi-tab';
 
@@ -22,9 +19,6 @@ const SECTIONS: Array<{ id: FiTab; title: string; caption: string; icon: React.C
   { id: 'GEX', title: 'GEX Radar', caption: 'Options dealer gamma: flip, walls, regime', icon: Radar, activeBox: 'bg-gradient-to-br from-violet-500/15 to-transparent border-violet-400/60 shadow-violet-500/10', activeIcon: 'bg-violet-500 text-slate-950', bar: 'bg-violet-400' },
   { id: 'UNIVERSE', title: 'Financial Universe', caption: 'Every asset on one live map', icon: Orbit, activeBox: 'bg-gradient-to-br from-amber-400/15 to-transparent border-amber-300/60 shadow-amber-400/10', activeIcon: 'bg-amber-400 text-slate-950', bar: 'bg-amber-300' },
   { id: 'SCENARIO', title: 'Scenario Lab', caption: 'What if the Fed cuts? See what flips', icon: FlaskConical, activeBox: 'bg-gradient-to-br from-fuchsia-500/15 to-transparent border-fuchsia-400/60 shadow-fuchsia-500/10', activeIcon: 'bg-fuchsia-500 text-slate-950', bar: 'bg-fuchsia-400' },
-  { id: 'INDIA', title: 'Indian Markets', caption: 'Nifty, Bank Nifty & 50 stocks, live from NSE', icon: Globe2, activeBox: 'bg-gradient-to-br from-orange-500/15 to-transparent border-orange-400/60 shadow-orange-500/10', activeIcon: 'bg-orange-500 text-white', bar: 'bg-orange-400' },
-  { id: 'GUIDE', title: 'Markets Guide', caption: 'How forex, crypto, stocks & indices work', icon: Compass, activeBox: 'bg-gradient-to-br from-teal-500/15 to-transparent border-teal-400/60 shadow-teal-500/10', activeIcon: 'bg-teal-500 text-white', bar: 'bg-teal-400' },
-  { id: 'JOBS', title: 'Jobs', caption: 'What updates itself, and when', icon: Cog, activeBox: 'bg-gradient-to-br from-slate-400/15 to-transparent border-slate-300/60 shadow-slate-400/10', activeIcon: 'bg-slate-500 text-white', bar: 'bg-slate-300' },
 ];
 const readStart = (): FiTab => { try { const v = sessionStorage.getItem(FI_TAB_KEY); if (v) { sessionStorage.removeItem(FI_TAB_KEY); if (SECTIONS.some((x) => x.id === v)) return v as FiTab; } } catch { /* ignore */ } return 'ANALYSIS'; };
 
@@ -53,8 +47,10 @@ export const FundamentalIndicators: React.FC<FundamentalIndicatorsProps> = () =>
         setActiveTab('UNIVERSE');
       } else if (targetTab === 'SCENARIO') {
         setActiveTab('SCENARIO');
-      } else if (targetTab === 'INDIA' || targetTab === 'GUIDE' || targetTab === 'JOBS') {
-        setActiveTab(targetTab);
+      } else if (targetTab === 'INDIA' || targetTab === 'JOBS') {
+        setActiveTab('ANALYSIS'); setTimeout(() => window.dispatchEvent(new CustomEvent('ppfx:fa-subtab', { detail: { tab: targetTab } })), 50);
+      } else if (targetTab === 'GUIDE') {
+        setActiveTab('GEX');
       }
     };
 
@@ -95,7 +91,7 @@ export const FundamentalIndicators: React.FC<FundamentalIndicatorsProps> = () =>
         </div>
 
         {/* Four sub-categories */}
-        <div role="tablist" aria-label="Fundamentals sections" className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 pt-1">
+        <div role="tablist" aria-label="Fundamentals sections" className="grid grid-cols-2 lg:grid-cols-6 gap-2.5 pt-1">
           {SECTIONS.map((t) => {
             const on = activeTab === t.id; const Icon = t.icon;
             return (
@@ -153,9 +149,6 @@ export const FundamentalIndicators: React.FC<FundamentalIndicatorsProps> = () =>
           </div>
         )}
 
-        {activeTab === 'INDIA' && <Suspense fallback={<div className="h-64 rounded-3xl border border-slate-800 bg-slate-900/40 animate-pulse" />}><IndiaMarketsView /></Suspense>}
-        {activeTab === 'GUIDE' && <Suspense fallback={<div className="h-64 rounded-3xl border border-slate-800 bg-slate-900/40 animate-pulse" />}><MarketsGuideView /></Suspense>}
-        {activeTab === 'JOBS' && <Suspense fallback={<div className="h-64 rounded-3xl border border-slate-800 bg-slate-900/40 animate-pulse" />}><AutoUpdateJobsView /></Suspense>}
       </div>
     </div>
   );

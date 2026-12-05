@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { BiasBoard, readIndiaFocus } from './IndiaBias';
 
 /** Indian markets: official NSE index numbers, Nifty 50 company fundamentals and the Indian economy — live, dated, never invented. */
 type Idx = { name: string; last: number; change: number | null; changePct: number | null; yearHigh: number | null; yearLow: number | null; pe: number | null; pb: number | null; divYield: number | null; advances: number | null; declines: number | null; unchanged: number | null; chg30d: number | null; chg365d: number | null; posIn52w: number | null; asOf: string };
@@ -27,7 +28,8 @@ const LABELS: Record<string, { name: string; fmt: (s: Stk) => string; plain: str
 };
 
 export const IndiaMarketsView: React.FC = () => {
-  const [p, setP] = useState<Payload | null>(null); const [err, setErr] = useState(''); const [tab, setTab] = useState<'idx' | 'stk' | 'eco'>('idx'); const [sel, setSel] = useState(''); const [q, setQ] = useState(''); const [grp, setGrp] = useState('All');
+  const [focus] = useState<string | null>(() => readIndiaFocus());
+  const [p, setP] = useState<Payload | null>(null); const [err, setErr] = useState(''); const [tab, setTab] = useState<'bias' | 'idx' | 'stk' | 'eco'>('bias'); const [sel, setSel] = useState(''); const [q, setQ] = useState(''); const [grp, setGrp] = useState('All');
   useEffect(() => { let off = false; const get = () => fetch('/api/india/fundamentals').then((r) => r.json()).then((j) => { if (off) return; if (j?.ok) { setP(j); setErr(''); } else setErr(j?.error || 'No data yet'); }).catch(() => !off && setErr('Could not reach the server — retrying.')); get(); const t = setInterval(() => { if (!document.hidden) get(); }, 60_000); return () => { off = true; clearInterval(t); }; }, []);
   const d = p?.data; const stocks = d?.stocks || [];
   const groups = useMemo(() => ['All', ...Array.from(new Set(stocks.map((s) => s.group)))], [stocks]);
@@ -46,8 +48,10 @@ export const IndiaMarketsView: React.FC = () => {
           {d.sensex && <span className="text-xs text-slate-300">Sensex <b>{f(d.sensex.last, 0)}</b>{d.sensex.prev ? <span className={tone(d.sensex.last - d.sensex.prev)}> {f(((d.sensex.last / d.sensex.prev) - 1) * 100, 2)}%</span> : null}</span>}
         </div>
         <p className="mt-2 text-xs text-slate-400">Every number below is read from a real source and carries its time. If a source does not answer, the last good reading stays on screen with its age, and a missing number shows “—” — nothing is guessed. Index figures come straight from NSE India; company figures come from Yahoo Finance for the NSE listing; the economy comes from the World Bank and OECD.</p>
-        <div className="mt-3 flex flex-wrap gap-2">{Tab('idx', 'Indices')}{Tab('stk', 'Nifty 50 stocks')}{Tab('eco', 'Economy')}</div>
+        <div className="mt-3 flex flex-wrap gap-2">{Tab('bias', 'Bullish / Bearish')}{Tab('idx', 'Indices')}{Tab('stk', 'Nifty 50 stocks')}{Tab('eco', 'Economy')}</div>
       </div>
+
+      {tab === 'bias' && <BiasBoard initialSymbol={focus} />}
 
       {tab === 'idx' && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {d.indices.map((i) => i.name === 'INDIA VIX' ? (
