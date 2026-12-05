@@ -306,6 +306,17 @@ async function buildCommodities(F: Record<string, Point[]>) {
 }
 
 /* ---------------------------------------------------------------- indices */
+/** US nonfinancial-corporate equity market value / GDP (FRED), latest value and its percentile since 1980. */
+async function equityToGdp(): Promise<{ ratio: number; pct: number; date: string } | null> {
+  const [eq, gdp] = await Promise.all([fredSeries('NCBEILQ027S', 46), fredSeries('GDP', 46)]);
+  if (!eq || !gdp) return null;
+  const g = new Map(gdp.map((x) => [x.date, x.value]));
+  const ratios: Point[] = [];
+  for (const e of eq) { const d = g.get(e.date); if (d) ratios.push({ date: e.date, value: (e.value / 1000 / d) * 100 }); }
+  if (ratios.length < 40) return null;
+  const v = ratios[0].value;
+  return { ratio: v, pct: (ratios.filter((x) => x.value <= v).length / ratios.length) * 100, date: ratios[0].date };
+}
 let yh: { cookie: string; crumb: string; at: number } | null = null;
 async function yahooCrumb(): Promise<{ cookie: string; crumb: string } | null> {
   if (yh && Date.now() - yh.at < 20 * 60_000) return yh;
@@ -330,13 +341,6 @@ async function yahooEtfValuation(sym: string): Promise<{ pe: number | null; yld:
   const pe = sd?.trailingPE?.raw, y = sd?.yield?.raw ?? sd?.trailingAnnualDividendYield?.raw;
   return { pe: isNum(pe) && pe > 0 && pe < 200 ? pe : null, yld: isNum(y) ? y * 100 : null };
 }
-/** S&P 500 trailing P/E from multpl.com's current-value block (cross-check and fallback). */
-async function multplSpxPe(): Promise<number | null> {
-  const t = await fetchText('https://www.multpl.com/s-p-500-pe-ratio', 15000);
-  const m = t && /Current S&P 500 PE Ratio[^0-9]{0,200}([0-9]{1,3}\.[0-9]{1,2})/i.exec(t.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' '));
-  const v = m ? parseFloat(m[1]) : NaN;
-  return Number.isFinite(v) && v > 5 && v < 100 ? v : null;
-}
 async function buildIndices(F: Record<string, Point[]>) {
   const defs: Record<string, { name: string; yahoo: string; etf: string }> = {
     SPX500: { name: 'S&P 500 Index', yahoo: '^GSPC', etf: 'SPY' },
@@ -345,10 +349,11 @@ async function buildIndices(F: Record<string, Point[]>) {
   };
   const out: Record<string, any> = {};
   const hists: Record<string, Point[]> = {};
+  const eg = await equityToGdp();
   await Promise.all(Object.entries(defs).map(async ([k, d]) => {
     const h = await priceHistory(d.yahoo, d.etf, 'etf');
     const val = await yahooEtfValuation(d.etf);
-    const pe = val.pe ?? (k === 'SPX500' ? await multplSpxPe() : null);
+    const pe = val.pe;
     const yld = val.yld;
     if (h) hists[k] = h.pts;
     const p = h?.pts || null;
@@ -369,16 +374,17 @@ async function buildIndices(F: Record<string, Point[]>) {
       { name: 'Yield curve (10Y minus 2Y)', weight: 5, score: curve === null ? null : clamp(curve * 40), detail: curve === null ? '' : `Curve ${(curve * 100).toFixed(0)} bp.` },
       { name: 'Price trend (vs 200-day average)', weight: 20, score: trend200 === null ? null : clamp(trend200 * 6), detail: trend200 === null ? '' : `Index ${trend200.toFixed(1)}% vs 200-day average.` },
       { name: 'Equity risk premium (earnings yield − real yield)', weight: 15, score: erp === null ? null : clamp((erp - 2) * 30), detail: erp === null ? '' : `ERP ${erp.toFixed(2)}% (ETF-based earnings yield minus 10Y real yield).` },
+      { name: 'Valuation vs history (equity value / GDP percentile)', weight: 15, score: eg ? clamp((50 - eg.pct) * 1.6) : null, detail: eg ? `US corporate equity value is ${eg.ratio.toFixed(0)}% of GDP, the ${eg.pct.toFixed(0)}th percentile since 1980 (as of ${eg.date}).` : '' },
     ];
     const b = blend(parts);
     out[k] = { symbol: k, name: d.name, price: p ? r2(p[0].value) : null, priceDate: p ? p[0].date : null, priceSource: h?.via || null,
       change1mPct: p ? r2(pctChange(p, 21)) : null, change3mPct: p ? r2(pctChange(p, 63)) : null, change12mPct: p ? r2(pctChange(p, 250)) : null, vsSma200Pct: r2(trend200), realizedVol20d: p ? r2(realizedVol(p, 20)) : null,
       drawdownFrom52wHighPct: p ? r2(((p[0].value / Math.max(...p.slice(0, 250).map((x) => x.value))) - 1) * 100) : null,
-      etfProxy: d.etf, trailingPe: r2(pe), dividendYieldPct: r2(yld !== null && yld < 20 ? yld : null), peSource: val.pe !== null ? 'Yahoo Finance (ETF)' : pe !== null ? 'multpl.com' : null, earningsYieldPct: r2(earningsYield), equityRiskPremiumPct: r2(erp),
+      etfProxy: d.etf, trailingPe: r2(pe), dividendYieldPct: r2(yld !== null && yld < 20 ? yld : null), peSource: val.pe !== null ? 'Yahoo Finance (ETF)' : null, equityToGdpPct: eg ? r2(eg.ratio) : null, equityToGdpPercentile: eg ? r2(eg.pct) : null, equityToGdpAsOf: eg ? eg.date : null, earningsYieldPct: r2(earningsYield), equityRiskPremiumPct: r2(erp),
       realYield10Y: r2(last(ry)?.value), highYieldOasBps: oasNow === null ? null : Math.round(oasNow * 100), vix: r2(last(vix)?.value), yieldCurve10s2sBps: curve === null ? null : Math.round(curve * 100), nfci: r2(nfci),
-      valuationStatus: erp === null ? 'DATA_UNAVAILABLE' : erp < 0.5 ? 'OVERVALUED' : erp > 3.5 ? 'UNDERVALUED' : 'FAIR_VALUE',
+      valuationStatus: erp !== null ? (erp < 0.5 ? 'OVERVALUED' : erp > 3.5 ? 'UNDERVALUED' : 'FAIR_VALUE') : eg ? (eg.pct >= 85 ? 'OVERVALUED' : eg.pct <= 35 ? 'UNDERVALUED' : 'FAIR_VALUE') : 'DATA_UNAVAILABLE',
       score: b.score, bias: biasOf(b.score), coverage: b.coverage, parts: b.parts, drivers: driversFrom(parts), macroAsOf: last(ry)?.date || null,
-      method: 'Weights: real yields 15 (25 for Nasdaq), credit 20, VIX 15, NFCI 10, curve 5, trend 20, ERP 15. P/E comes from the tracking ETF.' };
+      method: 'Weights: real yields 15 (25 for Nasdaq), credit 20, VIX 15, NFCI 10, curve 5, trend 20, ERP 15, valuation percentile 15. Weights renormalise over the inputs available.' };
   }));
   // Nasdaq's 90-day correlation to real-yield changes (a measured, not assumed, rate sensitivity)
   if (hists.NAS100 && F.DFII10) out.NAS100.realYieldCorrelation60d = r2(returnCorrelation(hists.NAS100, F.DFII10, 60, 'diff'));

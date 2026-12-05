@@ -41,7 +41,7 @@ interface MultiAssetStoredRecord {
   lastUpdated?: string;
 }
 
-const INDEX_SOURCES = ['FRED (real yields, credit spreads, financial conditions)', 'Yahoo Finance (prices, ETF valuation)', 'multpl.com (S&P 500 P/E)'];
+const INDEX_SOURCES = ['FRED (real yields, credit spreads, financial conditions)', 'Yahoo Finance (prices, ETF valuation)', 'FRED (equity value / GDP history)'];
 const biasClass = (s: number | null) =>
   s === null ? 'bg-slate-800 text-slate-400 border-slate-700' : s >= 12 ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' : s <= -12 ? 'bg-rose-500/15 text-rose-300 border-rose-500/30' : 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30';
 
@@ -162,8 +162,8 @@ export const IndicesIntelligenceView: React.FC<IndicesIntelligenceViewProps> = (
         {/* Telemetry */}
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-xs">
           {[
-            ['Trailing P/E', fmt(live?.trailingPe, 1, 'x'), live?.peSource || 'source unavailable'],
-            ['Earnings yield', fmt(live?.earningsYieldPct, 2, '%'), '1 / PE'],
+            ['Trailing P/E', fmt(live?.trailingPe, 1, 'x'), live?.peSource || 'no free index P/E feed'],
+            ['Equity value / GDP', fmt(live?.equityToGdpPct, 0, '%'), live?.equityToGdpPercentile != null ? `${Math.round(live.equityToGdpPercentile)}th percentile since 1980 (${live.equityToGdpAsOf})` : 'FRED'],
             ['Equity risk premium', fmt(live?.equityRiskPremiumPct, 2, '%'), 'Earnings yield − 10Y real yield'],
             ['Dividend yield', fmt(live?.dividendYieldPct, 2, '%'), 'Index ETF'],
             ['10Y real yield', fmt(live?.realYield10Y, 2, '%'), 'TIPS, FRED'],
