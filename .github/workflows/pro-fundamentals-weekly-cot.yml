@@ -14,6 +14,8 @@ concurrency:
 
 jobs:
   run-weekly-cot:
+    # Legacy Supabase pipeline: only runs once the repo variable PRO_FUNDAMENTALS_ENABLED=true and the Supabase secrets exist.
+    if: ${{ vars.PRO_FUNDAMENTALS_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
