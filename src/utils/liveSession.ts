@@ -256,7 +256,7 @@ class Session {
         this.chat.push(j.content);
         if (j.text && !j.calls?.length) { this.add('agent', j.text); this.speak(j.text); break; }
         if (j.text) this.add('agent', j.text);
-        if (!j.calls?.length) break;
+        if (!j.calls?.length) { if (!j.text) this.add('agent', 'I could not form an answer to that. Please rephrase it or try again in a moment.'); break; }
         const responses: any[] = [];
         for (const c of j.calls) { const out = await this.runTool(c.name, c.args || {}); if (epoch !== this.epoch) return; responses.push({ functionResponse: { name: c.name, id: c.id, response: { output: out } } }); }
         this.chat.push({ role: 'user', parts: responses });
@@ -420,7 +420,7 @@ class Session {
     sock.onopen = () => sock.send(JSON.stringify({ setup: {
       model: `models/${model}`,
       generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: this.snap.voice } } }, ...(this.hiRes ? { mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {}), ...(this.role === 'student' ? { temperature: 0.5 } : {}) },
-      systemInstruction: { parts: [{ text: this.sysText() }] },
+      systemInstruction: { parts: [{ text: this.sysText() + '\nVOICE CALL RULES: never greet and never speak first (no "How can I help you today?"). Stay silent until the user speaks, then answer.' }] },
       tools: this.role === 'student' ? STUDENT_TOOLS : TOOLS, inputAudioTranscription: {}, outputAudioTranscription: {},
       contextWindowCompression: { slidingWindow: {} },
       sessionResumption: this.resumeHandle ? { handle: this.resumeHandle } : {},

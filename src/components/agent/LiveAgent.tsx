@@ -136,7 +136,6 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
       onClick={() => {
         if (locked) { onLocked?.(); return; }
         setOpen(true);
-        if (speak && !onCall && typeof speechSynthesis !== 'undefined') { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance('How can I help you today?')); }
       }}><Mic size={20} fill="currentColor" />{locked && <LockKeyhole size={12} className="prime-lock" />}</button>, document.body);
   const status = onCall ? (s.state === 'connecting' ? 'Connecting voice…' : s.screen ? 'Sharing your screen' : s.speaking ? 'Speaking' : s.muted ? 'Microphone muted' : 'Listening') : s.thinking ? 'Working…' : 'Your AI Market Assistant';
   const icons = [ChartNoAxesCombined, Pencil, Newspaper, Info];

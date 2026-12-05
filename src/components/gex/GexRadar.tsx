@@ -16,7 +16,19 @@ interface Payload { history?: { days: number; percentile: number | null; netMin:
 interface SymInfo { sym: string; name: string; group?: string; feed?: string; native?: boolean; inverse?: boolean; note: string }
 
 const FALLBACK: SymInfo[] = [{ sym: 'SPX', name: 'S&P 500 index', group: 'Indices', feed: 'SPX', native: true, note: '' }, { sym: 'NDX', name: 'NASDAQ-100 index', group: 'Indices', feed: 'NDX', native: true, note: '' }, { sym: 'GOLD', name: 'Gold (all gold ETFs)', group: 'Gold & Silver', feed: 'XAUUSD', note: '' }];
-const GROUPS = ['Indices', 'Gold & Silver', 'Forex', 'Commodities', 'Crypto', 'ETFs', 'Sectors', 'Stocks'];
+const GROUPS = ['Indices', 'Gold & Silver', 'Forex', 'Commodities', 'Crypto', 'Bonds & Rates', 'Global & India', 'ETFs', 'Sectors', 'Stocks'];
+const GROUP_HELP: Record<string, string> = {
+  'Indices': 'Real index options (S&P 500, Nasdaq-100, Russell 2000) and the Dow via its ETF.',
+  'Gold & Silver': 'Gold and silver have no retail options, so we read the big ETFs (GLD, IAU, SLV) and convert the levels to the price you trade: XAUUSD / XAGUSD. Miners show how traders lean on the metal.',
+  'Forex': 'Currency pairs have no public options chain here, so we read the currency ETFs and convert to the pair (EUR/USD, GBP/USD...). Thinner markets: treat with care.',
+  'Commodities': 'Oil, gas, copper, grains: read through the ETF options and converted to the commodity price where we have a live feed.',
+  'Crypto': 'Bitcoin and Ethereum spot-ETF options, converted to BTCUSD / ETHUSD, plus crypto stocks.',
+  'Bonds & Rates': 'How options traders position on interest rates and credit stress. Levels are ETF prices.',
+  'Global & India': 'Country ETFs, including India (INDA) — a view of how US options traders position on those markets. Levels are US-dollar ETF prices.',
+  'ETFs': 'The most liquid ETFs that track the main indices.',
+  'Sectors': 'US sector ETFs: what is driving the index (tech, banks, energy, chips...).',
+  'Stocks': 'The biggest single stocks with active options. Type any US ticker below to add more.',
+};
 const money = (n: number) => { const a = Math.abs(n); const s = a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(1)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(0)}K` : a.toFixed(0); return `${n < 0 ? '-' : ''}$${s}`; };
 const px = (n: number | null | undefined) => (n === null || n === undefined ? '—' : Math.abs(n) >= 1000 ? n.toLocaleString(undefined, { maximumFractionDigits: 0 }) : n.toFixed(2));
 const ago = (ms: number) => { const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 45 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`; };
@@ -138,7 +150,7 @@ const GexRadar: React.FC = () => {
         <div data-gex="markets" className="mt-3 space-y-2" role="tablist" aria-label="GEX markets">
           {grouped.map(({ gr, list }) => (
             <div key={gr} className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] uppercase tracking-widest text-slate-500 w-24 shrink-0">{gr}</span>
+              <span className="text-[10px] uppercase tracking-widest text-slate-500 w-24 shrink-0 cursor-help" title={GROUP_HELP[gr]}>{gr} ⓘ</span>
               {list.map((s) => (
                 <button key={s.sym} type="button" role="tab" aria-selected={sym === s.sym} onClick={() => setSym(s.sym)} title={s.note}
                   className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${sym === s.sym ? 'bg-cyan-500 text-slate-950 border-cyan-400' : 'bg-slate-900/60 text-slate-300 border-slate-700 hover:border-slate-500'}`}>{s.name}</button>
@@ -147,12 +159,12 @@ const GexRadar: React.FC = () => {
           ))}
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[10px] uppercase tracking-widest text-slate-500 w-24 shrink-0">Any US ticker</span>
-            <input data-testid="gex-custom" aria-label="Any US-listed ticker" placeholder="e.g. XLV, ARKK, HYG, MSFT — press Enter" maxLength={5}
+            <input data-testid="gex-custom" aria-label="Any US-listed ticker" placeholder="e.g. COST, SOXL, UBER, DIS — press Enter" maxLength={5}
               onKeyDown={(e) => { if (e.key === 'Enter') { const v = e.currentTarget.value.trim().toUpperCase(); if (/^[A-Z]{1,5}$/.test(v)) { setSym(v); e.currentTarget.value = ''; } } }}
               className="px-3 py-1.5 rounded-xl text-xs bg-slate-900/60 border border-slate-700 text-slate-200 placeholder:text-slate-600 w-72 max-w-full uppercase focus:border-cyan-500 outline-none" />
           </div>
         </div>
-        {info?.note && <p className="mt-2 text-[11px] text-slate-400">{d?.note || info.note}</p>}
+        {info && <div data-testid="gex-what" className="mt-2 rounded-xl border border-slate-800 bg-slate-900/50 p-2.5 text-[11px] text-slate-300"><b className="text-slate-100">{info.name}</b> — {d?.note || info.note}<div className="mt-1 text-slate-500">{GROUP_HELP[info.group || 'ETFs']}</div></div>}
         {d?.convert?.inverse && <p className="mt-1 text-[11px] text-amber-300/90">Mirrored view: this ETF moves opposite to {d.convert.to}, so a level the ETF would meet as resistance (call wall above its price) is a level <b>below</b> {d.convert.to}, and an ETF put wall is a level <b>above</b>. The numbers are already converted.</p>}
       </div>
 
