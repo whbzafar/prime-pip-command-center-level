@@ -32,6 +32,7 @@ import { LogOut,
   CandlestickChart,
   PlayCircle,
   Smartphone,
+  Wallet,
 } from 'lucide-react';
 import { MainNavTab } from './Header';
 import { UserAccount } from '../types';
@@ -256,6 +257,16 @@ export const ALL_CATEGORIES_DATA: CategoryItem[] = [
     desc: 'Interactive visual diagramming workspace for drawing market setups, liquidity pools, and ranges.',
     section: 'Tools & Systems',
     icon: PenTool,
+  },
+  {
+    id: 'WALLET',
+    num: '22',
+    label: 'Wallet',
+    name: 'Wallet (USDT Safety Hub)',
+    desc: 'Check any USDT address before you send, watch your own balances read-only, work out a deal, and learn the licensed route. We never hold your money.',
+    section: 'Tools & Systems',
+    icon: Wallet,
+    highlight: true,
   },
   {
     id: 'PRO_LEARNING',

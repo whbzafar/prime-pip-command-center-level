@@ -171,6 +171,12 @@ export const PACKS: Record<string, CategoryPack> = {
     P('Chapters and Key Points', 'Chapter wise lessons, aur har lesson ke key points.', 'چیپٹر وائز لیسنز، اور ہر لیسن کے کی پوائنٹس۔', /Module 1|KEY POINTS|CHAPTER/),
     P('Markets and Gold', 'Pakistan aur duniya ki markets, aur physical gold ki guide.', 'پاکستان اور دنیا کی مارکیٹس، اور فزیکل گولڈ کی گائیڈ۔', /Physical Gold|Markets \(PK/),
     P('Feelings to Solutions', 'Apna haal batayein, saaf hal payein.', 'اپنا حال بتائیں، صاف حل پائیں۔', /Feelings/)] },
+  WALLET: { hook: ['USDT bhejne se pehle, ek minute ka safety check.', 'یو ایس ڈی ٹی بھیجنے سے پہلے، ایک منٹ کا سیفٹی چیک۔'], parts: [
+    P('Address Checker', 'Bhejne se pehle address check karein, ghalti pakri jati hai.', 'بھیجنے سے پہلے ایڈریس چیک کریں، غلطی پکڑی جاتی ہے۔', /Address checker/),
+    P('Safety First', 'Har transfer se pehle safety checklist, scam se bachein.', 'ہر ٹرانسفر سے پہلے سیفٹی چیک لسٹ، اسکیم سے بچیں۔', /Safety first|Before you send/),
+    P('Read Only Balances', 'Apna USDT balance dekhein, koi key nahi, koi khatra nahi.', 'اپنا یو ایس ڈی ٹی بیلنس دیکھیں، کوئی کی نہیں، کوئی خطرہ نہیں۔', /My balances/),
+    P('Deal Calculator', 'Apna rate daalein, deal ka hisaab saaf nazar aaye.', 'اپنا ریٹ ڈالیں، ڈیل کا حساب صاف نظر آئے۔', /Deal calculator/),
+    P('Licensed Route', 'Sirf licensed platform chunein, hum kisi ka paisa nahi rakhte.', 'صرف لائسنسڈ پلیٹ فارم چنیں، ہم کسی کا پیسہ نہیں رکھتے۔', /Licensed route/)] },
   BOOK_SESSION: { hook: ['Apne mentor se seedha, one on one.', 'اپنے مینٹر سے سیدھا، ون آن ون۔'], parts: [
     P('Direct Mentorship', 'Owner se seedha mentorship, live aur one on one.', 'اونر سے سیدھا مینٹرشپ، لائیو اور ون آن ون۔', /DIRECT OWNER|VERIFIED DIRECT/),
     P('Choose Your Session', 'Apni zaroorat ka session chunein, chhe qisam mein se.', 'اپنی ضرورت کا سیشن چنیں، چھ قسموں میں سے۔', /SELECT MENTORSHIP TYPE/),

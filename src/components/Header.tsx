@@ -110,7 +110,8 @@ export type MainNavTab =
   | 'BACKTEST_REPLAY'
   | 'BACKTESTING'
   | 'CHART_ANALYSIS'
-  | 'META5_PREMIUM';
+  | 'META5_PREMIUM'
+  | 'WALLET';
 
 interface HeaderProps {
   activeTab: MainNavTab;
@@ -464,6 +465,7 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'MOTIVATION' as MainNavTab, label: '18b. MOTIVATION', icon: Sparkles, highlight: true },
     { id: 'RESEARCH' as MainNavTab, label: '19. ACADEMIC RESEARCH', icon: Compass, highlight: true },
     { id: 'FREEHAND_WORKSPACE' as MainNavTab, label: '20. FREEHAND CANVAS', icon: PenTool },
+    { id: 'WALLET' as MainNavTab, label: '22. WALLET (USDT SAFETY)', icon: Wallet, highlight: true },
     { id: 'PRO_LEARNING' as MainNavTab, label: '23. PRO TRADING LEARNING', icon: GraduationCap, highlight: true, comingSoon: false, locked: false },
     { id: 'PRIME_TUTOR' as MainNavTab, label: '23b. PRIME TUTOR (ASK WAHAB AI)', icon: GraduationCap, highlight: true },
     { id: 'BOOK_SESSION' as MainNavTab, label: '25. BOOK A SESSION', icon: MessageSquare, highlight: true },

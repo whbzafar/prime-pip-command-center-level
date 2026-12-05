@@ -134,6 +134,7 @@ const MetaTrader5Terminal = React.lazy(() => import('./components/meta5/MetaTrad
 const BacktestingReplayPro = React.lazy(() => import('./components/backtest/BacktestingReplayPro').then((m) => ({ default: m.BacktestingReplayPro })));
 const BacktestingSuite = React.lazy(() => import('./components/backtest/BacktestingSuite').then((m) => ({ default: m.BacktestingSuite })));
 const UnlimitedChartAnalysis = React.lazy(() => import('./components/chartAnalysis/UnlimitedChartAnalysis').then((m) => ({ default: m.UnlimitedChartAnalysis })));
+const WalletHub = React.lazy(() => import('./components/wallet/WalletHub'));
 const ProTradingView = React.lazy(() => import('./components/ProTradingView').then((m) => ({ default: m.ProTradingView })));
 // Background prefetch of the lazy tab bundles once the app is idle, so opening a category does not
 // wait on the network. Light bundles first; the chart engine (several MB) only on desktop / unmetered.
@@ -1715,6 +1716,12 @@ export default function App() {
               setIsEntryModalOpen(true);
             }}
           />
+        )}
+
+        {activeTab === 'WALLET' && (
+          <TabErrorBoundary tabName="Wallet">
+            <WalletHub />
+          </TabErrorBoundary>
         )}
 
         {activeTab === 'PRO_TRADING' && (

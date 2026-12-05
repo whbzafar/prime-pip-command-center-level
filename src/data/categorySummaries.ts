@@ -155,6 +155,13 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
       'Live signal status tracking: Active, Hit Target, or Closed',
     ],
   },
+  WALLET: {
+    id: 'WALLET',
+    name: '22. Wallet',
+    shortDesc: 'USDT safety hub: address checker, read-only balances, deal calculator and the licensed route.',
+    overview: 'A safe place to prepare for USDT transfers. Check a TRON, Ethereum or BNB Smart Chain address before sending, watch your own public balances without any key, calculate a deal, and learn how to pick a PVARA-licensed platform. Prime Pip FX never holds, buys, sells or transfers money or crypto for anyone.',
+    keyFeatures: ['Address checker with checksum verification', 'Blocks seed phrases and private keys', 'Read-only balance viewer (TRC20, ERC20, BEP20)', 'Deal calculator with your own rate', 'Scam checklist and licensed-platform guide'],
+  },
   PRO_TRADING: {
     id: 'PRO_TRADING',
     name: '10. Premium TradingView',
