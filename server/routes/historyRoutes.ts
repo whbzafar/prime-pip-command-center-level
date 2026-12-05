@@ -6,6 +6,31 @@ import { TF_LIST, dukaBefore, fillGoldGaps, listDukaInstruments, yahooAny, yahoo
 
 export const historyRouter = Router();
 
+
+// Fast path: remember each answer in memory (15 s for the live edge, 10 min for old history) and let
+// simultaneous identical requests share one upstream fetch, so re-opening a chart is instant.
+const CANDLE_MEM = new Map<string, { t: number; ttl: number; body: any }>();
+const CANDLE_RUNNING = new Map<string, Promise<any>>();
+historyRouter.use('/candles', (req: Request, res: Response, next) => {
+  if (req.method !== 'GET') return next();
+  const q = req.query;
+  const before = Number(q.before) || Date.now();
+  const live = before > Date.now() - 3 * 86_400_000;
+  const b = live ? Math.floor(before / 15_000) : before; // live requests differ by a few ms; group them
+  const key = [q.src, q.id, q.tf, q.count, q.alt, q.arch, q.feed, b].join('|');
+  const hit = CANDLE_MEM.get(key);
+  if (hit && Date.now() - hit.t < hit.ttl) return res.json(hit.body);
+  const origJson = res.json.bind(res);
+  res.json = ((body: any) => {
+    if (body && body.ok && Array.isArray(body.candles) && body.candles.length) {
+      if (CANDLE_MEM.size > 300) CANDLE_MEM.delete(CANDLE_MEM.keys().next().value as string);
+      CANDLE_MEM.set(key, { t: Date.now(), ttl: live ? 15_000 : 600_000, body });
+    }
+    return origJson(body);
+  }) as any;
+  next();
+});
+
 /**
  * GET /api/history/candles?src=duka|yahoo&id=<instrument|symbol>&tf=m1..mn1&before=<ms>&count=<n>
  * Returns up to `count` candles strictly before `before` (default: now).

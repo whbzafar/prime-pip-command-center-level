@@ -117,10 +117,28 @@ function entryFor(symbol: SymbolInfo): CatalogEntry {
   return stockEntry(symbol.ticker);
 }
 
+const JSON_CACHE = new Map<string, { t: number; v: any }>();
+const JSON_INFLIGHT = new Map<string, Promise<any>>();
+/** Fetches JSON once even when asked twice at the same time, and re-uses a result for 2 minutes. */
 async function getJson(url: string): Promise<any> {
-  const res = await fetch(url);
-  const text = await res.text();
-  try { return JSON.parse(text); } catch { throw new Error(`History server error (HTTP ${res.status})`); }
+  const hit = JSON_CACHE.get(url);
+  if (hit && Date.now() - hit.t < 120_000) return hit.v;
+  const running = JSON_INFLIGHT.get(url);
+  if (running) return running;
+  const p = (async () => {
+    const res = await fetch(url);
+    const text = await res.text();
+    let v: any;
+    try { v = JSON.parse(text); } catch { throw new Error(`History server error (HTTP ${res.status})`); }
+    if (res.ok && v && v.ok !== false) {
+      if (JSON_CACHE.size > 60) JSON_CACHE.delete(JSON_CACHE.keys().next().value as string);
+      JSON_CACHE.set(url, { t: Date.now(), v });
+    }
+    return v;
+  })();
+  JSON_INFLIGHT.set(url, p);
+  p.then(() => JSON_INFLIGHT.delete(url), () => JSON_INFLIGHT.delete(url));
+  return p;
 }
 
 // ───────────────────────────────────────── datafeed

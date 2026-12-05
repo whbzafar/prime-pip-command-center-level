@@ -890,6 +890,20 @@ backtestRouter.get('/providers', (_req, res) => {
   });
 });
 
+
+const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`timed out after ${ms}ms`)), ms);
+    p.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+  });
+/** Runs providers at the same time and resolves as soon as the first one returns good candles. */
+const raceFirst = (fns: Array<() => Promise<boolean>>): Promise<void> =>
+  new Promise<void>((resolve) => {
+    let pending = fns.length;
+    const fin = () => { if (--pending === 0) resolve(); };
+    fns.forEach((f) => f().then((ok) => { if (ok) resolve(); else fin(); }, fin));
+  });
+
 /**
  * GET /api/backtest/history
  * Parameters:
@@ -971,10 +985,9 @@ backtestRouter.get('/history', async (req, res) => {
 
     const tryTwelveData = async () => {
       try {
-        const c = await fetchTwelveData(inst, timeframe, limit);
+        const c = await withTimeout(fetchTwelveData(inst, timeframe, limit), 8000);
         if (c.length >= 20) {
-          candles = c;
-          sourceUsed = 'Twelve Data API';
+          if (!candles.length) { candles = c; sourceUsed = 'Twelve Data API'; }
           return true;
         }
       } catch (e: any) {
@@ -985,10 +998,9 @@ backtestRouter.get('/history', async (req, res) => {
 
     const tryDukascopy = async () => {
       try {
-        const c = await fetchDukascopy(inst, timeframe, startDateMs, limit);
+        const c = await withTimeout(fetchDukascopy(inst, timeframe, startDateMs, limit), 12000);
         if (c.length >= 20) {
-          candles = c;
-          sourceUsed = 'Dukascopy Historical Feed';
+          if (!candles.length) { candles = c; sourceUsed = 'Dukascopy Historical Feed'; }
           return true;
         }
       } catch (e: any) {
@@ -999,10 +1011,9 @@ backtestRouter.get('/history', async (req, res) => {
 
     const tryYahooFinance = async () => {
       try {
-        const c = await fetchYahooFinance(inst, timeframe, startDateMs);
+        const c = await withTimeout(fetchYahooFinance(inst, timeframe, startDateMs), 8000);
         if (c.length >= 20) {
-          candles = c;
-          sourceUsed = 'Yahoo Finance Engine';
+          if (!candles.length) { candles = c; sourceUsed = 'Yahoo Finance Engine'; }
           return true;
         }
       } catch (e: any) {
@@ -1013,10 +1024,9 @@ backtestRouter.get('/history', async (req, res) => {
 
     const tryBinance = async () => {
       try {
-        const c = await fetchBinance(inst, timeframe, startDateMs, limit);
+        const c = await withTimeout(fetchBinance(inst, timeframe, startDateMs, limit), 8000);
         if (c.length >= 20) {
-          candles = c;
-          sourceUsed = 'Binance High-Resolution Feed';
+          if (!candles.length) { candles = c; sourceUsed = 'Binance High-Resolution Feed'; }
           return true;
         }
       } catch (e: any) {
@@ -1027,10 +1037,9 @@ backtestRouter.get('/history', async (req, res) => {
 
     const tryAlphaVantage = async () => {
       try {
-        const c = await fetchAlphaVantage(inst, timeframe);
+        const c = await withTimeout(fetchAlphaVantage(inst, timeframe), 8000);
         if (c.length >= 20) {
-          candles = c;
-          sourceUsed = 'Alpha Vantage';
+          if (!candles.length) { candles = c; sourceUsed = 'Alpha Vantage'; }
           return true;
         }
       } catch (e: any) {
@@ -1056,17 +1065,16 @@ backtestRouter.get('/history', async (req, res) => {
     if (candles.length === 0) {
       if (inst.category === 'CRYPTO') {
         // For Crypto: Binance -> Twelve Data -> Yahoo -> Alpha Vantage
-        (await tryBinance()) || (await tryTwelveData()) || (await tryYahooFinance()) || (await tryAlphaVantage());
+        await raceFirst([tryBinance, tryYahooFinance, tryTwelveData]);
+        if (!candles.length) await tryAlphaVantage();
       } else if (inst.category === 'STOCKS' || inst.category === 'INDICES') {
         // For Stocks & Indices: Yahoo Finance -> Twelve Data -> Alpha Vantage
-        (await tryYahooFinance()) || (await tryTwelveData()) || (await tryAlphaVantage());
+        await raceFirst([tryYahooFinance, tryTwelveData]);
+        if (!candles.length) await tryAlphaVantage();
       } else {
         // For Forex & Commodities: Twelve Data -> Yahoo Finance -> Dukascopy -> Binance -> Alpha Vantage
-        (await tryTwelveData()) ||
-          (await tryYahooFinance()) ||
-          (await tryDukascopy()) ||
-          (await tryBinance()) ||
-          (await tryAlphaVantage());
+await raceFirst([tryTwelveData, tryYahooFinance, tryDukascopy]);
+        if (!candles.length) { (await tryBinance()) || (await tryAlphaVantage()); }
       }
     }
 

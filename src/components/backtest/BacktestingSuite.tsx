@@ -252,32 +252,28 @@ const ClassicBacktestingSuite: React.FC<BacktestingSuiteProps> = ({
 
   // Load Data for Selected Instrument and Timeframe
   const loadHistoricalData = useCallback(async () => {
-    setIsLoadingCandles(true);
     setDataErrorMessage(null);
+    const key = `${selectedInstrument.id}|${selectedTimeframe}`;
+    // Show the last copy instantly (stale-while-revalidate), then refresh quietly.
+    const hit = BT_CACHE.get(key);
+    if (hit) {
+      setAllCandles(hit.candles);
+      setDataSourceName(hit.source);
+      setReplayIndex(hit.candles.length - 1);
+      setIsLoadingCandles(false);
+      if (Date.now() - hit.t < 90_000) return;
+    } else {
+      setIsLoadingCandles(true);
+    }
 
     try {
-      const params = new URLSearchParams({
-        instrument: selectedInstrument.id,
-        timeframe: selectedTimeframe,
-        limit: '800',
-      });
-
-      const res = await fetch(`/api/backtest/history?${params.toString()}`);
-      if (!res.ok) {
-        throw new Error(`Server returned HTTP ${res.status}`);
-      }
-
-      const json = await res.json();
-      if (json.ok && Array.isArray(json.candles) && json.candles.length > 0) {
-        setAllCandles(json.candles);
-        setDataSourceName(json.source || 'Twelve Data API');
-        setReplayIndex(json.candles.length - 1);
-      } else {
-        throw new Error(json.error || 'No candles returned for this pair');
-      }
+      const json = await btFetchHistory(selectedInstrument.id, selectedTimeframe);
+      setAllCandles(json.candles);
+      setDataSourceName(json.source || 'Twelve Data API');
+      setReplayIndex(json.candles.length - 1);
     } catch (err: any) {
       console.warn('[BACKTEST CLIENT ERROR]', err);
-      setDataErrorMessage(err?.message || 'Failed to load historical data');
+      if (!hit) setDataErrorMessage(err?.message || 'Failed to load historical data');
     } finally {
       setIsLoadingCandles(false);
     }
@@ -1600,6 +1596,33 @@ const ClassicBacktestingSuite: React.FC<BacktestingSuiteProps> = ({
 
 /** Backtesting: Bar Replay Pro (full-history replay trading). */
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
+// ── fast history loading: shared cache + de-duplicated requests + idle warm-up ──
+const BT_CACHE = new Map<string, { t: number; candles: any[]; source: string }>();
+const BT_INFLIGHT = new Map<string, Promise<any>>();
+function btFetchHistory(instrument: string, timeframe: string): Promise<{ candles: any[]; source: string }> {
+  const key = `${instrument}|${timeframe}`;
+  const running = BT_INFLIGHT.get(key);
+  if (running) return running;
+  const p = (async () => {
+    const params = new URLSearchParams({ instrument, timeframe, limit: '800' });
+    const res = await fetch(`/api/backtest/history?${params.toString()}`);
+    if (!res.ok) throw new Error(`Server returned HTTP ${res.status}`);
+    const json = await res.json();
+    if (json.ok && Array.isArray(json.candles) && json.candles.length > 0) {
+      BT_CACHE.set(key, { t: Date.now(), candles: json.candles, source: json.source || '' });
+      return { candles: json.candles, source: json.source || '' };
+    }
+    throw new Error(json.error || 'No candles returned for this pair');
+  })();
+  BT_INFLIGHT.set(key, p);
+  p.then(() => BT_INFLIGHT.delete(key), () => BT_INFLIGHT.delete(key));
+  return p;
+}
+/** Called once after first paint so the first open of Backtesting already has data. */
+export function warmBacktestHistory() {
+  for (const [i, t] of [['XAUUSD', '15m'], ['EURUSD', '15m']]) btFetchHistory(i, t).catch(() => undefined);
+}
+
 export const BacktestingSuite: React.FC<BacktestingSuiteProps> = (_props) => (
   <div className="space-y-2">
     <PineWorkspace storageKey="backtest" />

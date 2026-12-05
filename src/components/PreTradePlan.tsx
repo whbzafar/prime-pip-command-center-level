@@ -446,40 +446,7 @@ export const PreTradePlan: React.FC<PreTradePlanProps> = ({
 
             {/* Dual In-Terminal Callout Cards: Fundamental COT Report & Live News Calendar */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {/* 1. Official Fundamental Analysis COT Report */}
-              <div className="p-3.5 rounded-xl bg-gradient-to-br from-blue-950/70 via-slate-900/90 to-cyan-950/50 border border-blue-500/40 flex flex-col justify-between gap-3 shadow-md shadow-blue-500/10">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono-code font-bold bg-blue-500/20 text-cyan-300 border border-blue-500/30 uppercase tracking-wider">
-                      PRIMARY INSTITUTIONAL POSITIONING
-                    </span>
-                  </div>
-                  <h4 className="text-xs font-military font-bold text-slate-100 uppercase">
-                    Official Fundamental Analysis COT Report
-                  </h4>
-                  <p className="text-[11px] text-slate-300 leading-relaxed font-sans">
-                    Inspect the latest CFTC Commitment of Traders (COT) report used directly in our fundamental analysis to track commercial hedgers and institutional money managers before committing trade risk.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onNavigateToCot) {
-                      onNavigateToCot();
-                    } else {
-                      window.dispatchEvent(new CustomEvent('primepipfx_navigate_tab', { detail: { tab: 'FUNDAMENTAL_INDICATORS', subTab: 'COT_REPORT' } }));
-                      window.dispatchEvent(new CustomEvent('primepipfx_open_fundamental_tab', { detail: { tab: 'COT_REPORT' } }));
-                    }
-                  }}
-                  className="w-full flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-military font-bold tracking-wider transition cursor-pointer shadow-lg shadow-cyan-400/20 active:scale-98"
-                >
-                  <span>OPEN FUNDAMENTAL COT REPORT</span>
-                  <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
-                </button>
-              </div>
-
-              {/* 2. Live News Calendar (Hosted in Terminal) */}
+              {/* 1. Economic News Calendar (first) */}
               <div className="p-3.5 rounded-xl bg-gradient-to-br from-emerald-950/70 via-slate-900/90 to-teal-950/50 border border-emerald-500/40 flex flex-col justify-between gap-3 shadow-md shadow-emerald-500/10">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
@@ -508,6 +475,39 @@ export const PreTradePlan: React.FC<PreTradePlanProps> = ({
                 >
                   <Calendar className="w-3.5 h-3.5 text-slate-950" />
                   <span>OPEN LIVE NEWS CALENDAR</span>
+                  <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
+                </button>
+              </div>
+
+              {/* 2. COT Report (second) */}
+              <div className="p-3.5 rounded-xl bg-gradient-to-br from-blue-950/70 via-slate-900/90 to-cyan-950/50 border border-blue-500/40 flex flex-col justify-between gap-3 shadow-md shadow-blue-500/10">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono-code font-bold bg-blue-500/20 text-cyan-300 border border-blue-500/30 uppercase tracking-wider">
+                      PRIMARY INSTITUTIONAL POSITIONING
+                    </span>
+                  </div>
+                  <h4 className="text-xs font-military font-bold text-slate-100 uppercase">
+                    Official Fundamental Analysis COT Report
+                  </h4>
+                  <p className="text-[11px] text-slate-300 leading-relaxed font-sans">
+                    Inspect the latest CFTC Commitment of Traders (COT) report used directly in our fundamental analysis to track commercial hedgers and institutional money managers before committing trade risk.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onNavigateToCot) {
+                      onNavigateToCot();
+                    } else {
+                      window.dispatchEvent(new CustomEvent('primepipfx_navigate_tab', { detail: { tab: 'FUNDAMENTAL_INDICATORS', subTab: 'COT_REPORT' } }));
+                      window.dispatchEvent(new CustomEvent('primepipfx_open_fundamental_tab', { detail: { tab: 'COT_REPORT' } }));
+                    }
+                  }}
+                  className="w-full flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-military font-bold tracking-wider transition cursor-pointer shadow-lg shadow-cyan-400/20 active:scale-98"
+                >
+                  <span>OPEN FUNDAMENTAL COT REPORT</span>
                   <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
                 </button>
               </div>
@@ -637,6 +637,15 @@ export const PreTradePlan: React.FC<PreTradePlanProps> = ({
                 )}
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('primepipfx_navigate_tab', { detail: { tab: 'PRO_TRADING' } }))}
+              className="w-full flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-military font-bold tracking-wider transition cursor-pointer"
+            >
+              <span>OPEN PREMIUM TRADINGVIEW</span>
+              <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
+            </button>
 
             <p className="text-xs font-mono-code text-slate-400">
               Verify your multi-timeframe alignment hierarchy (Higher Timeframe Trend → Intermediate Structure → Lower Timeframe Execution):
