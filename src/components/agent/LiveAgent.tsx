@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AudioLines, ChartNoAxesCombined, ChevronLeft, History, Info, LockKeyhole, Maximize2, Mic, MicOff, Minus, MonitorUp, Newspaper, Pencil, Plus, SendHorizontal, Sparkles, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { AudioLines, ChartNoAxesCombined, ChevronLeft, History, Info, LockKeyhole, Maximize2, Mic, MicOff, Minus, Paperclip, MonitorUp, Newspaper, Pencil, Plus, SendHorizontal, Sparkles, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import './PrimeDock.css';
-import { liveSession, LIVE_VOICES, STARTERS, type Handlers, type Snapshot } from '../../utils/liveSession';
+import { liveSession, LIVE_VOICES, STARTERS, type Attachment, type Handlers, type Snapshot } from '../../utils/liveSession';
+import { ACCEPT, MAX_FILES, readAttachment } from '../../utils/chatFiles';
 import type { MainNavTab } from '../Header';
 
 /**
@@ -67,6 +68,9 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
   const s = useLiveSession();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
+  const [files, setFiles] = useState<Attachment[]>([]);
+  const [fileErr, setFileErr] = useState('');
+  const picker = useRef<HTMLInputElement>(null);
   const recognition = useRef<any>(null);
   const [dictating, setDictating] = useState(false);
   const [dictError, setDictError] = useState('');
@@ -89,6 +93,15 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
     r.onend = () => { setDictating(false); if (final.trim() && !liveSession.snap.thinking && !liveSession.snap.managing) { liveSession.sendText(final.trim()); setTyped(''); } };
     try { r.start(); setDictating(true); setDictError(''); } catch { setDictError('The microphone could not start.'); }
   }
+  async function pick(list: FileList | null) {
+    if (!list?.length) return; setFileErr('');
+    const room = MAX_FILES - files.length; const next: Attachment[] = [];
+    for (const f of Array.from(list).slice(0, Math.max(0, room))) { try { next.push(await readAttachment(f)); } catch (e: any) { setFileErr(e.message); } }
+    if (list.length > room) setFileErr(`You can attach up to ${MAX_FILES} files at a time.`);
+    if (next.length) setFiles((x) => [...x, ...next]);
+    if (picker.current) picker.current.value = '';
+  }
+  function submit() { if ((!typed.trim() && !files.length) || s.thinking || s.managing) return; liveSession.sendText(typed.trim(), files); setTyped(''); setFiles([]); setFileErr(''); }
   const [history, setHistory] = useState(false);
   const [deleting, setDeleting] = useState('');
   const [speak, setSpeak] = useState(() => { try { return localStorage.getItem('ppfx_agent_speak') === '1'; } catch { return false; } });
@@ -165,9 +178,12 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
             <button aria-label="Read replies aloud" title="Read replies aloud" aria-pressed={speak} onClick={() => setSpeak(!speak)}>{speak ? <Volume2/> : <VolumeX/>}</button>
             {onOpen && <button aria-label="Open Prime Agent workspace" title="Open workspace" onClick={onOpen}><Maximize2/></button>}
           </div>
-          <form className="prime-composer" onSubmit={e => { e.preventDefault(); if (!typed.trim() || s.thinking || s.managing) return; liveSession.sendText(typed.trim()); setTyped(''); }}>
-            <Sparkles size={17}/><input ref={composer} dir="auto" aria-label="Message Prime Agent" placeholder="Type your question…" value={typed} onChange={e => setTyped(e.target.value)} />
-            <button aria-label="Send message" disabled={!typed.trim() || s.thinking || s.managing}><SendHorizontal size={16}/></button>
+          {(files.length > 0 || fileErr) && <div className="prime-files">{files.map((f, i) => <span key={i} className="prime-file">📎 {f.name}<button type="button" aria-label={'Remove ' + f.name} onClick={() => setFiles(files.filter((_, k) => k !== i))}>×</button></span>)}{fileErr && <em role="alert">{fileErr}</em>}</div>}
+          <form className="prime-composer" onSubmit={e => { e.preventDefault(); submit(); }}>
+            <input ref={picker} type="file" multiple accept={ACCEPT} hidden onChange={e => void pick(e.target.files)} />
+            <button type="button" className="prime-attach" aria-label="Attach an image, PDF or document" title="Attach image, PDF or document" disabled={s.thinking || s.managing || files.length >= MAX_FILES} onClick={() => picker.current?.click()}><Paperclip size={17}/></button>
+            <input ref={composer} dir="auto" aria-label="Message Prime Agent" placeholder="Ask anything, or attach a chart / PDF…" value={typed} onChange={e => setTyped(e.target.value)} onPaste={e => { const f: File[] = Array.from(e.clipboardData.files) as File[]; if (f.length) { e.preventDefault(); const dt = new DataTransfer(); f.forEach(x => dt.items.add(x)); void pick(dt.files); } }} />
+            <button aria-label="Send message" disabled={(!typed.trim() && !files.length) || s.thinking || s.managing}><SendHorizontal size={16}/></button>
           </form>
           <small className="prime-note"><Info size={11}/>Not financial advice. Trade responsibly.</small>
         </footer>

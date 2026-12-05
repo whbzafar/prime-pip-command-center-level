@@ -13,3 +13,5 @@
 @media(max-width:420px){.prime-dock{right:max(6px,env(safe-area-inset-right));width:calc(100vw - 12px);bottom:max(6px,env(safe-area-inset-bottom));height:min(510px,calc(100dvh - 12px))}.prime-head button{min-width:32px}.prime-composer input{font-size:16px}}
 @media(prefers-reduced-motion:reduce){.prime-launcher{transition:none}}
 
+
+.prime-files{display:flex;flex-wrap:wrap;gap:5px;margin:0 4px 5px;font-size:11px}.prime-file{display:inline-flex;align-items:center;gap:4px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#12294a;border:1px solid #2f5b8d;border-radius:12px;padding:2px 4px 2px 8px;color:#bfe6ff}.prime-file button{background:none;border:0;color:#fff;cursor:pointer;font-size:14px;line-height:1}.prime-files em{color:#fda4af;font-style:normal}.prime-attach{background:none;border:0;color:#8da2ff;cursor:pointer;display:grid;place-items:center;padding:2px}.prime-attach:disabled{opacity:.4}

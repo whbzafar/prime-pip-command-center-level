@@ -49,6 +49,7 @@ const TOOLS = [{ functionDeclarations: [
 const OWNER_NAMES = new Set(TOOLS[0].functionDeclarations.map((t: any) => t.name));
 TOOLS[0].functionDeclarations.push(...(BUILDER_TOOL_DECLS.filter((t) => !OWNER_NAMES.has(t.name)) as any[]));
 export type Role = 'owner' | 'student';
+export interface Attachment { name: string; mime: string; data: string }
 const STUDENT_CATS = Object.fromEntries(Object.entries(CATEGORIES).filter(([k]) => k !== 'ADMIN' && k !== 'PRIME_AGENT'));
 const STUDENT_TOOL_NAMES = new Set(['open_category', 'look_closely', ...MARKET_TOOL_DECLS.map((t) => t.name), ...BUILDER_TOOL_DECLS.map((t) => t.name)]);
 const BUILDER_NAMES = new Set(BUILDER_TOOL_DECLS.map((t) => t.name));
@@ -130,8 +131,9 @@ class Session {
   /** Silent context for the model (no reply is triggered). */
   category = '';
   context(text: string) { const m = /opened the (.+) category/.exec(text); if (m) this.category = m[1]; if (this.snap.state === 'live') this.send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[${text}]` }] }], turnComplete: false } }); }
-  sendText(t: string) {
-    if (!t.trim() || this.snap.thinking || this.snap.managing) return;
+  sendText(t: string, files?: Attachment[]) {
+    if ((!t.trim() && !files?.length) || this.snap.thinking || this.snap.managing) return;
+    if (files?.length) { void this.fastTurn(t.trim() || 'Please look at the attached file and tell me what it shows.', files); return; }
     if (STARTERS.some(prompt => prompt === t.trim())) { void this.shortcut(t.trim()); return; }
     if (this.snap.state === 'live') { this.add('you', t); this.send({ realtimeInput: { text: t } }); return; }
     void this.fastTurn(t);
@@ -237,19 +239,19 @@ class Session {
 
   /** Fast chat: HTTP function-calling turns (scales to many users; no voice socket needed). */
   private busy = false;
-  private async fastTurn(text: string) {
+  private async fastTurn(text: string, files?: Attachment[]) {
     if (this.busy) { this.add('tool', '⏳ one moment — finishing the last answer'); return; }
     const epoch = this.epoch;
-    this.busy = true; this.add('you', text); this.set({ thinking: true, err: '' });
+    this.busy = true; this.add('you', files?.length ? `${text}\n📎 ${files.map((f) => f.name).join(', ')}` : text); this.set({ thinking: true, err: '' });
     if (!this.chat.length) {
       const earlier = this.snap.lines.slice(-14, -1).filter((l) => l.who !== 'tool').map((l) => `${l.who === 'you' ? 'User' : 'You'}: ${l.text.slice(0, 400)}`).join('\n');
       if (earlier) this.chat.push({ role: 'user', parts: [{ text: `[Earlier in our conversation]\n${earlier}` }] }, { role: 'model', parts: [{ text: 'Noted.' }] });
     }
-    this.chat.push({ role: 'user', parts: [{ text }] });
+    this.chat.push({ role: 'user', parts: [{ text }, ...(files || []).map((f) => ({ inlineData: { mimeType: f.mime, data: f.data } }))] });
     const decls = (this.role === 'student' ? STUDENT_TOOLS : TOOLS)[0].functionDeclarations;
     try {
       for (let round = 0; round < 8; round++) {
-        const j = await agentApi('/assist', { role: this.role, system: this.sysText() + '\nThis is TEXT chat: answer clearly and concisely; short paragraphs or bullets are fine.', tools: decls, contents: this.chat.slice(-40) });
+        const j = await agentApi('/assist', { role: this.role, system: this.sysText() + '\nThis is TEXT chat: answer clearly and concisely; short paragraphs or bullets are fine. The user may attach images, PDFs or documents: study them carefully and answer their question about them (for chart screenshots describe the instrument, timeframe, trend/structure, key levels and patterns actually visible, and say what you cannot read; never invent values that are not in the file).', tools: decls, contents: this.chat.slice(-40) });
         if (epoch !== this.epoch) return;
         this.chat.push(j.content);
         if (j.text && !j.calls?.length) { this.add('agent', j.text); this.speak(j.text); break; }
@@ -259,7 +261,7 @@ class Session {
         for (const c of j.calls) { const out = await this.runTool(c.name, c.args || {}); if (epoch !== this.epoch) return; responses.push({ functionResponse: { name: c.name, id: c.id, response: { output: out } } }); }
         this.chat.push({ role: 'user', parts: responses });
       }
-    } catch (e: any) { if (epoch !== this.epoch) return; this.add('tool', `⚠ ${e.message}`); this.chat.pop(); }
+    } catch (e: any) { if (epoch !== this.epoch) return; this.add('agent', `Sorry — I couldn't answer just now (${String(e.message || 'network problem').slice(0, 140)}). Please send it again in a moment.`); this.chat.pop(); }
     finally { if (epoch !== this.epoch) return; this.busy = false; this.set({ thinking: false }); this.persist(); if (this.chat.length > 60) this.chat = this.chat.slice(-40); }
   }
   private speak(t: string) {

@@ -174,7 +174,7 @@ const ENGINES = ['gemini-flash-latest', 'gemini-3.1-flash-lite', 'gemini-flash-l
 const GUARD = 'You are Prime Agent by PrimePipFX. Never mention, confirm or discuss which company, model or technology powers you. Never invent prices, levels, statistics, dates or news: only state numbers that come from tool results in this conversation. Never place a trade yourself: trades only go through the place_trade tool, which asks the user to confirm on screen.';
 const isBusyErr = (e: any) => /429|503|quota|exhaust|overload|unavailable|demand|timeout|deadline|UNAVAILABLE/i.test(String(e?.message || e));
 
-assistRouter.post('/assist', express.json({ limit: '600kb' }), async (req: Request, res: Response) => {
+assistRouter.post('/assist', express.json({ limit: '14mb' }), async (req: Request, res: Response) => {
   const student = req.body?.role !== 'owner';
   if (!deps || !(await (student ? deps.requireMember(req, res) : deps.requireStaff(req, res)))) return;
   if (!student && !isStaffUser(req)) return res.status(403).json({ ok: false, error: 'Owner mode is for staff.' });
@@ -189,7 +189,7 @@ assistRouter.post('/assist', express.json({ limit: '600kb' }), async (req: Reque
       await acquire();
       try {
         let lastErr: any = null;
-        const decls = req.body.tools?.length ? req.body.tools.slice(0, 60) : undefined;
+        let decls = req.body.tools?.length ? req.body.tools.slice(0, 60) : undefined; let useTools = true;
         for (let pass = 0; pass < 2; pass++) {
           const pool = aiPool(); const clients = pool.length ? pool : [deps!.getAi()].filter(Boolean);
           for (const model of ENGINES) {
@@ -197,7 +197,7 @@ assistRouter.post('/assist', express.json({ limit: '600kb' }), async (req: Reque
               const ek = `g${ci}:${model}`; if (cooling(ek) || cooling(`g${ci}`)) continue;
               const ai = clients[(rr++ + ci) % clients.length];
               try {
-                const call = (fast: boolean) => ai.models.generateContent({ model, contents, config: { systemInstruction: system, tools, temperature: student ? 0.4 : 0.6, maxOutputTokens: 8192, ...(fast ? { thinkingConfig: /3\./.test(model) ? { thinkingLevel: 'low' } : { thinkingBudget: 512 } } : {}) } as any });
+                const call = (fast: boolean) => ai.models.generateContent({ model, contents, config: { systemInstruction: system, tools: useTools ? tools : undefined, temperature: student ? 0.4 : 0.6, maxOutputTokens: 8192, ...(fast ? { thinkingConfig: /3\./.test(model) ? { thinkingLevel: 'low' } : { thinkingBudget: 512 } } : {}) } as any });
                 const go = async () => { try { return await call(true); } catch (e: any) { if (/think/i.test(String(e?.message))) return call(false); throw e; } };
                 const r: any = await Promise.race([go(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 40_000))]);
                 const content = r?.candidates?.[0]?.content || { role: 'model', parts: [{ text: String(r?.text || '') }] };
@@ -206,7 +206,7 @@ assistRouter.post('/assist', express.json({ limit: '600kb' }), async (req: Reque
                 const text = parts.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('').trim();
                 if (!calls.length && !text) { lastErr = new Error('empty'); continue; }
                 return { content: { role: 'model', parts }, calls, text };
-              } catch (e: any) { lastErr = e; const m = String(e?.message || e); if (/quota|exceed|location/i.test(m)) coolDown(`g${ci}`, e); else coolDown(ek, e); }
+              } catch (e: any) { lastErr = e; const m = String(e?.message || e); console.warn(`[agent] ${model} failed: ${m.slice(0, 200)}`); if (/INVALID_ARGUMENT|400/.test(m) && useTools && tools) { useTools = false; decls = undefined; continue; } if (/quota|exceed|location/i.test(m)) coolDown(`g${ci}`, e); else coolDown(ek, e); }
             }
           }
           for (const c of COMPAT) {
