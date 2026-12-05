@@ -25,6 +25,8 @@ import {
   Camera,
   FileText,
 } from 'lucide-react';
+import { LiveCommodityPanel } from './LiveCommodityPanel';
+import { useMarketFundamentals } from '../../hooks/useMarketFundamentals';
 import { generateCommodityReportPdf } from '../../utils/fundamentalPdfGenerator';
 
 interface CommoditiesMacroViewProps {
@@ -55,7 +57,23 @@ export const CommoditiesMacroView: React.FC<CommoditiesMacroViewProps> = ({
       return DEFAULT_COMMODITY_OBSERVATIONS;
     }
   });
-  const commodityData = commodityObservations ?? localCommodityData;
+  const { data: liveMarket } = useMarketFundamentals();
+  const baseCommodityData = commodityObservations ?? localCommodityData;
+  // Real, auto-refreshed inputs replace any stale hand-entered values for the same fields.
+  const commodityData = baseCommodityData.map((c) => {
+    const l = liveMarket?.commodities?.[c.symbol];
+    if (!l) return c;
+    const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+    return {
+      ...c,
+      price: num(l.price) ?? c.price,
+      referenceDate: l.priceDate || c.referenceDate,
+      usRealYield10Y: num(l.usRealYield10Y) ?? c.usRealYield10Y,
+      inflationBreakeven5Y: num(l.inflationBreakeven5Y) ?? c.inflationBreakeven5Y,
+      inventoriesWeeklySurpriseMb: num(l.inventoriesWeeklySurpriseMb) ?? c.inventoriesWeeklySurpriseMb,
+      supplyDemandBalance: (l.supplyDemandBalance as any) ?? c.supplyDemandBalance,
+    };
+  });
   const updateCommodityData = (next: CommodityObservation[]) => {
     if (onUpdateCommodity) next.forEach((item) => onUpdateCommodity(item));
     else setLocalCommodityData(next);
@@ -229,6 +247,7 @@ export const CommoditiesMacroView: React.FC<CommoditiesMacroViewProps> = ({
 
   return (
     <div className="space-y-6">
+      <LiveCommodityPanel />
       {/* Header & Commodity Switcher */}
       <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-5 shadow-2xl space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/80 pb-3">
