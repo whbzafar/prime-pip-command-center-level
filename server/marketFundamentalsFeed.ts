@@ -5,6 +5,7 @@
  * Every score below is a transparent weighted blend of real inputs (see `method`).
  */
 import { calm } from './util/calm.js';
+import { defineJob, trackJob } from './jobsRegistry.js';
 import { safeReadJsonFile, safeWriteJsonFile } from './dataPath.js';
 import { fredSeries, fetchText, type Point } from './fundamentalLiveFeed.js';
 
@@ -565,8 +566,10 @@ export async function refreshMarketFundamentals(): Promise<MarketFundamentals | 
 }
 
 export function startMarketFundamentalsRefresh(everyHours = 4): void {
-  const run = () => void refreshMarketFundamentals().then((r) => console.log(`[MARKET-FUNDAMENTALS] ${r ? JSON.stringify(r.status) : 'no data'}`)).catch(() => undefined);
-  setTimeout(run, 8 * 60_000).unref?.(); // after the boot-time feeds have settled (free host: ~0.15 CPU)
+  const exec = () => refreshMarketFundamentals().then((r) => { console.log(`[MARKET-FUNDAMENTALS] ${r ? JSON.stringify(r.status) : 'no data'}`); return r; });
+  defineJob('market-fundamentals', 'Fundamentals · commodities, indices, crypto, US stocks', 'Real-yield, dollar, inventories, VIX, crypto metrics, stock valuation and scores', 'FRED, Nasdaq.com, Yahoo, CoinGecko, DefiLlama, OKX', `every ${everyHours} hours`, exec);
+  const run = () => void trackJob('market-fundamentals', exec, (r) => (r ? 'Updated' : 'No data'));
+  setTimeout(run, 2 * 60_000).unref?.();
   setInterval(run, everyHours * 3_600_000).unref?.();
 }
 

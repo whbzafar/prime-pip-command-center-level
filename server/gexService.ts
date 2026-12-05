@@ -3,6 +3,7 @@ import type { Express } from "express";
 import { computeGex, mergeGex, readout, getRate, setRate, type Contract, type GexResult } from "./gexEngine.js";
 import { fredSeries } from "./fundamentalLiveFeed.js";
 import { safeReadJsonFile, safeWriteJsonFile } from "./dataPath.js";
+import { defineJob, trackJob } from "./jobsRegistry.js";
 
 /* Live GEX data, all free and keyless:
    - Nasdaq.com option chain: US ETFs and stocks, every US option exchange combined, about 15 minutes delayed.
@@ -213,6 +214,7 @@ async function one(src: Provider, q: string, cls: "etf" | "stocks", now: number)
   return { res, spot: c.spot, at: c.at, open: c.open };
 }
 
+const blocked = new Map<Provider, number>();
 async function build(def: SymbolDef): Promise<GexPayload> {
   const now = Date.now(); let usedFallback: string | undefined;
   const label = (s: Provider) => (s === "yahoo" ? "Yahoo Finance option chain" : s === "cboe" ? "Cboe delayed option chain" : "Nasdaq.com option chain (all US option exchanges)");
@@ -230,7 +232,8 @@ async function build(def: SymbolDef): Promise<GexPayload> {
   attempts.push({ src: def.src, q: def.q, cls: def.cls || clsOf(def.q) });
   if (def.cboe && def.cboe.startsWith("_")) attempts.push({ src: "nasdaq", q: def.cboe.slice(1), cls: "index" as any }); // Nasdaq.com also carries some index option chains
   if (def.fallback && def.fallback !== def.q) attempts.push({ src: "nasdaq", q: def.fallback, cls: clsOf(def.fallback), fb: true });
-  for (const a of attempts) { try { r = await one(a.src, a.q, a.cls, now); src = a.src; if (a.fb) usedFallback = a.q; break; } catch (e: any) { notes.push(`${a.src}: ${String(e?.message || e).slice(0, 90)}`); } }
+  const live = attempts.filter((a) => (blocked.get(a.src) || 0) < Date.now()); const order = live.length ? live : attempts; // a source that just refused this server is skipped for a while, so answers stay fast
+  for (const a of order) { try { r = await one(a.src, a.q, a.cls, now); src = a.src; if (a.fb) usedFallback = a.q; break; } catch (e: any) { if (/answered (403|429)|refused|no session/i.test(String(e?.message))) blocked.set(a.src, Date.now() + 25 * 60_000); notes.push(`${a.src}: ${String(e?.message || e).slice(0, 90)}`); } }
   if (!r) throw new Error(notes.join(" | ") || "Options source unavailable");
   const native = !!def.native && !usedFallback;
   return { ok: true, symbol: def.sym, name: usedFallback ? `${def.name} (via ${usedFallback})` : def.name, note: usedFallback ? `${def.note} The index options source did not answer, so this uses ${usedFallback}, which tracks it.` : def.note, group: def.group, spot: r.spot, spotAt: r.at, marketOpen: r.open, source: label(src), model, fetchedAt: now, usedFallback, sourceNote: usedFallback ? notes.join(" | ") : undefined, convert: def.feed && !native ? { to: def.feed, ...(def.inverse ? { inverse: true } : {}) } : null, result: r.res, read: readout(r.res) };
@@ -250,7 +253,7 @@ export async function gexFor(symRaw: string, force = false): Promise<GexPayload>
 }
 
 /** Keeps the busiest markets warm so a visitor gets an instant answer, and the numbers stay current while the US market trades. */
-const WARM = ["GOLD", "SPX", "NDX", "RUT", "SPY", "QQQ", "GLD", "SLV", "IAU"]; let warming = false;
+const WARM = ["GOLD", "SPX", "NDX", "SPY", "QQQ", "GLD", "SLV", "RUT", "IAU", "IBIT", "USO", "FXE", "UUP", "NVDA", "TSLA", "AAPL"]; let warming = false;
 async function warm(all: boolean) {
   if (warming) return; warming = true;
   try {
@@ -263,8 +266,9 @@ async function refreshRate(): Promise<void> {
 }
 export function startGexWarmer(): void {
   void refreshRate(); setInterval(() => void refreshRate(), 6 * 3600_000).unref?.();
-  setTimeout(() => void warm(true), 150_000); // after boot: the options maths is heavy on the throttled free host
-  setInterval(() => { if (usMarketOpen()) void warm(false); }, 90_000);
+  defineJob('gex', 'Gamma Exposure (GEX)', 'Dealer gamma, flip level, call/put walls for gold, indices, FX, crypto and stocks', 'Cboe / Nasdaq / Yahoo options chains (about 15 min delayed)', 'every 90 s while the US market is open, otherwise on demand every 20 min', () => warm(true));
+  setTimeout(() => void trackJob('gex', () => warm(true)), 60_000);
+  setInterval(() => { if (usMarketOpen()) void trackJob('gex', () => warm(false)); }, 90_000);
 }
 
 export function registerGexRoutes(app: Express): void {

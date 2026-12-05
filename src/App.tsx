@@ -104,6 +104,7 @@ if (typeof window !== 'undefined') {
       () => import('./components/chartAnalysis/UnlimitedChartAnalysis'), () => import('./components/PsychologyCenter'), () => import('./components/PerformanceLab'),
       () => import('./components/learning/LearningHub'), () => import('./components/calming/CalmingSuiteMaster'), () => import('./components/AiTradingCoach'),
       () => import('./components/PersonalImprovementHub'), () => import('./components/PremiumSignalsHub'), () => import('./components/backtest/BacktestingSuite'),
+      () => import('./components/gex/GexRadar'), () => import('./components/fundamental/IndiaMarketsView'), () => import('./components/fundamental/MarketsGuideView'), () => import('./components/fundamental/AutoUpdateJobsView'), () => import('./components/agent/LiveAgent'),
     ];
     const idle: (f: () => void) => void = (window as any).requestIdleCallback ? (f) => (window as any).requestIdleCallback(f, { timeout: 4000 }) : (f) => setTimeout(f, 1500);
     const run = (i: number) => { if (i >= jobs.length) return; idle(() => { jobs[i]().catch(() => undefined).finally(() => setTimeout(() => run(i + 1), 400)); }); };
