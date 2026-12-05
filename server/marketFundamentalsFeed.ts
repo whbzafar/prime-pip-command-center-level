@@ -150,20 +150,45 @@ const driversFrom = (parts: Part[]) =>
 /* ---------------------------------------------------------------- macro drivers (FRED) */
 const FRED_IDS = ['DFII10', 'DGS10', 'DGS2', 'T5YIE', 'T10YIE', 'DTWEXBGS', 'VIXCLS', 'BAMLH0A0HYM2', 'T10Y2Y', 'NFCI', 'DFF', 'GVZCLS', 'OVXCLS',
   'DCOILWTICO', 'DCOILBRENTEU', 'DHHNGSP', 'PCOPPUSDM', 'INDPRO'];
-const FRED_WEEKLY_LONG = ['WCESTUS1', 'WPULEUS3', 'WCRFPUS2', 'WGTSTUS1', 'WCSSTUS1', 'WALCEUS1'];
+const EIA_WEEKLY = ['WCESTUS1', 'WPULEUS3', 'WCRFPUS2', 'WGTSTUS1', 'WCSSTUS1'];
 const FRED_M2 = 'WM2NS';
 
 async function loadFred(): Promise<Record<string, Point[]>> {
   const out: Record<string, Point[]> = {};
   const jobs: { id: string; years: number }[] = [
     ...FRED_IDS.map((id) => ({ id, years: id === 'PCOPPUSDM' || id === 'INDPRO' ? 3 : 2 })),
-    ...FRED_WEEKLY_LONG.map((id) => ({ id, years: 6 })),
     { id: FRED_M2, years: 3 },
   ];
   const q = [...jobs];
   const worker = async () => { for (let j = q.shift(); j; j = q.shift()) { const p = await fredSeries(j.id, j.years); if (p) out[j.id] = p; } };
   await Promise.all([worker(), worker(), worker(), worker()]);
+  await Promise.all(EIA_WEEKLY.map(async (id) => { const p = await eiaWeekly(id); if (p) out[id] = p; }));
   return out;
+}
+
+const MON: Record<string, string> = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
+/** EIA weekly petroleum series from the public history table (rows: "2026 Nov-" then pairs of day + value). Newest first. */
+export function parseEiaTable(html: string): Point[] {
+  const pts: Point[] = [];
+  const clean = (x: string) => x.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  for (const tr of html.match(/<tr[\s\S]*?<\/tr>/gi) || []) {
+    const cells = (tr.match(/<td[\s\S]*?<\/td>/gi) || []).map(clean);
+    const m = /^(\d{4})\s*([A-Za-z]{3})-?$/.exec(cells[0] || '');
+    if (!m || !MON[m[2]]) continue;
+    for (let i = 1; i + 1 < cells.length; i += 2) {
+      const d = /^\d{1,2}$/.test(cells[i]) ? cells[i].padStart(2, '0') : null;
+      const v = parseFloat(cells[i + 1].replace(/,/g, ''));
+      if (d && Number.isFinite(v)) pts.push({ date: `${m[1]}-${MON[m[2]]}-${d}`, value: v });
+    }
+  }
+  pts.sort((a, b) => (a.date < b.date ? 1 : -1));
+  return pts;
+}
+async function eiaWeekly(id: string): Promise<Point[] | null> {
+  const html = await fetchText(`https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=${id}&f=W`, 30000);
+  if (!html) return null;
+  const pts = parseEiaTable(html).slice(0, 400);
+  return pts.length > 20 ? pts : null;
 }
 
 /* ---------------------------------------------------------------- commodities */
@@ -281,6 +306,37 @@ async function buildCommodities(F: Record<string, Point[]>) {
 }
 
 /* ---------------------------------------------------------------- indices */
+let yh: { cookie: string; crumb: string; at: number } | null = null;
+async function yahooCrumb(): Promise<{ cookie: string; crumb: string } | null> {
+  if (yh && Date.now() - yh.at < 20 * 60_000) return yh;
+  try {
+    const r = await fetch('https://fc.yahoo.com', { headers: { 'User-Agent': UA }, redirect: 'manual', signal: AbortSignal.timeout(12000) });
+    const raw = (r.headers as any).getSetCookie?.() as string[] | undefined;
+    const cookie = (raw && raw.length ? raw : [r.headers.get('set-cookie') || '']).map((c) => c.split(';')[0]).filter(Boolean).join('; ');
+    if (!cookie) return null;
+    const c = await fetch('https://query1.finance.yahoo.com/v1/test/getcrumb', { headers: { 'User-Agent': UA, Cookie: cookie }, signal: AbortSignal.timeout(12000) });
+    const crumb = (await c.text()).trim();
+    if (!c.ok || !crumb || crumb.length > 40 || /</.test(crumb)) return null;
+    yh = { cookie, crumb, at: Date.now() };
+    return yh;
+  } catch { return null; }
+}
+/** Trailing P/E and dividend yield (%) of an ETF from Yahoo's summaryDetail; null when unavailable. */
+async function yahooEtfValuation(sym: string): Promise<{ pe: number | null; yld: number | null }> {
+  const a = await yahooCrumb();
+  if (!a) return { pe: null, yld: null };
+  const j = await getJson(`https://query2.finance.yahoo.com/v10/finance/quoteSummary/${sym}?modules=summaryDetail&crumb=${encodeURIComponent(a.crumb)}`, { 'User-Agent': UA, Accept: 'application/json', Cookie: a.cookie }, 15000);
+  const sd = j?.quoteSummary?.result?.[0]?.summaryDetail;
+  const pe = sd?.trailingPE?.raw, y = sd?.yield?.raw ?? sd?.trailingAnnualDividendYield?.raw;
+  return { pe: isNum(pe) && pe > 0 && pe < 200 ? pe : null, yld: isNum(y) ? y * 100 : null };
+}
+/** S&P 500 trailing P/E from multpl.com's current-value block (cross-check and fallback). */
+async function multplSpxPe(): Promise<number | null> {
+  const t = await fetchText('https://www.multpl.com/s-p-500-pe-ratio', 15000);
+  const m = t && /Current S&P 500 PE Ratio[^0-9]{0,200}([0-9]{1,3}\.[0-9]{1,2})/i.exec(t.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' '));
+  const v = m ? parseFloat(m[1]) : NaN;
+  return Number.isFinite(v) && v > 5 && v < 100 ? v : null;
+}
 async function buildIndices(F: Record<string, Point[]>) {
   const defs: Record<string, { name: string; yahoo: string; etf: string }> = {
     SPX500: { name: 'S&P 500 Index', yahoo: '^GSPC', etf: 'SPY' },
@@ -291,10 +347,9 @@ async function buildIndices(F: Record<string, Point[]>) {
   const hists: Record<string, Point[]> = {};
   await Promise.all(Object.entries(defs).map(async ([k, d]) => {
     const h = await priceHistory(d.yahoo, d.etf, 'etf');
-    const sum = await getJson(`https://api.nasdaq.com/api/quote/${d.etf}/summary?assetclass=etf`, NH, 15000);
-    const sd = sum?.data?.summaryData || {};
-    const pe = numStr(sd?.PERatio?.value ?? sd?.PE?.value ?? sd?.['P/E Ratio']?.value);
-    const yld = numStr(sd?.Yield?.value ?? sd?.['Yield']?.value ?? sd?.AnnualizedDividend?.value);
+    const val = await yahooEtfValuation(d.etf);
+    const pe = val.pe ?? (k === 'SPX500' ? await multplSpxPe() : null);
+    const yld = val.yld;
     if (h) hists[k] = h.pts;
     const p = h?.pts || null;
     const ry = F.DFII10, oas = F.BAMLH0A0HYM2, vix = F.VIXCLS;
@@ -319,7 +374,7 @@ async function buildIndices(F: Record<string, Point[]>) {
     out[k] = { symbol: k, name: d.name, price: p ? r2(p[0].value) : null, priceDate: p ? p[0].date : null, priceSource: h?.via || null,
       change1mPct: p ? r2(pctChange(p, 21)) : null, change3mPct: p ? r2(pctChange(p, 63)) : null, change12mPct: p ? r2(pctChange(p, 250)) : null, vsSma200Pct: r2(trend200), realizedVol20d: p ? r2(realizedVol(p, 20)) : null,
       drawdownFrom52wHighPct: p ? r2(((p[0].value / Math.max(...p.slice(0, 250).map((x) => x.value))) - 1) * 100) : null,
-      etfProxy: d.etf, trailingPe: r2(pe), dividendYieldPct: r2(yld && yld < 20 ? yld : null), earningsYieldPct: r2(earningsYield), equityRiskPremiumPct: r2(erp),
+      etfProxy: d.etf, trailingPe: r2(pe), dividendYieldPct: r2(yld !== null && yld < 20 ? yld : null), peSource: val.pe !== null ? 'Yahoo Finance (ETF)' : pe !== null ? 'multpl.com' : null, earningsYieldPct: r2(earningsYield), equityRiskPremiumPct: r2(erp),
       realYield10Y: r2(last(ry)?.value), highYieldOasBps: oasNow === null ? null : Math.round(oasNow * 100), vix: r2(last(vix)?.value), yieldCurve10s2sBps: curve === null ? null : Math.round(curve * 100), nfci: r2(nfci),
       valuationStatus: erp === null ? 'DATA_UNAVAILABLE' : erp < 0.5 ? 'OVERVALUED' : erp > 3.5 ? 'UNDERVALUED' : 'FAIR_VALUE',
       score: b.score, bias: biasOf(b.score), coverage: b.coverage, parts: b.parts, drivers: driversFrom(parts), macroAsOf: last(ry)?.date || null,
@@ -333,17 +388,25 @@ async function buildIndices(F: Record<string, Point[]>) {
 }
 
 /* ---------------------------------------------------------------- crypto */
+/** Daily closes, newest first, from OKX public candles (about 300 days). */
+async function okxCandles(inst: string): Promise<Point[] | null> {
+  const j = await getJson(`https://www.okx.com/api/v5/market/history-candles?instId=${inst}&bar=1D&limit=300`);
+  const rows: string[][] = j?.data || [];
+  const out: Point[] = rows.map((r) => ({ date: new Date(Number(r[0])).toISOString().slice(0, 10), value: Number(r[4]) })).filter((p) => Number.isFinite(p.value));
+  out.sort((a, b) => (a.date < b.date ? 1 : -1));
+  return out.length > 30 ? out : null;
+}
 async function buildCrypto(F: Record<string, Point[]>, ndx: Point[] | undefined) {
   const ids: Record<string, { id: string; okx: string; name: string }> = {
     BTCUSDT: { id: 'bitcoin', okx: 'BTC-USDT-SWAP', name: 'Bitcoin' }, ETHUSDT: { id: 'ethereum', okx: 'ETH-USDT-SWAP', name: 'Ethereum' },
     BNBUSDT: { id: 'binancecoin', okx: 'BNB-USDT-SWAP', name: 'BNB' }, SOLUSDT: { id: 'solana', okx: 'SOL-USDT-SWAP', name: 'Solana' }, XRPUSDT: { id: 'ripple', okx: 'XRP-USDT-SWAP', name: 'XRP' },
   };
   const [mk, glob, fng, stable, btcChart] = await Promise.all([
-    getJson(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${Object.values(ids).map((x) => x.id).join(',')}&price_change_percentage=24h,7d,30d,200d`),
+    getJson(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${Object.values(ids).map((x) => x.id).join(',')}`),
     getJson('https://api.coingecko.com/api/v3/global'),
     getJson('https://api.alternative.me/fng/?limit=30'),
-    getJson('https://stablecoins.llama.fi/stablecoincharts/all'),
-    getJson('https://api.coingecko.com/api/v3/coins/bitcoin/market_chart?vs_currency=usd&days=120&interval=daily'),
+    getJson('https://stablecoins.llama.fi/stablecoincharts/all', { 'User-Agent': UA, Accept: 'application/json' }, 45000),
+    okxCandles('BTC-USDT'),
   ]);
   const byId = new Map<string, any>((Array.isArray(mk) ? mk : []).map((c: any) => [c.id, c]));
   const fngNow = fng?.data?.[0] ? Number(fng.data[0].value) : null;
@@ -358,20 +421,18 @@ async function buildCrypto(F: Record<string, Point[]>, ndx: Point[] | undefined)
   const usd1m = F.DTWEXBGS ? pctChange(F.DTWEXBGS, 21) : null;
   const btcDom = glob?.data?.market_cap_percentage?.btc ?? null;
   let btcNdxCorr: number | null = null;
-  if (Array.isArray(btcChart?.prices) && ndx) {
-    const pts: Point[] = btcChart.prices.map((x: [number, number]) => ({ date: new Date(x[0]).toISOString().slice(0, 10), value: x[1] })).reverse();
-    const uniq: Point[] = []; const seen = new Set<string>(); for (const p of pts) if (!seen.has(p.date)) { seen.add(p.date); uniq.push(p); }
-    btcNdxCorr = returnCorrelation(uniq, ndx, 60, 'pct');
-  }
+  if (btcChart && ndx) btcNdxCorr = returnCorrelation(btcChart, ndx, 60, 'pct');
   const out: Record<string, any> = {};
   await Promise.all(Object.entries(ids).map(async ([sym, d]) => {
     const c = byId.get(d.id);
+    const cd = await okxCandles(d.okx.replace('-SWAP', ''));
     const fr = await getJson(`https://www.okx.com/api/v5/public/funding-rate?instId=${d.okx}`);
     const oi = await getJson(`https://www.okx.com/api/v5/public/open-interest?instType=SWAP&instId=${d.okx}`);
     const funding = fr?.data?.[0]?.fundingRate !== undefined ? Number(fr.data[0].fundingRate) * 100 : null; // % per 8h
     const oiUsd = oi?.data?.[0]?.oiUsd !== undefined ? Number(oi.data[0].oiUsd) : null;
-    const ch30 = c?.price_change_percentage_30d_in_currency ?? null; const ch200 = c?.price_change_percentage_200d_in_currency ?? null;
-    const athDraw = c?.ath_change_percentage ?? null;
+    const ch30 = cd ? pctChange(cd, 30) : null; const ch200 = cd ? pctChange(cd, 200) : null; const ch24 = cd ? pctChange(cd, 1) : null; const ch7 = cd ? pctChange(cd, 7) : null;
+    const hi = cd ? Math.max(...cd.slice(0, 365).map((x) => x.value)) : null;
+    const athDraw = cd && hi ? (cd[0].value / hi - 1) * 100 : null;
     const parts: Part[] = [
       { name: '30-day momentum', weight: 20, score: isNum(ch30) ? clamp(ch30 * 2.5) : null, detail: isNum(ch30) ? `${ch30.toFixed(1)}% over 30 days.` : '' },
       { name: '200-day trend', weight: 15, score: isNum(ch200) ? clamp(ch200 * 0.8) : null, detail: isNum(ch200) ? `${ch200.toFixed(1)}% over 200 days.` : '' },
@@ -382,8 +443,8 @@ async function buildCrypto(F: Record<string, Point[]>, ndx: Point[] | undefined)
       { name: 'Sentiment (Fear & Greed, contrarian at extremes)', weight: 15, score: fngNow === null ? null : clamp(fngNow < 25 ? (25 - fngNow) * 3 : fngNow > 75 ? -(fngNow - 75) * 3 : (fngNow - 50) * 0.6), detail: fngNow === null ? '' : `Fear & Greed ${fngNow} (30-day avg ${fng30?.toFixed(0)}).` },
     ];
     const b = blend(parts);
-    out[sym] = { symbol: sym, name: d.name, price: r2(c?.current_price), priceSource: 'CoinGecko', marketCapB: isNum(c?.market_cap) ? r2(c.market_cap / 1e9) : null, volume24hB: isNum(c?.total_volume) ? r2(c.total_volume / 1e9) : null,
-      change24hPct: r2(c?.price_change_percentage_24h_in_currency), change7dPct: r2(c?.price_change_percentage_7d_in_currency), change30dPct: r2(ch30), change200dPct: r2(ch200), fromAthPct: r2(athDraw),
+    out[sym] = { symbol: sym, name: d.name, price: cd ? r2(cd[0].value) : r2(c?.current_price), priceDate: cd ? cd[0].date : null, priceSource: cd ? 'OKX spot daily candles' : 'CoinGecko', marketCapB: isNum(c?.market_cap) ? r2(c.market_cap / 1e9) : null, volume24hB: isNum(c?.total_volume) ? r2(c.total_volume / 1e9) : null,
+      change24hPct: r2(ch24), change7dPct: r2(ch7), change30dPct: r2(ch30), change200dPct: r2(ch200), fromHigh12mPct: r2(athDraw),
       fundingRatePct8h: r2(funding === null ? null : Number(funding.toFixed(4))), openInterestUsdB: oiUsd === null ? null : r2(oiUsd / 1e9),
       btcDominancePct: sym === 'BTCUSDT' ? r2(btcDom) : undefined, stablecoinSupplyB: r2(stableTotalB), stablecoinSupply30dChangePct: r2(stable30), stablecoinLiquidityStatus: stable30 === null ? 'DATA_UNAVAILABLE' : stable30 > 0.5 ? 'EXPANDING' : stable30 < -0.5 ? 'CONTRACTING' : 'STABLE',
       fearGreed: fngNow, usM2YoYPct: r2(m2Yoy), btcNasdaq60dCorrelation: sym === 'BTCUSDT' ? r2(btcNdxCorr) : undefined,
@@ -403,26 +464,29 @@ function statementValue(table: any, labelRe: RegExp, col = 'value2'): number | n
 async function buildStocks(F: Record<string, Point[]>) {
   const out: Record<string, any> = {};
   for (const sym of Object.keys(STOCKS)) {
-    const [sum, est, fin, tgt, hist] = await Promise.all([
+    const [sum, est, fin, tgt, hist, sur] = await Promise.all([
       getJson(`https://api.nasdaq.com/api/quote/${sym}/summary?assetclass=stocks`, NH, 15000),
       getJson(`https://api.nasdaq.com/api/analyst/${sym}/earnings-forecast`, NH, 15000),
       getJson(`https://api.nasdaq.com/api/company/${sym}/financials?frequency=1`, NH, 20000),
       getJson(`https://api.nasdaq.com/api/analyst/${sym}/targetprice`, NH, 15000),
       priceHistory(sym, sym, 'stocks'),
+      getJson(`https://api.nasdaq.com/api/company/${sym}/earnings-surprise`, NH, 15000),
     ]);
     const sd = sum?.data?.summaryData || {};
     const price = hist?.pts?.[0]?.value ?? null;
     const mcap = numStr(sd?.MarketCap?.value);
-    const pe = numStr(sd?.PERatio?.value);
-    const fpe = numStr(sd?.ForwardPE1Yr?.value);
-    const eps = numStr(sd?.EarningsPerShare?.value);
+    const q4 = rowsOf(sur?.data?.earningsSurpriseTable).slice(0, 4).map((r: any) => numStr(r.eps)).filter(isNum);
+    const eps = q4.length === 4 ? q4.reduce((a, b) => a + b, 0) : null; // trailing twelve months, four reported quarters
+    const pe = eps && eps > 0 && price ? price / eps : null;
     const target = numStr(sd?.OneYrTarget?.value) ?? numStr(tgt?.data?.consensusOverview?.priceTarget);
     const div = numStr(sd?.Yield?.value);
     const beta = numStr(sd?.Beta?.value);
     // EPS growth from the two nearest fiscal-year consensus forecasts
     const yr = rowsOf(est?.data?.yearlyForecast);
     const e = yr.map((r: any) => numStr(r.consensusEPSForecast)).filter(isNum);
+    const fwdEps = e.length ? e[0] : null;
     const epsGrowth = e.length >= 2 && e[0] > 0 ? ((e[1] - e[0]) / e[0]) * 100 : null;
+    const fpe = fwdEps && fwdEps > 0 && price ? price / fwdEps : null;
     const peg = fpe && epsGrowth && epsGrowth > 0 ? fpe / epsGrowth : null;
     const inc = fin?.data?.incomeStatementTable, cf = fin?.data?.cashFlowTable;
     const rev = statementValue(inc, /^total revenue/i), rev0 = statementValue(inc, /^total revenue/i, 'value3');
@@ -445,7 +509,7 @@ async function buildStocks(F: Record<string, Point[]>) {
     ];
     const b = blend(parts);
     out[sym] = { symbol: sym, name: STOCKS[sym], price: r2(price), priceDate: p ? p[0].date : null, priceSource: hist?.via || null, marketCapB: mcap ? r2(mcap / 1e9) : null,
-      trailingPe: r2(pe), forwardPe: r2(fpe), pegRatio: r2(peg), epsGrowthPct: r2(epsGrowth), eps: r2(eps), operatingMarginPct: r2(opMargin), revenueGrowthPct: r2(revGrowth), fcfYieldPct: r2(fcfYield),
+      trailingPe: r2(pe), forwardPe: r2(fpe), forwardEpsConsensus: r2(fwdEps), pegRatio: r2(peg), epsGrowthPct: r2(epsGrowth), eps: r2(eps), operatingMarginPct: r2(opMargin), revenueGrowthPct: r2(revGrowth), fcfYieldPct: r2(fcfYield),
       dividendYieldPct: r2(div), beta: r2(beta), analystTarget: r2(target), targetUpsidePct: r2(upside), vsSma200Pct: r2(trend200), change3mPct: p ? r2(pctChange(p, 63)) : null,
       valuationStatus: peg === null && fpe === null ? 'DATA_UNAVAILABLE' : (peg !== null ? peg < 1.1 : (fpe as number) < 18) ? 'UNDERVALUED' : (peg !== null ? peg > 2.2 : (fpe as number) > 35) ? 'OVERVALUED' : 'FAIR_VALUE',
       score: b.score, bias: biasOf(b.score), coverage: b.coverage, parts: b.parts, drivers: driversFrom(parts),
