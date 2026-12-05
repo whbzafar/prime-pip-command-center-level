@@ -383,7 +383,8 @@ export function calculateCotScore(record: CotPositioningRecord): number {
 
   const netPosition = record.nonCommercialLong - record.nonCommercialShort;
   const netRatio = netPosition / record.openInterest;
-  return Math.round(Math.max(-100, Math.min(100, netRatio * 500)));
+  // Smooth scale instead of a hard clip: 10% of open interest net long = +46, 20% = +76, 30% = +90.
+  return Math.round(Math.tanh(netRatio / 0.2) * 100);
 }
 
 export function normalizeRetailPositioningPercentages(record: RetailPositioningRecord): { longPercent: number; shortPercent: number } | null {
@@ -439,15 +440,17 @@ export function calculateSentimentScore(record: MarketSentimentRecord): number {
 
 export function calculateInterestRateScore(record: InterestRateRecord): number {
   let score = 0;
-  // Policy rate level (0% is -40, 5% is +40)
-  score += Math.max(-50, Math.min(50, (record.currentPolicyRate - 2.5) * 16));
+  // Policy rate level against a 2.5% neutral: +/-40 at 2.5 points either side.
+  score += Math.max(-40, Math.min(40, (record.currentPolicyRate - 2.5) * 16));
 
-  // Forward bias
-  if (record.centralBankBias === 'HAWKISH') score += 25;
-  else if (record.centralBankBias === 'DOVISH') score -= 25;
+  // What the market prices for the next move (bps, 25 bp = +/-12.5), then the central bank's stated bias.
+  if (Number.isFinite(record.expectedRateChangeBps)) score += Math.max(-20, Math.min(20, record.expectedRateChangeBps * 0.5));
+  if (record.centralBankBias === 'HAWKISH') score += 15;
+  else if (record.centralBankBias === 'DOVISH') score -= 15;
 
-  // 10Y sovereign yield
-  score += Math.max(-25, Math.min(25, (record.yield10Y - 2.5) * 10));
+  // Long yield, and the real yield when it is known (real yields drive currency flows more than nominal ones).
+  score += Math.max(-15, Math.min(15, (record.yield10Y - 2.5) * 6));
+  if (typeof record.realYield10Y === 'number' && Number.isFinite(record.realYield10Y)) score += Math.max(-15, Math.min(15, (record.realYield10Y - 0.5) * 10));
 
   return Math.round(Math.max(-100, Math.min(100, score)));
 }
@@ -924,7 +927,7 @@ export function calculateCotMetrics(raw: {
   // Normalized positioning score (-100 to +100)
   // Mapping based on net/total ratio
   const ratio = openInterest > 0 ? (specLong - specShort) / openInterest : 0;
-  const positioningScore = Math.round(Math.max(-100, Math.min(100, ratio * 500)));
+  const positioningScore = Math.round(Math.tanh(ratio / 0.2) * 100);
 
   // Historical percentile estimation based on ratio
   // 0% = maximum net short, 50% = balanced, 100% = maximum net long
