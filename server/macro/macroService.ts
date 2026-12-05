@@ -9,6 +9,7 @@
  * is stale before answering (same freshness rules, bounded by a time budget).
  */
 import { startLagWatch } from '../util/calm.js';
+import { startBootProfile } from '../util/bootProfile.js';
 import { safeReadJsonFile, safeWriteJsonFile } from '../dataPath.js';
 import { CURRENCY_SPECS, COMMODITY_SPECS, CRYPTO_SPECS, INDEX_SPECS, STOCK_SPECS, buildPolicyMap } from './assets.js';
 import { GLOBAL_STOCK_SPECS, BASKET_SPECS, applyBasketConfidence } from './globalStocks.js';
@@ -359,6 +360,7 @@ function emptySnapshot(): MacroSnapshot {
 export function startMacroScheduler(): void {
   if (timer) return;
   startLagWatch();
+  startBootProfile();
   // Free host (~0.15 CPU): do not start every heavy source at once at boot. A restart loop (health-check timeouts) was
   // caused by EDGAR filings, company snapshots, sentiment and supplemental data all parsing together. Light sources
   // (calendar, FRED, prices, CoT, yields, crypto) start now; the heavy ones follow a few minutes later.
