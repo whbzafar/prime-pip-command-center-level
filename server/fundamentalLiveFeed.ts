@@ -88,20 +88,24 @@ const DELAYED_AGE_DAYS: Record<Freq, number> = { D: 7, M: 60, Q: 130 };
 interface Point { date: string; value: number }
 
 async function fetchText(url: string, timeoutMs = 15000): Promise<string | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: { 'User-Agent': 'PrimePipFX-CommandCenter/3.0', Accept: 'text/csv,text/plain,*/*' },
-    });
-    if (!res.ok) return null;
-    return await res.text();
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
+  // One retry with a longer timeout: some official portals are occasionally slow.
+  for (const t of [timeoutMs, timeoutMs + 12000]) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), t);
+    try {
+      const res = await fetch(url, {
+        signal: controller.signal,
+        headers: { 'User-Agent': 'PrimePipFX-CommandCenter/3.0', Accept: 'text/csv,text/plain,application/json,*/*' },
+      });
+      if (res.ok) return await res.text();
+      if (res.status >= 400 && res.status < 500) return null; // not retryable
+    } catch {
+      /* retry */
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  return null;
 }
 
 function splitCsvLine(line: string): string[] {
@@ -419,4 +423,12 @@ export async function debugFeedSeries(id: string): Promise<any> {
     out.push({ spec, ok: !!data, newest: data ? data.points.slice(0, 5) : null, transformed: data ? transform(data.points, spec) : null });
   }
   return out;
+}
+
+/** Diagnostic: peek at a raw response from an approved official host. */
+export async function debugRawFetch(url: string): Promise<string> {
+  const ok = /^https:\/\/(data-api\.ecb\.europa\.eu|ec\.europa\.eu\/eurostat|stats\.bis\.org|fred\.stlouisfed\.org)\//.test(url);
+  if (!ok) return 'host not allowed';
+  const t = await fetchText(url);
+  return t ? t.slice(0, 1500) : 'no response';
 }

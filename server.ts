@@ -7251,7 +7251,8 @@ app.get('/api/fundamental/provider-status', (_req, res) => {
 
 app.get('/api/fundamental/feed-debug', async (req, res) => {
   try {
-    const { debugFeedSeries } = await import('./server/fundamentalLiveFeed.js');
+    const { debugFeedSeries, debugRawFetch } = await import('./server/fundamentalLiveFeed.js');
+    if (req.query.url) return res.json({ ok: true, raw: await debugRawFetch(String(req.query.url)) });
     return res.json({ ok: true, result: await debugFeedSeries(String(req.query.id || '')) });
   } catch (err: any) {
     return res.status(500).json({ ok: false, error: err?.message });
