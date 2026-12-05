@@ -5,6 +5,7 @@ import { PLATFORMS, isPlatform, type PlatformId } from './platforms.js';
 import { STYLES, STYLE_IDS, isStyle, recommendStyle, type StyleId } from './styles.js';
 import { applyAi, directPlan, directorPrompt, retimeFromNarration, validatePlan, type Plan } from './plan.js';
 import { analyzeBuffer, repairAudio, scoreQc } from './qc.js';
+import { bufferedMediaBody } from '../mediaUpload.js';
 
 /* Admin-only routes of the AI Director: plan, platform/style lists, quality control (+ audio repair) and a traceable job list. */
 type Job = { id: string; kind: 'plan' | 'qc' | 'repair'; status: 'running' | 'done' | 'failed'; startedAt: string; endedAt?: string; ms?: number; detail?: string };
@@ -49,7 +50,7 @@ export function registerDirectorRoutes(app: Express, auth: RequestHandler, getAi
     const p = req.body?.plan as Plan | undefined; if (!p || !Array.isArray(p.scenes) || !p.scenes.length || !isStyle(p.style) || !isPlatform(p.platform)) return res.status(400).json({ ok: false, error: 'That is not a valid plan.' });
     const id = randomUUID().slice(0, 10); plans.set(id, validatePlan(p).plan); while (plans.size > 40) plans.delete(plans.keys().next().value as string); return res.json({ ok: true, planId: id });
   });
-  const raw = express.raw({ type: () => true, limit: '25mb' });
+  const raw = bufferedMediaBody('25mb');
   app.post(`${A}/qc`, auth, raw, async (req: Request, res: Response) => {
     const body = req.body as Buffer; if (!Buffer.isBuffer(body) || body.length < 1000) return res.status(400).json({ ok: false, error: 'No video received.' });
     const platform: PlatformId = isPlatform(req.query.platform) ? (req.query.platform as PlatformId) : 'reels'; const plan = plans.get(String(req.query.planId || '')) || null;

@@ -11,8 +11,10 @@
  * The archive is refreshed every 3 hours and stops at the last closed UTC day; the bars after it
  * are filled from Yahoo's live intraday feed so the right edge of the chart is always current.
  */
-import { gunzipSync } from 'node:zlib';
+import { Readable } from 'node:stream';
+import { createGunzip } from 'node:zlib';
 import { aggregate, type Candle, type Tf } from './historyService.js';
+import { smallContainer } from '../runtimeMemory.js';
 
 const REPO = process.env.HISTORY_ARCHIVE_REPO || 'whbzafar/prime-pip-command-center-level';
 const MIN = 60_000;
@@ -24,6 +26,7 @@ export interface ArchiveManifest {
 }
 
 const fileCache = new Map<string, { at: number; ttl: number; data: any }>();
+const loadingFiles = new Map<string, Promise<Candle[]>>();
 export const clearArchiveCache = () => fileCache.clear();
 function cget(k: string) {
   const v = fileCache.get(k);
@@ -33,11 +36,12 @@ function cget(k: string) {
 }
 const sizeOf = (d: any) => (Array.isArray(d) ? d.length : 1);
 function cset(k: string, data: any, ttl: number) {
+  const maxCandles = smallContainer() ? 120_000 : 600_000;
+  if (sizeOf(data) > maxCandles) return;
   fileCache.set(k, { at: Date.now(), ttl, data });
-  // Bound memory (512 MB server): at most 60 entries and ~600 k cached candles (a yearly minute file is ~370 k).
   let total = 0;
   for (const v of fileCache.values()) total += sizeOf(v.data);
-  while (fileCache.size > 60 || (total > 600_000 && fileCache.size > 1)) {
+  while (fileCache.size > 60 || total > maxCandles) {
     const oldest = fileCache.keys().next().value as string;
     total -= sizeOf(fileCache.get(oldest)?.data);
     fileCache.delete(oldest);
@@ -80,32 +84,52 @@ export async function getManifest(ticker: string): Promise<ArchiveManifest | nul
   return m;
 }
 
-function parseCsv(buf: Buffer): Candle[] {
-  const text = gunzipSync(buf).toString('utf8');
+async function parseCsv(buf: Buffer, month?: string): Promise<Candle[]> {
+  const from = month ? Date.parse(month + '-01T00:00:00Z') : -Infinity;
+  const monthStart = new Date(from);
+  const until = month ? Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 1) : Infinity;
   const out: Candle[] = [];
-  let i = 0;
-  while (i < text.length) {
-    let j = text.indexOf('\n', i);
-    if (j < 0) j = text.length;
-    const p = text.slice(i, j).split(',');
-    i = j + 1;
-    if (p.length < 5) continue;
-    const c = { timestamp: Number(p[0]) * 1000, open: +p[1], high: +p[2], low: +p[3], close: +p[4], volume: Number(p[5] || 0) };
-    if (!(c.open > 0 && c.high >= c.low && Number.isFinite(c.timestamp))) continue;
-    if (c.volume === 0 && c.open === c.high && c.high === c.low && c.low === c.close) continue; // market-closed filler
-    out.push(c);
+  const addLine = (line: string) => {
+    const firstComma = line.indexOf(',');
+    if (firstComma < 0) return;
+    const timestamp = Number(line.slice(0, firstComma)) * 1000;
+    if (!Number.isFinite(timestamp) || timestamp < from || timestamp >= until) return;
+    const [open, high, low, close, volume = 0] = line.slice(firstComma + 1).split(',').map(Number);
+    if (!(open > 0 && high >= low) || close === undefined) return;
+    if (volume === 0 && open === high && high === low && low === close) return; // market-closed filler
+    out.push({ timestamp, open, high, low, close, volume });
+  };
+  let remainder = '';
+  // A minute archive can hold a whole trading year. Decode it a chunk at a
+  // time and materialize only the requested month.
+  for await (const chunk of Readable.from([buf]).pipe(createGunzip()).setEncoding('utf8')) {
+    const text = remainder + chunk;
+    let start = 0;
+    let end: number;
+    while ((end = text.indexOf('\n', start)) !== -1) {
+      addLine(text.slice(start, end));
+      start = end + 1;
+    }
+    remainder = text.slice(start);
   }
+  if (remainder) addLine(remainder);
   return out;
 }
 
-async function loadFile(ticker: string, name: string, recent: boolean): Promise<Candle[]> {
-  const k = `f|${ticker}|${name}`;
+async function loadFile(ticker: string, name: string, recent: boolean, month?: string): Promise<Candle[]> {
+  const k = `f|${ticker}|${name}|${month ?? ''}`;
   const hit = cget(k);
   if (hit !== undefined) return hit;
-  const buf = await fetchAsset(ticker, name);
-  const rows = buf ? parseCsv(buf) : [];
-  cset(k, rows, recent ? 10 * MIN : 24 * 60 * MIN);
-  return rows;
+  const pending = loadingFiles.get(k);
+  if (pending) return pending;
+  const load = (async () => {
+    const buf = await fetchAsset(ticker, name);
+    const rows = buf ? await parseCsv(buf, month) : [];
+    cset(k, rows, recent ? 10 * MIN : 24 * 60 * MIN);
+    return rows;
+  })().finally(() => loadingFiles.delete(k));
+  loadingFiles.set(k, load);
+  return load;
 }
 
 /** Fixed-length UTC buckets (m5…m30, h4). */
@@ -164,8 +188,7 @@ export async function archiveBefore(ticker: string, tf: Tf, before: number, coun
       const yearFile = family === 'm1' ? man.m1YearOf?.[keys[i]] : undefined;
       let rows: Candle[];
       if (yearFile) {
-        const all = await loadFile(ticker, `m1y_${yearFile}.csv.gz`, false);
-        rows = all.filter((c) => ym(c.timestamp) === keys[i]);
+        rows = await loadFile(ticker, `m1y_${yearFile}.csv.gz`, false, keys[i]);
         if (!rows.length) rows = await loadFile(ticker, `m1_${keys[i]}.csv.gz`, true); // month also stored singly
       } else rows = await loadFile(ticker, `${family}_${keys[i]}.csv.gz`, true);
       acc = rows.filter((c) => c.timestamp < before).concat(acc);

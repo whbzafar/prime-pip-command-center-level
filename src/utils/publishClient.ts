@@ -61,16 +61,24 @@ export async function verifyMeta(pageId: string, pageToken: string): Promise<{ o
   const r = await fetch('/api/admin/social/meta/verify', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', ...auth() }, body: JSON.stringify({ pageId, pageToken }) }); return await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
 }
 export async function stageVideo(video: Blob, ext: 'mp4' | 'jpg' | 'webm' = 'mp4'): Promise<string> {
-  // sent in 8 MB pieces so no single request is too large for the host; each piece is retried once
+  // Send 8 MB pieces and back off when the server rejects a piece before accepting its body.
   const uid = (crypto.randomUUID?.() || String(Date.now()) + Math.random().toString(16).slice(2)).replace(/-/g, ''); const SIZE = 8 * 1024 * 1024; const n = Math.max(1, Math.ceil(video.size / SIZE));
   for (let i = 0; i < n; i++) {
     const piece = video.slice(i * SIZE, (i + 1) * SIZE); let lastErr = '';
-    for (let attempt = 0; attempt < 2; attempt++) {
+    let failures = 0;
+    let busyRetries = 0;
+    while (failures < 2) {
       try {
         const r = await fetch(`/api/admin/social/stage-chunk?uid=${uid}&i=${i}&n=${n}&ext=${ext}`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/octet-stream', ...auth() }, body: piece, signal: AbortSignal.timeout(120_000) });
-        const j = await r.json().catch(() => ({})); if (!r.ok || !j.ok) throw new Error(j?.error || `HTTP ${r.status}`);
+        const j = await r.json().catch(() => ({}));
+        if (r.status === 503 && j.code === 'MEDIA_UPLOAD_BUSY' && busyRetries < 6) {
+          busyRetries++;
+          await new Promise(resolve => setTimeout(resolve, 3_000));
+          continue;
+        }
+        if (!r.ok || !j.ok) throw new Error(j?.error || `HTTP ${r.status}`);
         if (i === n - 1) { if (!j.done || !j.id) throw new Error('The server did not finish the upload'); return j.id; } lastErr = ''; break;
-      } catch (e: any) { lastErr = String(e?.message || e); }
+      } catch (e: any) { lastErr = String(e?.message || e); failures++; }
     }
     if (lastErr) throw new Error(`Could not upload the video (piece ${i + 1}/${n}): ${lastErr}`);
   }
