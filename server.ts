@@ -7249,6 +7249,15 @@ app.get('/api/fundamental/provider-status', (_req, res) => {
   }
 });
 
+app.get('/api/fundamental/feed-debug', async (req, res) => {
+  try {
+    const { debugFeedSeries } = await import('./server/fundamentalLiveFeed.js');
+    return res.json({ ok: true, result: await debugFeedSeries(String(req.query.id || '')) });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message });
+  }
+});
+
 app.post('/api/fundamental/refresh-now', async (_req, res) => {
   try {
     const { refreshLiveObservations } = await import('./server/fundamentalLiveFeed.js');

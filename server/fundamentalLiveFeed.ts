@@ -40,6 +40,11 @@ export const LIVE_FEED_SPECS: FeedSpec[] = [
   F('USD_GDP_ANNUALIZED', 'A191RL1Q225SBEA', 'LEVEL', 'Q'),
   F('USD_RETAIL_SALES_MOM', 'RSAFS', 'MOM_PCT', 'M'),
   F('USD_10Y_YIELD', 'DGS10', 'LEVEL', 'D'),
+  // ---- Fallback sources: tried in order for an id only when the earlier source failed or is stale ----
+  F('EUR_POLICY_RATE', 'ECBDFR', 'STEP', 'D'),
+  F('GBP_POLICY_RATE', 'IUDBEDR', 'STEP', 'D'),
+  F('JPY_POLICY_RATE', 'IRSTCB01JPM156N', 'STEP', 'M'),
+  F('CAD_POLICY_RATE', 'IRSTCB01CAM156N', 'STEP', 'M'),
   // ---- Policy rates for all eight banks (BIS central-bank policy rates, daily) ----
   B('EUR_POLICY_RATE', 'XM'),
   B('GBP_POLICY_RATE', 'GB'),
@@ -273,50 +278,64 @@ export async function refreshLiveObservations(options: { currency?: string } = {
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
 
-  // Small worker pool: gentle on memory and on the public servers.
-  const queue = [...specs];
+  // Group specs by indicator id (primary source first, fallbacks after). Primary = non-FRED listing order below.
+  const groups = new Map<string, FeedSpec[]>();
+  for (const sp of specs) {
+    const g = groups.get(sp.id) || [];
+    // BIS/ECB entries are primary for policy rates; the plain FRED fallbacks were declared earlier, so push BIS first.
+    if (sp.src === 'BIS') g.unshift(sp); else g.push(sp);
+    groups.set(sp.id, g);
+  }
+  const queue = Array.from(groups.values());
   const worker = async () => {
-    for (let spec = queue.shift(); spec; spec = queue.shift()) {
-      try {
-        const data = await fetchSeries(spec);
-        const t = data ? transform(data.points, spec) : null;
-        if (!data || !t) { failedIds.push(spec.id); continue; }
-        const ageDays = Math.floor((now - new Date(t.date + 'T00:00:00Z').getTime()) / 86_400_000);
-        if (!(ageDays <= MAX_AGE_DAYS[spec.freq])) { staleIds.push(spec.id); continue; }
-        const def = registry.get(spec.id);
-        const isDelayed = ageDays > DELAYED_AGE_DAYS[spec.freq];
-        if (isDelayed) delayed++;
-        live.set(spec.id, {
-          id: `obs_${spec.id}`,
-          indicatorId: spec.id,
-          indicatorName: def.name,
-          currency: def.currency,
-          category: def.category,
-          frequency: def.frequency,
-          referencePeriod: refLabel(t.date, spec.freq),
-          releaseDate: t.date,
-          releaseTime: '',
-          actual: t.actual,
-          forecast: null, // no free consensus source exists; the engine then scores on momentum + target gap
-          previous: t.previous,
-          revisedPrevious: null,
-          unit: def.unit || '%',
-          dataSource: data.sourceName,
-          sourceName: data.sourceName,
-          sourceUrl: data.sourceUrl,
-          sourceType: 'OFFICIAL',
-          notes: `Auto-synced from ${data.sourceName}; period ending ${t.date}.`,
-          updatedAt: nowIso,
-          dataRetrievalTimestamp: nowIso,
-          dataStatus: isDelayed ? 'DELAYED' : 'LIVE_VERIFIED',
-          verificationStatus: 'VERIFIED',
-          confidence: isDelayed ? 80 : 95,
-          isEntered: true,
-          liveSeries: `${spec.src}:${spec.series}`,
-        });
-      } catch {
-        failedIds.push(spec.id);
+    for (let list = queue.shift(); list; list = queue.shift()) {
+      let lastReason: 'failed' | 'stale' = 'failed';
+      let done = false;
+      for (const spec of list) {
+        try {
+          const data = await fetchSeries(spec);
+          const t = data ? transform(data.points, spec) : null;
+          if (!data || !t) { lastReason = lastReason === 'stale' ? 'stale' : 'failed'; continue; }
+          const ageDays = Math.floor((now - new Date(t.date + 'T00:00:00Z').getTime()) / 86_400_000);
+          if (!(ageDays <= MAX_AGE_DAYS[spec.freq])) { lastReason = 'stale'; continue; }
+          const def = registry.get(spec.id);
+          const isDelayed = ageDays > DELAYED_AGE_DAYS[spec.freq];
+          if (isDelayed) delayed++;
+          live.set(spec.id, {
+            id: `obs_${spec.id}`,
+            indicatorId: spec.id,
+            indicatorName: def.name,
+            currency: def.currency,
+            category: def.category,
+            frequency: def.frequency,
+            referencePeriod: refLabel(t.date, spec.freq),
+            releaseDate: t.date,
+            releaseTime: '',
+            actual: t.actual,
+            forecast: null, // no free consensus source exists; the engine then scores on momentum + target gap
+            previous: t.previous,
+            revisedPrevious: null,
+            unit: def.unit || '%',
+            dataSource: data.sourceName,
+            sourceName: data.sourceName,
+            sourceUrl: data.sourceUrl,
+            sourceType: 'OFFICIAL',
+            notes: `Auto-synced from ${data.sourceName}; period ending ${t.date}.`,
+            updatedAt: nowIso,
+            dataRetrievalTimestamp: nowIso,
+            dataStatus: isDelayed ? 'DELAYED' : 'LIVE_VERIFIED',
+            verificationStatus: 'VERIFIED',
+            confidence: isDelayed ? 80 : 95,
+            isEntered: true,
+            liveSeries: `${spec.src}:${spec.series}`,
+          });
+          done = true;
+          break;
+        } catch {
+          /* try next source */
+        }
       }
+      if (!done) (lastReason === 'stale' ? staleIds : failedIds).push(list[0].id);
     }
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
@@ -389,4 +408,15 @@ export function startFundamentalAutoRefresh(everyHours = 6): void {
   };
   setTimeout(() => void run(), 45_000).unref?.();
   setInterval(() => void run(), everyHours * 3_600_000).unref?.();
+}
+
+/** Diagnostic: fetch one mapped series and return the newest parsed points (used to verify a source from the live server). */
+export async function debugFeedSeries(id: string): Promise<any> {
+  const specs = LIVE_FEED_SPECS.filter((x) => x.id === id);
+  const out: any[] = [];
+  for (const spec of specs) {
+    const data = await fetchSeries(spec);
+    out.push({ spec, ok: !!data, newest: data ? data.points.slice(0, 5) : null, transformed: data ? transform(data.points, spec) : null });
+  }
+  return out;
 }
