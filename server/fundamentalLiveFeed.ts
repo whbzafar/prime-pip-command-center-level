@@ -40,6 +40,8 @@ export const LIVE_FEED_SPECS: FeedSpec[] = [
   F('USD_GDP_ANNUALIZED', 'A191RL1Q225SBEA', 'LEVEL', 'Q'),
   F('USD_RETAIL_SALES_MOM', 'RSAFS', 'MOM_PCT', 'M'),
   F('USD_10Y_YIELD', 'DGS10', 'LEVEL', 'D'),
+  F('EUR_HICP_HEADLINE_YOY', 'CP0000EZCCM086NEST', 'YOY', 'M'),
+  F('EUR_HICP_CORE_YOY', 'CPHPEA01EZM661N', 'LEVEL', 'M'),
   // ---- Fallback sources: tried in order for an id only when the earlier source failed or is stale ----
   F('EUR_POLICY_RATE', 'ECBDFR', 'STEP', 'D'),
   F('GBP_POLICY_RATE', 'IUDBEDR', 'STEP', 'D'),
