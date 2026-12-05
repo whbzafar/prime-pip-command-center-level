@@ -142,19 +142,20 @@ export function calculateIndicatorScore(
     case 'INFLATION_POLICY_PATH': {
       const target = definition.benchmarkTarget ?? 2.0;
       if (standardizedSurprise !== null) {
-        let surpriseComponent = Math.max(-70, Math.min(70, standardizedSurprise * 40));
+        const surpriseComponent = Math.max(-70, Math.min(70, standardizedSurprise * 40));
         const aboveTarget = actual - target;
-        let targetComponent = Math.max(-30, Math.min(30, aboveTarget * 18));
-
-        // Overheating penalty: if inflation is extreme (> 7.5%), it harms the currency via purchasing power erosion
-        if (actual > 7.5) {
-          surpriseComponent -= (actual - 7.5) * 15;
-        }
-
+        // Smooth "policy-path" hump (no cliff): a moderate overshoot (up to ~3 pp above target) raises the odds of a
+        // tighter central bank and supports the currency; beyond that, purchasing-power erosion takes over and the
+        // contribution fades continuously, turning negative around 8 pp above target.
+        const peak = 30 * Math.tanh(1.5);
+        const targetComponent = aboveTarget <= 3
+          ? 30 * Math.tanh(aboveTarget / 2)
+          : Math.max(-30, peak * (1 - (aboveTarget - 3) / 5));
         rawScore = Math.max(-100, Math.min(100, surpriseComponent + targetComponent));
       } else {
         const diff = actual - target;
-        rawScore = Math.max(-60, Math.min(60, diff * 25));
+        const hump = diff <= 3 ? 30 * Math.tanh(diff / 2) : Math.max(-30, 30 * Math.tanh(1.5) * (1 - (diff - 3) / 5));
+        rawScore = Math.max(-60, Math.min(60, hump * 2));
       }
 
       interpretationText = actual > target

@@ -1,5 +1,6 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { CHUNK_ERROR, hardRefresh, recoverFromChunkError } from '../../utils/hardRefresh';
 
 interface Props {
   children: ReactNode;
@@ -31,9 +32,15 @@ export class TabErrorBoundary extends React.Component<Props, State> {
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error(`[TabErrorBoundary] Caught exception in ${this.props.tabName || 'module'}:`, error, errorInfo);
+    // A tab opened before a new deployment cannot find the old code files: refresh onto the new build automatically.
+    recoverFromChunkError(String(error?.message || ''));
   }
 
   private handleReset = () => {
+    if (CHUNK_ERROR.test(String(this.state.error?.message || ''))) {
+      void hardRefresh();
+      return;
+    }
     if (this.props.onReset) {
       this.props.onReset();
       return;

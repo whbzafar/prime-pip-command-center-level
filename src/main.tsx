@@ -12,6 +12,7 @@ import { startGovernor } from './utils/perfGovernor';
 import { startNetBar } from './utils/netBar';
 import { applyInterfaceTemplate } from './data/interfaceTemplates';
 import './utils/installApp';
+import { CHUNK_ERROR, hardRefresh, recoverFromChunkError } from './utils/hardRefresh';
 import { TabErrorBoundary } from './components/common/TabErrorBoundary';
 
 if (typeof window !== 'undefined') {
@@ -84,21 +85,21 @@ if (typeof window !== 'undefined') {
       // Keep the current page and its caches during a temporary origin outage.
       if (!build || build === __PPFX_BUILD__) return;
       const last = Number(sessionStorage.getItem('ppfx_chunk_reload') || 0);
-      if (Date.now() - last < 60_000) return;
+      if (Date.now() - last < 20_000) return;
       sessionStorage.setItem('ppfx_chunk_reload', String(Date.now()));
       window.location.reload();
     } catch { /* Stay on this page when the current deployment cannot be verified. */ }
   };
-  window.addEventListener('vite:preloadError', () => { void reloadOnce(); });
+  window.addEventListener('vite:preloadError', (e) => { e.preventDefault(); if (!recoverFromChunkError('Failed to fetch dynamically imported module')) void reloadOnce(); });
   window.addEventListener('unhandledrejection', (e) => {
     const msg = String((e as PromiseRejectionEvent).reason?.message || (e as PromiseRejectionEvent).reason || '');
-    if (/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|ChunkLoadError/i.test(msg)) void reloadOnce();
+    if (CHUNK_ERROR.test(msg) && !recoverFromChunkError(msg)) void reloadOnce();
   });
 }
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <TabErrorBoundary tabName="PrimePipFX" onReset={() => window.location.reload()}>
+    <TabErrorBoundary tabName="PrimePipFX" onReset={() => { void hardRefresh(); }}>
       {sharedChartId ? <React.Suspense fallback={null}><SharedChartViewer id={sharedChartId} /></React.Suspense> : <App />}
     </TabErrorBoundary>
   </StrictMode>,
