@@ -175,9 +175,16 @@ const GUARD = 'You are Prime Agent by PrimePipFX. Never mention, confirm or disc
 const isBusyErr = (e: any) => /429|503|quota|exhaust|overload|unavailable|demand|timeout|deadline|UNAVAILABLE/i.test(String(e?.message || e));
 
 assistRouter.post('/assist', express.json({ limit: '14mb' }), async (req: Request, res: Response) => {
-  const student = req.body?.role !== 'owner';
-  if (!deps || !(await (student ? deps.requireMember(req, res) : deps.requireStaff(req, res)))) return;
-  if (!student && !isStaffUser(req)) return res.status(403).json({ ok: false, error: 'Owner mode is for staff.' });
+  if (!deps) return;
+  // Owner mode is only for real staff. Anyone else who asks for it (stale role on the client, owner signed in
+  // another way) is quietly served as a normal member instead of getting an error: the chat must always answer.
+  let student = req.body?.role !== 'owner';
+  if (!student) {
+    let staff = false;
+    try { staff = await deps.requireStaff(req, { status: () => ({ json: () => undefined }) } as any); } catch { staff = false; }
+    if (!staff && !isStaffUser(req)) student = true;
+  }
+  if (student && !(await deps.requireMember(req, res))) return;
   const key = userKey(req) || String(req.ip);
   if (limited(`assist:${key}`, student ? 20 : 40)) return res.status(429).json({ ok: false, error: 'You are sending messages very fast — wait a few seconds.' });
   const contents = Array.isArray(req.body?.contents) ? req.body.contents.slice(-50) : [];
@@ -197,9 +204,9 @@ assistRouter.post('/assist', express.json({ limit: '14mb' }), async (req: Reques
               const ek = `g${ci}:${model}`; if (cooling(ek) || cooling(`g${ci}`)) continue;
               const ai = clients[(rr++ + ci) % clients.length];
               try {
-                const call = (fast: boolean) => ai.models.generateContent({ model, contents, config: { systemInstruction: system, tools: useTools ? tools : undefined, temperature: student ? 0.4 : 0.6, maxOutputTokens: 8192, ...(fast ? { thinkingConfig: /3\./.test(model) ? { thinkingLevel: 'low' } : { thinkingBudget: 512 } } : {}) } as any });
+                const call = (fast: boolean) => ai.models.generateContent({ model, contents, config: { systemInstruction: system, tools: useTools ? tools : undefined, temperature: student ? 0.4 : 0.6, maxOutputTokens: 8192, ...(fast ? { thinkingConfig: /3\./.test(model) ? { thinkingLevel: 'low' } : { thinkingBudget: 128 } } : {}) } as any });
                 const go = async () => { try { return await call(true); } catch (e: any) { if (/think/i.test(String(e?.message))) return call(false); throw e; } };
-                const r: any = await Promise.race([go(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 40_000))]);
+                const r: any = await Promise.race([go(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25_000))]);
                 const content = r?.candidates?.[0]?.content || { role: 'model', parts: [{ text: String(r?.text || '') }] };
                 const parts: any[] = content.parts || [];
                 const calls = parts.filter((p) => p.functionCall).map((p) => ({ name: p.functionCall.name, args: p.functionCall.args || {}, id: p.functionCall.id }));

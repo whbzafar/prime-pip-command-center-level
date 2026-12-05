@@ -98,7 +98,7 @@ if (typeof document !== 'undefined') document.addEventListener('pointermove', (e
 
 /** Set-of-Mark style overlay: a labelled grid (A-H × 1-6) and, if known, a "YOU ARE HERE" crosshair. */
 function markGrid(src: CanvasImageSource, w: number, h: number, here?: { x: number; y: number } | null): string {
-  const scale = Math.min(1, 1600 / Math.max(w, h)); const W = Math.round(w * scale), Hh = Math.round(h * scale);
+  const scale = Math.min(1, 1366 / Math.max(w, h)); const W = Math.round(w * scale), Hh = Math.round(h * scale);
   const c = document.createElement('canvas'); c.width = W; c.height = Hh; const g = c.getContext('2d')!;
   g.fillStyle = '#0b1220'; g.fillRect(0, 0, W, Hh); g.drawImage(src, 0, 0, W, Hh);
   const cols = 'ABCDEFGH', rows = 6; g.lineWidth = 1; g.strokeStyle = 'rgba(255,230,0,0.45)'; g.font = `bold ${Math.max(11, Math.round(W / 90))}px sans-serif`;
@@ -106,7 +106,7 @@ function markGrid(src: CanvasImageSource, w: number, h: number, here?: { x: numb
   for (let j = 1; j < rows; j++) { const y = (Hh * j) / rows; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
   for (let i = 0; i < 8; i++) for (let j = 0; j < rows; j++) { const x = (W * i) / 8 + 3, y = (Hh * j) / rows + 3; const t = `${cols[i]}${j + 1}`; g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(x - 1, y - 1, g.measureText(t).width + 4, Math.max(13, W / 80)); g.fillStyle = '#ffe600'; g.textBaseline = 'top'; g.fillText(t, x + 1, y); }
   if (here) { const x = here.x * scale, y = here.y * scale; g.strokeStyle = '#ff00ff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 14, y); g.lineTo(x + 14, y); g.moveTo(x, y - 14); g.lineTo(x, y + 14); g.stroke(); g.fillStyle = '#ff00ff'; g.fillText('YOU ARE HERE', x + 8, y + 8); }
-  return c.toDataURL('image/jpeg', 0.88);
+  return c.toDataURL('image/jpeg', 0.82);
 }
 
 class Session {
@@ -251,7 +251,7 @@ class Session {
     const decls = (this.role === 'student' ? STUDENT_TOOLS : TOOLS)[0].functionDeclarations;
     try {
       for (let round = 0; round < 8; round++) {
-        const j = await agentApi('/assist', { role: this.role, system: this.sysText() + '\nThis is TEXT chat: answer clearly and concisely; short paragraphs or bullets are fine. The user may attach images, PDFs or documents: study them carefully and answer their question about them (for chart screenshots describe the instrument, timeframe, trend/structure, key levels and patterns actually visible, and say what you cannot read; never invent values that are not in the file).', tools: decls, contents: this.chat.slice(-40) });
+        const j = await agentApi('/assist', { role: this.role, system: this.sysText() + '\nThis is TEXT chat: answer clearly and concisely; short paragraphs or bullets are fine. The user may attach images, PDFs or documents: study them carefully and answer their question about them (for chart screenshots describe the instrument, timeframe, trend/structure, key levels and patterns actually visible, and say what you cannot read; never invent values that are not in the file).', tools: decls, contents: this.lightHistory() });
         if (epoch !== this.epoch) return;
         this.chat.push(j.content);
         if (j.text && !j.calls?.length) { this.add('agent', j.text); this.speak(j.text); break; }
@@ -263,6 +263,12 @@ class Session {
       }
     } catch (e: any) { if (epoch !== this.epoch) return; this.add('agent', `Sorry — I couldn't answer just now (${String(e.message || 'network problem').slice(0, 140)}). Please send it again in a moment.`); this.chat.pop(); }
     finally { if (epoch !== this.epoch) return; this.busy = false; this.set({ thinking: false }); this.persist(); if (this.chat.length > 60) this.chat = this.chat.slice(-40); }
+  }
+  /** History for the server: big attachments are only sent with the turn that carried them (not again on every round). */
+  private lightHistory() {
+    const h = this.chat.slice(-40); let last = -1;
+    h.forEach((c, i) => { if (c.role === 'user' && c.parts?.some((p: any) => p.inlineData)) last = i; });
+    return h.map((c, i) => i === last || !c.parts?.some((p: any) => p.inlineData) ? c : { ...c, parts: c.parts.map((p: any) => p.inlineData ? { text: '[an attachment sent earlier]' } : p) });
   }
   private speak(t: string) {
     if (!this.speakReplies || typeof speechSynthesis === 'undefined') return;
@@ -470,21 +476,36 @@ class Session {
     const callId = this.callId;
     if (this.snap.screen) { clearInterval(this.frameTimer); this.disp?.getTracks().forEach((t) => t.stop()); this.disp = null; this.set({ screen: false }); return; }
     try {
-      const s: MediaStream = await (navigator.mediaDevices as any).getDisplayMedia({ video: { frameRate: { ideal: 2, max: 5 }, cursor: 'always', width: { ideal: 1920 }, height: { ideal: 1080 } } as any, audio: false });
+      const s: MediaStream = await (navigator.mediaDevices as any).getDisplayMedia({ video: { frameRate: { ideal: 2, max: 3 }, cursor: 'always', width: { ideal: 1600 }, height: { ideal: 900 } } as any, audio: false });
       if (callId !== this.callId || !this.wanted || this.disp) { s.getTracks().forEach(track => track.stop()); return; }
       this.disp = s;
       // a hidden video element owned by the session (not by any page), so frames keep flowing on every category
       if (!this.video) { this.video = document.createElement('video'); this.video.muted = true; this.video.playsInline = true; }
       this.video.srcObject = s; void this.video.play().catch(() => undefined);
       s.getVideoTracks()[0].addEventListener('ended', () => { if (this.disp !== s) return; this.disp = null; clearInterval(this.frameTimer); this.set({ screen: false }); });
-      const c = document.createElement('canvas');
-      this.frameTimer = setInterval(() => {
-        const v = this.video; if (!v || !v.videoWidth || this.ws?.readyState !== 1) return;
-        const w = Math.min(1280, v.videoWidth), h = Math.round((v.videoHeight * w) / v.videoWidth); c.width = w; c.height = h;
-        c.getContext('2d')!.drawImage(v, 0, 0, w, h);
-        this.send({ realtimeInput: { video: { data: c.toDataURL('image/jpeg', 0.8).split(',')[1], mimeType: 'image/jpeg' } } });
-      }, 1000);
-      this.set({ screen: true }); this.add('tool', '🖥 Screen shared: the agent sees it every second, on every category.');
+      const c = document.createElement('canvas'); const tiny = document.createElement('canvas'); tiny.width = 32; tiny.height = 18;
+      let prev: Uint8ClampedArray | null = null; let lastSent = 0; let sending = false;
+      const pump = (force: boolean) => {
+        const v = this.video; if (!v || !v.videoWidth || v.readyState < 2 || this.ws?.readyState !== 1 || sending) return;
+        if ((this.ws as any).bufferedAmount > 400_000) return; // network is behind: skip this frame instead of piling up
+        try {
+          const tg = tiny.getContext('2d', { willReadFrequently: true })!; tg.drawImage(v, 0, 0, 32, 18); const cur = tg.getImageData(0, 0, 32, 18).data;
+          let diff = 0; if (prev) for (let k = 0; k < cur.length; k += 4) diff += Math.abs(cur[k] - prev[k]) + Math.abs(cur[k + 1] - prev[k + 1]) + Math.abs(cur[k + 2] - prev[k + 2]);
+          const changed = !prev || diff / (cur.length / 4) > 3; prev = cur;
+          // unchanged screen: send a keep-alive frame only every ~8 s; changed screen: at most once a second
+          if (!force && !changed && Date.now() - lastSent < 8000) return;
+          const w = Math.min(1024, v.videoWidth), h = Math.round((v.videoHeight * w) / v.videoWidth); c.width = w; c.height = h;
+          c.getContext('2d')!.drawImage(v, 0, 0, w, h); sending = true; lastSent = Date.now();
+          c.toBlob((b) => {
+            if (!b) { sending = false; return; }
+            const fr = new FileReader(); fr.onloadend = () => { sending = false; const d = String(fr.result).split(',')[1]; if (d) this.send({ realtimeInput: { video: { data: d, mimeType: 'image/jpeg' } } }); }; fr.readAsDataURL(b);
+          }, 'image/jpeg', 0.72);
+        } catch { sending = false; }
+      };
+      this.video.addEventListener('loadeddata', () => pump(true), { once: true });
+      setTimeout(() => pump(true), 400);
+      this.frameTimer = setInterval(() => pump(false), 1000);
+      this.set({ screen: true }); this.add('tool', '🖥 Screen shared: the agent watches it live on every category (it sends new frames only when something changes).');
     } catch { if (callId !== this.callId) return; this.set({ err: 'Screen sharing was not started (declined, or not supported on this device; use a laptop).' }); }
   }
 }
