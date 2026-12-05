@@ -495,9 +495,16 @@ export function startMarketFundamentalsRefresh(everyHours = 4): void {
   setInterval(run, everyHours * 3_600_000).unref?.();
 }
 
-/** Diagnostic: raw peek at one Nasdaq endpoint. */
-export async function debugNasdaq(path: string): Promise<any> {
-  if (!/^[A-Za-z0-9/_\-?=&.,%]+$/.test(path) || path.includes('..')) return 'bad path';
-  return (await getJson(`https://api.nasdaq.com/api/${path}`, NH, 20000)) ?? 'no response';
+/** Diagnostic: raw peek at an allowed data host (truncated). */
+export async function debugMarketUrl(url: string): Promise<any> {
+  let h = '';
+  try { h = new URL(url).hostname; } catch { return 'bad url'; }
+  if (!/(^|\.)(nasdaq\.com|stlouisfed\.org|okx\.com|coingecko\.com|llama\.fi|alternative\.me|yahoo\.com|cboe\.com|ecb\.europa\.eu|sec\.gov|eia\.gov)$/.test(h)) return 'host not allowed';
+  const headers = /nasdaq/.test(h) ? NH : { 'User-Agent': UA, Accept: 'application/json,text/csv,*/*' };
+  try {
+    const r = await fetch(url, { headers, signal: AbortSignal.timeout(25000) });
+    const t = await r.text();
+    return { status: r.status, length: t.length, head: t.slice(0, 1800) };
+  } catch (e: any) { return { error: String(e?.message || e) }; }
 }
 export { fetchText };

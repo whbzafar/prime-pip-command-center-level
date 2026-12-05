@@ -75,7 +75,7 @@ import { durableStatus, flushDurable, getShared, hasPendingWrites, recentLogins,
 import { waitUntil as vercelWaitUntil } from "@vercel/functions";
 import { getCustomerData, saveCustomerData } from "./server/customerDataService.js";
 import { startFundamentalAutoRefresh, getLiveFeedStatus } from './server/fundamentalLiveFeed.js';
-import { startMarketFundamentalsRefresh, getMarketFundamentals, refreshMarketFundamentals, debugNasdaq } from './server/marketFundamentalsFeed.js';
+import { startMarketFundamentalsRefresh, getMarketFundamentals, refreshMarketFundamentals, debugMarketUrl } from './server/marketFundamentalsFeed.js';
 import { safeReadJsonFile, safeWriteJsonFile } from "./server/dataPath.js";
 import type { StoredUser } from "./server/authService.js";
 import {
@@ -2146,9 +2146,11 @@ app.post('/api/fundamental/market/refresh', async (_req, res) => {
   const d = await refreshMarketFundamentals();
   res.json({ ok: !!d, status: d?.status, updatedAt: d?.updatedAt });
 });
-app.get('/api/fundamental/market-debug', async (req, res) => {
-  const p = String(req.query.p || '');
-  res.json(await debugNasdaq(p));
+app.get('/api/fundamental/mdbg/:b64', async (req, res) => {
+  try {
+    const u = Buffer.from(String(req.params.b64).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+    res.json(await debugMarketUrl(u));
+  } catch (e: any) { res.json({ error: String(e?.message || e) }); }
 });
 app.get('/api/fundamental/live-status', (req, res) => {
   const st: any = getLiveFeedStatus();
