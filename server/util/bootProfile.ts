@@ -1,4 +1,5 @@
 import inspector from 'node:inspector';
+import { fetchStats } from './fetchGate.js';
 
 /**
  * Temporary diagnostic: samples the first ~50 s after boot and prints the heaviest functions to the log, so
@@ -42,6 +43,7 @@ export function startBootProfile(afterMs = 50_000): void {
           });
           const top = (m: Map<string, number>, k: number) => Array.from(m.entries()).sort((a, b) => b[1] - a[1]).slice(0, k).map(([l, v]) => `${Math.round(v / 1000)}ms ${l}`);
           console.log(`[BootProfile] sampled ${Math.round(total / 1000)} ms of CPU in ${Math.round(afterMs / 1000)} s`);
+          console.log(`[BootProfile] fetches in first 60 s: ${Array.from(fetchStats.entries()).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([h, n]) => `${h}=${n}`).join(' ')}`);
           top(self, 14).forEach((x) => console.log(`[BootProfile] self ${x}`));
           top(incl, 24).forEach((x) => console.log(`[BootProfile] incl ${x}`));
         } catch (e: any) { console.log('[BootProfile] failed', e?.message || e); }
