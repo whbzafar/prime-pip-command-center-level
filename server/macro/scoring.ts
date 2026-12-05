@@ -156,18 +156,30 @@ function releasedByCountry(events: TvEvent[], country: string): TvEvent[] {
   return idx.get(country) ?? [];
 }
 
+// Matches are memoised per events array (one array per snapshot): many assets share the same indicator (US CPI, policy
+// rates, ...), and re-running every regex over thousands of events for each of them cost seconds on the free host's
+// throttled CPU. Newest first; the sort is stable, so ties still resolve to the earliest event in the array, as before.
+const matchCache = new WeakMap<TvEvent[], Map<string, TvEvent[]>>();
+function matchesNewestFirst(events: TvEvent[], concept: string, country: string, pi: number, pattern: Pattern, def: ConceptDef): TvEvent[] {
+  let m = matchCache.get(events);
+  if (!m) matchCache.set(events, (m = new Map()));
+  const key = `${concept}|${country}|${pi}`;
+  let list = m.get(key);
+  if (!list) {
+    list = releasedByCountry(events, country).filter((e) => eventMatches(e, pattern, def)).sort((a, b) => b.timestamp - a.timestamp);
+    m.set(key, list);
+  }
+  return list;
+}
+
 /** Most recent RELEASED print for a concept in a country (first pattern with any data wins). */
 export function findLatest(events: TvEvent[], concept: string, country: string, now: number): Match | null {
   const def = CONCEPTS[concept];
   if (!def) return null;
-  const pool = releasedByCountry(events, country);
-  for (const pattern of patternsFor(concept, country)) {
-    let best: TvEvent | null = null;
-    for (const e of pool) {
-      if (e.timestamp > now + 60_000) continue;
-      if (!eventMatches(e, pattern, def)) continue;
-      if (!best || e.timestamp > best.timestamp) best = e;
-    }
+  const patterns = patternsFor(concept, country);
+  for (let pi = 0; pi < patterns.length; pi++) {
+    const pattern = patterns[pi];
+    const best = matchesNewestFirst(events, concept, country, pi, pattern, def).find((e) => e.timestamp <= now + 60_000);
     if (best) return { event: best, pattern };
   }
   return null;
