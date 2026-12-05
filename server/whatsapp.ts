@@ -18,6 +18,7 @@ import { readUsers, syncUsersFromDurable, isActiveCommunityMember } from './auth
 import { getSessionConfig } from './commandCenterService.js';
 import { getDataDir } from './dataPath.js';
 import { renderSetupImage, candlesFor, pktStamp } from './setupChart.js';
+import { renderSetupShot, shotAvailable } from './setupShot.js';
 import { fmtP, type LevelEvent } from './sbt/levelEvents.js';
 
 const dyn: (m: string) => Promise<any> = new Function('m', 'return import(m)') as any;
@@ -82,12 +83,42 @@ type State = 'off' | 'connecting' | 'qr' | 'open';
 let state: State = 'off'; let qrData = ''; let me = ''; let sock: any = null; let starting: Promise<void> | null = null; let retry = 0; let lastError = '';
 const stats = { sent: 0, failed: 0, skipped: 0, lastSentAt: 0 };
 
+// ───────── single owner: only ONE server process may hold the linked WhatsApp login at a time.
+// Two processes on the same login (a standby host, a rolling deploy, a second instance) make WhatsApp replace one session
+// with the other in a loop and corrupt the message keys ("Key used already or never filled"). A short lease in the shared
+// store makes the others wait quietly; WHATSAPP_DISABLED=1 keeps a host (for example a standby) out of it completely.
+const K_LEASE = 'ppfx:wa:owner'; const LEASE_MS = 90_000; const INSTANCE = `${process.env.HOSTNAME || 'host'}-${Math.random().toString(36).slice(2, 8)}`;
+const waDisabled = () => process.env.WHATSAPP_DISABLED === '1';
+async function holdLease(): Promise<boolean> {
+  if (waDisabled()) return false;
+  if (!durableEnabled) return true;
+  try {
+    const got = await redisCmd(['SET', K_LEASE, INSTANCE, 'NX', 'PX', LEASE_MS]);
+    if (got) return true;
+    const cur = await redisCmd(['GET', K_LEASE]);
+    if (cur === INSTANCE) { await redisCmd(['PEXPIRE', K_LEASE, LEASE_MS]); return true; }
+    return false;
+  } catch { return !durableEnabled; } // store unreachable: do not start a second login blindly
+}
+async function releaseLease() { try { if (durableEnabled && (await redisCmd(['GET', K_LEASE])) === INSTANCE) await redisCmd(['DEL', K_LEASE]); } catch { /* expires on its own */ } }
+let leaseTimer: NodeJS.Timeout | null = null;
+function keepLease() {
+  if (leaseTimer) return;
+  leaseTimer = setInterval(async () => {
+    if (!sock && state === 'off') return;
+    if (!(await holdLease())) { lastError = 'Another server now owns the WhatsApp login.'; try { sock?.end?.(undefined); } catch { /* closed */ } sock = null; state = 'off'; me = ''; }
+  }, 25_000); leaseTimer.unref?.();
+}
+process.once('SIGTERM', () => { void releaseLease(); });
+
 export function waStatus() { return { state, qr: state === 'qr' ? qrData : '', me: me ? mask(me) : '', queue: queue.length, ...stats, lastError, storage: durableEnabled ? 'private store' : 'local disk' }; }
 
 async function startSocket(): Promise<void> {
   if (starting) return starting;
   starting = (async () => {
     try {
+      if (!(await holdLease())) { state = 'off'; lastError = waDisabled() ? 'WhatsApp sending is switched off on this server (standby).' : 'Another server owns the WhatsApp login right now.'; return; }
+      keepLease();
       const mod = await dyn('@whiskeysockets/baileys'); const bay = mod.default?.default ? mod.default : mod;
       const makeWASocket = bay.default || bay.makeWASocket; const { DisconnectReason, fetchLatestBaileysVersion, BufferJSON, initAuthCreds, proto, useMultiFileAuthState, Browsers } = bay;
       const auth = durableEnabled ? await redisAuth(BufferJSON, initAuthCreds, proto) : await useMultiFileAuthState(fileDir());
@@ -104,6 +135,7 @@ async function startSocket(): Promise<void> {
           const code = u.lastDisconnect?.error?.output?.statusCode; sock = null; state = 'off'; me = '';
           if (code === DisconnectReason.loggedOut) { lastError = 'WhatsApp was unlinked on the phone. Link it again in Admin → WhatsApp.'; await wipeSession(); return; }
           lastError = String(u.lastDisconnect?.error?.message || 'connection closed').slice(0, 160);
+          if (code === DisconnectReason.connectionReplaced) { lastError = 'WhatsApp login was opened somewhere else; this server stepped back.'; void releaseLease(); return; }
           retry++; setTimeout(() => { starting = null; void startSocket().catch(() => null); }, Math.min(60_000, 2000 * retry));
         }
       });
@@ -165,7 +197,12 @@ export function setupCaption(ev: LevelEvent): string {
 export async function setupImageFor(ev: LevelEvent): Promise<Buffer | null> {
   try {
     const bars = await candlesFor(ev.symbol, ev.time - 1).catch(() => []);
-    return await renderSetupImage({ symbol: ev.symbol, display: ev.display, side: ev.side === 0 ? 1 : ev.side, level: ev.level, kind: ev.kind === 'READY' ? 'READY' : 'ACTIVATED', models: ev.models, price: ev.price, stop: ev.stop, target: ev.target, zoneTop: ev.zoneTop, zoneBottom: ev.zoneBottom, asOf: ev.time, pip: undefined }, bars);
+    const input = { symbol: ev.symbol, display: ev.display, side: ev.side === 0 ? 1 : ev.side, level: ev.level, kind: (ev.kind === 'READY' ? 'READY' : 'ACTIVATED') as 'READY' | 'ACTIVATED', models: ev.models, price: ev.price, stop: ev.stop, target: ev.target, zoneTop: ev.zoneTop, zoneBottom: ev.zoneBottom, asOf: ev.time, pip: undefined };
+    if (shotAvailable() && bars.length >= 20) {
+      const shot = await renderSetupShot(input, bars, pktStamp(ev.time), (n) => (n === undefined ? '' : fmtP(n))).catch((e) => { console.warn('[WhatsApp] pro-chart shot failed, using plain drawing:', (e as Error)?.message); return null; });
+      if (shot) return shot;
+    }
+    return await renderSetupImage(input, bars);
   } catch (e) { console.warn('[WhatsApp] chart image failed:', (e as Error)?.message); return null; }
 }
 
@@ -218,7 +255,7 @@ export function registerWhatsAppRoutes(app: Express, requireDeveloper: RequestHa
   });
   app.get('/api/admin/whatsapp/preview.png', requireDeveloper, async (_req, res) => {
     const lv = await latestEvents(); const ev = pickSample(lv); if (!ev) return res.status(503).send('No setup data yet');
-    const img = await setupImageFor(ev); if (!img) return res.status(500).send('Could not draw the chart'); res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'no-store' }); res.send(img);
+    const img = await setupImageFor(ev); if (!img) return res.status(500).send('Could not draw the chart'); res.set({ 'Content-Type': img[0] === 0xff ? 'image/jpeg' : 'image/png', 'Cache-Control': 'no-store' }); res.send(img);
   });
 }
 export function pickSample(lv: { events: LevelEvent[]; pairs: any[] } | null): LevelEvent | null {
