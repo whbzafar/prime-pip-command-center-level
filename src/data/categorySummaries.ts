@@ -145,7 +145,7 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   SIGNALS: {
     id: 'SIGNALS',
-    name: '16. Premium Signals Hub',
+    name: '28. Premium Signals Hub',
     shortDesc: 'Institutional VIP trade setups, entry/exit notifications, and verified alpha confluences.',
     overview: 'Direct access to institutional setups curated by verified analysts. Receive real-time notifications with exact entry, stop loss, take profit targets, and confluence breakdowns.',
     keyFeatures: [

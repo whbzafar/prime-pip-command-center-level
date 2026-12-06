@@ -1,3 +1,4 @@
+import { LIVE_CHAT_LIMIT } from './src/utils/liveChatMessages.js';
 // Vercel deployment sync marker: keep Git-connected production on the latest main commit.
 import './server/util/fetchGate.js';
 import { buildBrief } from './server/trendBrain.js';
@@ -184,6 +185,7 @@ import {
   upsertTraderProfile,
   syncTraderProfiles,
   readCommunityMessagesSupabase,
+  formatCommunityMessageSupabase,
   postCommunityMessageSupabase,
   readHubPostsSupabase,
   setHubPostPinnedSupabase,
@@ -368,8 +370,7 @@ function registerPresenceSocket(socket: WebSocket, userId: string) {
       const message = JSON.parse(raw.toString());
       if (message?.type === 'presence:ping') {
         recordUserHeartbeat(userId);
-        socket.send(JSON.stringify({ type: 'presence:pong', timestamp: Date.now() }));
-        broadcastPresence();
+        socket.send(JSON.stringify({ type: 'presence:update', traders: getAllRegisteredTraders(userId) }));
       }
     } catch {
       socket.send(JSON.stringify({ type: 'presence:error', error: 'Invalid presence message.' }));
@@ -3712,10 +3713,13 @@ function resolveRequestUser(req: express.Request): StoredUser | null {
   return null;
 }
 async function getCommunityUser(req: express.Request): Promise<StoredUser | null> {
-  const candidates = [
-    req.cookies?.primepipfx_session,
-    req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7).trim() : '',
-  ].filter(Boolean) as string[];
+  let cookieToken = req.cookies?.primepipfx_session;
+  if (!cookieToken && !req.cookies) {
+    // Upgrade requests skip Express's cookie-parser middleware.
+    try { cookieToken = getAuthToken(req); } catch { /* Ignore a malformed cookie. */ }
+  }
+  const bearer = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7).trim() : '';
+  const candidates = [...new Set([cookieToken, bearer].filter(Boolean))] as string[];
 
   if (!candidates.length) return null;
 
@@ -5986,37 +5990,47 @@ app.get('/api/market-headlines', async (_req, res) => {
 // ----------------------------------------------------
 // COMMUNITY CHAT API ENDPOINTS
 // ----------------------------------------------------
+type LiveChatFeed = { ok: true; messages: Awaited<ReturnType<typeof readCommunityMessagesSupabase>>; backend: string };
+let liveChatFeed: { expiresAt: number; result: Promise<LiveChatFeed> } | undefined;
+
+function readLiveChatFeed() {
+  if (liveChatFeed && liveChatFeed.expiresAt > Date.now()) return liveChatFeed.result;
+
+  const entry = { expiresAt: Infinity, result: Promise.resolve().then(async (): Promise<LiveChatFeed> => {
+    const messages = isSupabaseCommunityEnabled
+      ? await readCommunityMessagesSupabase()
+      : readCommunityMessages().slice(-LIVE_CHAT_LIMIT);
+    return { ok: true, messages, backend: isSupabaseCommunityEnabled ? 'supabase' : 'local-fallback' };
+  }) };
+  liveChatFeed = entry;
+  void entry.result.then(() => {
+    entry.expiresAt = Date.now() + 1500;
+  }, () => {
+    if (liveChatFeed === entry) liveChatFeed = undefined;
+  });
+  return entry.result;
+}
+
+function publishLiveChatChange() {
+  liveChatFeed = undefined;
+  const event = JSON.stringify({ type: 'community:changed' });
+  for (const sockets of presenceSockets.values()) {
+    for (const socket of sockets) {
+      if (socket.readyState === WebSocket.OPEN && socket.bufferedAmount < 64 * 1024) socket.send(event);
+    }
+  }
+}
+
 app.get('/api/community/messages', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
   try {
-    const token = getAuthToken(req);
-    if (token) {
-      const user = await getCommunityUser(req);
-      if (user) {
-        recordUserHeartbeat(user.id);
-      }
-    }
-
-    if (isSupabaseCommunityEnabled) {
-      try {
-        // Supabase is the production source of truth. Never replace an empty
-        // durable feed with stale local/default data on Vercel.
-        const messages = await readCommunityMessagesSupabase();
-        return res.json({ ok: true, messages: Array.isArray(messages) ? messages : [], backend: 'supabase' });
-      } catch (sbErr: any) {
-        console.error('[COMMUNITY GET] Supabase read failed:', sbErr?.message || sbErr);
-        return res.status(503).json({
-          ok: false,
-          error: /ENOTFOUND|fetch failed/i.test(String(sbErr?.cause?.code || sbErr?.message || '')) ? 'The community database (Supabase) cannot be reached — the project is paused or deleted. The admin needs to restore it.' : 'Community messaging service is temporarily unavailable.',
-          backend: 'supabase',
-        });
-      }
-    }
-
-    const messages = readCommunityMessages();
-    return res.json({ ok: true, messages, backend: 'local-fallback' });
-  } catch (err: any) {
-    console.error('[COMMUNITY GET] Resilient fallback triggered:', err);
-    return res.json({ ok: true, messages: readCommunityMessages(), backend: 'resilient-fallback' });
+    const user = await getCommunityUser(req);
+    if (!user) return res.status(401).json({ ok: false, error: 'Sign in to view Live Chat.' });
+    if (!isActiveCommunityMember(user)) return res.status(403).json({ ok: false, error: 'An active subscription is required for Live Chat.' });
+    return res.json(await readLiveChatFeed());
+  } catch (error) {
+    console.warn('[COMMUNITY GET]', error instanceof Error ? error.message : error);
+    return res.status(503).json({ ok: false, error: 'Live Chat is temporarily unavailable.' });
   }
 });
 
@@ -6127,9 +6141,13 @@ app.post('/api/community/messages/listened', async (req, res) => {
     const user = await getCommunityUser(req);
     if (!user) return res.status(401).json({ ok: false, error: 'Invalid user' });
     const messageId = String(req.body?.messageId || '');
+    if (!isActiveCommunityMember(user)) return res.status(403).json({ ok: false, error: 'An active subscription is required for Live Chat.' });
     if (!messageId) return res.status(400).json({ ok: false, error: 'messageId is required' });
+    const { messages } = await readLiveChatFeed();
+    if (!messages.some(message => message.id === messageId && message.userId !== user.id)) return res.json({ ok: true });
     if (!isSupabaseCommunityEnabled) return res.json({ ok: true, backend: 'local-fallback' });
     await markCommunityMessageListenedSupabase(messageId, user.id);
+    publishLiveChatChange();
     return res.json({ ok: true, backend: 'supabase' });
   } catch (err: any) {
     return res.status(500).json({ ok: false, error: err?.message });
@@ -6146,28 +6164,19 @@ app.post('/api/community/messages/seen', async (req, res) => {
       return res.status(403).json({ ok: false, error: 'An active subscription is required for the community.' });
     }
 
-    recordUserHeartbeat(user.id);
     const { messageIds } = req.body || {};
-    if (!Array.isArray(messageIds) || messageIds.length === 0) {
-      return res.json({ ok: true, updated: 0 });
-    }
+    if (!Array.isArray(messageIds) || messageIds.length === 0) return res.json({ ok: true, updated: 0 });
 
-    let updated = 0;
-    if (isSupabaseCommunityEnabled) {
-      try {
-        updated = await markCommunityMessagesSeenSupabase(messageIds, user.id);
-        return res.json({ ok: true, updated });
-      } catch (err) {
-        console.warn('[COMMUNITY SEEN] Supabase failed, falling back to local:', err);
-      }
-    }
+    const requested = new Set(messageIds.slice(0, LIVE_CHAT_LIMIT).filter(id => typeof id === 'string'));
+    const { messages } = await readLiveChatFeed();
+    const ids = messages.filter(message => requested.has(message.id) && message.userId !== user.id &&
+      !message.seenBy?.some(person => person.userId === user.id)).map(message => message.id);
+    if (!ids.length) return res.json({ ok: true, updated: 0 });
 
-    updated = markCommunityMessagesSeen(messageIds, {
-      id: user.id,
-      username: user.username,
-      displayName: user.name || user.username,
-    });
-
+    const updated = isSupabaseCommunityEnabled
+      ? await markCommunityMessagesSeenSupabase(ids, user.id)
+      : markCommunityMessagesSeen(ids, { id: user.id, username: user.username, displayName: user.name || user.username });
+    if (updated) publishLiveChatChange();
     return res.json({ ok: true, updated });
   } catch (err: any) {
     return res.status(500).json({ ok: false, error: err?.message });
@@ -6208,7 +6217,8 @@ app.post('/api/community/messages', async (req, res) => {
 
     if (isSupabaseCommunityEnabled) {
       try {
-        await upsertTraderProfile({ id: user.id, username: user.username, displayName: user.name || user.username, role: user.role });
+        const profile = { username: user.username, display_name: user.name || user.username, role: isHubAdmin(user) ? 'ADMIN' : user.role };
+        await upsertTraderProfile({ id: user.id, username: profile.username, displayName: profile.display_name, role: profile.role });
         const body = req.body || {};
         const messageType = body.audioAttachmentId || body.audioBase64
           ? 'VOICE'
@@ -6217,16 +6227,27 @@ app.post('/api/community/messages', async (req, res) => {
             : body.fileBase64 || body.attachmentUrl || body.driveFile
               ? 'FILE'
               : 'TEXT';
+        let attachmentPath = body.attachmentUrl || body.photoUrl || body.audioUrl;
+        let attachmentSize = body.attachmentSize || body.audioSize;
+        if (!attachmentPath && body.photoBase64) attachmentPath = saveImageAttachmentFile(body.photoBase64);
+        if (!attachmentPath && body.fileBase64 && body.attachmentName) {
+          const file = saveFileAttachmentFile(body.fileBase64, body.attachmentName);
+          attachmentPath = file.url;
+          attachmentSize = file.size;
+        }
+        if (!attachmentPath && body.driveFile?.fileId) attachmentPath = 'https://drive.google.com/file/d/' + encodeURIComponent(body.driveFile.fileId) + '/view';
+        if (!String(body.text || '').trim() && !attachmentPath) return res.status(400).json({ ok: false, error: 'Add a message or an attachment.' });
         const message = await postCommunityMessageSupabase({
           userId: user.id,
           text: body.text || '',
           messageType,
-          attachmentPath: body.attachmentUrl || body.photoUrl || body.audioUrl,
+          attachmentPath,
           attachmentName: body.attachmentName || body.driveFile?.fileName,
           attachmentMimeType: body.audioMimeType || body.driveFile?.mimeType,
-          attachmentSize: body.attachmentSize || body.audioSize,
+          attachmentSize,
         });
-        return res.json({ ok: true, message, backend: 'supabase' });
+        publishLiveChatChange();
+        return res.json({ ok: true, message: formatCommunityMessageSupabase({ ...message, trader_profiles: profile }), backend: 'supabase' });
       } catch (sbErr: any) {
         console.error('[COMMUNITY POST] Supabase write failed:', sbErr?.message || sbErr);
         return res.status(503).json({
@@ -6244,6 +6265,7 @@ app.post('/api/community/messages', async (req, res) => {
       displayName: user.name || user.username,
       avatarBadge: user.role === 'ADMIN' || user.username === 'primepipfx-admin' ? 'DEV / OWNER' : undefined,
     });
+    publishLiveChatChange();
     return res.json({ ok: true, message: newMsg, backend: 'local-fallback' });
   } catch (err: any) {
     console.error('[COMMUNITY POST] Failed:', err);
@@ -7611,8 +7633,19 @@ async function startServer() {
 
   const httpServer = createServer(app);
   try {
-    const presenceServer = new WebSocketServer({ server: httpServer, path: '/api/presence' });
+    const presenceServer = new WebSocketServer({ server: httpServer, path: '/api/presence', maxPayload: 8192 });
     presenceServer.on('connection', async (socket, request) => {
+      if (request.headers.origin) {
+        try {
+          if (new URL(request.headers.origin).host !== request.headers.host) {
+            socket.close(1008, 'Same origin required');
+            return;
+          }
+        } catch {
+          socket.close(1008, 'Invalid origin');
+          return;
+        }
+      }
       const user = await getCommunityUser(request as express.Request);
       if (!isActiveCommunityMember(user)) {
         socket.close(1008, 'Active subscription required');

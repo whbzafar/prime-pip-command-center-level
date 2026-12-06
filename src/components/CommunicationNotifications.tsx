@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { LevelAlertBanner, LevelAlertEnablePrompt } from './sbt/LevelAlerts';
 import { openChart } from './fundamentalAnalysis/LiveBiasStrip';
 import { AnnouncementsCenter } from './alerts/AnnouncementsCenter';
-import { Bell, BellOff, MessageSquare, Phone, Users, Volume2, VolumeX, X } from 'lucide-react';
+import { MessageSquare, Phone, Users, X } from 'lucide-react';
 import { UserAccount } from '../types';
 import { DemoAnnouncements } from './alerts/DemoAnnouncements';
 import { hasFullAccess } from '../utils/authClient';
@@ -26,14 +26,11 @@ interface CommunicationNotificationsProps {
 export const CommunicationNotifications: React.FC<CommunicationNotificationsProps> = ({ currentUser, onOpenCommunication, onOpenSubscription }) => {
   const isSubscriber = hasFullAccess(currentUser || null);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
-  const [muted, setMuted] = useState(false);
-  const [soundEnabled, setSoundEnabled] = useState(true);
   const [toast, setToast] = useState<AppNotification | null>(null);
   const [msgOpen, setMsgOpen] = useState(false);
   const previousIds = useRef<Set<string>>(new Set());
 
   const playIncomingSound = () => {
-    if (muted || !soundEnabled) return;
     try {
       const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
       if (!AudioContextClass) return;
@@ -63,14 +60,12 @@ export const CommunicationNotifications: React.FC<CommunicationNotificationsProp
       const next: AppNotification[] = data.notifications || [];
       const settings = data.settings || {};
       setNotifications(next);
-      setMuted(Boolean(settings.muted));
-      setSoundEnabled(settings.sound_enabled !== false);
 
       const newUnread = next.filter((item) => !item.read_at && !previousIds.current.has(item.id));
       if (previousIds.current.size > 0 && newUnread.length > 0) {
         const newest = newUnread[0];
         setToast(newest);
-        playIncomingSound();
+        if (!settings.muted && settings.sound_enabled !== false) playIncomingSound();
         window.setTimeout(() => setToast((current) => current?.id === newest.id ? null : current), 5000);
       }
       previousIds.current = new Set(next.map((item) => item.id));
@@ -93,19 +88,6 @@ export const CommunicationNotifications: React.FC<CommunicationNotificationsProp
       window.clearInterval(timer);
     };
   }, [currentUser?.id]);
-
-  const updateSettings = async (nextMuted: boolean, nextSound: boolean) => {
-    setMuted(nextMuted);
-    setSoundEnabled(nextSound);
-    try {
-      await fetch('/api/notifications/settings', {
-        method: 'PATCH',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ muted: nextMuted, soundEnabled: nextSound }),
-      });
-    } catch {}
-  };
 
   const markRead = async (id: string) => {
     setNotifications((prev) => prev.map((item) => item.id === id ? { ...item, read_at: new Date().toISOString() } : item));
@@ -145,7 +127,6 @@ export const CommunicationNotifications: React.FC<CommunicationNotificationsProp
     );
   }
 
-  const unread = notifications.filter((item) => !item.read_at).length;
   const unreadMessages = notifications.filter((item) => !item.read_at && (item.type === 'MESSAGE' || item.type === 'GROUP_MESSAGE'));
   const openMessage = (n: AppNotification) => {
     markRead(n.id); setMsgOpen(false); setToast(null);
@@ -190,13 +171,6 @@ export const CommunicationNotifications: React.FC<CommunicationNotificationsProp
             )}
           </div>
         )}
-        <button type="button" onClick={() => updateSettings(!muted, soundEnabled)} title={muted ? 'Unmute notifications' : 'Mute notifications'} className="relative p-2 rounded-xl bg-slate-950/95 border border-slate-700 text-slate-300 shadow-xl">
-          {muted ? <BellOff className="w-4 h-4 text-rose-300" /> : <Bell className="w-4 h-4 text-cyan-300" />}
-          {unread > 0 && <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center">{unread > 99 ? '99+' : unread}</span>}
-        </button>
-        <button type="button" onClick={() => updateSettings(muted, !soundEnabled)} title={soundEnabled ? 'Disable notification sound' : 'Enable notification sound'} className="p-2 rounded-xl bg-slate-950/95 border border-slate-700 text-slate-300 shadow-xl">
-          {soundEnabled ? <Volume2 className="w-4 h-4 text-emerald-300" /> : <VolumeX className="w-4 h-4 text-slate-500" />}
-        </button>
       </div>
 
       {toast && (

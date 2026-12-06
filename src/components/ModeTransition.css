@@ -1,0 +1,93 @@
+.ppfx-mode-transition {
+  --mode-accent: #52dcff;
+  --mode-soft: #2355d5;
+  position: fixed;
+  inset: 0;
+  z-index: 160;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  isolation: isolate;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--mode-soft), #050b16 77%), #050b16 64%);
+  animation: ppfx-mode-reveal 850ms cubic-bezier(.22,.62,.31,1) both;
+}
+
+.ppfx-mode-transition--pro {
+  --mode-accent: #ffc468;
+  --mode-soft: #bc4ef3;
+}
+
+.ppfx-mode-transition__grid {
+  position: absolute;
+  inset: -32%;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--mode-accent), transparent 84%) 1px, transparent 1px),
+    linear-gradient(color-mix(in srgb, var(--mode-accent), transparent 84%) 1px, transparent 1px);
+  background-size: 42px 42px;
+  mask-image: radial-gradient(ellipse at center, transparent 7%, #000 34%, transparent 68%);
+  transform: perspective(540px) rotateX(48deg) scale(1.45) translateY(16%);
+}
+
+.ppfx-mode-transition__orbit {
+  position: absolute;
+  width: min(76vw, 520px);
+  aspect-ratio: 1;
+  border: 1px solid color-mix(in srgb, var(--mode-accent), transparent 59%);
+  border-radius: 50%;
+  box-shadow: 0 0 26px color-mix(in srgb, var(--mode-accent), transparent 81%);
+  animation: ppfx-mode-orbit 850ms cubic-bezier(.22,.61,.36,1) both;
+}
+
+.ppfx-mode-transition__orbit--inner {
+  width: min(58vw, 400px);
+  border-color: color-mix(in srgb, var(--mode-soft), transparent 38%);
+  animation-delay: 45ms;
+}
+
+.ppfx-mode-transition__scan {
+  position: absolute;
+  inset: 20% -40%;
+  background: linear-gradient(110deg, transparent 43%, color-mix(in srgb, var(--mode-accent), transparent 77%) 49%, transparent 55%);
+  animation: ppfx-mode-scan 780ms ease-out both;
+}
+
+.ppfx-mode-transition__title {
+  color: #f4f8ff;
+  font: 800 clamp(3.4rem, 12vw, 8rem)/1 'Chakra Petch', system-ui, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: .16em;
+  padding-inline-start: .16em;
+  text-shadow: 0 0 34px color-mix(in srgb, var(--mode-accent), transparent 44%);
+  animation: ppfx-mode-title 850ms cubic-bezier(.22,.61,.36,1) both;
+}
+
+@keyframes ppfx-mode-reveal {
+  0%, 100% { opacity: 0; }
+  20%, 67% { opacity: 1; }
+}
+
+@keyframes ppfx-mode-orbit {
+  from { opacity: 0; transform: scale(.58) rotate(-8deg); }
+  38% { opacity: 1; }
+  to { opacity: 0; transform: scale(1.38) rotate(13deg); }
+}
+
+@keyframes ppfx-mode-scan {
+  from { transform: translateX(-55%); opacity: .35; }
+  to { transform: translateX(55%); opacity: 0; }
+}
+
+@keyframes ppfx-mode-title {
+  from { opacity: 0; transform: translateY(14px) scale(.96); }
+  39%, 67% { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-5px) scale(1.03); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ppfx-mode-transition { animation-duration: 170ms; }
+  .ppfx-mode-transition__title { animation: none; }
+  .ppfx-mode-transition__orbit,
+  .ppfx-mode-transition__grid,
+  .ppfx-mode-transition__scan { display: none; }
+}

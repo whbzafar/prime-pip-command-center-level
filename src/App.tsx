@@ -1,3 +1,4 @@
+import { ModeTransition } from './components/ModeTransition';
 // Force HMR refresh
 import { startBackupNotice } from './utils/backupNotice';
 import { SecurityWarningModal } from './components/SecurityWarningModal';
@@ -144,6 +145,7 @@ const PREFETCH_LIGHT: Array<() => Promise<unknown>> = [
   () => import('./components/TradeJournal'),
   () => import('./components/AiTradingCoach'),
   () => import('./components/BookSessionView'),
+  () => import('./components/CommunityChat'),
   () => import('./components/CompoundingEngine'),
   () => import('./components/DeveloperAdminPanel'),
   () => import('./components/FreehandWorkspace'),
@@ -1433,6 +1435,7 @@ export default function App() {
 
   return (
     <div className="prime-command-shell w-full max-w-full min-h-screen text-slate-100 flex flex-col selection:bg-blue-500/30 selection:text-cyan-200 relative overflow-x-clip">
+      <ModeTransition />
       <CommunicationNotifications currentUser={currentUser} onOpenCommunication={openContacts} />
       {sessionChecked && currentUser && !isUserAdmin(currentUser) && !(currentUser.province && currentUser.city) && !popupSeen(`loc:${currentUser.id}`) && (
         <LocationPromptModal user={currentUser} onSaved={(u) => { markPopup(`loc:${u.id}`); setCurrentUser(u); }} />

@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import type { CommunityMessage } from "./commandCenterService.js";
+import { isConversationMessage, LIVE_CHAT_LIMIT } from "../src/utils/liveChatMessages.js";
 
 function getSupabaseConfig() {
   const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "").replace(/\/$/, "");
@@ -198,24 +199,21 @@ export async function syncTraderProfiles(
   });
 }
 
-export async function readCommunityMessagesSupabase(): Promise<CommunityMessage[]> {
-  // Keep the primary feed query independent from optional read/listen receipts.
-  // A receipt/profile problem must never make the whole Community feed fail.
-  const rows = await supabaseRequest(
-    "community_messages?select=id,user_id,text_content,message_type,attachment_path,attachment_name,attachment_mime_type,attachment_size,created_at,trader_profiles!community_messages_user_id_fkey(username,display_name,role)&message_type=in.(TEXT,VOICE,IMAGE,FILE)&order=created_at.asc&limit=500"
-  );
-
-  const messages: CommunityMessage[] = (Array.isArray(rows) ? rows : []).map((row: any) => ({
+export function formatCommunityMessageSupabase(row: any): CommunityMessage {
+  return {
     id: String(row.id),
     userId: row.user_id,
     username: row.trader_profiles?.username || row.user_id,
-    userRole: (row.trader_profiles?.role === "ADMIN" ? "ADMIN" : "CUSTOMER") as 'ADMIN' | 'CUSTOMER',
+    userRole: (["ADMIN", "DEVELOPER"].includes(row.trader_profiles?.role) ? "ADMIN" : "CUSTOMER") as 'ADMIN' | 'CUSTOMER',
     displayName:
       row.trader_profiles?.display_name ||
       row.trader_profiles?.username ||
       row.user_id,
     text: row.text_content || "",
-    attachmentUrl: row.attachment_path || undefined,
+    attachmentUrl: row.message_type === "FILE" ? row.attachment_path || undefined : undefined,
+    photoUrl: row.message_type === "IMAGE" ? row.attachment_path || undefined : undefined,
+    audioUrl: row.message_type === "VOICE" ? row.attachment_path || undefined : undefined,
+    audioMimeType: row.message_type === "VOICE" ? row.attachment_mime_type || undefined : undefined,
     attachmentName: row.attachment_name || undefined,
     attachmentSize: row.attachment_size || undefined,
     timestamp: new Date(row.created_at).getTime(),
@@ -231,7 +229,17 @@ export async function readCommunityMessagesSupabase(): Promise<CommunityMessage[
       month: "2-digit",
       day: "2-digit",
     }).format(new Date(row.created_at)),
-  }));
+  };
+}
+
+export async function readCommunityMessagesSupabase(): Promise<CommunityMessage[]> {
+  // Keep the primary feed query independent from optional read/listen receipts.
+  // A receipt/profile problem must never make the whole Community feed fail.
+  const rows = await supabaseRequest(
+    "community_messages?select=id,user_id,text_content,message_type,attachment_path,attachment_name,attachment_mime_type,attachment_size,created_at,trader_profiles!community_messages_user_id_fkey(username,display_name,role)&message_type=in.(TEXT,VOICE,IMAGE,FILE)&order=created_at.desc,id.desc&limit=" + LIVE_CHAT_LIMIT
+  );
+
+  const messages: CommunityMessage[] = (Array.isArray(rows) ? rows : []).map(formatCommunityMessageSupabase).filter(isConversationMessage).reverse();
 
   const ids = messages.map((message: any) => message.id).filter(Boolean);
   if (!ids.length) return messages;
@@ -241,7 +249,10 @@ export async function readCommunityMessagesSupabase(): Promise<CommunityMessage[
   try {
     const seenRows = await supabaseRequest(
       `community_message_seen?select=message_id,user_id,seen_at,listened_at&message_id=in.(${ids.join(",")})&order=seen_at.asc`
-    );
+    ).catch(error => {
+      if (!String(error?.message).includes("listened_at")) throw error;
+      return supabaseRequest(`community_message_seen?select=message_id,user_id,seen_at&message_id=in.(${ids.join(",")})&order=seen_at.asc`);
+    });
     const seenUsers = Array.from(new Set((Array.isArray(seenRows) ? seenRows : []).map((row: any) => String(row.user_id))));
     const profileRows = seenUsers.length
       ? await supabaseRequest(`trader_profiles?user_id=in.(${seenUsers.map((id) => encodeURIComponent(id)).join(",")})&select=user_id,username,display_name`)
@@ -322,18 +333,18 @@ export async function markCommunityMessagesSeenSupabase(
     seen_at: new Date().toISOString(),
   }));
 
-  await supabaseRequest(
+  const rows = await supabaseRequest(
     "community_message_seen?on_conflict=message_id,user_id",
     {
       method: "POST",
       headers: {
-        Prefer: "resolution=merge-duplicates,return=minimal",
+        Prefer: "resolution=ignore-duplicates,return=representation",
       },
       body: JSON.stringify(payload),
     }
   );
 
-  return messageIds.length;
+  return Array.isArray(rows) ? rows.length : 0;
 }
 
 export async function markCommunityMessageListenedSupabase(messageId: string, userId: string) {
