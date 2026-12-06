@@ -131,6 +131,12 @@ export const PACKS: Record<string, CategoryPack> = {
     P('Guide and 60 Second Action', 'Har jazbe ke liye guide, 60 second ka amal aur guided session.', 'ہر جذبے کے لیے گائیڈ، ساٹھ سیکنڈ کا عمل اور گائیڈڈ سیشن۔', /Open guide|Session/),
     P('Recovery and Calm Mode', 'Recovery mode aur calm mode, nuqsan ke baad sambhalne ke liye.', 'ریکوری موڈ اور کالم موڈ، نقصان کے بعد سنبھلنے کے لیے۔', /RECOVERY MODE|CALM MODE/),
     P('Trader DNA', 'Trader DNA aap ki aadaton ko aap ki trades se pehchanta hai.', 'ٹریڈر ڈی این اے آپ کی عادتوں کو آپ کی ٹریڈز سے پہچانتا ہے۔', /TRADER DNA/)] },
+  MOTIVATION: { hook: ['Himmat ki ek video, aur psychology ki samajh.', 'ہمت کی ایک ویڈیو، اور سائیکالوجی کی سمجھ۔'], parts: [
+    P('Psychology Tab', 'Psychology tab mein dimaag, anxiety aur stress par lectures aur explainers.', 'سائیکالوجی ٹیب میں دماغ، اینزائٹی اور اسٹریس پر لیکچرز اور ایکسپلینرز۔', /Psychology/),
+    P('Trader Mind', 'Trader Mind mein discipline aur jazbaat par videos.', 'ٹریڈر مائنڈ میں ڈسپلن اور جذبات پر ویڈیوز۔', /Trader Mind/),
+    P('Stories and Feeds', 'Stories, Sigma, Nature aur Serene feeds.', 'اسٹوریز، سگما، نیچر اور سیرین فیڈز۔', /Stories|Sigma|Nature|Serene/),
+    P('Save Videos', 'Pasandida videos save karein, aur milti julti videos payein.', 'پسندیدہ ویڈیوز سیو کریں، اور ملتی جلتی ویڈیوز پائیں۔', /Save|More like this/),
+    P('Reels', 'Chhoti reels ek ke baad ek.', 'چھوٹی ریلز ایک کے بعد ایک۔', /Watch Reels/)] },
   CALMING_TOOLS: { hook: ['Dimaag thanda, to trading behtar.', 'دماغ ٹھنڈا، تو ٹریڈنگ بہتر۔'], parts: [
     P('Fifteen Calming Suites', 'Pandrah calming tools, ek hi suite mein.', 'پندرہ کالمنگ ٹولز، ایک ہی سویٹ میں۔', /ALL CALMING SUITES|Suite Home/),
     P('Pure Synthesis', 'Chaar sau battees hertz, brown noise aur solfeggio sounds.', 'چار سو بتیس ہرٹز، براؤن نوائز اور سولفیجیو ساؤنڈز۔', /Pure Synthesis/),
