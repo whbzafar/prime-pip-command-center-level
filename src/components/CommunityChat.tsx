@@ -1577,6 +1577,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
 
       {isCallModalOpen && callTargetUser && currentUser && (
         <WebRTCCallModal
+          isOpen
           currentUser={currentUser}
           targetUser={callTargetUser}
           isIncoming={isIncomingCall}
