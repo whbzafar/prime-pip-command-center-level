@@ -7625,6 +7625,15 @@ async function startServer() {
     startMarketFundamentalsRefresh(4);
     console.log("[EvolutionEngine] Autonomous safe-sandbox scheduler started (5 minute interval)");
     void verifyCftcDatasetAtBoot();
+    // Chart speed: pull XAUUSD history into server memory (one timeframe at a time) so Backtesting and Unlimited Charts open instantly
+    // instead of the first student waiting 5-15 s on the archive. Repeats every 20 min to stay fresh.
+    const warmHistory = async () => {
+      for (const tf of ['m15', 'h1', 'm5', 'm30', 'h4', 'd1', 'm1']) {
+        try { await fetch(`http://127.0.0.1:${PORT}/api/history/candles?src=duka&id=xauusd&tf=${tf}&count=1500&arch=XAUUSD&alt=GC%3DF`, { signal: AbortSignal.timeout(30_000) }).then((r) => r.arrayBuffer()); } catch { /* best effort */ }
+      }
+    };
+    setTimeout(() => { void warmHistory(); }, 40_000).unref?.();
+    setInterval(() => { void warmHistory(); }, 20 * 60_000).unref?.();
     setTimeout(() => { void import('./server/routes/breakingNewsRoutes.js').then((m) => { void m.getBreakingNews().catch(() => undefined); void m.getPakistanNews().catch(() => undefined); }).catch(() => undefined); }, 120_000).unref?.();
     // Speed: load the calendar window students open first, so the first visitor after a restart gets it from memory instead of waiting on the live feed.
     setTimeout(() => { void fetchWeekEvents(new Date(Date.now() - 3 * 86400000).toISOString(), new Date(Date.now() + 7 * 86400000).toISOString()).catch(() => undefined); }, 75_000).unref?.();

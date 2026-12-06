@@ -157,7 +157,7 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   WALLET: {
     id: 'WALLET',
-    name: '22. Wallet',
+    name: '19. Wallet',
     shortDesc: 'USDT safety hub: address checker, read-only balances, deal calculator and the licensed route.',
     overview: 'A safe place to prepare for USDT transfers. Check a TRON, Ethereum or BNB Smart Chain address before sending, watch your own public balances without any key, calculate a deal, and learn how to pick a PVARA-licensed platform. Prime Pip FX never holds, buys, sells or transfers money or crypto for anyone.',
     keyFeatures: ['Address checker with checksum verification', 'Blocks seed phrases and private keys', 'Read-only balance viewer (TRC20, ERC20, BEP20)', 'Deal calculator with your own rate', 'Scam checklist and licensed-platform guide'],
@@ -220,7 +220,7 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   PERFORMANCE: {
     id: 'PERFORMANCE',
-    name: '11. Performance Report',
+    name: '20. Performance Report',
     shortDesc: 'Win rates, risk-reward matrices, equity curves, and performance benchmarking.',
     overview: 'Deep statistical autopsy of your trading performance. Identifies which pairs, sessions, and setups yield the highest profitability while flagging behavioral leaks.',
     keyFeatures: [
@@ -232,7 +232,7 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   DAILY_DEV: {
     id: 'DAILY_DEV',
-    name: '12. Daily Development',
+    name: '21. Daily Development',
     shortDesc: 'Trader habit tracker, morning routines, mental state logging, and daily review.',
     overview: 'Structured daily habits and routines for elite traders. Track your physical, mental, and technical preparation to ensure you enter every trading session in prime mental state.',
     keyFeatures: [
@@ -263,7 +263,7 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   CALMING_TOOLS: {
     id: 'CALMING_TOOLS',
-    name: '14. Trading Tool Suite',
+    name: '22. Trading Tool Suite',
     shortDesc: 'Diaphragmatic breathing timers, cardiac coherence, and emotional reset tools.',
     overview: 'Scientifically validated physiological regulation tools for traders experiencing elevated heart rates or stress during drawdowns or fast-moving markets.',
     keyFeatures: [
@@ -282,14 +282,14 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   FREEHAND_WORKSPACE: {
     id: 'FREEHAND_WORKSPACE',
-    name: '16. Freehand Canvas',
+    name: '18. Freehand Canvas',
     shortDesc: 'Infinite diagramming workspace for market structure and strategy notes.',
     overview: 'A free-flowing canvas to draw liquidity pools, map multi-timeframe structures, and brainstorm trade ideas.',
     keyFeatures: ['Vector drawing tools', 'Chart snapshot pasting', 'Exportable diagram sheets'],
   },
   PRO_LEARNING: {
     id: 'PRO_LEARNING',
-    name: '19. Pro Trading Learning',
+    name: '23. Pro Trading Learning',
     shortDesc: 'Complete institutional trading strategies, execution courses, and trading bot library.',
     overview: 'Comprehensive video and text curriculum covering institutional order flow, macroeconomic analysis, risk engineering, and algorithmic bot automation.',
     keyFeatures: [
@@ -314,7 +314,7 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   SETTINGS: {
     id: 'SETTINGS',
-    name: '22. Data Export & Backup',
+    name: '25. Data Export & Backup',
     shortDesc: 'Full state export, automated Google Drive sync, and account restoration.',
     overview: 'Secure your trading data with automatic cloud backups to your personal Google Drive or download encrypted JSON backups to your computer anytime.',
     keyFeatures: [
@@ -326,7 +326,7 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   ADMIN: {
     id: 'ADMIN',
-    name: '23. Admin Panel (Owner)',
+    name: '27. Admin Panel (Owner)',
     shortDesc: 'Master administrative terminal, student enrollment, credentials, and access control.',
     overview: 'Authorized administrator panel for platform owners to register new students, generate activation links, verify subscription payments, and manage user accounts.',
     keyFeatures: [
