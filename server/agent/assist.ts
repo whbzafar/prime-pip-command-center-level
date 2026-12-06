@@ -199,7 +199,11 @@ assistRouter.post('/assist', express.json({ limit: '14mb' }), async (req: Reques
         let decls = req.body.tools?.length ? req.body.tools.slice(0, 60) : undefined; let useTools = true;
         for (let pass = 0; pass < 2; pass++) {
           const pool = aiPool(); const clients = pool.length ? pool : [deps!.getAi()].filter(Boolean);
-          for (const model of ENGINES) {
+          // Short, simple chat goes to the lite engine first (noticeably faster); long or complex turns keep the stronger engine first.
+          const lastText = String(contents[contents.length - 1]?.parts?.find((x: any) => typeof x?.text === 'string')?.text || '');
+          const simple = contents.length <= 6 && lastText.length > 0 && lastText.length < 140 && !contents.some((c: any) => c?.parts?.some((x: any) => x?.inlineData));
+          const order = simple ? [...ENGINES].sort((a, b) => Number(/lite/.test(b)) - Number(/lite/.test(a))) : ENGINES;
+          for (const model of order) {
             for (let ci = 0; ci < clients.length; ci++) {
               const ek = `g${ci}:${model}`; if (cooling(ek) || cooling(`g${ci}`)) continue;
               const ai = clients[(rr++ + ci) % clients.length];

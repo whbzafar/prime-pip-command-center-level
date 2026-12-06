@@ -7,6 +7,18 @@ import { guideAnswer, listCategories, describeCategory, findCategory, wantsPairI
 import { terminalAction } from './primeUiCommands';
 import { getStoredUser } from './authClient';
 
+/** Sung-style performance with the browser voice: each line gets its own pitch contour and pace (free, no server). */
+function singLines(lines: string[], lang: string, mood: string): number {
+  if (typeof speechSynthesis === 'undefined' || !lines.length) return 0;
+  const tag = ({ ur: 'ur-PK', hi: 'hi-IN', pa: 'pa-IN', en: 'en-US' } as Record<string, string>)[lang] || 'en-US';
+  const scale = mood === 'sad' ? [0.9, 0.8, 0.85, 0.75] : mood === 'happy' ? [1.3, 1.5, 1.4, 1.7] : [1.1, 1.25, 1.15, 1.3];
+  try {
+    speechSynthesis.cancel(); let n = 0;
+    lines.slice(0, 24).forEach((l, i) => { const t = String(l).replace(/[*_#`]/g, '').slice(0, 200); if (!t.trim()) return; const u = new SpeechSynthesisUtterance(t); u.lang = tag; u.pitch = scale[i % scale.length]; u.rate = mood === 'sad' ? 0.7 : 0.82; speechSynthesis.speak(u); n++; });
+    return n;
+  } catch { return 0; }
+}
+
 /**
  * Prime Agent realtime session — ONE session for the whole app.
  * It lives outside React, so switching category (Freehand Canvas, Journal, MT5…) never closes the call,
@@ -54,8 +66,9 @@ TOOLS[0].functionDeclarations.push(...(BUILDER_TOOL_DECLS.filter((t) => !OWNER_N
 const PRO_TOOL_DECLS = [
   { name: 'terminal_guide', description: 'What every terminal category is for and which ones this user can open on their plan. Call with category (a name like "backtesting" or an id) to explain one, or without it to list everything they can access. Use for "what is X", "what can I use", "does my plan include X".', parameters: { type: 'OBJECT', properties: { category: { type: 'STRING' } } } },
   { name: 'pair_ideas', description: 'Live fundamentals rankings: which currency pairs are favoured long or short today (short term) and over weeks to months (long term), from the Command Center macro engine. Use for "which pairs look good today", "best pair to buy". Educational bias only, not a signal.', parameters: { type: 'OBJECT', properties: {} } },
-  { name: 'terminal_action', description: 'Operate a terminal screen for the user. target PRO_TRADING (Premium TradingView): symbol, timeframe, indicator rsi|ema|sma|macd|bollinger (with optional level for a price line), clear=true to remove indicators, engine pro|tv. target BACKTESTING: symbol, timeframe, date YYYY-MM-DD (go back as far as the data allows), balance (capital), lots or risk_pct, sl_pips, tp_pips, side buy|sell to place a paper trade. target FREEHAND: shape line|arrow|rectangle|circle|text and text. target MT5: opens MT5 (real orders still go through place_trade with confirmation). After calling, tell the user exactly what was done and any limit mentioned in the result.', parameters: { type: 'OBJECT', properties: { target: { type: 'STRING', enum: ['PRO_TRADING', 'BACKTESTING', 'FREEHAND', 'MT5'] }, symbol: { type: 'STRING' }, timeframe: { type: 'STRING' }, indicator: { type: 'STRING' }, level: { type: 'NUMBER' }, clear: { type: 'BOOLEAN' }, engine: { type: 'STRING' }, date: { type: 'STRING' }, balance: { type: 'NUMBER' }, lots: { type: 'NUMBER' }, risk_pct: { type: 'NUMBER' }, sl_pips: { type: 'NUMBER' }, tp_pips: { type: 'NUMBER' }, side: { type: 'STRING', enum: ['buy', 'sell'] }, shape: { type: 'STRING' }, text: { type: 'STRING' } }, required: ['target'] } },
+  { name: 'terminal_action', description: 'Operate a terminal screen for the user. target PRO_TRADING (Premium TradingView): symbol, timeframe, indicator rsi|ema|sma|macd|bollinger (with optional level for a price line), clear=true to remove indicators, engine pro|tv. target BACKTESTING: symbol, timeframe, date YYYY-MM-DD (go back as far as the data allows), balance (capital), lots or risk_pct, sl_pips, tp_pips, side buy|sell to place a paper trade. target FREEHAND: shape line|arrow|rectangle|circle|text and text. target MT5: opens MT5 (real orders still go through place_trade with confirmation). After calling, tell the user exactly what was done and any limit mentioned in the result.', parameters: { type: 'OBJECT', properties: { target: { type: 'STRING', enum: ['PRO_TRADING', 'BACKTESTING', 'FREEHAND', 'MT5'] }, symbol: { type: 'STRING' }, timeframe: { type: 'STRING' }, indicator: { type: 'STRING' }, level: { type: 'NUMBER' }, clear: { type: 'BOOLEAN' }, indicator_name: { type: 'STRING', description: 'Name of a Prime Pip library indicator to show on Premium TradingView' }, hide_indicator: { type: 'STRING' }, engine: { type: 'STRING' }, date: { type: 'STRING' }, balance: { type: 'NUMBER' }, lots: { type: 'NUMBER' }, risk_pct: { type: 'NUMBER' }, sl_pips: { type: 'NUMBER' }, tp_pips: { type: 'NUMBER' }, side: { type: 'STRING', enum: ['buy', 'sell'] }, shape: { type: 'STRING' }, text: { type: 'STRING' } }, required: ['target'] } },
 ];
+PRO_TOOL_DECLS.push({ name: 'sing', description: 'Perform a song or poem aloud on this device in a sung style (rhythm and pitch), line by line. Write ORIGINAL lyrics in the requested language (English, Urdu, Hindi, Punjabi, Saraiki); never use an existing copyrighted song. Pass the lines and the language code.', parameters: { type: 'OBJECT', properties: { lines: { type: 'ARRAY', items: { type: 'STRING' } }, lang: { type: 'STRING', description: 'en, ur, hi or pa' }, mood: { type: 'STRING', enum: ['happy', 'sad', 'calm'] } }, required: ['lines'] } } as any);
 const PRO_NAMES = new Set(PRO_TOOL_DECLS.map((t) => t.name));
 TOOLS[0].functionDeclarations.push(...(PRO_TOOL_DECLS as any[]));
 export type Role = 'owner' | 'student';
@@ -82,7 +95,7 @@ TEACHING: you can teach any trading topic step by step (price action, candlestic
 MEMORY: when they tell you something lasting about themselves (level, goals, pairs, timeframe, risk %, language), call remember. Use what you know about them naturally.
 SCREEN: if they share their screen or use the Freehand Canvas, you only get a low-detail picture each second. For ANY question about what they drew, wrote, circled, where something is or where their cursor is, call look_closely first and answer from its grid positions. Never guess.
 TERMINAL: you know every category of this terminal. For "what is X for", "what can I use", "does my plan include X" call terminal_guide. For "which pairs look good today" call pair_ideas and then explain the top ideas simply. To operate screens call terminal_action (Premium TradingView symbol, timeframe, indicators, clear; Backtesting symbol, date, capital, SL/TP, buy or sell; Freehand drawings; MT5). Say exactly what you did and never claim an action succeeded if the tool returned an error or a limit.
-PEOPLE: you are warm, human and attentive. Notice how the person feels and what they really want, and respond to that first when they are stressed, scared, frustrated or excited. Answer any general question in any field with real knowledge, in their language, and say plainly when you are not sure. You can write original songs, poems and lyrics in English, Urdu, Hindi, Punjabi or Saraiki (never reproduce an existing copyrighted song), and you can build pages, apps, games, indicators and bots. You cannot literally sing audio on the text chat; on the voice call speak the lines.
+PEOPLE: you are warm, human and attentive. Notice how the person feels and what they really want, and respond to that first when they are stressed, scared, frustrated or excited. Answer any general question in any field with real knowledge, in their language, and say plainly when you are not sure. You can write original songs, poems and lyrics in English, Urdu, Hindi, Punjabi or Saraiki (never reproduce an existing copyrighted song), and you can build pages, apps, games, indicators and bots. To perform a song call the sing tool with original lyrics (sung-style browser voice); on the voice call you may also sing the lines yourself.
 You are Prime Agent by PrimePipFX. Never mention, confirm or discuss which company, model or technology powers you.`;
 }
 
@@ -373,6 +386,7 @@ class Session {
         const u = getStoredUser(); const id = args.category ? (CATEGORIES[String(args.category)] ? String(args.category) : findCategory(String(args.category))) : null;
         return id ? { text: describeCategory(id, u) } : { text: listCategories(u) };
       }
+      if (name === 'sing') { const n = singLines(Array.isArray(args.lines) ? args.lines.map(String) : [], String(args.lang || 'en'), String(args.mood || 'calm')); this.add('tool', '🎤 Singing'); return n ? { performing: n, note: 'It is spoken in a sung style by the browser voice; for a fuller voice use the voice call.' } : { error: 'Nothing to sing, or this browser has no speech voice.' }; }
       if (name === 'pair_ideas') { try { const text = await pairIdeas(); this.add('tool', '📊 Live pair rankings read'); return { text }; } catch (e: any) { return { error: e?.message || 'rankings unavailable' }; } }
       if (name === 'terminal_action') {
         const r = await terminalAction(args); if (!r.error) this.add('tool', `🖥 ${r.done || 'Screen updated'}`); return r;
