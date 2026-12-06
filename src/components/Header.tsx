@@ -471,13 +471,10 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'FREEHAND_WORKSPACE' as MainNavTab, label: '21. FREEHAND CANVAS', icon: PenTool },
     { id: 'WALLET' as MainNavTab, label: '22. WALLET (USDT SAFETY)', icon: Wallet, highlight: true },
     { id: 'PRO_LEARNING' as MainNavTab, label: '23. PRO TRADING LEARNING', icon: GraduationCap, highlight: true, comingSoon: false, locked: false },
-    { id: 'KNOWLEDGE' as MainNavTab, label: '24. KNOWLEDGE HUB', icon: Library, highlight: true },
-    { id: 'FUNDED' as MainNavTab, label: '25. FUNDED ACCOUNTS', icon: Trophy, highlight: true },
-    { id: 'COMMUNITY' as MainNavTab, label: '26. STUDENT CHAT & FRIENDS', icon: Users, highlight: true },
-    { id: 'BOOK_SESSION' as MainNavTab, label: '27. BOOK A SESSION', icon: MessageSquare, highlight: true },
-    { id: 'SETTINGS' as MainNavTab, label: '28. DATA EXPORT & BACKUP', icon: Settings2 },
-    ...((currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') ? [{ id: 'PRIME_AGENT' as MainNavTab, label: '29. PRIME AGENT (BETA)', icon: Brain, highlight: true }] : []),
-    { id: 'ADMIN' as MainNavTab, label: '30. ADMIN PANEL (OWNER)', icon: ShieldCheck, highlight: currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER' },
+    { id: 'BOOK_SESSION' as MainNavTab, label: '24. BOOK A SESSION', icon: MessageSquare, highlight: true },
+    { id: 'SETTINGS' as MainNavTab, label: '25. DATA EXPORT & BACKUP', icon: Settings2 },
+    ...((currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') ? [{ id: 'PRIME_AGENT' as MainNavTab, label: '26. PRIME AGENT (BETA)', icon: Brain, highlight: true }] : []),
+    { id: 'ADMIN' as MainNavTab, label: '27. ADMIN PANEL (OWNER)', icon: ShieldCheck, highlight: currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER' },
   ];
 
   const handleNavClick = (id: MainNavTab) => {

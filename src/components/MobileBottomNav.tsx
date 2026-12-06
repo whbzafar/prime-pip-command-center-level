@@ -92,13 +92,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       { id: 'FREEHAND_WORKSPACE' as MainNavTab, label: '21. Freehand Canvas', desc: 'Diagramming & markup workspace', icon: PenTool, section: 'Research & Tools' },
       { id: 'WALLET' as MainNavTab, label: '22. Wallet', desc: 'USDT address checker, read-only balances & safety guide', icon: Wallet, highlight: true, section: 'Research & Tools' },
       { id: 'PRO_LEARNING' as MainNavTab, label: '23. Pro Trading Learning', desc: 'Learn trading from zero · institutional trading · SBT bot', icon: GraduationCap, highlight: true, section: 'Research & Tools' },
-      { id: 'KNOWLEDGE' as MainNavTab, label: '24. Knowledge Hub', desc: 'World-class courses, data sources & lectures', icon: Library, highlight: true, section: 'Research & Tools' },
-      { id: 'FUNDED' as MainNavTab, label: '25. Funded Accounts', desc: 'Pass prop-firm challenges: planner, rules & videos', icon: Trophy, highlight: true, section: 'Research & Tools' },
-      { id: 'COMMUNITY' as MainNavTab, label: '26. Student Chat & Friends', desc: 'Friend requests, messages, groups & calls', icon: Users, highlight: true, section: 'Community' },
-      { id: 'BOOK_SESSION' as MainNavTab, label: '27. Book a Session', desc: '1-on-1 mentorship consultation', icon: MessageSquare, highlight: true, section: 'Community' },
-      { id: 'SETTINGS' as MainNavTab, label: '28. Data Export & Backup', desc: 'Export journal & restore state', icon: Settings2, section: 'Operations' },
-      ...((currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') ? [{ id: 'PRIME_AGENT' as MainNavTab, label: '29. Prime Agent (Beta)', desc: 'Teach a setup, test it on real gold history', icon: Brain, highlight: true, section: 'Administration' }] : []),
-      { id: 'ADMIN' as MainNavTab, label: '30. Admin Panel (Owner)', desc: 'User access & customer controls', icon: ShieldCheck, highlight: true, section: 'Administration' },
+      { id: 'BOOK_SESSION' as MainNavTab, label: '24. Book a Session', desc: '1-on-1 mentorship consultation', icon: MessageSquare, highlight: true, section: 'Community' },
+      { id: 'SETTINGS' as MainNavTab, label: '25. Data Export & Backup', desc: 'Export journal & restore state', icon: Settings2, section: 'Operations' },
+      ...((currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') ? [{ id: 'PRIME_AGENT' as MainNavTab, label: '26. Prime Agent (Beta)', desc: 'Teach a setup, test it on real gold history', icon: Brain, highlight: true, section: 'Administration' }] : []),
+      { id: 'ADMIN' as MainNavTab, label: '27. Admin Panel (Owner)', desc: 'User access & customer controls', icon: ShieldCheck, highlight: true, section: 'Administration' },
     ];
   }, [currentUser]);
 

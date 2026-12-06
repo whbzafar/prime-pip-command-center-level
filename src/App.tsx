@@ -126,8 +126,6 @@ const FundamentalCalendar = React.lazy(() => import('./components/FundamentalCal
 const FundamentalIndicators = React.lazy(() => import('./components/FundamentalIndicators').then((m) => ({ default: m.FundamentalIndicators })));
 const FreehandWorkspace = React.lazy(() => import('./components/FreehandWorkspace').then((m) => ({ default: m.FreehandWorkspace })));
 const CommunityChat = React.lazy(() => import('./components/CommunityChat').then((m) => ({ default: m.CommunityChat })));
-const KnowledgeHub = React.lazy(() => import('./components/hubs/KnowledgeHub').then((m) => ({ default: m.KnowledgeHub })));
-const FundedHub = React.lazy(() => import('./components/hubs/FundedHub').then((m) => ({ default: m.FundedHub })));
 const BookSessionView = React.lazy(() => import('./components/BookSessionView').then((m) => ({ default: m.BookSessionView })));
 const TradingResearchCenter = React.lazy(() => import('./components/TradingResearchCenter').then((m) => ({ default: m.TradingResearchCenter })));
 const PremiumSignalsHub = React.lazy(() => import('./components/PremiumSignalsHub').then((m) => ({ default: m.PremiumSignalsHub })));
@@ -138,6 +136,7 @@ const BacktestingSuite = React.lazy(() => import('./components/backtest/Backtest
 const UnlimitedChartAnalysis = React.lazy(() => import('./components/chartAnalysis/UnlimitedChartAnalysis').then((m) => ({ default: m.UnlimitedChartAnalysis })));
 const WalletHub = React.lazy(() => import('./components/wallet/WalletHub'));
 const ProTradingView = React.lazy(() => import('./components/ProTradingView').then((m) => ({ default: m.ProTradingView })));
+
 // Background prefetch of the lazy tab bundles once the app is idle, so opening a category does not
 // wait on the network. Light bundles first; the chart engine (several MB) only on desktop / unmetered.
 const PREFETCH_LIGHT: Array<() => Promise<unknown>> = [
@@ -181,21 +180,19 @@ const prefetchTabBundles = (includeHeavy: boolean) => {
   if (slow) return;
   const queue = includeHeavy ? [...PREFETCH_LIGHT, ...PREFETCH_HEAVY] : PREFETCH_LIGHT;
   let i = 0;
+  // Four downloads at a time (was one at a time behind idle callbacks) so every tab is cached within seconds of login.
   const next = () => {
     if (i >= queue.length) return;
     const load = queue[i++];
-    load().catch(() => {}).finally(() => {
-      const ric = (window as any).requestIdleCallback as undefined | ((cb: () => void, o?: { timeout: number }) => number);
-      if (ric) ric(next, { timeout: 1500 }); else setTimeout(next, 250);
-    });
+    load().catch(() => {}).finally(next);
   };
-  setTimeout(next, 700);
+  setTimeout(() => { for (let k = 0; k < 4; k++) next(); }, 300);
 };
 // Prefetch only once the person is signed in (login screen stays light: Lighthouse/mobile) and the page has finished loading.
 const startPrefetchWhenReady = (includeHeavy: boolean) => {
   if (typeof window === 'undefined') return;
   const tick = () => { if (document.readyState !== 'complete') return false; if (!getCurrentUser()) return false; prefetchTabBundles(includeHeavy); return true; };
-  const iv = window.setInterval(() => { if (tick()) window.clearInterval(iv); }, 1500);
+  const iv = window.setInterval(() => { if (tick()) window.clearInterval(iv); }, 600);
 };
 
 const TabFallback = () => (
@@ -1617,18 +1614,6 @@ export default function App() {
         {activeTab === 'PRIME_AGENT' && isUserAdmin(currentUser) && (
           <TabErrorBoundary tabName="Prime Agent">
             <PrimeAgent />
-          </TabErrorBoundary>
-        )}
-
-        {activeTab === 'KNOWLEDGE' && (
-          <TabErrorBoundary tabName="Knowledge Hub">
-            <KnowledgeHub />
-          </TabErrorBoundary>
-        )}
-
-        {activeTab === 'FUNDED' && (
-          <TabErrorBoundary tabName="Funded Accounts">
-            <FundedHub />
           </TabErrorBoundary>
         )}
 

@@ -195,21 +195,6 @@ export const PACKS: Record<string, CategoryPack> = {
     P('PC and Mobile Version', 'PC version ya mobile version, ek click mein badlein.', 'پی سی ورژن یا موبائل ورژن، ایک کلک میں بدلیں۔', /PC version|Mobile version/),
     P('Broker Connection', 'Apna broker chunein aur connect ho jayein.', 'اپنا بروکر چنیں اور کنیکٹ ہو جائیں۔', /Broker/),
     P('Full Screen', 'Full screen ya naye tab mein, bara terminal.', 'فل اسکرین یا نئے ٹیب میں، بڑا ٹرمنل۔', /Full screen|New tab/)] },
-  KNOWLEDGE: { hook: ['Trading gehrai se seekhein, behtareen free sources se.', 'ٹریڈنگ گہرائی سے سیکھیں، بہترین فری ذرائع سے۔'], parts: [
-    P('Study Path', 'Chhe qadam ka raasta, buniyad se funded evaluation tak.', 'چھ قدم کا راستہ، بنیاد سے فنڈڈ ایویلیویشن تک۔', /study path/i),
-    P('Free Courses', 'Universities aur BabyPips ke free courses.', 'یونیورسٹیوں اور بیبی پپس کے فری کورسز۔', /Free courses/),
-    P('Official Data', 'Fed, ECB, IMF aur CFTC ka asli data.', 'فیڈ، ای سی بی، آئی ایم ایف اور سی ایف ٹی سی کا اصل ڈیٹا۔', /Official data/),
-    P('Books and Glossary', 'Zaroori kitabein aur trading ki lughat, search ke saath.', 'ضروری کتابیں اور ٹریڈنگ کی لغت، سرچ کے ساتھ۔', /Essential reading|Glossary/)] },
-  FUNDED: { hook: ['Funded account challenge plan ke saath pass karein, qismat se nahi.', 'فنڈڈ اکاؤنٹ چیلنج پلان کے ساتھ پاس کریں، قسمت سے نہیں۔'], parts: [
-    P('Challenge Planner', 'Target aur loss limits ko roz ke risk mein badlein.', 'ٹارگٹ اور لاس لمٹس کو روز کے رسک میں بدلیں۔', /Challenge planner/),
-    P('Readiness Checklist', 'Challenge se pehle dus sawalon ki checklist.', 'چیلنج سے پہلے دس سوالوں کی چیک لسٹ۔', /Readiness checklist/),
-    P('Why Traders Fail', 'Zyada risk, revenge trading aur overtrading se bachein.', 'زیادہ رسک، ریوینج ٹریڈنگ اور اوور ٹریڈنگ سے بچیں۔', /Why most evaluations fail/),
-    P('Videos', 'Funded challenge ki videos aur live streams.', 'فنڈڈ چیلنج کی ویڈیوز اور لائیو اسٹریمز۔', /Videos/)] },
-  COMMUNITY: { hook: ['Akele nahi, traders ki poori community ke saath.', 'اکیلے نہیں، ٹریڈرز کی پوری کمیونٹی کے ساتھ۔'], parts: [
-    P('Live Chat', 'Live chat aur setups ki sharing.', 'لائیو چیٹ اور سیٹ اپس کی شیئرنگ۔'),
-    P('Private Messages', 'Dosti ki request aur private messaging.', 'دوستی کی ریکویسٹ اور پرائیویٹ میسجنگ۔'),
-    P('Verified Presence', 'Verified traders ki online maujoodgi.', 'ویریفائیڈ ٹریڈرز کی آن لائن موجودگی۔'),
-    P('Mentor Updates', 'Mentorship desk se seedhi announcements.', 'مینٹرشپ ڈیسک سے سیدھی اناؤنسمنٹس۔')] },
   SETTINGS: { hook: ['Aap ka data, sirf aap ka.', 'آپ کا ڈیٹا، صرف آپ کا۔'], parts: [
     P('One Click Export', 'Ek click mein poora journal export.', 'ایک کلک میں پورا جرنل ایکسپورٹ۔'),
     P('Drive Backup', 'Google Drive par automatic backup.', 'گوگل ڈرائیو پر خودکار بیک اپ۔'),

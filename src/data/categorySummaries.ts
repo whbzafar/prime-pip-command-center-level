@@ -162,27 +162,6 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
     overview: 'A safe place to prepare for USDT transfers. Check a TRON, Ethereum or BNB Smart Chain address before sending, watch your own public balances without any key, calculate a deal, and learn how to pick a PVARA-licensed platform. Prime Pip FX never holds, buys, sells or transfers money or crypto for anyone.',
     keyFeatures: ['Address checker with checksum verification', 'Blocks seed phrases and private keys', 'Read-only balance viewer (TRC20, ERC20, BEP20)', 'Deal calculator with your own rate', 'Scam checklist and licensed-platform guide'],
   },
-  KNOWLEDGE: {
-    id: 'KNOWLEDGE',
-    name: 'Knowledge Hub',
-    shortDesc: 'World-class free courses, official data sources, books and lectures to learn trading in depth.',
-    overview: 'A curated learning hub: structured study paths from beginner to advanced, free university-grade courses, the official data sources professionals use, essential books and a glossary. Every item links to the original publisher.',
-    keyFeatures: ['Beginner to advanced study paths', 'Free courses from leading universities and institutions', 'Official central-bank, exchange and regulator data sources', 'Essential trading books and reading list', 'Searchable glossary'],
-  },
-  FUNDED: {
-    id: 'FUNDED',
-    name: 'Funded Accounts',
-    shortDesc: 'Pass prop-firm evaluations: challenge planner, rules checklist, risk math and curated videos.',
-    overview: 'Everything for passing a funded-account evaluation: a challenge planner that turns the profit target and drawdown limits into daily risk, a rules checklist, common reasons traders fail, and curated videos.',
-    keyFeatures: ['Challenge planner (target, daily and max loss, lot size)', 'Rules and consistency checklist', 'Why evaluations fail and how to avoid it', 'Curated videos on passing challenges', 'Payout and scaling basics'],
-  },
-  COMMUNITY: {
-    id: 'COMMUNITY',
-    name: 'Student Chat & Friends',
-    shortDesc: 'Send friend requests, chat privately, join group chat and call other students.',
-    overview: 'The student community: find classmates, send friend requests, message privately and in groups, and start calls. New messages show a notification next to Announcements with the sender name.',
-    keyFeatures: ['Friend requests', 'Private chat', 'Group boards', 'Voice and video calls', 'Message notifications'],
-  },
   PRO_TRADING: {
     id: 'PRO_TRADING',
     name: '10. Premium TradingView',

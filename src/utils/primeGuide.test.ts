@@ -8,7 +8,7 @@ const guest = null as any;
 describe('primeGuide', () => {
   it('finds categories by name, longest phrase wins', () => {
     expect(findCategory('what is premium tradingview')).toBe('PRO_TRADING');
-    expect(findCategory('tell me about the funded accounts category')).toBe('FUNDED');
+    expect(findCategory('tell me about the motivation category')).toBe('MOTIVATION');
     expect(findCategory('explain backtesting')).toBe('BACKTESTING');
     expect(findCategory('hello there')).toBeNull();
   });

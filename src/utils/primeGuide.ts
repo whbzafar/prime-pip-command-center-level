@@ -12,8 +12,8 @@ const NAMES: Record<string, string[]> = {
   CHART_ANALYSIS: ['chart analysis', 'unlimited chart', 'unlimited charts'], META5_PREMIUM: ['mt5', 'meta 5', 'metatrader'], COMPOUNDING: ['compounding'],
   PERFORMANCE: ['performance', 'performance report'], DAILY_DEV: ['daily development', 'daily dev'], PSYCHOLOGY: ['psychological', 'psychology center', 'psychological center'],
   CALMING_TOOLS: ['calming', 'tool suite', 'breathing'], MOTIVATION: ['motivation'], RESEARCH: ['academic research', 'research'], FREEHAND_WORKSPACE: ['freehand', 'canvas'],
-  PRO_LEARNING: ['pro learning', 'trading learning', 'learning'], KNOWLEDGE: ['knowledge'], FUNDED: ['funded', 'funded accounts', 'prop firm'],
-  COMMUNITY: ['student chat', 'friends', 'community', 'chat'], BOOK_SESSION: ['book a session', 'course', 'trading course'], WALLET: ['wallet'],
+  PRO_LEARNING: ['pro learning', 'trading learning', 'learning'],
+  BOOK_SESSION: ['book a session', 'course', 'trading course'], WALLET: ['wallet'],
 };
 
 const STRIP = /[^a-z0-9؀-ۿ ]+/g;

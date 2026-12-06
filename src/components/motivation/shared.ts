@@ -5,6 +5,8 @@ export const TABS = [
   { id: 'intense', label: 'Intense', tag: 'Walk in like you own the room.', grad: 'from-red-950/80 via-zinc-950 to-amber-950/50' },
   { id: 'trader', label: 'Trader Mind', tag: 'Master the market by mastering yourself.', grad: 'from-teal-950 via-slate-900 to-cyan-950' },
   { id: 'psychology', label: 'Psychology', tag: 'Understand your mind. Learn, heal, grow.', grad: 'from-violet-950 via-slate-900 to-sky-950' },
+  { id: 'knowledge', label: 'Knowledge', tag: 'Learn trading properly, step by step.', grad: 'from-sky-950 via-slate-900 to-indigo-950' },
+  { id: 'funded', label: 'Funded Account', tag: 'Pass the challenge. Keep the account.', grad: 'from-amber-950/70 via-slate-900 to-emerald-950' },
   { id: 'sigma', label: 'Sigma', tag: 'Silent discipline. Loud results.', grad: 'from-zinc-900 via-slate-900 to-indigo-950' },
   { id: 'nature', label: 'Nature', tag: 'Breathe. Look at the trees.', grad: 'from-emerald-950 via-slate-900 to-teal-950' },
   { id: 'serene', label: 'Serene', tag: 'Slow down. You are safe here.', grad: 'from-sky-950 via-slate-900 to-violet-950' },
