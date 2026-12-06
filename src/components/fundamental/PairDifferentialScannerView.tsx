@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { fetchJsonSafe, peekJson } from '../fundamentalAnalysis/ui';
 import {
   CurrencyCode,
   CurrencyScoreResult,
@@ -46,12 +47,40 @@ const MAJOR_AND_CROSS_PAIRS: Array<{ pair: string; base: CurrencyCode; quote: Cu
   { pair: 'NZDCHF', base: 'NZD', quote: 'CHF', category: 'CROSS' },
 ];
 
+
+interface GoldLive { score: number | null; biasLabel: { en: string }; confidence: number | null; bullishPct: number | null }
+/** XAU/USD is not a currency pair, so it is scored by the live macro engine (real yields, dollar, fear, inflation, COT). */
+const GoldPairCard: React.FC = () => {
+  const [g, setG] = useState<GoldLive | null>(() => peekJson<{ data: GoldLive }>('/api/macro/brief/XAUUSD')?.data ?? null);
+  useEffect(() => {
+    let dead = false;
+    const load = () => fetchJsonSafe<{ data: GoldLive }>('/api/macro/brief/XAUUSD').then((r) => { if (!dead) setG(r.data); }).catch(() => undefined);
+    load(); const t = window.setInterval(load, 60_000);
+    return () => { dead = true; window.clearInterval(t); };
+  }, []);
+  const sc = g?.score ?? null; const bull = (sc ?? 0) >= 10, bear = (sc ?? 0) <= -10;
+  return (
+    <div onClick={() => window.dispatchEvent(new CustomEvent('primepipfx_select_fundamental_asset', { detail: { asset: 'XAU/USD' } }))}
+      className="p-4 rounded-xl border border-amber-500/40 bg-slate-900/60 hover:border-amber-400 cursor-pointer space-y-2" data-testid="pair-card-XAUUSD">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2"><span className="text-xl">🥇💵</span>
+          <div><div className="font-military font-bold text-base text-slate-100">XAUUSD</div><div className="text-[10px] text-slate-400 font-mono-code">Gold / US Dollar</div></div></div>
+        <span className={`px-2.5 py-1 rounded-lg text-xs font-mono-code font-bold border ${sc === null ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' : bull ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' : bear ? 'bg-rose-500/10 text-rose-400 border-rose-500/30' : 'bg-slate-800 text-slate-300 border-slate-700'}`}>
+          {sc === null ? 'LOADING / NO DATA' : (g?.biasLabel?.en || 'Neutral').toUpperCase()}</span>
+      </div>
+      <div className="text-xs font-mono-code text-slate-300">Live macro score: <b className={bull ? 'text-emerald-400' : bear ? 'text-rose-400' : 'text-slate-200'}>{sc === null ? '—' : `${sc > 0 ? '+' : ''}${sc.toFixed(1)}`}</b> <span className="text-slate-500">(-100…+100)</span>
+        {g?.confidence != null && <span className="text-slate-500"> · confidence {Math.round(g.confidence)}%</span>}</div>
+      <div className="text-[11px] text-cyan-400">Open Gold outlook (today · week · long-term) →</div>
+    </div>
+  );
+};
+
 export const PairDifferentialScannerView: React.FC<PairDifferentialScannerViewProps> = ({
   currencyScores,
   onRequestAiPairThesis,
   onSelectCurrency,
 }) => {
-  const [filterCategory, setFilterCategory] = useState<'ALL' | 'MAJOR' | 'CROSS'>('ALL');
+  const [filterCategory, setFilterCategory] = useState<'ALL' | 'MAJOR' | 'CROSS' | 'METAL'>('ALL');
   const [minDifferential, setMinDifferential] = useState<number>(0);
   const [showIncomplete, setShowIncomplete] = useState<boolean>(true);
   const [selectedPair, setSelectedPair] = useState<string>('EURUSD');
@@ -77,13 +106,14 @@ export const PairDifferentialScannerView: React.FC<PairDifferentialScannerViewPr
   // Filter pairs
   const filtered = pairResults.filter((item) => {
     if (filterCategory !== 'ALL' && item.category !== filterCategory) return false;
+    // METAL shows only the gold card
     if (!showIncomplete && item.diff.biasLabel === 'INSUFFICIENT DATA') return false;
     if (item.diff.biasLabel !== 'INSUFFICIENT DATA' && Math.abs(item.diff.differential) < minDifferential) return false;
     return true;
   });
 
   // Sort pairs by absolute differential descending
-  const sorted = [...filtered].sort((a, b) => {
+  const sorted = (filterCategory === 'METAL' ? [] : [...filtered]).sort((a, b) => {
     const aIncomplete = a.diff.biasLabel === 'INSUFFICIENT DATA';
     const bIncomplete = b.diff.biasLabel === 'INSUFFICIENT DATA';
     if (aIncomplete && !bIncomplete) return 1;
@@ -164,7 +194,7 @@ export const PairDifferentialScannerView: React.FC<PairDifferentialScannerViewPr
             </div>
 
             <div className="flex items-center bg-slate-900 border border-slate-800 rounded-xl p-1 text-xs font-mono-code">
-              {(['ALL', 'MAJOR', 'CROSS'] as const).map((cat) => (
+              {(['ALL', 'MAJOR', 'CROSS', 'METAL'] as const).map((cat) => (
                 <button
                   key={cat}
                   onClick={() => setFilterCategory(cat)}
@@ -298,6 +328,7 @@ export const PairDifferentialScannerView: React.FC<PairDifferentialScannerViewPr
 
         {/* Pair Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {(filterCategory === 'ALL' || filterCategory === 'METAL') && <GoldPairCard />}
           {sorted.map(({ pair, base, quote, diff }) => {
             const baseMeta = CURRENCY_METADATA[base];
             const quoteMeta = CURRENCY_METADATA[quote];
