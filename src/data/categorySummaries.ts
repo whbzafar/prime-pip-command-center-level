@@ -54,7 +54,7 @@ export const isCategoryLockedInDemo = (
 export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   DASHBOARD: {
     id: 'DASHBOARD',
-    name: '01. Trade Command Dashboard',
+    name: '1. Trade Command Dashboard',
     shortDesc: 'Live Command Terminal, multi-account equity metrics, and real-time execution telemetry.',
     overview: 'The central nerve center of your trading operation. Displays real-time account balances, daily drawdown limits, current equity curves, win rate analytics, and active risk telemetry at a glance.',
     keyFeatures: [
@@ -66,7 +66,7 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   JOURNAL: {
     id: 'JOURNAL',
-    name: '02. Trade Journal',
+    name: '2. Trade Journal',
     shortDesc: 'Institutional trade logging, confluences, screenshots, and automated R:R calculation.',
     overview: 'The professional trade journal allows you to log every execution with precision. Document entry/exit points, risk-to-reward ratios, confluences, emotional state, and before/after chart screenshots.',
     keyFeatures: [
@@ -78,7 +78,7 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   SBT_MODELS: {
     id: 'SBT_MODELS',
-    name: '03. SBT Institutional Models',
+    name: '3. SBT Institutional Models',
     shortDesc: 'Order flow confluences, Fair Value Gaps (FVG), Liquidity Sweeps, and kill-zone setups.',
     overview: 'Proprietary institutional execution frameworks modeled on Smart Money concepts, algorithmic liquidity delivery, liquidity sweeps, and high-probability session kill-zones.',
     keyFeatures: [
@@ -90,14 +90,14 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   LOT_SIZE: {
     id: 'LOT_SIZE',
-    name: '04. Lot Size Calculator',
+    name: '4. Lot Size Calculator',
     shortDesc: 'Institutional position sizing and risk calculation.',
     overview: 'Precision position size calculator calibrated for Forex pairs, Gold, Silver, Indices, and Crypto.',
     keyFeatures: ['Live pip value calculation', 'Cent and Dollar account standards', 'Over-risk safeguard'],
   },
   RISK: {
     id: 'RISK',
-    name: '05. Risk Management Engine',
+    name: '5. Risk Management Engine',
     shortDesc: '1% Master Risk Enforcement Engine, daily loss limits, and drawdown protection.',
     overview: 'The discipline gatekeeper. Enforces maximum risk per trade, limits daily executions, and prevents over-trading or revenge trading with hard circuit breakers.',
     keyFeatures: [
@@ -109,7 +109,7 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   PRE_TRADE_PLAN: {
     id: 'PRE_TRADE_PLAN',
-    name: '06. Pre-Trade Plan Gatekeeper',
+    name: '6. Pre-Trade Plan Gatekeeper',
     shortDesc: '3-Phase Execution Checklist Gatekeeper and mandatory discipline verification.',
     overview: 'A mandatory pre-flight checklist that every trader must complete before placing an order. Ensures you never take an impulsive trade without HTF alignment and risk validation.',
     keyFeatures: [
@@ -121,7 +121,7 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   FUNDAMENTAL_CALENDAR: {
     id: 'FUNDAMENTAL_CALENDAR',
-    name: '07. Live News Calendar',
+    name: '7. Live News Calendar',
     shortDesc: 'Forex Factory interface powered by 100% live TradingView news data in Pakistan Standard Time (PKT).',
     overview: 'Real-time macroeconomic news calendar combining 100% free live data sourced directly from TradingView with the classic Forex Factory interface. Features color-coded High, Medium, and Low impact folders that open to reveal the news topic, official issuing source, potential currency impact, and Previous, Forecast, and Actual figures in Pakistan Standard Time (PKT / UTC+5).',
     keyFeatures: [
@@ -133,7 +133,7 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   FUNDAMENTAL_INDICATORS: {
     id: 'FUNDAMENTAL_INDICATORS',
-    name: '08. Fundamental Indicators (Severity Report & Sentiment)',
+    name: '8. Fundamental Indicators (Severity Report & Sentiment)',
     shortDesc: 'Institutional Severity Report (COT Positioning) and Contrarian Retail Sentiment.',
     overview: 'Essential fundamental intelligence focused exclusively on institutional positioning severity and market sentiment. Features the institutional Severity Report (CFTC Commitments of Traders) and live contrarian Retail Sentiment gauges across 31 major pairs and assets.',
     keyFeatures: [
@@ -145,7 +145,7 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   SIGNALS: {
     id: 'SIGNALS',
-    name: '09. Premium Signals Hub',
+    name: '16. Premium Signals Hub',
     shortDesc: 'Institutional VIP trade setups, entry/exit notifications, and verified alpha confluences.',
     overview: 'Direct access to institutional setups curated by verified analysts. Receive real-time notifications with exact entry, stop loss, take profit targets, and confluence breakdowns.',
     keyFeatures: [
@@ -157,7 +157,7 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   WALLET: {
     id: 'WALLET',
-    name: '19. Wallet',
+    name: '17. Wallet',
     shortDesc: 'USDT safety hub: address checker, read-only balances, deal calculator and the licensed route.',
     overview: 'A safe place to prepare for USDT transfers. Check a TRON, Ethereum or BNB Smart Chain address before sending, watch your own public balances without any key, calculate a deal, and learn how to pick a PVARA-licensed platform. Prime Pip FX never holds, buys, sells or transfers money or crypto for anyone.',
     keyFeatures: ['Address checker with checksum verification', 'Blocks seed phrases and private keys', 'Read-only balance viewer (TRC20, ERC20, BEP20)', 'Deal calculator with your own rate', 'Scam checklist and licensed-platform guide'],
@@ -213,7 +213,7 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   COMPOUNDING: {
     id: 'COMPOUNDING',
-    name: '11. Compounding Engine',
+    name: '14. Compounding Engine',
     shortDesc: 'Long-term equity compounding simulator and growth milestones.',
     overview: 'Simulate long-term capital compounding and projected equity milestones with risk-adjusted returns.',
     keyFeatures: ['Custom compound interest periods', 'Milestone target setting', 'Drawdown projections'],
@@ -244,7 +244,7 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   PSYCHOLOGY: {
     id: 'PSYCHOLOGY',
-    name: '13. Psychological Center (Pro)',
+    name: '18. Psychological Center (Pro)',
     shortDesc: '🔒 Locked for non-subscribers. Emotional state monitoring, cognitive bias audit, and mental resilience tools.',
     overview: 'Cognitive defense against FOMO, greed, fear, and revenge trading. Access to the Psychological Center requires an active PrimePipFX subscription. Audit your psychological state before taking risk and build iron-clad trading discipline.',
     keyFeatures: [
@@ -275,14 +275,14 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   RESEARCH: {
     id: 'RESEARCH',
-    name: '15. Academic Research',
+    name: '19. Academic Research',
     shortDesc: 'Academic market research engine and behavioral finance literature.',
     overview: 'Search verified quantitative and behavioral finance papers to deepen your market knowledge.',
     keyFeatures: ['OpenAlex academic research engine', 'Peer-reviewed studies', 'Quantitative papers'],
   },
   FREEHAND_WORKSPACE: {
     id: 'FREEHAND_WORKSPACE',
-    name: '18. Freehand Canvas',
+    name: '9. Freehand Canvas',
     shortDesc: 'Infinite diagramming workspace for market structure and strategy notes.',
     overview: 'A free-flowing canvas to draw liquidity pools, map multi-timeframe structures, and brainstorm trade ideas.',
     keyFeatures: ['Vector drawing tools', 'Chart snapshot pasting', 'Exportable diagram sheets'],
@@ -338,7 +338,7 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   META5_PREMIUM: {
     id: 'META5_PREMIUM',
-    name: '11. Meta5 Premium Terminal',
+    name: '13. Meta5 Premium Terminal',
     shortDesc: 'Authentic MetaTrader 5 mobile terminal with live broker & funded account connectivity.',
     overview: 'Execute trades directly inside the application using a faithful, mobile-first MetaTrader 5 interface. Connect any broker or prop firm (FTMO, FundedNext, IC Markets, Exness), stream live quotes, trade interactive charts, and automatically sync every execution to your Trading Journal.',
     keyFeatures: [
