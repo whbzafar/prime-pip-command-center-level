@@ -6,7 +6,7 @@
  *             so they stay applied across pairs, timeframes and reloads)
  *  - draft:   an administrator's unsaved editor code currently tried on the chart
  */
-import { getStoredToken } from '../../utils/authClient';
+import { getStoredToken, getStoredUser } from '../../utils/authClient';
 
 export interface LibraryScript { id: string; name: string; overlay: boolean; updatedAt: number; published?: boolean; source?: string }
 export const DRAFT_ID = '__draft__';
@@ -45,27 +45,56 @@ export function authInit(init: RequestInit = {}): RequestInit {
 }
 
 let inflight: Promise<void> | null = null;
+let request: AbortController | null = null;
+let viewer = getStoredUser()?.id ?? null;
+
 export function loadLibrary(force = false): Promise<void> {
-  if (inflight && !force) return inflight;
+  const nextViewer = getStoredUser()?.id ?? null;
+  const viewerChanged = viewer !== nextViewer;
+  if (inflight && !force && !viewerChanged) return inflight;
+  request?.abort();
+  const controller = new AbortController();
+  request = controller;
+  if (viewerChanged) {
+    viewer = nextViewer;
+    state.scripts = [];
+    state.draft = null;
+    state.isAdmin = false;
+    state.loaded = false;
+    state.backend = '';
+    state.error = null;
+    status.clear();
+    emit();
+  }
   inflight = (async () => {
     try {
-      const r = await fetch('/api/pine/scripts', authInit());
+      const r = await fetch('/api/pine/scripts', authInit({ signal: controller.signal }));
       const j = await r.json().catch(() => ({}));
+      if (controller.signal.aborted) return;
+      if (r.status === 401 || r.status === 403) {
+        state.scripts = [];
+        state.isAdmin = false;
+        state.draft = null;
+      }
       if (!r.ok || !j.ok) throw new Error(j.error || `HTTP ${r.status}`);
       state.scripts = j.scripts || [];
       state.isAdmin = Boolean(j.isAdmin);
+      if (!state.isAdmin) state.draft = null;
       state.backend = String(j.backend || '');
       state.error = null;
       // Drop indicators that were unpublished or deleted.
       const ids = new Set(state.scripts.map((s) => s.id));
-      const kept = state.shown.filter((id) => ids.has(id));
+      const kept = state.shown.filter((id) => ids.has(id) || (id === DRAFT_ID && state.isAdmin && state.draft));
       if (kept.length !== state.shown.length) setShownList(kept, false);
     } catch (err: any) {
-      state.error = String(err?.message || err);
+      if (!controller.signal.aborted) state.error = String(err?.message || err);
     } finally {
-      state.loaded = true;
-      inflight = null;
-      emit();
+      if (request === controller) {
+        state.loaded = true;
+        inflight = null;
+        request = null;
+        emit();
+      }
     }
   })();
   return inflight;

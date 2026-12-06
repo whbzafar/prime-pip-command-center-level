@@ -2,6 +2,7 @@
 import type { DataProvider, OHLCV } from '@luxalgo/vela';
 import { CATALOG, FullHistoryDatafeed, PRO_PERIODS, type CatalogEntry } from '../chartAnalysis/fullHistoryDatafeed';
 import { priceAlerts } from './priceAlerts';
+import { authInit } from './pineLibrary';
 
 export const titleOf = (src: string) => (src.match(/(?:indicator|strategy|library)\s*\(\s*(?:title\s*=\s*)?["']([^"']+)["']/)?.[1] || 'Untitled script').slice(0, 60);
 
@@ -133,65 +134,89 @@ export function makeProvider(source: 'dukascopy' | 'binance' = 'dukascopy'): Dat
  * Data provider for the "TradingView" chart: the broker's own candles from TradingView's public feed (through the app's server),
  * so the chart can show any broker's prices while every marking is kept by the app's own drawing layer.
  */
-export function makeTvProvider(feedFor: (ticker: string) => string): DataProvider {
-  const base: any = makeProvider('dukascopy');
-  const good = new Map<string, string>(); // ticker → the venue that answered
-  const get = async (ticker: string, timeframe: string, count: number): Promise<OHLCV[]> => {
-    const t = ticker.replace(/^[A-Z]+:/i, '').toUpperCase();
-    // The chosen broker first; if TradingView no longer carries it for this pair (e.g. FXCM), the same pair on the next-best venues.
-    const first = feedFor(t); const bare = first.includes(':') ? first.split(':')[1] : first;
-    const tries = [first, ...['FOREXCOM', 'FX', 'OANDA', 'PEPPERSTONE', 'BINANCE'].map((v) => `${v}:${bare}`)].filter((x, i, a) => a.indexOf(x) === i);
-    let lastErr = 'TradingView feed unavailable';
-    for (const sym of (good.get(t) ? [good.get(t) as string] : tries.slice(0, 4))) {
-      const q = new URLSearchParams({ symbol: sym, tf: normTf(timeframe), count: String(count) });
-      const r = await fetch(`/api/tv/bars?${q}`, { credentials: 'include' });
-      const j = await r.json().catch(() => ({}));
-      if (r.ok && j?.ok && j.bars?.length) { good.set(t, sym); return j.bars as OHLCV[]; }
-      lastErr = j?.error || lastErr;
-      if (good.get(t)) good.delete(t);
-    }
-    throw new Error(lastErr);
+const brokerBarsCache = new Map<string, { at: number; bars: OHLCV[] }>();
+type BarsRange = { limit?: number; from?: number; to?: number };
+type BrokerFeedStatus = (symbol: string, timeframe: string, error: string | null) => void;
+
+export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: BrokerFeedStatus): DataProvider {
+  const base = makeProvider('dukascopy');
+  const feedSymbol = (ticker: string) => {
+    const symbol = ticker.toUpperCase().replace(/^TRADINGVIEW:/, '');
+    return symbol.includes(':') ? symbol : feedFor(symbol);
   };
-  const cache = new Map<string, { at: number; bars: OHLCV[] }>();
-  const load = async (ticker: string, timeframe: string, range: any) => {
-    const count = Math.max(50, Math.min(5000, range?.limit || 1500));
-    const key = `${ticker}|${timeframe}|${count}`;
-    const hit = cache.get(key);
-    if (hit && Date.now() - hit.at < 5 * 60_000) return [...hit.bars];
-    let bars: OHLCV[] = [];
-    try { bars = await get(ticker, timeframe, count); } catch { try { bars = await get(ticker, timeframe, count); } catch { bars = []; } }
-    if (bars.length) cache.set(key, { at: Date.now(), bars });
-    return bars;
+  const get = async (symbol: string, timeframe: string, count: number, signal?: AbortSignal): Promise<OHLCV[]> => {
+    const timeout = AbortSignal.timeout(22_000);
+    const q = new URLSearchParams({ symbol, tf: normTf(timeframe), count: String(count) });
+    const response = await fetch(`/api/tv/bars?${q}`, authInit({ signal: signal ? AbortSignal.any([signal, timeout]) : timeout }));
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.ok || !Array.isArray(data.bars) || !data.bars.length) {
+      throw new Error(data?.error || 'The selected feed returned no candles.');
+    }
+    return data.bars;
+  };
+  const historySize = (range: BarsRange) => Math.max(50, Math.min(5000, range.limit || 1500));
+  const load = async (symbol: string, timeframe: string, count: number, range: BarsRange, signal?: AbortSignal) => {
+    signal?.throwIfAborted();
+    const key = `${symbol}|${normTf(timeframe)}|${count}`;
+    const hit = brokerBarsCache.get(key);
+    let bars = hit && Date.now() - hit.at < 60_000 ? hit.bars : null;
+    if (!bars) {
+      bars = await get(symbol, timeframe, count, signal);
+      signal?.throwIfAborted();
+      brokerBarsCache.delete(key);
+      brokerBarsCache.set(key, { at: Date.now(), bars });
+      if (brokerBarsCache.size > 32) brokerBarsCache.delete(brokerBarsCache.keys().next().value!);
+    }
+    return bars.filter(bar => bar.time >= (range.from ?? -Infinity) && bar.time <= (range.to ?? Infinity));
   };
   return {
     ...base,
     info: () => ({ name: 'tradingview', displayName: 'TradingView', capabilities: {} }) as any,
-    getBars: (ticker: string, timeframe: string, range: any) => load(ticker, timeframe, range),
-    getBarsProgressive: async (ticker: string, timeframe: string, range: any, onBatch: (b: OHLCV[]) => void) => { const b = await load(ticker, timeframe, range); onBatch(b); return b; },
+    async getSymbolInfo(ticker: string) {
+      const info = await base.getSymbolInfo!(ticker.replace(/^TRADINGVIEW:/i, ''));
+      return { ...info, ticker, exchange: feedSymbol(ticker).split(':')[0] };
+    },
+    getBars: (ticker, timeframe, range) => load(feedSymbol(ticker), timeframe, historySize(range), range),
+    async getBarsProgressive(ticker: string, timeframe: string, range: BarsRange, onBatch: (bars: OHLCV[]) => void, opts?: { signal?: AbortSignal }) {
+      const symbol = feedSymbol(ticker);
+      const signal = opts?.signal;
+      const size = historySize(range);
+      const firstSize = range.from === undefined && range.to === undefined ? Math.min(800, size) : size;
+      let bars: OHLCV[];
+      try {
+        bars = await load(symbol, timeframe, firstSize, range, signal);
+      } catch (error) {
+        if (!signal?.aborted) onHistory?.(symbol, normTf(timeframe), error instanceof Error ? error.message : 'The selected feed is unavailable.');
+        return [];
+      }
+      if (signal?.aborted) return [];
+      onHistory?.(symbol, normTf(timeframe), null);
+      onBatch(bars);
+      if (size === firstSize) return bars;
+      try {
+        const full = await load(symbol, timeframe, size, range, signal);
+        if (!signal?.aborted && full.length >= bars.length) { onBatch(full); return full; }
+      } catch { /* Keep the candles already shown if additional history is unavailable. */ }
+      return bars;
+    },
     subscribe(ticker: string, timeframe: string, onBar: (bar: OHLCV) => void) {
-      const t = ticker.replace(/^[A-Z]+:/i, '').toUpperCase();
-      let stop = false;
+      const symbol = feedSymbol(ticker);
+      const controller = new AbortController();
+      let polling = false;
       const tick = async () => {
-        if (stop || document.hidden) return;
-        try { const bars = await get(t, timeframe, 3); for (const b of bars) onBar(b); const last = bars[bars.length - 1]; if (last) { try { priceAlerts.tick(t, last.close); } catch { /* ignore */ } } } catch { /* next poll */ }
+        if (polling || controller.signal.aborted || document.hidden) return;
+        polling = true;
+        try {
+          const bars = await get(symbol, timeframe, 3, controller.signal);
+          if (controller.signal.aborted) return;
+          for (const bar of bars) onBar(bar);
+          const last = bars.at(-1);
+          if (last) priceAlerts.tick(ticker.replace(/^[^:]+:/, '').toUpperCase(), last.close);
+        } catch { /* Retry on the next poll. */ }
+        finally { polling = false; }
       };
-      void tick();
       const id = window.setInterval(tick, 4000);
-      return () => { stop = true; window.clearInterval(id); };
+      return () => { controller.abort(); window.clearInterval(id); };
     },
   } as DataProvider;
-}
-
-/** TradingView chart: quietly warms the server's copy of the most-used pairs so switching to them is instant. */
-export function prewarmTvPopular(current: string, timeframe: string, feedFor: (t: string) => string, extra: string[] = []): () => void {
-  const want = [...extra, 'XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'BTCUSD', 'NAS100', 'US30', 'GBPJPY', 'AUDUSD', 'USDCAD']
-    .filter((t, i, a) => a.indexOf(t) === i && t !== current && CATALOG.some((e) => e.ticker === t)).slice(0, 8);
-  let stopped = false; let timer = 0;
-  const next = () => {
-    if (stopped) return; const t = want.shift(); if (!t) return;
-    if (!document.hidden) { const q = new URLSearchParams({ symbol: feedFor(t), tf: normTf(timeframe), count: '5000' }); fetch(`/api/tv/bars?${q}`, { credentials: 'include' }).catch(() => {}); }
-    timer = window.setTimeout(next, 2500);
-  };
-  timer = window.setTimeout(next, 3000);
-  return () => { stopped = true; window.clearTimeout(timer); };
 }
