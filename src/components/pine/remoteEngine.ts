@@ -7,6 +7,7 @@
  * the server asks for them, then the run completes on the server.
  */
 import { authInit, pineLib } from './pineLibrary';
+import { getStoredUser } from '../../utils/authClient';
 
 /** The SBT indicator's own right-hand "models" table is not shown on the chart (everything else it draws stays). */
 const hidesTables = (id: string) => /\bSBT\b/i.test(pineLib.get().scripts.find((s) => s.id === id)?.name || '');
@@ -68,17 +69,25 @@ export class RemotePineEngine {
   readonly language = REMOTE_LANG;
   readonly capabilities = { streaming: false, visibleRange: false, inputs: true, props: true };
 
+  constructor(private readonly broker = '') {}
+
+  private scope(id: string) {
+    const { scripts } = pineLib.get();
+    return JSON.stringify([getStoredUser()?.id, this.broker, id, scripts.find(script => script.id === id)?.updatedAt]);
+  }
+
   async prepare(source: string, instanceId: string): Promise<any> {
     const id = idOf(source);
+    const scope = this.scope(id);
     const r = await fetch('/api/pine/prepare', authInit({ method: 'POST', body: JSON.stringify({ id, instanceId }) }));
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) throw new Error(j.error || `Indicator unavailable (HTTP ${r.status})`);
-    if (Array.isArray(j.needs) && j.needs.length && !needTemplates.has(id)) needTemplates.set(id, j.needs);
-    return { ...j.prepared, token: { id, instanceId } };
+    if (Array.isArray(j.needs) && j.needs.length && !needTemplates.has(scope)) needTemplates.set(scope, j.needs);
+    return { ...j.prepared, token: { id, instanceId, scope } };
   }
 
   execute(req: any, handlers: Handlers) {
-    const { id, instanceId } = req.prepared.token as { id: string; instanceId: string };
+    const { id, instanceId, scope } = req.prepared.token as { id: string; instanceId: string; scope: string };
     let inputs = { ...(req.inputs || {}) };
     let props = { ...(req.props || {}) };
     let stopped = false;
@@ -92,7 +101,7 @@ export class RemotePineEngine {
 
     const keyOf = (symbol: string, timeframe: string) => `${String(symbol).toUpperCase()}|${timeframe}`;
     const prefetch = async () => {
-      const tpl = needTemplates.get(id);
+      const tpl = needTemplates.get(scope);
       if (!tpl?.length || !req.fetchSeries) return;
       await Promise.all(tpl.map(async (n) => {
         const symbol = n.symbol === SYM ? req.market.symbol : n.symbol;
@@ -105,15 +114,15 @@ export class RemotePineEngine {
       }));
     };
     const remember = (need: any[]) => {
-      const cur = needTemplates.get(id) || [];
+      const cur = needTemplates.get(scope) || [];
       for (const n of need) {
         const t: NeedTpl = { symbol: String(n.symbol).toUpperCase() === String(req.market.symbol).toUpperCase() ? SYM : String(n.symbol), timeframe: n.timeframe, range: n.range };
         if (!cur.some((c) => c.symbol === t.symbol && c.timeframe === t.timeframe)) cur.push(t);
       }
-      needTemplates.set(id, cur);
+      needTemplates.set(scope, cur);
     };
     let firstRound = true;
-    const mkey = () => `${id}|${String(req.market.symbol).toUpperCase()}|${req.market.timeframe}|${JSON.stringify(inputs)}`;
+    const mkey = () => JSON.stringify([scope, String(req.market.symbol).toUpperCase(), req.market.timeframe, inputs, props]);
     { const hit = modelCache.get(mkey()); if (hit) setTimeout(() => { if (!stopped && !lastRunAt) handlers.onModel({ ...hit, id: instanceId }); }, 0); }
     const run = async () => {
       if (stopped) return;

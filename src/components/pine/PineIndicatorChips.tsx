@@ -6,7 +6,7 @@ import React, { useEffect, useState } from 'react';
 import { Activity, Check, Loader2, Search, X } from 'lucide-react';
 import { hideIndicator, indicatorStatus, loadLibrary, pineLib, showIndicator } from './pineLibrary';
 
-export const PineIndicatorChips: React.FC = () => {
+export const PineIndicatorChips: React.FC<{ paused?: boolean; onApply?: () => void }> = ({ paused, onApply }) => {
   const [s, setS] = useState(() => ({ ...pineLib.get() }));
   useEffect(() => { const off = pineLib.subscribe(() => setS({ ...pineLib.get() })); loadLibrary(); return off; }, []);
   const [q, setQ] = useState('');
@@ -30,10 +30,13 @@ export const PineIndicatorChips: React.FC = () => {
         const on = s.shown.includes(x.id);
         const st = indicatorStatus(x.id);
         return (
-          <button key={x.id} type="button" onClick={() => (on ? hideIndicator(x.id) : showIndicator(x.id))}
-            title={on ? 'On the chart — click to hide' : 'Click to apply on the chart'}
+          <button key={x.id} type="button" aria-pressed={on} onClick={() => {
+              if (on) hideIndicator(x.id);
+              else { onApply?.(); showIndicator(x.id); }
+            }}
+            title={on ? (paused ? 'Selected. Paused in the original widget.' : 'On the chart — click to hide') : 'Click to apply on the chart'}
             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition ${on ? 'bg-violet-500/25 border-violet-400/60 text-violet-100' : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white hover:border-violet-400/50'}`}>
-            {on && st?.kind === 'busy' ? <Loader2 className="w-3 h-3 animate-spin" /> : on ? <Check className="w-3 h-3" /> : null}
+            {on && !paused && (st?.kind === 'busy' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />)}
             {x.name}{s.isAdmin && x.published === false ? ' (private)' : ''}
           </button>
         );

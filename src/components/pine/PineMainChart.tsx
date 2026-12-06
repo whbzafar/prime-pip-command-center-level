@@ -25,7 +25,7 @@ import { VelaWorkspace } from '@luxalgo/vela/workspace';
 import { TvLeftToolbar } from './TvLeftToolbar';
 import { registerIcon, registerRendererLayer, registerWidgetAction } from '@luxalgo/vela/plugin';
 import { PineWorkerEngine } from '@luxalgo/vela-pinets';
-import { catalogFor, makeProvider, makeTvProvider, normTf, prewarmPopular, prewarmTvPopular, velaTf, venueSymbol as dataVenueSymbol } from './pineData';
+import { catalogFor, makeProvider, makeTvProvider, normTf, prewarmPopular, velaTf, venueSymbol as dataVenueSymbol } from './pineData';
 import { takePrimeChartAction } from '../../utils/primeChartAction';
 import { DRAFT_ID, hideIndicator, indicatorStatus, loadLibrary, pineLib, setIndicatorStatus, showIndicator, type LibraryScript } from './pineLibrary';
 import { RemotePineEngine, REMOTE_LANG, remoteRef, withoutStatsPanels } from './remoteEngine';
@@ -173,7 +173,8 @@ export const PineMainChart: React.FC<{
   sharedDoc?: any; sharedState?: any; viewOnly?: boolean;
   /** TradingView mode: candles come from this broker feed (ticker → TradingView symbol); markings are still saved per pair. */
   tvFeed?: (ticker: string) => string;
-}> = ({ symbol, interval, height = '100%', onSymbolChange, onIntervalChange, onToggleFullscreen, sharedDoc, sharedState, viewOnly, tvFeed }) => {
+  broker?: string;
+}> = ({ symbol, interval, height = '100%', onSymbolChange, onIntervalChange, onToggleFullscreen, sharedDoc, sharedState, viewOnly, tvFeed, broker }) => {
   const venueSymbol = (t: string) => (tvFeed ? `TRADINGVIEW:${t}` : dataVenueSymbol(t));
   const sharedRef = useRef<any>(sharedDoc); sharedRef.current = sharedDoc;
   const sharedStateRef = useRef<any>(sharedState); sharedStateRef.current = sharedState;
@@ -186,6 +187,7 @@ export const PineMainChart: React.FC<{
   const tickerRef = useRef<string>('');
   const savedJson = useRef<string>('');
   const [ready, setReady] = useState(false);
+  const [feedFailure, setFeedFailure] = useState<{ symbol: string; timeframe: string; error: string } | null>(null);
   const [slow, setSlow] = useState(false);
   const [build, setBuild] = useState(0);
   const [lib, setLib] = useState(() => ({ ...pineLib.get() }));
@@ -194,6 +196,8 @@ export const PineMainChart: React.FC<{
   // the chart library's legend rounds prices >= 1 to 2 decimals; give it the symbol's real precision (see scripts/patch-vela.mjs)
   (globalThis as any).__velaDp = digits;
   const tf = velaTf(interval);
+  const brokerSymbol = tvFeed && entry ? tvFeed(entry.ticker) : null;
+  const currentFeedFailure = feedFailure?.symbol === brokerSymbol && feedFailure.timeframe === tf ? feedFailure : null;
   const cbs = useRef({ onSymbolChange, onIntervalChange, onToggleFullscreen });
   cbs.current = { onSymbolChange, onIntervalChange, onToggleFullscreen };
 
@@ -306,8 +310,15 @@ export const PineMainChart: React.FC<{
       topbar: { left: ['symbol', 'timeframes', 'style', 'indicators', 'undo-redo'], right: ['alerts', 'panels', 'screenshot'] },
       drawings: { toolbar: false }, volume: false,
       timeframes: ['1', '3', '5', '15', '30', '60', '120', '240', 'D', 'W', 'M'],
-      providers: { dukascopy: () => makeProvider('dukascopy'), binance: () => makeProvider('binance'), tradingview: () => makeTvProvider((t) => (tvFeed ? tvFeed(t) : t)) },
-      engines: { pine: () => { const e: any = new PineWorkerEngine(); const ex = e.execute.bind(e); e.execute = (req: any, h: any) => ex(req, withoutStatsPanels(h)); return e; }, [REMOTE_LANG]: () => new RemotePineEngine() },
+      providers: {
+        dukascopy: () => makeProvider('dukascopy'),
+        binance: () => makeProvider('binance'),
+        tradingview: () => makeTvProvider(tvFeed || (ticker => ticker), (symbol, timeframe, error) => {
+          if (error) setFeedFailure({ symbol, timeframe, error });
+          else setFeedFailure(current => current?.symbol === symbol && current.timeframe === timeframe ? null : current);
+        }),
+      },
+      engines: { pine: () => { const e: any = new PineWorkerEngine(); const ex = e.execute.bind(e); e.execute = (req: any, h: any) => ex(req, withoutStatsPanels(h)); return e; }, [REMOTE_LANG]: () => new RemotePineEngine(broker) },
     } as any);
     ws.current = w;
     tickerRef.current = entry.ticker;
@@ -402,10 +413,9 @@ export const PineMainChart: React.FC<{
 
   // ── speed: once the chart is up, quietly pre-load the most-used pairs for this timeframe
   useEffect(() => {
-    if (!ready || !entry) return;
-    if (tvFeed) return prewarmTvPopular(entry.ticker, tf, tvFeed);
+    if (!ready || !entry || tvFeed) return;
     return prewarmPopular(entry.ticker, tf, HISTORY_BARS);
-  }, [ready, entry?.ticker, tf]);
+  }, [ready, entry?.ticker, tf, tvFeed]);
 
   // ── follow the terminal's pair and timeframe
   useEffect(() => {
@@ -535,6 +545,7 @@ export const PineMainChart: React.FC<{
         for (const h of (chart.indicators?.() || []) as any[]) if (h?.id === `ind_${id}`) { try { h.remove(); } catch { /* gone */ } }
         setIndicatorStatus(id, { kind: 'busy', text: `Loading “${w.name}”…` });
         const res: any = await chart.runScript(w.language === 'pine' ? pineCompat(w.source) : w.source, { id: `ind_${id}`, language: w.language, title: w.name }).catch((e: any) => ({ ok: false, error: e }));
+        if (chart !== ws.current?.chart) return;
         if (res?.ok) {
           running.current.set(id, { key: w.key, remove: () => { try { res.remove(); } catch { /* gone */ } } });
           const st = res.run?.strategy;
@@ -639,7 +650,13 @@ export const PineMainChart: React.FC<{
       )}
       {ready && <AlertOverlay wrap={wrap} host={host} chartRef={ws} ticker={tickerRef.current || entry.ticker} digits={digits} panel={panel} setPanel={setPanel} />}
       {indMenu && <IndicatorMenu lib={lib} natives={indMenu.natives} addNative={indMenu.addNative} onClose={() => setIndMenu(null)} />}
-      {!ready && (
+      {currentFeedFailure && (
+        <div role="alert" className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-slate-950/90 px-8 text-center text-xs text-slate-200">
+          <span>{currentFeedFailure.symbol} candles are unavailable. {currentFeedFailure.error}</span>
+          <button type="button" onClick={() => { setFeedFailure(null); setSlow(false); setBuild(n => n + 1); }} className="cursor-pointer rounded-lg border border-slate-600 px-3 py-1 hover:border-cyan-400">Retry feed</button>
+        </div>
+      )}
+      {!ready && !currentFeedFailure && (
         <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-400 text-[12px] gap-2">
           <span className="flex items-center gap-2 pointer-events-none"><Loader2 className="w-4 h-4 animate-spin" /> Loading {entry.ticker} chart…</span>
           {slow && <button type="button" onClick={() => { setSlow(false); setBuild((n) => n + 1); }} className="px-3 py-1 rounded-lg border border-slate-600 text-slate-200 hover:text-white hover:border-cyan-400 cursor-pointer">Taking long — retry</button>}

@@ -30,7 +30,8 @@ class ProChartGuard extends React.Component<{ children: React.ReactNode; onFallb
     );
   }
 }
-import { pineLib, loadLibrary as loadPineLibrary, hideAll as hideAllPine } from './pine/pineLibrary';
+import { DRAFT_ID, pineLib, loadLibrary as loadPineLibrary, hideAll as hideAllPine } from './pine/pineLibrary';
+import { chooseChartSurface } from './pine/chartSurface';
 import { catalogFor } from './pine/pineData';
 import { hasPrimeChartAction } from '../utils/primeChartAction';
 import { TvChartTools } from './pine/TvChartTools';
@@ -1529,7 +1530,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
     // automatic default (FX/FXCM), which moves to FOREX.com once.
     let migrated = false; try { migrated = localStorage.getItem('ppfx_broker_default_v2') === '1'; localStorage.setItem('ppfx_broker_default_v2', '1'); } catch { /* storage blocked */ }
     const saved = savedFullState?.broker;
-    if (saved && !['FXCM', 'FCM'].includes(saved) && (migrated || saved !== 'FX')) return saved;
+    if (saved && (migrated || !['FX', 'FXCM', 'FCM'].includes(saved))) return saved;
     return 'FOREXCOM';
   });
 
@@ -1590,30 +1591,41 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   // Pine Editor Dock visibility
   const [isPineEditorOpen, setIsPineEditorOpen] = useState<boolean>(false);
   // Pine indicators switched ON for the main chart (persisted per browser).
-  const [pineShownCount, setPineShownCount] = useState<number>(() => pineLib.get().shown.length);
-  const [preferTvChart, setPreferTvChart] = useState<boolean>(false);
-  const [pineIsAdmin, setPineIsAdmin] = useState<boolean>(false);
+  const readPineSelection = () => {
+    const { shown, scripts, loaded, isAdmin, draft } = pineLib.get();
+    return {
+      count: shown.filter(id => id === DRAFT_ID ? isAdmin && Boolean(draft) : scripts.some(script => script.id === id)).length,
+      restoring: !loaded && shown.length > 0,
+      isAdmin,
+    };
+  };
+  const [pineSelection, setPineSelection] = useState(readPineSelection);
+  const { count: pineShownCount, isAdmin: pineIsAdmin } = pineSelection;
+  const [originalWidget, setOriginalWidget] = useState(false);
   const isAdminUser = Boolean(currentUser && ((currentUser as any).isDeveloper || (currentUser as any).role === 'ADMIN' || (currentUser as any).role === 'DEVELOPER'));
   useEffect(() => {
-    const sync = () => { setPineShownCount(pineLib.get().shown.length); setPineIsAdmin(pineLib.get().isAdmin); };
+    const sync = () => {
+      const next = readPineSelection();
+      setPineSelection(previous => previous.count === next.count && previous.restoring === next.restoring &&
+        previous.isAdmin === next.isAdmin ? previous : next);
+    };
     const off = pineLib.subscribe(sync);
+    sync();
     loadPineLibrary();
     return off;
-  }, []);
-  // ONE main chart: the Pro chart (TradingView-style, own live feed) shows indicators, strategies, price alerts,
-  // the bar-close countdown under the price and auto-saved drawings. The raw TradingView feed stays one click away.
-  const [chartEngine, setChartEngine] = useState<'pro' | 'tv' | 'tvs'>(() => {
-    // Two options: Pro chart (auto-saved markings) and the original TradingView chart. Premium TradingView opens on TradingView; a one-time reset moves everyone there.
-    try { if (localStorage.getItem('ppfx_engine_default_v4') !== '1') { localStorage.setItem('ppfx_engine_default_v4', '1'); localStorage.setItem('ppfx_premium_engine', 'tv'); return 'tv'; } return localStorage.getItem('ppfx_premium_engine') === 'pro' ? 'pro' : 'tv'; } catch { return 'tv'; }
+  }, [currentUser?.id]);
+  const [chartEngine, setChartEngine] = useState<'pro' | 'tv'>(() => {
+    try { return localStorage.getItem('ppfx_premium_engine') === 'pro' ? 'pro' : 'tv'; } catch { return 'tv'; }
   });
   useEffect(() => { try { localStorage.setItem('ppfx_premium_engine', chartEngine); } catch {} }, [chartEngine]);
-  // Switching an indicator ON brings the Pro chart (indicators only draw there) — but a reload keeps the user's choice.
-  const prevShown = useRef(pineShownCount);
-  const mountedAt = useRef(Date.now());
-  // (the first seconds are ignored: the saved indicators load in by themselves and must not flip the chart the student opened)
-  useEffect(() => { if (pineShownCount > prevShown.current && Date.now() - mountedAt.current > 25_000) setChartEngine('pro'); prevShown.current = pineShownCount; }, [pineShownCount]);
-  void preferTvChart; void setPreferTvChart;
-  const pineOnChart = (chartEngine === 'pro' || chartEngine === 'tvs') && Boolean(catalogFor(selectedSymbol));
+  const surface = chooseChartSurface({
+    selection: chartEngine, supported: Boolean(catalogFor(selectedSymbol)),
+    selected: pineShownCount, restoring: pineSelection.restoring, originalWidget,
+  });
+  const pineOnChart = surface === 'pro' || surface === 'broker';
+  const widgetOnChart = surface === 'widget';
+  const tradingViewFeed = useCallback((ticker: string) => resolveTradingViewSymbol(ticker, selectedBroker), [selectedBroker]);
+  const chooseTradingView = () => { setOriginalWidget(false); setChartEngine('tv'); };
   // TradingView feed: volume on/off is remembered for every pair (TradingView itself forgets it on each load).
   // Keep drawings on the TradingView chart: its own timeframe bar switches timeframe INSIDE the chart (drawings stay);
   // the app's buttons reload the chart, which wipes anything drawn (the free embed cannot be saved from outside).
@@ -2650,7 +2662,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
     let timeoutId: any;
     const initChart = () => {
       const container = document.getElementById(containerId);
-      if (pineOnChart) { if (container) container.innerHTML = ''; return; } // the Pro chart is showing
+      if (!widgetOnChart) { if (container) container.innerHTML = ''; return; }
       if (!container) {
         timeoutId = setTimeout(initChart, 60);
         return;
@@ -2745,13 +2757,13 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
       window.clearTimeout(warmTimer.current);
     };
   // Full-screen / minimise only resize the same container, so they must NOT rebuild the chart (that reloaded it).
-  }, [containerId, tradingViewSymbol, selectedInterval, chartSettings.backgroundColor, chartSettings.timezone, isLightBg, selectedSymbol, pineOnChart, tvVolume, tvKeep, tvReload, tvKeep ? 0 : selectedInterval]);
+  }, [containerId, tradingViewSymbol, selectedInterval, chartSettings.backgroundColor, chartSettings.timezone, isLightBg, selectedSymbol, widgetOnChart, tvVolume, tvKeep, tvReload]);
 
   // LIVE TIMEFRAME FROM TRADINGVIEW: the embedded chart answers a "symbolInfo" request with its current interval
   // (verified against the live widget: it follows every change made with TradingView's own timeframe bar). Asking once a
   // second keeps the bar-close timer on exactly the timeframe the chart is showing, including the arrow's extra timeframes.
   useEffect(() => {
-    if (pineOnChart || !tvKeep) return;
+    if (!widgetOnChart || !tvKeep) return;
     const clientId = `ppfx_${containerId}`;
     let seq = 1;
     const frame = () => document.getElementById(containerId)?.querySelector('iframe[data-active="1"]') as HTMLIFrameElement | null;
@@ -2774,7 +2786,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
     const t = window.setInterval(ask, 1000);
     window.setTimeout(ask, 1500);
     return () => { window.removeEventListener('message', onMsg); window.clearInterval(t); };
-  }, [containerId, pineOnChart, tvKeep]);
+  }, [containerId, widgetOnChart, tvKeep]);
 
   // --------------------------------------------------------------------------
   // CATEGORY & SYMBOL SELECTOR (Immediately opens pair + syncs broker settings!)
@@ -3238,7 +3250,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
           <div className="flex items-center rounded-xl border border-slate-700 p-0.5 text-[12px] font-bold bg-slate-950" role="group" aria-label="Chart type">
             <button type="button" onClick={() => setChartEngine('pro')} data-testid="top-pro-chart" title="Pro chart: indicators & strategies on the chart (SBT), price alerts, auto-saved drawings"
               className={`px-3.5 py-1.5 rounded-[10px] cursor-pointer transition ${chartEngine !== 'tv' ? 'bg-gradient-to-r from-cyan-500/40 to-violet-500/40 text-white ring-1 ring-cyan-400/60' : 'text-slate-300 hover:text-white'}`}>Pro Chart</button>
-            <button type="button" onClick={() => setChartEngine('tv')} data-testid="top-tv-chart" title="The TradingView chart with your broker's prices"
+            <button type="button" onClick={chooseTradingView} data-testid="top-tv-chart" title="TradingView broker prices. Private indicators render in PrimePipFX."
               className={`px-3.5 py-1.5 rounded-[10px] cursor-pointer transition ${chartEngine === 'tv' ? 'bg-gradient-to-r from-emerald-500/40 to-cyan-500/40 text-white ring-1 ring-emerald-400/60' : 'text-slate-300 hover:text-white'}`}>TradingView</button>
           </div>
         </div>
@@ -4024,28 +4036,28 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
                 </button>
               )}
 
-              {chartEngine === 'tv' && <ShareChartButton symbol={tradingViewSymbol} interval={selectedInterval} engine="tv" capture={async () => ({ image: await screenCropImage(document.getElementById(containerId)) })} />}
+              {widgetOnChart && chartEngine === 'tv' && <ShareChartButton symbol={tradingViewSymbol} interval={selectedInterval} engine="tv" capture={async () => ({ image: await screenCropImage(document.getElementById(containerId)) })} />}
               {/* CHART FEED — Pro chart (indicators, alerts, auto-save) or the raw TradingView feed */}
               <div className={`flex items-center rounded-xl border p-0.5 text-[11px] font-bold bg-slate-950 ${chartEngine === 'tv' ? 'border-emerald-400/60 shadow-[0_0_12px_rgba(52,211,153,0.25)]' : 'border-slate-700'}`} role="group" aria-label="Chart feed">
                 <button type="button" onClick={() => setChartEngine('pro')} title="Pro chart: indicators & strategies on the chart, price alerts, countdown under the price, auto-saved drawings"
                   className={`px-2.5 py-1 rounded-[10px] cursor-pointer transition ${chartEngine === 'pro' ? 'bg-gradient-to-r from-cyan-500/30 to-violet-500/30 text-white' : 'text-slate-400 hover:text-white'}`}>Pro chart</button>
-                <button type="button" onClick={() => setChartEngine('tv')} data-testid="tv-saving-chart" title="The real TradingView chart with your broker's prices (pick the broker on the right). For markings that are auto-saved and shareable, use Pro chart."
+                <button type="button" onClick={chooseTradingView} data-testid="tv-saving-chart" title="TradingView broker prices. Private indicators render in PrimePipFX."
                   className={`px-3 py-1 rounded-[10px] cursor-pointer transition font-extrabold ${chartEngine === 'tv' ? 'bg-gradient-to-r from-emerald-500/50 to-cyan-500/50 text-white ring-2 ring-emerald-400/70 shadow-[0_0_14px_rgba(52,211,153,0.55)]' : 'text-emerald-300 hover:text-white ring-1 ring-emerald-500/40'}`}>TradingView</button>
               </div>
 
-              {chartEngine === 'tv' && (
+              {chartEngine === 'tv' && widgetOnChart && (
                 <button type="button" onClick={() => setChartEngine('pro')} data-testid="tv-switch-pro" title="Drawings made on the TradingView feed live inside TradingView's frame and cannot be saved or shared by the app. The Pro chart auto-saves every drawing to your account and shares them."
                   className="rounded-xl border border-amber-400/50 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-200 cursor-pointer hover:bg-amber-500/20">
                   Auto-save &amp; share markings → Pro chart
                 </button>
               )}
-              {chartEngine === 'tv' && (
+              {chartEngine === 'tv' && widgetOnChart && (
                 <button type="button" onClick={() => { tvInitialInterval.current = ''; setTvKeep((v) => !v); }} data-testid="tv-keep-drawings" title="ON: switch timeframe with TradingView's own bar and your drawings stay. OFF: the app's timeframe buttons drive the chart (and the bar-close countdown), but the chart reloads and clears drawings."
                   className={`rounded-xl border px-2.5 py-1 text-[11px] font-bold cursor-pointer ${tvKeep ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-100' : 'border-slate-700 bg-slate-950 text-slate-400'}`}>
                   Keep drawings {tvKeep ? 'ON' : 'OFF'}
                 </button>
               )}
-              {chartEngine === 'tv' && (
+              {chartEngine === 'tv' && widgetOnChart && (
                 <button type="button" onClick={() => setTvVolume((v) => !v)} title="Show or hide volume on the TradingView chart — remembered for every pair"
                   className={`rounded-xl border px-2.5 py-1 text-[11px] font-bold cursor-pointer ${tvVolume ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-100' : 'border-slate-700 bg-slate-950 text-slate-400'}`}>
                   Volume {tvVolume ? 'ON' : 'OFF'}
@@ -4054,11 +4066,11 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
               {/* BROKER — which broker's prices the TradingView chart shows (the Pro chart has its own feed) */}
               <label className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 pl-2 pr-1 py-1 text-[11px] font-bold text-slate-300" title="Open this pair with another broker's prices. Broker feeds are shown on the TradingView chart; the Pro chart uses its own institutional feed.">
                 <Building2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                <select data-testid="broker-select" aria-label="Broker" value={chartEngine === 'tv' || chartEngine === 'tvs' ? selectedBroker : ''} onChange={(e) => { const v = e.target.value; if (!v) { setChartEngine('pro'); return; } setSelectedBroker(v); if (chartEngine !== 'tvs') setChartEngine('tv'); }}
+                <select data-testid="broker-select" aria-label="Broker" value={chartEngine === 'tv' ? selectedBroker : ''} onChange={(e) => { const v = e.target.value; if (!v) { setChartEngine('pro'); return; } setSelectedBroker(v); setChartEngine('tv'); }}
                   className="bg-transparent text-slate-100 outline-none cursor-pointer max-w-[150px]">
                   <option value="" className="bg-slate-900">Broker: Pro feed</option>
                   {BROKERS.map((b) => <option key={b.id} value={b.prefix} className="bg-slate-900">{b.label}</option>)}
-                  {(chartEngine === 'tv' || chartEngine === 'tvs') && !FX_BROKER_PREFIXES.has(selectedBroker) && <option value={selectedBroker} className="bg-slate-900">{selectedBroker}</option>}
+                  {chartEngine === 'tv' && !FX_BROKER_PREFIXES.has(selectedBroker) && <option value={selectedBroker} className="bg-slate-900">{selectedBroker}</option>}
                 </select>
               </label>
 
@@ -4165,7 +4177,18 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
       )}
 
       {/* ONE-CLICK INDICATORS (all users): click = apply on the chart, click again = hide */}
-      {!(isFullscreen && pineOnChart) && <div className="px-1"><PineIndicatorChips /></div>}
+      {!(isFullscreen && pineOnChart) && <div className="px-1"><PineIndicatorChips paused={chartEngine === 'tv' && widgetOnChart} onApply={chartEngine === 'tv' ? () => setOriginalWidget(false) : undefined} /></div>}
+      {chartEngine === 'tv' && pineShownCount > 0 && surface !== 'loading' && (
+        <div data-testid="broker-indicator-mode" className="flex flex-wrap items-center gap-2 px-1 text-[11px] text-slate-300">
+          {surface === 'broker'
+            ? <span>TradingView feed <strong className="text-cyan-200">{tradingViewSymbol}</strong> · Indicators run in PrimePipFX</span>
+            : <span>Private indicators are paused in the original TradingView widget.</span>}
+          {catalogFor(selectedSymbol) && <button type="button" onClick={() => setOriginalWidget(surface === 'broker')}
+            className="rounded-md border border-slate-700 px-2 py-1 font-semibold text-cyan-200 hover:border-cyan-500">
+            {surface === 'broker' ? 'Open original widget' : 'Resume private indicators'}
+          </button>}
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* 2. MAIN TRADINGVIEW WORKSPACE: CHART + PROJECTION LINES + RIGHT DOCK      */}
@@ -4188,17 +4211,18 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
           {/* PRO MAIN CHART — indicators, strategies, alerts and drawings all on this one chart */}
           {pineOnChart && (
             <div className="w-full flex-1 min-h-0 relative z-10">
-              <ProChartGuard onFallback={() => setChartEngine('tv')}><React.Suspense fallback={<div className="p-4 text-[12px] text-slate-400">Loading chart…</div>}>
-                <PineMainChartLazy key={chartEngine === 'tvs' ? `tvs-${selectedBroker}` : 'pro'} tvFeed={chartEngine === 'tvs' ? ((t: string) => resolveTradingViewSymbol(t, selectedBroker)) : undefined} symbol={selectedSymbol} interval={selectedInterval} onSymbolChange={(sym) => handleSelectSymbol(sym)} onIntervalChange={(iv) => { if (normalizeInterval(iv) !== selectedInterval) handleIntervalChange(iv); }} onToggleFullscreen={toggleFullscreen} />
+              <ProChartGuard key={surface} onFallback={() => { setOriginalWidget(true); setChartEngine('tv'); }}><React.Suspense fallback={<div className="p-4 text-[12px] text-slate-400">Loading chart…</div>}>
+                <PineMainChartLazy key={surface === 'broker' ? `broker-${selectedBroker}` : 'pro'} broker={surface === 'broker' ? selectedBroker : undefined} tvFeed={surface === 'broker' ? tradingViewFeed : undefined} symbol={selectedSymbol} interval={selectedInterval} onSymbolChange={(sym) => handleSelectSymbol(sym)} onIntervalChange={(iv) => { if (normalizeInterval(iv) !== selectedInterval) handleIntervalChange(iv); }} onToggleFullscreen={toggleFullscreen} />
               </React.Suspense></ProChartGuard>
             </div>
           )}
 
           {/* TRADINGVIEW IFRAME CONTAINER */}
-          <div id={containerId} className={`w-full relative z-10 ${pineOnChart ? 'hidden' : 'flex-1 min-h-0'}`} />
+          {surface === 'loading' && <div role="status" className="p-4 text-xs text-slate-400">Restoring your indicators…</div>}
+          <div id={containerId} className={`w-full relative z-10 ${!widgetOnChart ? 'hidden' : 'flex-1 min-h-0'}`} />
 
           {/* LIVE BAR-CLOSE COUNTDOWN — on the right price scale, like TradingView. Drag it up/down to sit beside the price. */}
-          {!pineOnChart && <Ticking compute={() => sessionCountdown(selectedInterval)}>{(cd) => <TvChartTools symbol={selectedSymbol} interval={selectedInterval} onInterval={tvKeep ? undefined : (iv) => handleIntervalChange(iv)} onClearAll={() => setTvReload((n) => n + 1)} countdown={cd} />}</Ticking>}
+          {widgetOnChart && <Ticking compute={() => sessionCountdown(selectedInterval)}>{(cd) => <TvChartTools symbol={selectedSymbol} interval={selectedInterval} onInterval={tvKeep ? undefined : (iv) => handleIntervalChange(iv)} onClearAll={() => setTvReload((n) => n + 1)} countdown={cd} />}</Ticking>}
           {false && !pineOnChart && !tvHintHidden && (
             <div data-testid="tv-countdown-hint" className="absolute top-12 left-1/2 -translate-x-1/2 z-30 max-w-[92%] flex items-center gap-2 rounded-lg border border-[#2962FF]/50 bg-[#131722]/95 px-3 py-2 text-[11.5px] text-slate-200 shadow-xl">
               <span><b className="text-white">Bar-close countdown:</b> right-click the price scale → <b className="text-white">Labels</b> → <b className="text-white">Countdown to bar close</b> (TradingView's embedded chart resets it on reload). The countdown, price alerts (+) and your indicators are always on in the <button type="button" onClick={() => setChartEngine('pro')} className="underline text-cyan-300 cursor-pointer">Pro chart</button>.</span>
