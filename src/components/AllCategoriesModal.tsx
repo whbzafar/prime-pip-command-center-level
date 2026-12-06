@@ -1,3 +1,4 @@
+import { useAppMode, isTabInMode } from '../utils/appMode';
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { LogOut,
@@ -359,8 +360,10 @@ export const AllCategoriesModal: React.FC<AllCategoriesModalProps> = ({
 
   const sections = ['ALL', 'Core Execution', 'Intelligence & Setups', 'Mindset & Health', 'Tools & Systems'];
 
+  const appMode = useAppMode();
   const filteredCategories = useMemo(() => {
     return ALL_CATEGORIES_DATA.filter((cat) => {
+      if (!isTabInMode(cat.id, appMode)) return false;
       // Section filter
       if (selectedSection !== 'ALL' && cat.section !== selectedSection) {
         return false;
@@ -376,7 +379,7 @@ export const AllCategoriesModal: React.FC<AllCategoriesModalProps> = ({
         cat.num.includes(q)
       );
     });
-  }, [searchQuery, selectedSection]);
+  }, [searchQuery, selectedSection, appMode]);
 
   // Body scroll lock while modal is open
   useEffect(() => {

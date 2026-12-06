@@ -1,3 +1,5 @@
+import { ModeSwitch } from './ModeSwitch';
+import { useAppMode, isTabInMode } from '../utils/appMode';
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { LogOut,
@@ -68,6 +70,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const isDemo = isDemoMode || (typeof window !== 'undefined' && localStorage.getItem('primepipfx_demo_mode') === 'true');
 
+  const appMode = useAppMode();
   const allCategories = useMemo(() => {
     return [
       { id: 'DASHBOARD' as MainNavTab, label: '01. Dashboard', desc: 'Tactical overview & trade metrics', icon: Activity, section: 'Core' },
@@ -96,8 +99,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       { id: 'SETTINGS' as MainNavTab, label: '25. Data Export & Backup', desc: 'Export journal & restore state', icon: Settings2, section: 'Operations' },
       ...((currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') ? [{ id: 'PRIME_AGENT' as MainNavTab, label: '26. Prime Agent (Beta)', desc: 'Teach a setup, test it on real gold history', icon: Brain, highlight: true, section: 'Administration' }] : []),
       { id: 'ADMIN' as MainNavTab, label: '27. Admin Panel (Owner)', desc: 'User access & customer controls', icon: ShieldCheck, highlight: true, section: 'Administration' },
-    ];
-  }, [currentUser]);
+    ].filter((c: any) => isTabInMode(c.id, appMode));
+  }, [currentUser, appMode]);
 
   const filteredCategories = useMemo(() => {
     if (!searchQuery.trim()) return allCategories;
@@ -281,6 +284,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               </button>
             </div>
 
+            <div className="px-5 pt-3 flex items-center justify-between gap-2"><span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Mode</span><ModeSwitch /></div>
             {/* Account — signed in as … / Log Out (always reachable on phones) */}
             {currentUser && onLogout && (
               <div className="px-5 pt-3 flex items-center gap-2" data-testid="more-account">

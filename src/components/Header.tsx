@@ -1,3 +1,5 @@
+import { useAppMode, isTabInMode } from '../utils/appMode';
+import { ModeSwitch } from './ModeSwitch';
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -447,6 +449,7 @@ export const Header: React.FC<HeaderProps> = ({
   const isOneTradeRemaining = tradesToday === 1 && maxDailyTrades === 2;
 
   // Complete List of All 20 Navigation Categories in STRICT Order (01-20)
+  const appMode = useAppMode();
   const allNavCategories = [
     { id: 'DASHBOARD' as MainNavTab, label: '01. DASHBOARD', icon: Activity },
     { id: 'JOURNAL' as MainNavTab, label: '02. TRADE JOURNAL', icon: BookOpen },
@@ -475,7 +478,8 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'SETTINGS' as MainNavTab, label: '25. DATA EXPORT & BACKUP', icon: Settings2 },
     ...((currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') ? [{ id: 'PRIME_AGENT' as MainNavTab, label: '26. PRIME AGENT (BETA)', icon: Brain, highlight: true }] : []),
     { id: 'ADMIN' as MainNavTab, label: '27. ADMIN PANEL (OWNER)', icon: ShieldCheck, highlight: currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER' },
-  ];
+  ].filter((c: any) => isTabInMode(c.id, appMode));
+  React.useEffect(() => { if (appMode === 'basic' && !isTabInMode(activeTab, 'basic')) switchTab('DASHBOARD'); }, [appMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleNavClick = (id: MainNavTab) => {
     if (id === 'ACCOUNTS') {
@@ -887,6 +891,8 @@ export const Header: React.FC<HeaderProps> = ({
             </p>
           </div>
         </button>
+
+        <ModeSwitch className="mr-auto" />
 
         {/* Account Quick Badge & Switcher Trigger */}
         {account && (
