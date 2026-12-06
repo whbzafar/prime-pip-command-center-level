@@ -3971,15 +3971,22 @@ async function claimTrialSlot(ip: string, device: string): Promise<boolean> {
 // Route: members & login activity for the administrator
 
 // ── Visitor analytics: public heartbeat (no IPs stored) + admin-only live summary ──
-app.post('/api/analytics/ping', async (req, res) => {
-  try {
-    const b = req.body || {};
-    const kind = ['start', 'view', 'beat'].includes(b.kind) ? b.kind : 'beat';
-    const cls = ['guest', 'demo', 'subscriber', 'admin'].includes(b.cls) ? b.cls : 'guest';
-    const device = ['mobile', 'tablet', 'desktop'].includes(b.device) ? b.device : 'desktop';
-    await recordPing({ vid: String(b.vid || ''), sid: String(b.sid || ''), tab: String(b.tab || ''), kind, cls, user: String(b.user || ''), device, active: b.active !== false }, geoFromHeaders(req.headers as any));
-  } catch { /* analytics must never break the app */ }
+let pingsInFlight = 0;
+app.post('/api/analytics/ping', (req, res) => {
+  // Answer at once and record in the background: the heartbeat must never hold a browser connection (it used to wait on several
+  // remote Redis calls, 15-30 s under load, and queued behind the pages the person was actually opening).
   res.status(204).end();
+  if (pingsInFlight >= 12) return; // overloaded: drop this heartbeat, the next one in 30 s carries the same information
+  pingsInFlight++;
+  void (async () => {
+    try {
+      const b = req.body || {};
+      const kind = ['start', 'view', 'beat'].includes(b.kind) ? b.kind : 'beat';
+      const cls = ['guest', 'demo', 'subscriber', 'admin'].includes(b.cls) ? b.cls : 'guest';
+      const device = ['mobile', 'tablet', 'desktop'].includes(b.device) ? b.device : 'desktop';
+      await recordPing({ vid: String(b.vid || ''), sid: String(b.sid || ''), tab: String(b.tab || ''), kind, cls, user: String(b.user || ''), device, active: b.active !== false }, geoFromHeaders(req.headers as any));
+    } catch { /* analytics must never break the app */ } finally { pingsInFlight--; }
+  })();
 });
 app.get('/api/admin/analytics', requireDeveloper, async (req, res) => {
   const days = Math.min(30, Math.max(1, Number(req.query.days) || 1));
@@ -7625,15 +7632,21 @@ async function startServer() {
     startMarketFundamentalsRefresh(4);
     console.log("[EvolutionEngine] Autonomous safe-sandbox scheduler started (5 minute interval)");
     void verifyCftcDatasetAtBoot();
+    // Diagnostics for slowness: log when the server stalls (event-loop lag) so the cause can be found in the container log.
+    try {
+      const { monitorEventLoopDelay } = require('perf_hooks');
+      const h = monitorEventLoopDelay({ resolution: 20 }); h.enable();
+      setInterval(() => { const p99 = h.percentile(99) / 1e6; const max = h.max / 1e6; if (p99 > 400) console.warn(`[perf] event-loop lag p99=${Math.round(p99)}ms max=${Math.round(max)}ms`); h.reset(); }, 60_000).unref?.();
+    } catch { /* optional */ }
     // Chart speed: pull XAUUSD history into server memory (one timeframe at a time) so Backtesting and Unlimited Charts open instantly
     // instead of the first student waiting 5-15 s on the archive. Repeats every 20 min to stay fresh.
     const warmHistory = async () => {
-      for (const tf of ['m15', 'h1', 'm5', 'm30', 'h4', 'd1', 'm1']) {
+      for (const tf of ['m15', 'h1', 'd1']) {
         try { await fetch(`http://127.0.0.1:${PORT}/api/history/candles?src=duka&id=xauusd&tf=${tf}&count=1500&arch=XAUUSD&alt=GC%3DF`, { signal: AbortSignal.timeout(30_000) }).then((r) => r.arrayBuffer()); } catch { /* best effort */ }
       }
     };
-    setTimeout(() => { void warmHistory(); }, 40_000).unref?.();
-    setInterval(() => { void warmHistory(); }, 20 * 60_000).unref?.();
+    setTimeout(() => { void warmHistory(); }, 150_000).unref?.();
+    setInterval(() => { void warmHistory(); }, 30 * 60_000).unref?.();
     setTimeout(() => { void import('./server/routes/breakingNewsRoutes.js').then((m) => { void m.getBreakingNews().catch(() => undefined); void m.getPakistanNews().catch(() => undefined); }).catch(() => undefined); }, 120_000).unref?.();
     // Speed: load the calendar window students open first, so the first visitor after a restart gets it from memory instead of waiting on the live feed.
     setTimeout(() => { void fetchWeekEvents(new Date(Date.now() - 3 * 86400000).toISOString(), new Date(Date.now() + 7 * 86400000).toISOString()).catch(() => undefined); }, 75_000).unref?.();

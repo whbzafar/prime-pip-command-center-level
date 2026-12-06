@@ -178,13 +178,13 @@ const prefetchTabBundles = (includeHeavy: boolean) => {
   if (slow) return;
   const queue = includeHeavy ? [...PREFETCH_LIGHT, ...PREFETCH_HEAVY] : PREFETCH_LIGHT;
   let i = 0;
-  // Four downloads at a time (was one at a time behind idle callbacks) so every tab is cached within seconds of login.
+  // Two downloads at a time (was one at a time behind idle callbacks) so every tab is cached within seconds of login.
   const next = () => {
     if (i >= queue.length) return;
     const load = queue[i++];
     load().catch(() => {}).finally(next);
   };
-  setTimeout(() => { for (let k = 0; k < 4; k++) next(); }, 300);
+  setTimeout(() => { for (let k = 0; k < 2; k++) next(); }, 300);
 };
 // Prefetch only once the person is signed in (login screen stays light: Lighthouse/mobile) and the page has finished loading.
 const startPrefetchWhenReady = (includeHeavy: boolean) => {
