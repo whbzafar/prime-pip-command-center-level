@@ -1,4 +1,5 @@
 import { assetBrief, pairBrief } from '../macro/brief.js';
+import { goldOutlook } from '../macro/goldOutlook.js';
 import { Router, type Request, type Response } from 'express';
 import { SERVERLESS, ensureStockLoaded, getSnapshot, refreshAndCompute, unmatchedCalendarTitles } from '../macro/macroService.js';
 import type { AssetResult, MacroSnapshot } from '../macro/types.js';
@@ -237,6 +238,17 @@ macroRouter.get('/brief/:symbol', async (req: Request, res: Response) => {
     if (!a) return res.status(404).json({ ok: false, error: `Unknown symbol ${sym}` });
     cacheHeaders(res, s);
     res.json({ ok: true, data: assetBrief(a, s) });
+  } catch (err) { fail(res, err); }
+});
+
+/** GET /api/macro/gold-outlook — Gold (XAU/USD) fundamental outlook for today, this week and long-term, from live data. */
+macroRouter.get('/gold-outlook', async (_req: Request, res: Response) => {
+  try {
+    const s = await getSnapshot();
+    const data = goldOutlook(s);
+    if (!data) return res.status(404).json({ ok: false, error: 'Gold not available' });
+    cacheHeaders(res, s);
+    res.json({ ok: true, data });
   } catch (err) { fail(res, err); }
 });
 

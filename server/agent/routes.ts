@@ -192,7 +192,9 @@ agentRouter.post('/chat', express.json({ limit: '1mb' }), async (req: Request, r
     for (const model of GEMINI_MODELS) {
       for (let attempt = 0; attempt < 2 && Date.now() - started < 40_000; attempt++) {
         try {
-          const r = await Promise.race([ai.models.generateContent({ model, contents, config: { temperature: temp, responseMimeType: 'application/json' } }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25_000))]) as any;
+          // Short "thinking" budget: chat answers come back in a few seconds instead of waiting on long hidden reasoning.
+          const think = attempt === 0 && !/lite/.test(model) ? { thinkingConfig: /3\./.test(model) ? { thinkingLevel: 'low' } : { thinkingBudget: mode === 'act' || mode === 'auto' ? 512 : 128 } } : {};
+          const r = await Promise.race([ai.models.generateContent({ model, contents, config: { temperature: temp, responseMimeType: 'application/json', ...think } as any }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 14_000))]) as any;
           const text = String(r?.text || '').trim();
           if (text) return done(text, model);
           break;
@@ -200,7 +202,7 @@ agentRouter.post('/chat', express.json({ limit: '1mb' }), async (req: Request, r
           const m = String(e?.message || e);
           if (attempt === 0) errs.push(`gemini: ${short(m)}`);
           if (!transient(m)) break;
-          await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+          await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
         }
       }
     }

@@ -1,0 +1,66 @@
+import React, { useEffect, useState } from 'react';
+import { fetchJsonSafe, peekJson } from './ui';
+
+interface L { en: string; ur: string }
+interface Line extends L { tone: 'bull' | 'bear' | 'neutral' | 'info'; at?: number }
+interface HB { horizon: 'daily' | 'short' | 'long'; title: L; window: L; score: number | null; bias: string | null; lean: L; conviction: 'high' | 'medium' | 'low' | 'none'; headline: L; drivers: Line[]; events: Line[]; risks: Line[]; method: L }
+interface Outlook { generatedAt: string; dataConfidence: number; horizons: HB[]; disclaimer: L }
+const URL_ = '/api/macro/gold-outlook';
+const tone = (t?: string) => t === 'bull' ? 'border-emerald-500/70' : t === 'bear' ? 'border-rose-500/70' : t === 'info' ? 'border-cyan-500/50' : 'border-slate-600';
+const col = (s: number | null) => s === null ? 'text-slate-400' : s >= 10 ? 'text-emerald-400' : s <= -10 ? 'text-rose-400' : 'text-slate-300';
+const CONV_CLS = { high: 'text-emerald-300', medium: 'text-amber-300', low: 'text-slate-400', none: 'text-slate-500' } as const;
+
+const Block: React.FC<{ title: string; lines: Line[]; ur: boolean }> = ({ title, lines, ur }) => lines.length === 0 ? null : (
+  <div className="space-y-1.5">
+    <div className="text-[11px] font-mono-code uppercase tracking-widest text-slate-400">{title}</div>
+    {lines.map((l, i) => <div key={i} className={`border-s-2 ${tone(l.tone)} ps-3 py-1 text-[13px] leading-relaxed text-slate-200 bg-white/[0.02] rounded-e-lg`}>{ur ? l.ur : l.en}</div>)}
+  </div>
+);
+
+export const GoldOutlookCard: React.FC = () => {
+  const [d, setD] = useState<Outlook | null>(() => peekJson<{ data: Outlook }>(URL_)?.data ?? null);
+  const [err, setErr] = useState<string | null>(null);
+  const [open, setOpen] = useState<HB['horizon']>('daily');
+  const [ur, setUr] = useState(false);
+  useEffect(() => {
+    let dead = false;
+    const load = () => fetchJsonSafe<{ data: Outlook }>(URL_).then((r) => { if (!dead) { setD(r.data); setErr(null); } }).catch((e) => { if (!dead) setErr(String(e?.message || e)); });
+    load();
+    const t = window.setInterval(load, 60_000);
+    const vis = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', vis);
+    return () => { dead = true; window.clearInterval(t); document.removeEventListener('visibilitychange', vis); };
+  }, []);
+  if (!d) return <div className="rounded-2xl border border-amber-500/30 bg-slate-950/60 p-4 text-[12px] text-slate-400">{err || 'Loading Gold outlook…'}</div>;
+  const cur = d.horizons.find((h) => h.horizon === open) || d.horizons[0];
+  return (
+    <div className="rounded-2xl border border-amber-500/40 bg-gradient-to-b from-amber-500/[0.06] to-slate-950/60 p-4 space-y-3" dir={ur ? 'rtl' : 'ltr'}>
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div>
+          <div className="text-[13px] font-bold text-amber-300">{ur ? 'سونا (XAU/USD) — آج، اس ہفتے، طویل مدتی' : 'Gold (XAU/USD) — Today, This Week, Long-term'}</div>
+          <div className="text-[10.5px] font-mono-code text-slate-500">{ur ? 'ہر منٹ خودکار اپڈیٹ' : 'Auto-updates every minute'} · {new Date(d.generatedAt).toLocaleTimeString()} · {ur ? 'ڈیٹا اعتماد' : 'data confidence'} {Math.round(d.dataConfidence)}%</div>
+        </div>
+        <button type="button" onClick={() => setUr((v) => !v)} className="px-2.5 py-1 rounded-lg border border-slate-700 text-[11px] text-slate-300 hover:text-white cursor-pointer">{ur ? 'English' : 'اردو'}</button>
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {d.horizons.map((h) => (
+          <button key={h.horizon} type="button" onClick={() => setOpen(h.horizon)} aria-pressed={open === h.horizon}
+            className={`rounded-xl border p-2.5 text-start cursor-pointer transition ${open === h.horizon ? 'border-amber-400 bg-amber-500/10' : 'border-slate-800 bg-slate-900/60 hover:border-slate-600'}`}>
+            <div className="text-[11px] text-slate-400">{ur ? h.title.ur : h.title.en} · {ur ? h.window.ur : h.window.en}</div>
+            <div className={`font-mono-code text-lg font-bold ${col(h.score)}`}>{h.score === null ? '—' : `${h.score > 0 ? '+' : ''}${h.score.toFixed(1)}`}</div>
+            <div className="text-[12px] text-slate-200">{ur ? h.lean.ur : h.lean.en}</div>
+            <div className={`text-[10px] uppercase tracking-wider ${CONV_CLS[h.conviction]}`}>{h.conviction}</div>
+          </button>
+        ))}
+      </div>
+      <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 space-y-3">
+        <div className="text-[13.5px] font-semibold text-white">{ur ? cur.headline.ur : cur.headline.en}</div>
+        <Block title={ur ? 'اہم عوامل' : 'What is driving it'} lines={cur.drivers} ur={ur} />
+        <Block title={ur ? 'آنے والے ایونٹس / حالیہ ریلیز' : 'Events to watch'} lines={cur.events} ur={ur} />
+        <Block title={ur ? 'خطرات اور مخالف عوامل' : 'Risks & counter-signals'} lines={cur.risks} ur={ur} />
+        <div className="text-[11px] text-slate-500">{ur ? cur.method.ur : cur.method.en}</div>
+      </div>
+      <div className="text-[11px] text-slate-500">{ur ? d.disclaimer.ur : d.disclaimer.en}</div>
+    </div>
+  );
+};
