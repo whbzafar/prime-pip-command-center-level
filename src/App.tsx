@@ -125,7 +125,6 @@ const SbtModelsHub = React.lazy(() => import('./components/sbt/SbtModelsHub').th
 const FundamentalCalendar = React.lazy(() => import('./components/FundamentalCalendar').then((m) => ({ default: m.FundamentalCalendar })));
 const FundamentalIndicators = React.lazy(() => import('./components/FundamentalIndicators').then((m) => ({ default: m.FundamentalIndicators })));
 const FreehandWorkspace = React.lazy(() => import('./components/FreehandWorkspace').then((m) => ({ default: m.FreehandWorkspace })));
-const CommunityChat = React.lazy(() => import('./components/CommunityChat').then((m) => ({ default: m.CommunityChat })));
 const BookSessionView = React.lazy(() => import('./components/BookSessionView').then((m) => ({ default: m.BookSessionView })));
 const TradingResearchCenter = React.lazy(() => import('./components/TradingResearchCenter').then((m) => ({ default: m.TradingResearchCenter })));
 const PremiumSignalsHub = React.lazy(() => import('./components/PremiumSignalsHub').then((m) => ({ default: m.PremiumSignalsHub })));
@@ -144,7 +143,6 @@ const PREFETCH_LIGHT: Array<() => Promise<unknown>> = [
   () => import('./components/TradeJournal'),
   () => import('./components/AiTradingCoach'),
   () => import('./components/BookSessionView'),
-  () => import('./components/CommunityChat'),
   () => import('./components/CompoundingEngine'),
   () => import('./components/DeveloperAdminPanel'),
   () => import('./components/FreehandWorkspace'),
@@ -1428,7 +1426,7 @@ export default function App() {
 
   return (
     <div className="prime-command-shell w-full max-w-full min-h-screen text-slate-100 flex flex-col selection:bg-blue-500/30 selection:text-cyan-200 relative overflow-x-clip">
-      <CommunicationNotifications currentUser={currentUser} onOpenCommunication={(c) => { if (c) { try { sessionStorage.setItem('ppfx_pending_dm', JSON.stringify(c)); } catch {} window.dispatchEvent(new CustomEvent('ppfx-open-dm', { detail: c })); } handleSelectTab('COMMUNITY'); }} onOpenSubscription={() => setIsSubscriptionModalOpen(true)} />
+      <CommunicationNotifications currentUser={currentUser} />
       {sessionChecked && currentUser && !isUserAdmin(currentUser) && !(currentUser.province && currentUser.city) && !popupSeen(`loc:${currentUser.id}`) && (
         <LocationPromptModal user={currentUser} onSaved={(u) => { markPopup(`loc:${u.id}`); setCurrentUser(u); }} />
       )}
@@ -1614,12 +1612,6 @@ export default function App() {
         {activeTab === 'PRIME_AGENT' && isUserAdmin(currentUser) && (
           <TabErrorBoundary tabName="Prime Agent">
             <PrimeAgent />
-          </TabErrorBoundary>
-        )}
-
-        {activeTab === 'COMMUNITY' && (
-          <TabErrorBoundary tabName="Student Chat & Friends">
-            <CommunityChat currentUser={currentUser} onOpenLogin={() => setIsLoginModalOpen(true)} />
           </TabErrorBoundary>
         )}
 
@@ -1937,8 +1929,7 @@ export default function App() {
         <NotificationsPanel
           onClose={() => setIsNotificationsOpen(false)}
           onNavigate={(link) => {
-            if (link === "/community") handleSelectTab("COMMUNITY");
-            else if (link === "/trade") handleSelectTab("DASHBOARD");
+            if (link === "/trade") handleSelectTab("DASHBOARD");
             else console.log("Navigate to", link);
           }}
         />
