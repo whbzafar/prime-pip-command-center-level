@@ -478,6 +478,7 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'SETTINGS' as MainNavTab, label: '25. DATA EXPORT & BACKUP', icon: Settings2 },
     ...((currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') ? [{ id: 'PRIME_AGENT' as MainNavTab, label: '26. PRIME AGENT (BETA)', icon: Brain, highlight: true }] : []),
     { id: 'ADMIN' as MainNavTab, label: '27. ADMIN PANEL (OWNER)', icon: ShieldCheck, highlight: currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER' },
+    { id: 'COMMUNITY' as MainNavTab, label: '28. CONTACTS', icon: Users, highlight: true },
   ].filter((c: any) => isTabInMode(c.id, appMode));
   React.useEffect(() => { if (appMode === 'basic' && !isTabInMode(activeTab, 'basic')) switchTab('DASHBOARD'); }, [appMode]); // eslint-disable-line react-hooks/exhaustive-deps
 

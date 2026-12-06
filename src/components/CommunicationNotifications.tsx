@@ -149,8 +149,9 @@ export const CommunicationNotifications: React.FC<CommunicationNotificationsProp
   const unreadMessages = notifications.filter((item) => !item.read_at && (item.type === 'MESSAGE' || item.type === 'GROUP_MESSAGE'));
   const openMessage = (n: AppNotification) => {
     markRead(n.id); setMsgOpen(false); setToast(null);
-    const id = n.data?.senderId || n.data?.conversationWith; const username = n.data?.senderUsername;
-    onOpenCommunication?.(id && username ? { id, username } : undefined);
+    const id = n.data?.senderId || n.data?.conversationWith;
+    const username = n.data?.senderUsername;
+    onOpenCommunication?.(n.type === 'MESSAGE' && id && username ? { id, username } : undefined);
   };
 
   const iconFor = (type: string) => {
@@ -165,6 +166,30 @@ export const CommunicationNotifications: React.FC<CommunicationNotificationsProp
       {isSubscriber && <LevelAlertEnablePrompt />}
       <div className="ppfx-global-float fixed top-[calc(env(safe-area-inset-top,0px)+0.75rem)] right-[calc(env(safe-area-inset-right,0px)+0.75rem)] z-[80] flex items-center gap-1.5">
         {isSubscriber ? <AnnouncementsCenter /> : <DemoAnnouncements onOpenSubscription={onOpenSubscription} />}
+        {onOpenCommunication && (
+          <div className="relative">
+            <button type="button" onClick={() => setMsgOpen((open) => !open)} title="Messages" aria-label="Messages" aria-expanded={msgOpen} className="relative p-2 rounded-xl bg-slate-950/95 border border-slate-700 hover:border-cyan-500/50">
+              <MessageSquare className="w-4 h-4 text-cyan-300" />
+              {unreadMessages.length > 0 && <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-emerald-500 text-white text-[9px] font-bold flex items-center justify-center">{unreadMessages.length > 99 ? '99+' : unreadMessages.length}</span>}
+            </button>
+            {msgOpen && (
+              <div className="absolute right-0 mt-2 w-[min(320px,calc(100vw-1.5rem))] rounded-2xl bg-slate-950 border border-cyan-500/30 shadow-2xl p-2 z-[82]">
+                <div className="flex items-center justify-between px-2 py-1 text-[11px] font-bold text-slate-300">
+                  New messages
+                  <button type="button" aria-label="Close messages" onClick={() => setMsgOpen(false)} className="text-slate-500 hover:text-slate-200"><X className="w-3.5 h-3.5" /></button>
+                </div>
+                {unreadMessages.length === 0 ? (
+                  <button type="button" onClick={() => { setMsgOpen(false); onOpenCommunication(); }} className="w-full text-left rounded-xl px-3 py-3 text-[11px] text-slate-400 hover:bg-white/5">Open Contacts</button>
+                ) : unreadMessages.slice(0, 8).map((notification) => (
+                  <button key={notification.id} type="button" onClick={() => openMessage(notification)} className="w-full text-left rounded-xl px-3 py-2 hover:bg-white/5">
+                    <div className="text-xs font-bold text-slate-100">{notification.title}</div>
+                    <div className="text-[11px] text-slate-400 truncate">{notification.body}</div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         <button type="button" onClick={() => updateSettings(!muted, soundEnabled)} title={muted ? 'Unmute notifications' : 'Mute notifications'} className="relative p-2 rounded-xl bg-slate-950/95 border border-slate-700 text-slate-300 shadow-xl">
           {muted ? <BellOff className="w-4 h-4 text-rose-300" /> : <Bell className="w-4 h-4 text-cyan-300" />}
           {unread > 0 && <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center">{unread > 99 ? '99+' : unread}</span>}

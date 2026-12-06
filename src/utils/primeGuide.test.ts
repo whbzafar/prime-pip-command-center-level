@@ -10,6 +10,7 @@ describe('primeGuide', () => {
     expect(findCategory('what is premium tradingview')).toBe('PRO_TRADING');
     expect(findCategory('tell me about the motivation category')).toBe('MOTIVATION');
     expect(findCategory('explain backtesting')).toBe('BACKTESTING');
+    expect(findCategory('Where are Contacts?')).toBe('COMMUNITY');
     expect(findCategory('hello there')).toBeNull();
   });
   it('explains a category locally, and says Wallet is coming soon for non-admins', () => {

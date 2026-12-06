@@ -8,6 +8,7 @@ describe('app mode', () => {
     expect(isTabInMode('MOTIVATION', 'basic')).toBe(false);
     expect(isTabInMode('WALLET', 'basic')).toBe(false);
     expect(isTabInMode('ADMIN', 'basic')).toBe(true);
+    expect(isTabInMode('COMMUNITY', 'basic')).toBe(true);
   });
   it('pro shows everything', () => { expect(isTabInMode('MOTIVATION', 'pro')).toBe(true); });
 });

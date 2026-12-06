@@ -37,7 +37,7 @@ export const CATEGORIES: Record<string, string> = {
   FUNDAMENTAL_CALENDAR: 'Live News Calendar', FUNDAMENTAL_INDICATORS: 'Fundamental Indicators', SIGNALS: 'Premium Signals', PRO_TRADING: 'Premium TradingView', WALLET: 'Wallet', BACKTESTING: 'Backtesting',
   CHART_ANALYSIS: 'Unlimited Chart Analysis', META5_PREMIUM: 'MT5', COMPOUNDING: 'Compounding Tools', PERFORMANCE: 'Performance Report', DAILY_DEV: 'Daily Development',
   PSYCHOLOGY: 'Psychological Center', CALMING_TOOLS: 'Trading Tool Suite', RESEARCH: 'Academic Research', FREEHAND_WORKSPACE: 'Freehand Canvas',
-  PRO_LEARNING: 'Pro Trading Learning', PRIME_AGENT: 'Prime Agent', ADMIN: 'Admin Panel',
+  PRO_LEARNING: 'Pro Trading Learning', COMMUNITY: 'Contacts', PRIME_AGENT: 'Prime Agent', ADMIN: 'Admin Panel',
 };
 const VOICES = ['Kore', 'Aoede', 'Leda', 'Zephyr', 'Puck', 'Charon', 'Fenrir', 'Orus'];
 export const LIVE_VOICES = VOICES;
