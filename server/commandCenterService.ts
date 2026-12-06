@@ -1,3 +1,4 @@
+import { isConversationMessage } from '../src/utils/liveChatMessages.js';
 import fs from 'fs';
 import path from 'path';
 import { safeReadJsonFile, safeWriteJsonFile, getDataDir } from './dataPath.js';
@@ -178,28 +179,13 @@ export function saveSessionConfig(config: SessionConfig): SessionConfig {
   return config;
 }
 
-const DEFAULT_COMMUNITY_MESSAGES: CommunityMessage[] = [
-  {
-    id: 'msg-welcome-owner',
-    userId: 'dev-owner-master',
-    username: 'primepipfx-admin',
-    userRole: 'ADMIN',
-    displayName: 'PrimePipFX Developer / Owner',
-    text: 'Welcome to the PrimePipFX community hub. Use this space for conversation, voice notes, and shared files.',
-    timestamp: Date.now() - 3600000,
-    timePkt: '01:00 PM',
-    datePkt: '2026-09-20',
-    reactions: {},
-  },
-];
+function readStoredCommunityMessages(): CommunityMessage[] {
+  const rows = safeReadJsonFile<CommunityMessage[]>(COMMUNITY_FILE, []);
+  return Array.isArray(rows) ? rows : [];
+}
 
 export function readCommunityMessages(): CommunityMessage[] {
-  const messages = safeReadJsonFile<CommunityMessage[]>(COMMUNITY_FILE, DEFAULT_COMMUNITY_MESSAGES);
-  return messages.filter((message: any) => {
-    if (message?.tradeSetup || message?.intentCard) return false;
-    const category = String(message?.category || '').toUpperCase();
-    return !['SIGNAL', 'SETUP', 'DISPATCH', 'ANALYSIS', 'MARKET_ANALYSIS'].includes(category);
-  });
+  return readStoredCommunityMessages().filter(isConversationMessage);
 }
 
 export function writeCommunityMessages(messages: CommunityMessage[]) {
@@ -207,7 +193,7 @@ export function writeCommunityMessages(messages: CommunityMessage[]) {
 }
 
 export function postCommunityMessage(msg: Omit<CommunityMessage, 'id' | 'timestamp' | 'timePkt' | 'datePkt'> & { fileBase64?: string; timePkt?: string; datePkt?: string }): CommunityMessage {
-  const messages = readCommunityMessages();
+  const messages = readStoredCommunityMessages();
 
   const text = typeof msg.text === 'string' ? msg.text.trim().slice(0, 4000) : '';
   const hasMedia = !!(msg.photoBase64 || msg.audioBase64 || msg.audioAttachmentId || msg.driveFile || msg.fileBase64 || msg.attachmentUrl);
@@ -277,7 +263,7 @@ export function markCommunityMessagesSeen(
   user: { id: string; username: string; displayName: string }
 ): number {
   if (!messageIds || messageIds.length === 0 || !user || !user.id) return 0;
-  const messages = readCommunityMessages();
+  const messages = readStoredCommunityMessages();
   let updatedCount = 0;
   const now = Date.now();
 

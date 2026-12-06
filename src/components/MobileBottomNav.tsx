@@ -87,7 +87,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       { id: 'META5_PREMIUM' as MainNavTab, label: '13. Meta 5', desc: 'Authentic mobile MT5 terminal with live broker & prop firm trading', icon: Smartphone, highlight: false, locked: true, comingSoon: false, section: 'Market Intelligence' },
       { id: 'COMPOUNDING' as MainNavTab, label: '14. Compounding Tools', desc: 'Long-term growth simulator', icon: Calculator, section: 'Market Intelligence' },
       { id: 'MOTIVATION' as MainNavTab, label: '15. Motivation', desc: 'Uplifting videos — never give up', icon: Sparkles, highlight: true, section: 'Mindset & Health' },
-      { id: 'SIGNALS' as MainNavTab, label: '16. Premium Signals', desc: 'Institutional VIP trade setups', icon: Radio, comingSoon: false, isLive: true, highlight: true, section: 'Market Intelligence' },
+      { id: 'COMMUNITY' as MainNavTab, label: '16. Contacts', desc: 'Find classmates, chat, call and share', icon: Users, highlight: true, section: 'Market Intelligence' },
       { id: 'WALLET' as MainNavTab, label: '17. Wallet', desc: 'USDT address checker, read-only balances & safety guide', icon: Wallet, highlight: true, section: 'Research & Tools' },
       { id: 'PSYCHOLOGY' as MainNavTab, label: '18. Psychological Center', desc: 'Emotional state & cognitive audit', icon: Brain, highlight: true, section: 'Mindset & Health' },
       { id: 'RESEARCH' as MainNavTab, label: '19. Academic Research', desc: 'OpenAlex academic market research engine', icon: Compass, highlight: true, section: 'Research & Tools' },
@@ -99,7 +99,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       { id: 'SETTINGS' as MainNavTab, label: '25. Data Export & Backup', desc: 'Export journal & restore state', icon: Settings2, section: 'Operations' },
       ...((currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') ? [{ id: 'PRIME_AGENT' as MainNavTab, label: '26. Prime Agent (Beta)', desc: 'Teach a setup, test it on real gold history', icon: Brain, highlight: true, section: 'Administration' }] : []),
       { id: 'ADMIN' as MainNavTab, label: '27. Admin Panel (Owner)', desc: 'User access & customer controls', icon: ShieldCheck, highlight: true, section: 'Administration' },
-      { id: 'COMMUNITY' as MainNavTab, label: '28. Contacts', desc: 'Find classmates, chat, call and share', icon: Users, highlight: true, section: 'Community' },
+      { id: 'SIGNALS' as MainNavTab, label: '28. Premium Signals', desc: 'Institutional VIP trade setups', icon: Radio, comingSoon: false, isLive: true, highlight: true, section: 'Community' },
     ].filter((c: any) => isTabInMode(c.id, appMode));
   }, [currentUser, appMode]);
 

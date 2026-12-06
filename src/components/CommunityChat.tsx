@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { UserAccount } from '../types';
 import { getKarachiDate, getKarachiTime } from '../utils/time';
@@ -16,7 +17,8 @@ import {
   Cloud, Download, ExternalLink, ShieldCheck, Check
 } from 'lucide-react';
 import { googleDriveService, DriveBackupFile } from '../services/googleDriveService';
-import { DEFAULT_TRADERS, DEFAULT_COMMUNITY_MESSAGES } from '../data/defaultTraders';
+import { useLiveChatFeed, useVisibleChatReceipts } from './communication/useLiveChatFeed';
+import { useContactsFullscreen } from './communication/useContactsFullscreen';
 import { IntentCard } from './chat/IntentCard';
 
 interface SeenReceipt {
@@ -35,7 +37,7 @@ interface DriveAttachmentMeta {
   categoryFolder?: string;
 }
 
-interface ChatMessage {
+export interface ChatMessage {
   id: string;
   userId: string;
   username: string;
@@ -65,13 +67,6 @@ interface ChatMessage {
   tradeSetup?: any;
 }
 
-const isConversationMessage = (message: any): boolean => {
-  if (!message || typeof message !== 'object') return false;
-  if (message.tradeSetup || message.intentCard) return false;
-  const category = String(message.category || '').toUpperCase();
-  return !['SIGNAL', 'SETUP', 'DISPATCH', 'ANALYSIS', 'MARKET_ANALYSIS'].includes(category);
-};
-
 interface CommunityChatProps {
   currentUser?: UserAccount | null;
   onOpenLogin?: () => void;
@@ -96,19 +91,16 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
     id: string; username: string; displayName: string;
   } | null>(null);
 
-  const [messages, setMessages] = useState<ChatMessage[]>(() => {
-    try {
-      const cached = localStorage.getItem('primepipfx_community_cache');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed)) {
-          const clean = parsed.filter(isConversationMessage);
-          if (clean.length > 0) return clean;
-        }
-      }
-    } catch {}
-    return DEFAULT_COMMUNITY_MESSAGES as unknown as ChatMessage[];
-  });
+  const [isMinimized, setIsMinimized] = useState(false);
+  const fullscreen = useContactsFullscreen();
+  const { isFullscreen } = fullscreen;
+  const [socketConnected, setSocketConnected] = useState(false);
+  const chatActive = commMode === 'PUBLIC' && !isMinimized;
+  const { messages, setMessages, isFeedLoading, feedError, refresh } = useLiveChatFeed(currentUser?.id, chatActive, socketConnected);
+  const feedViewport = useRef<HTMLDivElement>(null);
+  const stickToBottom = useRef(true);
+  const [infoMessageId, setInfoMessageId] = useState<string | null>(null);
+  useVisibleChatReceipts(feedViewport, messages, currentUser?.id, chatActive, fullscreen.inViewport);
   const [inputText, setInputText] = useState('');
   const [selectedPhoto, setSelectedPhoto] = useState<string | null>(null);
   const [selectedDriveFile, setSelectedDriveFile] = useState<DriveAttachmentMeta | null>(null);
@@ -118,8 +110,6 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
   const [audioDuration, setAudioDuration] = useState(0);
   const [recordedMimeType, setRecordedMimeType] = useState('audio/webm;codecs=opus');
   const [isSending, setIsSending] = useState(false);
-  const [isFeedLoading, setIsFeedLoading] = useState(false);
-  const [feedError, setFeedError] = useState<string | null>(null);
   const [isOffline, setIsOffline] = useState(typeof navigator !== 'undefined' ? !navigator.onLine : false);
   const [micNotice, setMicNotice] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -127,14 +117,12 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
     id: string; username: string; displayName: string; role?: string; isOnline: boolean;
     presenceStatus?: 'ACTIVE' | 'OFFLINE' | 'HIDDEN'; lastSeen?: number;
     isNewThisWeek?: boolean; tradingFocus?: string; experienceLevel?: string; traderStatus?: string;
-  }>>(() => DEFAULT_TRADERS);
+  }>>([]);
   const [traderSearch, setTraderSearch] = useState('');
   const [debouncedTraderSearch, setDebouncedTraderSearch] = useState('');
   const [onlineOnly, setOnlineOnly] = useState(false);
   const [showActiveStatus, setShowActiveStatus] = useState(true);
   const [isSavingPrivacy, setIsSavingPrivacy] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isMinimized, setIsMinimized] = useState(false);
   const [showTraderFeed, setShowTraderFeed] = useState(true);
   const [friendIds, setFriendIds] = useState<Set<string>>(new Set());
   const [pendingFriendIds, setPendingFriendIds] = useState<Set<string>>(new Set());
@@ -259,7 +247,6 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const chatBottomRef = useRef<HTMLDivElement | null>(null);
   const driveFileInputRef = useRef<HTMLInputElement>(null);
 
   const communityRequest = (init: RequestInit = {}): RequestInit => {
@@ -311,10 +298,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
             }
           }
         }
-      } catch {
-        // preserve local / default traders
-      }
-      setAllTraders((prev) => (prev.length > 0 ? prev : DEFAULT_TRADERS));
+      } catch { /* Keep the last directory fetched this session. */ }
     };
     fetchTraders();
     const intv = setInterval(fetchTraders, 60_000);
@@ -322,36 +306,52 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
   }, [currentUser?.id]);
 
   useEffect(() => {
-    if (!currentUser) return;
-    let socket: WebSocket | null = null;
-    let heartbeat: number | null = null;
-    try {
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      socket = new WebSocket(`${protocol}//${window.location.host}/api/presence`);
-      heartbeat = window.setInterval(() => {
-        if (socket && socket.readyState === WebSocket.OPEN) {
-          socket.send(JSON.stringify({ type: 'presence:ping' }));
-        }
-      }, 30000);
-      socket.onmessage = (event) => {
+    if (!currentUser?.id) return;
+    let socket: WebSocket | undefined;
+    let retry: number | undefined;
+    let disposed = false;
+    let retryDelay = 2000;
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+
+    function connect() {
+      if (disposed || !navigator.onLine || socket) return;
+      socket = new WebSocket(protocol + '//' + window.location.host + '/api/presence');
+      socket.onmessage = event => {
         try {
           const data = JSON.parse(event.data);
-          if (data?.type === 'presence:update' && Array.isArray(data.traders) && data.traders.length > 0) {
-            setAllTraders(data.traders);
+          if (data.type === 'presence:ready') {
+            retryDelay = 2000;
+            setSocketConnected(true);
+            refresh();
           }
-        } catch {}
+          if (data.type === 'presence:update' && Array.isArray(data.traders)) setAllTraders(data.traders);
+          if (data.type === 'community:changed') refresh();
+        } catch { /* Ignore malformed presence events. */ }
       };
-      socket.onerror = () => {
-        // Fall back to polling silently
+      socket.onclose = event => {
+        socket = undefined;
+        if (disposed) return;
+        setSocketConnected(false);
+        if (event.code !== 1008) {
+          retry = window.setTimeout(connect, retryDelay);
+          retryDelay = Math.min(30_000, retryDelay * 2);
+        }
       };
-    } catch {
-      // WebSocket not available in serverless
     }
+
+    connect();
+    const heartbeat = window.setInterval(() => {
+      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'presence:ping' }));
+    }, 30_000);
+    window.addEventListener('online', connect);
     return () => {
-      if (heartbeat) window.clearInterval(heartbeat);
-      if (socket) socket.close();
+      disposed = true;
+      window.clearTimeout(retry);
+      window.clearInterval(heartbeat);
+      window.removeEventListener('online', connect);
+      socket?.close();
     };
-  }, [currentUser?.id]);
+  }, [currentUser?.id, refresh]);
 
   const updatePresencePrivacy = async (nextValue: boolean) => {
     setShowActiveStatus(nextValue);
@@ -374,37 +374,11 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
     }
   };
 
-  const markMessagesSeen = async (msgs: ChatMessage[]) => {
-    if (!currentUser?.id || !msgs?.length) return;
-    const unseenIds = msgs
-      .filter((m) => !m.seenBy?.some((s) => s.userId === currentUser.id))
-      .map((m) => m.id);
-    if (!unseenIds.length) return;
-    try {
-      const token = getStoredToken();
-      await fetch('/api/community/messages/seen', communityRequest({
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          messageIds: unseenIds,
-          user: {
-            id: currentUser.id,
-            username: currentUser.username,
-            displayName: currentUser.name || currentUser.username,
-          },
-        }),
-      }));
-    } catch { /* ignore */ }
-  };
-
   const markMessageListened = async (messageId: string) => {
     if (!currentUser?.id || !messageId) return;
     try {
       const token = getStoredToken();
-      await fetch('/api/community/messages/listened', communityRequest({
+      const response = await fetch('/api/community/messages/listened', communityRequest({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -412,6 +386,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
         },
         body: JSON.stringify({ messageId }),
       }));
+      if (!response.ok) return;
       setMessages((prev) => prev.map((message) => {
         if (message.id !== messageId) return message;
         const existing = message.listenedBy || [];
@@ -435,162 +410,31 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
   };
 
   const handleToggleReaction = (messageId: string, emoji: string) => {
-    setMessages((prev) => {
-      const next = prev.map((m) => {
-        if (m.id !== messageId) return m;
-        const currentReactions = { ...(m.reactions || {}) };
-        currentReactions[emoji] = (currentReactions[emoji] || 0) + 1;
-        return { ...m, reactions: currentReactions };
-      });
-      try {
-        localStorage.setItem('primepipfx_community_cache', JSON.stringify(next.slice(-200)));
-      } catch {}
-      return next;
-    });
-
-    try {
-      const bc = new BroadcastChannel('primepipfx_community_channel');
-      bc.postMessage({ type: 'REACTION_UPDATE', messageId, emoji });
-      bc.close();
-    } catch {}
-  };
-
-  const fetchMessages = async (isInitial = false) => {
-    if (isInitial) setIsFeedLoading(true);
-    try {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        setIsOffline(true);
-        return;
-      }
-      setIsOffline(false);
-      const token = getStoredToken();
-      const res = await fetch('/api/community/messages', communityRequest({
-        cache: 'no-store',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      }));
-      const contentType = res.headers.get('content-type') || '';
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        setFeedError(body?.error || `Community service error (${res.status})`);
-        return;
-      }
-      if (!contentType.includes('application/json')) {
-        setFeedError('Community service returned an invalid response.');
-        return;
-      }
-      const data = await res.json();
-      const fetchedMessages: ChatMessage[] = Array.isArray(data.messages)
-        ? data.messages.filter(isConversationMessage)
-        : [];
-      if (fetchedMessages.length > 0) {
-        setMessages((prev) => {
-          const map = new Map<string, ChatMessage>();
-          prev.forEach((m) => map.set(m.id, m));
-          fetchedMessages.forEach((m) => {
-            const existing = map.get(m.id);
-            if (existing) {
-              map.set(m.id, {
-                ...m,
-                reactions: existing.reactions || m.reactions,
-              });
-            } else {
-              map.set(m.id, m);
-            }
-          });
-          const merged = Array.from(map.values()).sort((a, b) => a.timestamp - b.timestamp);
-          try {
-            localStorage.setItem('primepipfx_community_cache', JSON.stringify(merged.slice(-200)));
-          } catch {}
-          return merged;
-        });
-      } else {
-        setMessages((prev) => (prev.length > 0 ? prev : (DEFAULT_COMMUNITY_MESSAGES as unknown as ChatMessage[])));
-      }
-      setFeedError(null);
-      if (commMode === 'PUBLIC' && fetchedMessages.length > 0) markMessagesSeen(fetchedMessages);
-    } catch {
-      // Gracefully retain existing messages
-    } finally {
-      setIsFeedLoading(false);
-    }
+    setMessages(previous => previous.map(message => message.id === messageId ? {
+      ...message,
+      reactions: { ...message.reactions, [emoji]: (message.reactions?.[emoji] || 0) + 1 },
+    } : message));
   };
 
   useEffect(() => {
-    let bc: BroadcastChannel | null = null;
-    try {
-      bc = new BroadcastChannel('primepipfx_community_channel');
-      bc.onmessage = (event) => {
-        if (event.data?.type === 'NEW_MESSAGE' && event.data.message) {
-          if (!isConversationMessage(event.data.message)) return;
-          setMessages((prev) => {
-            if (prev.some((m) => m.id === event.data.message.id)) return prev;
-            const updated = [...prev, event.data.message];
-            try {
-              localStorage.setItem('primepipfx_community_cache', JSON.stringify(updated.slice(-200)));
-            } catch {}
-            return updated;
-          });
-        } else if (event.data?.type === 'REACTION_UPDATE') {
-          const { messageId, emoji } = event.data;
-          setMessages((prev) =>
-            prev.map((m) => {
-              if (m.id !== messageId) return m;
-              const cur = { ...(m.reactions || {}) };
-              cur[emoji] = (cur[emoji] || 0) + 1;
-              return { ...m, reactions: cur };
-            })
-          );
-        }
-      };
-    } catch {}
-    return () => {
-      bc?.close();
-    };
-  }, []);
-
-  useEffect(() => {
-    const goOnline = () => {
-      setIsOffline(false);
-      setFeedError(null);
-      fetchMessages();
-    };
-    const goOffline = () => {
-      setIsOffline(true);
-    };
+    const goOnline = () => setIsOffline(false);
+    const goOffline = () => setIsOffline(true);
     window.addEventListener('online', goOnline);
     window.addEventListener('offline', goOffline);
-    const checkBackend = () => {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        setIsOffline(true);
-        return;
-      }
-      setIsOffline(false);
-    };
-    checkBackend();
-    const backendInterval = window.setInterval(checkBackend, 120_000);
     return () => {
       window.removeEventListener('online', goOnline);
       window.removeEventListener('offline', goOffline);
-      window.clearInterval(backendInterval);
     };
   }, []);
 
   useEffect(() => {
-    fetchMessages(true);
-    const interval = setInterval(() => {
-      if (!document.hidden) {
-        fetchMessages(false);
-      }
-    }, 2000);
-    return () => clearInterval(interval);
-  }, [commMode, currentUser?.id]);
+    if (!chatActive) stickToBottom.current = true;
+  }, [chatActive]);
 
   useEffect(() => {
-    if (commMode === 'PUBLIC') {
-      chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-      if (messages.length > 0) markMessagesSeen(messages);
-    }
-  }, [messages.length, commMode]);
+    const viewport = feedViewport.current;
+    if (chatActive && viewport && stickToBottom.current) viewport.scrollTop = viewport.scrollHeight;
+  }, [chatActive, messages.length, isFullscreen]);
 
   const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -722,7 +566,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
     };
 
     const optimisticMessage: ChatMessage = {
-      id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      id: 'pending-' + crypto.randomUUID(),
       userId: currentUser.id,
       username: currentUser.username,
       userRole: isDev ? 'ADMIN' : 'CUSTOMER',
@@ -736,26 +580,13 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
       audioSize: voiceMeta.audioSize,
       audioUrl: voiceMeta.audioUrl,
       driveFile: selectedDriveFile || undefined,
-      reactions: { '🔥': 1 },
       timestamp: Date.now(),
       timePkt: getKarachiTime(),
       datePkt: getKarachiDate(),
     };
 
-    // Optimistically update UI immediately
-    setMessages((prev) => {
-      const updated = [...prev, optimisticMessage];
-      try {
-        localStorage.setItem('primepipfx_community_cache', JSON.stringify(updated.slice(-200)));
-      } catch {}
-      return updated;
-    });
-
-    try {
-      const bc = new BroadcastChannel('primepipfx_community_channel');
-      bc.postMessage({ type: 'NEW_MESSAGE', message: optimisticMessage });
-      bc.close();
-    } catch {}
+    stickToBottom.current = true;
+    setMessages(previous => [...previous, optimisticMessage]);
 
     setInputText('');
     setSelectedPhoto(null);
@@ -785,18 +616,22 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
         throw new Error('Message send returned a non-JSON response.');
       }
       const result = await res.json();
-      if (result?.ok === false) {
-        throw new Error(result?.error || 'Message was not accepted by the server.');
-      }
+      if (!result?.ok || !result.message?.id) throw new Error(result?.error || 'Message was not accepted by the server.');
+      setMessages(previous => {
+        const withoutPending = previous.filter(message => message.id !== optimisticMessage.id);
+        return withoutPending.some(message => message.id === result.message.id)
+          ? withoutPending
+          : [...withoutPending, result.message];
+      });
+      refresh();
     } catch (err) {
       setSendError(err instanceof Error ? err.message : 'Message could not be sent.');
       setMessages((prev) => prev.filter((m) => m.id !== optimisticMessage.id));
-      try {
-        const cached = JSON.parse(localStorage.getItem('primepipfx_community_cache') || '[]');
-        localStorage.setItem('primepipfx_community_cache', JSON.stringify(
-          Array.isArray(cached) ? cached.filter((m: ChatMessage) => m.id !== optimisticMessage.id).slice(-200) : []
-        ));
-      } catch {}
+      setInputText(draft => draft || payload.text);
+      setSelectedLocalFile(file => file || selectedLocalFile);
+      setSelectedPhoto(photo => photo || selectedPhoto);
+      setSelectedDriveFile(file => file || selectedDriveFile);
+      setAudioBase64(audio => audio || audioBase64);
     } finally {
       setIsSending(false);
     }
@@ -910,11 +745,12 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
     );
   }
 
-  return (
-    <div className={`mx-auto flex flex-col transition-all duration-200 ${
+  const infoMessage = messages.find(message => message.id === infoMessageId);
+  const panel = (
+    <div ref={fullscreen.panel} data-testid="contacts-panel" className={`mx-auto flex flex-col ${
       isFullscreen
-        ? 'fixed inset-0 z-50 bg-[#070B14] p-3 sm:p-5 h-screen w-screen max-w-none overflow-hidden space-y-2'
-        : 'max-w-5xl w-full min-h-[calc(100svh-10rem)] md:h-[86vh] md:min-h-0 space-y-2.5'
+        ? 'fixed inset-0 z-[140] h-[100dvh] w-full max-w-none overflow-hidden space-y-2 bg-[#070B14] p-3 sm:p-5'
+        : 'max-w-5xl w-full min-h-[28rem] h-[calc(100svh-9rem)] md:h-[86vh] space-y-2.5'
     }`}>
       {/* Shifted upwards, compact header with controls */}
       <div className="bg-slate-950/95 border border-slate-800 rounded-xl px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shadow-lg shrink-0">
@@ -937,6 +773,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
           <div className="flex items-center gap-1 bg-slate-900/80 p-0.5 rounded-lg border border-slate-800 text-[11px] font-mono-code">
             <button
               type="button"
+              aria-label="Hub"
               onClick={() => { setCommMode('HUB'); setActivePrivateContact(null); }}
               className={`px-2.5 py-1 rounded-md transition cursor-pointer flex items-center gap-1 text-[11px] ${
                 commMode === 'HUB' ? 'bg-blue-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-slate-200'
@@ -946,6 +783,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
             </button>
             <button
               type="button"
+              aria-label="Live Chat"
               onClick={() => { setCommMode('PUBLIC'); setActivePrivateContact(null); }}
               className={`px-2.5 py-1 rounded-md transition cursor-pointer flex items-center gap-1 text-[11px] ${
                 commMode === 'PUBLIC' ? 'bg-blue-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-slate-200'
@@ -955,6 +793,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
             </button>
             <button
               type="button"
+              aria-label="Friends & Groups"
               onClick={() => { setCommMode('FRIENDS'); setActivePrivateContact(null); }}
               className={`px-2.5 py-1 rounded-md transition cursor-pointer flex items-center gap-1 text-[11px] ${
                 commMode === 'FRIENDS' ? 'bg-blue-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-slate-200'
@@ -979,7 +818,8 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
           <div className="flex items-center gap-1 pl-1 border-l border-slate-800">
             <button
               type="button"
-              onClick={() => setIsFullscreen(!isFullscreen)}
+              onClick={() => void fullscreen.toggleFullscreen()}
+              aria-label={isFullscreen ? "Exit Full Screen" : "Full Screen View"}
               title={isFullscreen ? "Exit Full Screen" : "Full Screen View"}
               className={`p-1.5 rounded-lg border text-xs transition cursor-pointer ${
                 isFullscreen
@@ -991,7 +831,8 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
             </button>
             <button
               type="button"
-              onClick={() => setIsMinimized(true)}
+              onClick={async () => { await fullscreen.leaveFullscreen(); setIsMinimized(true); }}
+              aria-label="Minimize Screen"
               title="Minimize Screen"
               className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-850 transition cursor-pointer"
             >
@@ -1010,9 +851,10 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
         />
       )}
 
-      {commMode === 'HUB' && <HubBoard />}
+      {commMode === 'HUB' && <div className="min-h-0 flex-1 overflow-y-auto"><HubBoard /></div>}
 
       {commMode === 'FRIENDS' && (
+        <div className="min-h-0 flex-1 overflow-y-auto">
         <FriendSystem
           currentUser={currentUser}
           onStartPrivateChat={(contact) => {
@@ -1021,11 +863,12 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
           }}
           onStartCall={handleStartCall}
         />
+        </div>
       )}
 
       {commMode === 'PUBLIC' && (
         <div className="flex-1 flex flex-col min-h-0 space-y-2">
-          {(isOffline || (feedError && messages.length === 0)) && (
+          {(isOffline || feedError) && (
             <div className="p-2.5 bg-blue-500/10 border border-blue-500/30 rounded-xl text-cyan-200 text-xs font-mono-code text-center">
               {isOffline ? <><WifiOff className="inline w-3.5 h-3.5 mr-1" /> You're offline — messages will not send.</> : `FEED NOTICE — ${feedError || 'Connection lost. Showing last known messages.'}`}
             </div>
@@ -1041,7 +884,10 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
             </div>
           )}
 
-          <div className={`flex-1 bg-slate-950/90 border border-slate-800 rounded-xl p-3 sm:p-4 overflow-y-auto space-y-3.5 shadow-inner ${isFullscreen ? 'h-full min-h-0' : 'min-h-[480px] md:min-h-[580px]'}`}>
+          <div ref={feedViewport} data-testid="live-chat-feed" onScroll={event => {
+            const feed = event.currentTarget;
+            stickToBottom.current = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
+          }} className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-slate-800 bg-slate-950/90 p-3 shadow-inner space-y-3.5 sm:p-4">
             {isFeedLoading && messages.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-500 font-mono-code text-xs gap-2">
                 <RefreshCw className="w-6 h-6 animate-spin text-cyan-400 opacity-70" />
@@ -1064,6 +910,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
                     return (
                       <motion.div
                         key={m.id}
+                        data-unseen-chat-id={currentUser && !isMe && !m.id.startsWith('pending-') && !m.seenBy?.some(person => person.userId === currentUser.id) ? m.id : undefined}
                         initial={{ opacity: 0, y: 12, scale: 0.98 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, scale: 0.96 }}
@@ -1198,14 +1045,12 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
                               })}
                             </div>
                             <div className="flex items-center gap-2 text-[9px] text-slate-500">
-                              {m.seenBy && m.seenBy.length > 0 && (
-                                <span
-                                  className="flex items-center gap-1"
-                                  title={m.seenBy.map((person) => `@${person.username}`).join(', ')}
-                                >
+                              {!m.id.startsWith('pending-') && (
+                                <button type="button" onClick={() => setInfoMessageId(m.id)}
+                                  aria-label="Message info" className="flex items-center gap-1 rounded p-1 text-[10px] text-slate-300 hover:text-cyan-300 focus-visible:outline focus-visible:outline-cyan-400">
                                   <CheckCheck className="w-3 h-3 text-cyan-400" />
-                                  Seen by {m.seenBy.length}
-                                </span>
+                                  {m.seenBy?.length ? 'Seen by ' + m.seenBy.length : 'Info'}
+                                </button>
                               )}
                               {m.listenedBy && m.listenedBy.length > 0 && (
                                 <span
@@ -1224,7 +1069,6 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
                   })}
               </AnimatePresence>
             )}
-            <div ref={chatBottomRef} />
           </div>
 
           {(selectedPhoto || audioBase64 || selectedDriveFile || selectedLocalFile) && (
@@ -1575,6 +1419,8 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
         </div>
       )}
 
+      {chatActive && infoMessage && <ChatMessageInfo message={infoMessage} onClose={() => setInfoMessageId(null)} />}
+
       {isCallModalOpen && callTargetUser && currentUser && (
         <WebRTCCallModal
           isOpen
@@ -1590,4 +1436,33 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
       )}
     </div>
   );
+  return fullscreen.inViewport ? createPortal(panel, document.body) : panel;
 };
+
+function ChatMessageInfo({ message, onClose }: { message: ChatMessage; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { if (dialog.current && !dialog.current.open) dialog.current.showModal(); }, []);
+  return (
+    <dialog ref={dialog} aria-labelledby="contacts-message-info" onClose={onClose}
+      onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}
+      className="fixed inset-0 m-auto w-[min(24rem,calc(100%-2rem))] overflow-hidden rounded-2xl border border-slate-700 bg-slate-950 text-slate-100 shadow-2xl backdrop:bg-slate-950/70">
+      <div>
+        <header className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+          <h3 id="contacts-message-info" className="text-sm font-semibold">Seen by {message.seenBy?.length || 0}</h3>
+          <button type="button" autoFocus aria-label="Close message info" onClick={() => dialog.current?.close()}
+            className="rounded-lg p-2 text-slate-200 hover:bg-slate-800"><X className="h-4 w-4" /></button>
+        </header>
+        {message.seenBy?.length ? (
+          <ul className="max-h-[50dvh] divide-y divide-slate-800 overflow-y-auto px-4">
+            {message.seenBy.map(person => (
+              <li key={person.userId} className="py-3">
+                <div className="text-sm font-medium text-slate-100">{person.displayName || person.username}</div>
+                <div className="text-xs text-slate-400">@{person.username}{person.seenAt ? ' · ' + getKarachiDate(person.seenAt) + ' ' + getKarachiTime(person.seenAt) + ' PKT' : ''}</div>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="px-4 py-5 text-sm text-slate-400">No views yet.</p>}
+      </div>
+    </dialog>
+  );
+}
