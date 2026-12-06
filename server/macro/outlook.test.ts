@@ -56,8 +56,10 @@ describe('outlook maths', () => {
 });
 
 describe('gex overlay', () => {
-  it('describes regime and levels without scoring', () => {
-    const l = gexOverlay({ symbol: 'GOLD', spot: 4200, fetchedAt: Date.now(), result: { regime: 'negative', flip: 4150, callWall: 4300, putWall: 4100, expectedMove: { pct: 0.012, abs: 50, dte: 3 }, totalNet: -1 } }, 'XAUUSD');
-    expect(l[0].en).toContain('NEGATIVE'); expect(l[1].en).toContain('4150'); expect(l[1].en).toContain('±1.20%');
+  const base = { symbol: 'GOLD', spot: 346.87, fetchedAt: Date.now(), result: { regime: 'negative', flip: 347.15, callWall: 350, putWall: 335, expectedMove: { pct: 0.012, abs: 4, dte: 3 }, totalNet: -1 } };
+  it('shows unit-free % distance from price, never raw ETF-unit levels', () => {
+    const l = gexOverlay(base, 'XAUUSD');
+    expect(l[0].en).toContain('NEGATIVE'); expect(l[1].en).toContain('flip +0.08%'); expect(l[1].en).toContain('call wall +0.90%'); expect(l[1].en).toContain('put wall -3.42%'); expect(l[1].en).not.toContain('347.15');
   });
+  it('hides levels for mirrored ETFs', () => { expect(gexOverlay({ ...base, convert: { to: 'USDJPY', inverse: true } }, 'USDJPY')[1].en).toContain('not shown'); });
 });

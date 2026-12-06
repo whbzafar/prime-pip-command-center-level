@@ -151,16 +151,22 @@ export function buildOutlook(s: MacroSnapshot, symRaw: string, now = Date.now())
 /** GEX symbol whose levels are already converted to this pair's price units (first match wins; GOLD merges GLD + IAU). */
 export function gexSymbolFor(feed: Array<{ sym: string; feed?: string }>, pairSymbol: string): string | null { return feed.find((x) => x.feed === pairSymbol)?.sym ?? null; }
 
-/** Market-structure overlay from options gamma. Not part of the fundamental score; shown so users see dealer-hedging levels beside the bias. */
-export function gexOverlay(g: { symbol: string; spot: number; stale?: boolean; fetchedAt: number; result: { regime: string; flip: number | null; callWall: number | null; putWall: number | null; expectedMove: { pct: number; abs: number; dte: number } | null; totalNet: number } }, display: string): OutlookLine[] {
-  const r = g.result; const f = (n: number | null) => (n === null ? 'n/a' : n >= 1000 ? n.toFixed(0) : n.toFixed(n < 10 ? 4 : 2));
-  const age = Math.max(0, Math.round((Date.now() - g.fetchedAt) / 60000));
+/** Market-structure overlay from options gamma. Not part of the fundamental score.
+ *  Levels are shown as % distance from the current price (unit-free), because the options chain is in ETF units (GLD ≈ 1/12 of an XAUUSD ounce) and the
+ *  server holds no live converted price. For mirrored ETFs (yen, Canadian dollar, Swiss franc: the ETF falls when the pair rises) only the regime and expected move are shown. */
+export function gexOverlay(g: { symbol: string; spot: number; stale?: boolean; fetchedAt: number; convert?: { to: string; inverse?: boolean } | null; result: { regime: string; flip: number | null; callWall: number | null; putWall: number | null; expectedMove: { pct: number; abs: number; dte: number } | null; totalNet: number } }, display: string): OutlookLine[] {
+  const r = g.result; const age = Math.max(0, Math.round((Date.now() - g.fetchedAt) / 60000));
   const reg: OutlookLine = r.regime === 'negative'
     ? { tone: 'info', en: `Gamma (GEX): NEGATIVE regime on ${display} — dealer hedging tends to amplify moves, so breakouts can run further and ranges are less reliable.`, ur: `گیما (GEX): ${display} پر منفی ریجیم — ڈیلرز کی ہیجنگ حرکت کو بڑھاتی ہے، اس لیے بریک آؤٹ آگے تک جا سکتے ہیں اور رینج کم قابلِ اعتماد ہوتی ہے۔` }
     : r.regime === 'positive'
       ? { tone: 'info', en: `Gamma (GEX): POSITIVE regime on ${display} — dealer hedging tends to dampen moves, so price often stays in a range and spikes get faded.`, ur: `گیما (GEX): ${display} پر مثبت ریجیم — ڈیلرز کی ہیجنگ حرکت کو دباتی ہے، اس لیے قیمت اکثر رینج میں رہتی ہے اور تیز اچھال واپس آتے ہیں۔` }
       : { tone: 'info', en: `Gamma (GEX): mixed regime on ${display} — no strong dealer-hedging edge.`, ur: `گیما (GEX): ${display} پر ملا جلا ریجیم — ڈیلرز کی ہیجنگ کا کوئی واضح اثر نہیں۔` };
-  const lv: OutlookLine = { tone: 'info', en: `Gamma levels (price ${f(g.spot)}): flip ${f(r.flip)}, call wall ${f(r.callWall)}, put wall ${f(r.putWall)}${r.expectedMove ? `; options imply about ±${(r.expectedMove.pct * 100).toFixed(2)}% (±${f(r.expectedMove.abs)}) by the next expiry (${r.expectedMove.dte} d)` : ''}. Data is ~15 min delayed${g.stale ? ' and the last refresh failed, so it may be old' : ` (refreshed ${age} min ago)`}. Levels are places to watch, not entries.`,
-    ur: `گیما لیولز (قیمت ${f(g.spot)}): فلپ ${f(r.flip)}، کال وال ${f(r.callWall)}، پٹ وال ${f(r.putWall)}${r.expectedMove ? `؛ آپشنز اگلی ایکسپائری (${r.expectedMove.dte} دن) تک تقریباً ±${(r.expectedMove.pct * 100).toFixed(2)}% (±${f(r.expectedMove.abs)}) کی حرکت ظاہر کرتے ہیں` : ''}۔ ڈیٹا تقریباً 15 منٹ تاخیر سے ہے${g.stale ? ' اور آخری اپڈیٹ ناکام رہی، اس لیے پرانا ہو سکتا ہے' : ` (${age} منٹ پہلے اپڈیٹ)`}۔ لیولز دیکھنے کی جگہیں ہیں، انٹری نہیں۔` };
+  const pct = (lvl: number | null) => (lvl === null || !g.spot ? null : (lvl / g.spot - 1) * 100);
+  const fmt = (v: number | null) => (v === null ? 'n/a' : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`);
+  const em = r.expectedMove ? { en: ` Options imply about ±${(r.expectedMove.pct * 100).toFixed(2)}% by the next expiry (${r.expectedMove.dte} d).`, ur: ` آپشنز اگلی ایکسپائری (${r.expectedMove.dte} دن) تک تقریباً ±${(r.expectedMove.pct * 100).toFixed(2)}% کی حرکت ظاہر کرتے ہیں۔` } : { en: '', ur: '' };
+  const fresh = { en: `Data is ~15 min delayed${g.stale ? ' and the last refresh failed, so it may be old' : ` (refreshed ${age} min ago)`}. Levels are places to watch, not entries.`, ur: `ڈیٹا تقریباً 15 منٹ تاخیر سے ہے${g.stale ? ' اور آخری اپڈیٹ ناکام رہی، اس لیے پرانا ہو سکتا ہے' : ` (${age} منٹ پہلے اپڈیٹ)`}۔ لیولز دیکھنے کی جگہیں ہیں، انٹری نہیں۔` };
+  const lv: OutlookLine = g.convert?.inverse
+    ? { tone: 'info', en: `Levels are not shown for ${display}: its options market is a mirrored ETF.${em.en} ${fresh.en}`, ur: `${display} کے لیے لیولز نہیں دکھائے جاتے: اس کی آپشنز مارکیٹ الٹی چلنے والا ETF ہے۔${em.ur} ${fresh.ur}` }
+    : { tone: 'info', en: `Gamma levels vs current price: flip ${fmt(pct(r.flip))}, call wall ${fmt(pct(r.callWall))}, put wall ${fmt(pct(r.putWall))}.${em.en} ${fresh.en}`, ur: `موجودہ قیمت کے مقابلے میں گیما لیولز: فلپ ${fmt(pct(r.flip))}، کال وال ${fmt(pct(r.callWall))}، پٹ وال ${fmt(pct(r.putWall))}۔${em.ur} ${fresh.ur}` };
   return [reg, lv];
 }
