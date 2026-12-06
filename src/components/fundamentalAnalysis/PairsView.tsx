@@ -1,3 +1,4 @@
+import { OutlookCard } from './OutlookCard';
 import React, { useEffect, useMemo, useState } from 'react';
 import { BriefButton } from './Brief';
 import { AlarmClock, ArrowLeft, FileDown, LineChart, Search, Users } from 'lucide-react';
@@ -146,6 +147,7 @@ export const PairsView: React.FC<{ pairs: PairResult[]; generatedAt: string; ini
               </div>
               <p className="mt-3 text-[12.5px] text-slate-300 leading-relaxed">{p.explanation}</p>
               <EventRisk pair={p} upcoming={upcoming} />
+              <div className="mt-3"><OutlookCard symbol={p.symbol} /></div>
               {detail?.sentiment?.pair ? (() => {
                 const sp = detail.sentiment.pair;
                 return (

@@ -4,8 +4,7 @@ import { fetchJsonSafe, peekJson } from './ui';
 interface L { en: string; ur: string }
 interface Line extends L { tone: 'bull' | 'bear' | 'neutral' | 'info'; at?: number }
 interface HB { horizon: 'daily' | 'short' | 'long'; title: L; window: L; score: number | null; bias: string | null; lean: L; conviction: 'high' | 'medium' | 'low' | 'none'; headline: L; drivers: Line[]; events: Line[]; risks: Line[]; method: L }
-interface Outlook { generatedAt: string; dataConfidence: number; horizons: HB[]; disclaimer: L }
-const URL_ = '/api/macro/gold-outlook';
+interface Outlook { symbol: string; display: string; overlay: Line[]; generatedAt: string; dataConfidence: number; horizons: HB[]; disclaimer: L }
 const tone = (t?: string) => t === 'bull' ? 'border-emerald-500/70' : t === 'bear' ? 'border-rose-500/70' : t === 'info' ? 'border-cyan-500/50' : 'border-slate-600';
 const col = (s: number | null) => s === null ? 'text-slate-400' : s >= 10 ? 'text-emerald-400' : s <= -10 ? 'text-rose-400' : 'text-slate-300';
 const CONV_CLS = { high: 'text-emerald-300', medium: 'text-amber-300', low: 'text-slate-400', none: 'text-slate-500' } as const;
@@ -17,8 +16,10 @@ const Block: React.FC<{ title: string; lines: Line[]; ur: boolean }> = ({ title,
   </div>
 );
 
-export const GoldOutlookCard: React.FC = () => {
+export const OutlookCard: React.FC<{ symbol: string }> = ({ symbol }) => {
+  const URL_ = `/api/macro/outlook/${encodeURIComponent(symbol)}`;
   const [d, setD] = useState<Outlook | null>(() => peekJson<{ data: Outlook }>(URL_)?.data ?? null);
+  useEffect(() => { setD(peekJson<{ data: Outlook }>(URL_)?.data ?? null); setErr(null); }, [URL_]);
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<HB['horizon']>('daily');
   const [ur, setUr] = useState(false);
@@ -30,14 +31,14 @@ export const GoldOutlookCard: React.FC = () => {
     const vis = () => { if (document.visibilityState === 'visible') load(); };
     document.addEventListener('visibilitychange', vis);
     return () => { dead = true; window.clearInterval(t); document.removeEventListener('visibilitychange', vis); };
-  }, []);
-  if (!d) return <div className="rounded-2xl border border-amber-500/30 bg-slate-950/60 p-4 text-[12px] text-slate-400">{err || 'Loading Gold outlook…'}</div>;
+  }, [URL_]);
+  if (!d) return <div className="rounded-2xl border border-amber-500/30 bg-slate-950/60 p-4 text-[12px] text-slate-400">{err || 'Loading outlook…'}</div>;
   const cur = d.horizons.find((h) => h.horizon === open) || d.horizons[0];
   return (
     <div className="rounded-2xl border border-amber-500/40 bg-gradient-to-b from-amber-500/[0.06] to-slate-950/60 p-4 space-y-3" dir={ur ? 'rtl' : 'ltr'}>
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div>
-          <div className="text-[13px] font-bold text-amber-300">{ur ? 'سونا (XAU/USD) — آج، اس ہفتے، طویل مدتی' : 'Gold (XAU/USD) — Today, This Week, Long-term'}</div>
+          <div className="text-[13px] font-bold text-amber-300">{d.display} — {ur ? 'آج، اس ہفتے، طویل مدتی' : 'Today, This Week, Long-term'}</div>
           <div className="text-[10.5px] font-mono-code text-slate-500">{ur ? 'ہر منٹ خودکار اپڈیٹ' : 'Auto-updates every minute'} · {new Date(d.generatedAt).toLocaleTimeString()} · {ur ? 'ڈیٹا اعتماد' : 'data confidence'} {Math.round(d.dataConfidence)}%</div>
         </div>
         <button type="button" onClick={() => setUr((v) => !v)} className="px-2.5 py-1 rounded-lg border border-slate-700 text-[11px] text-slate-300 hover:text-white cursor-pointer">{ur ? 'English' : 'اردو'}</button>
@@ -57,6 +58,7 @@ export const GoldOutlookCard: React.FC = () => {
         <div className="text-[13.5px] font-semibold text-white">{ur ? cur.headline.ur : cur.headline.en}</div>
         <Block title={ur ? 'اہم عوامل' : 'What is driving it'} lines={cur.drivers} ur={ur} />
         <Block title={ur ? 'آنے والے ایونٹس / حالیہ ریلیز' : 'Events to watch'} lines={cur.events} ur={ur} />
+        <Block title={ur ? 'گیما ایکسپوژر (GEX) — مارکیٹ اسٹرکچر، اسکور کا حصہ نہیں' : 'Gamma exposure (GEX) — market structure, not part of the score'} lines={d.overlay || []} ur={ur} />
         <Block title={ur ? 'خطرات اور مخالف عوامل' : 'Risks & counter-signals'} lines={cur.risks} ur={ur} />
         <div className="text-[11px] text-slate-500">{ur ? cur.method.ur : cur.method.en}</div>
       </div>

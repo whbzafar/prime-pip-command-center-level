@@ -7,7 +7,7 @@ import {
   Crown, Lock, Newspaper, Search, ShieldCheck, TrendingUp, Trophy, Users, WifiOff, X, Zap,
 } from 'lucide-react';
 import { RankingsView } from './RankingsView';
-import { GoldOutlookCard } from './GoldOutlookCard';
+import { OutlookCard } from './OutlookCard';
 import { SentimentBoard } from './SentimentBoard';
 import type { AssetClass, AssetResult, Overview, ReleaseEvent } from './types';
 import { AssetDetail } from './AssetDetail';
@@ -325,7 +325,7 @@ export const FundamentalAnalysisView: React.FC = () => {
                     <button type="button" onClick={() => openPair(ov.pairs.find((p) => p.base === selSymbol)!.symbol)}
                       className="text-[12px] text-cyan-400 hover:text-cyan-300 cursor-pointer">Open {selSymbol}/USD side-by-side analysis →</button>
                   )}
-                  {tab === 'COMMODITIES' && selSymbol === 'XAU' && <GoldOutlookCard />}
+                  {tab === 'COMMODITIES' && selSymbol === 'XAU' && <OutlookCard symbol="XAUUSD" />}
                                     <AssetDetail asset={detail.asset} mirrors={detail.mirrors} institutional={detail.institutional} />
                 </>
               ) : (

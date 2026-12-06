@@ -1,5 +1,6 @@
 import { assetBrief, pairBrief } from '../macro/brief.js';
-import { goldOutlook } from '../macro/goldOutlook.js';
+import { buildOutlook, gexOverlay, gexSymbolFor } from '../macro/outlook.js';
+import { gexFor, SYMBOLS as GEX_SYMBOLS } from '../gexService.js';
 import { Router, type Request, type Response } from 'express';
 import { SERVERLESS, ensureStockLoaded, getSnapshot, refreshAndCompute, unmatchedCalendarTitles } from '../macro/macroService.js';
 import type { AssetResult, MacroSnapshot } from '../macro/types.js';
@@ -241,16 +242,23 @@ macroRouter.get('/brief/:symbol', async (req: Request, res: Response) => {
   } catch (err) { fail(res, err); }
 });
 
-/** GET /api/macro/gold-outlook — Gold (XAU/USD) fundamental outlook for today, this week and long-term, from live data. */
-macroRouter.get('/gold-outlook', async (_req: Request, res: Response) => {
-  try {
-    const s = await getSnapshot();
-    const data = goldOutlook(s);
-    if (!data) return res.status(404).json({ ok: false, error: 'Gold not available' });
-    cacheHeaders(res, s);
-    res.json({ ok: true, data });
-  } catch (err) { fail(res, err); }
-});
+/** GET /api/macro/outlook/:symbol — today / this week / long-term fundamental outlook for any pair or asset, plus a gamma-exposure overlay when available. */
+async function outlookHandler(symbol: string, res: Response) {
+  const s = await getSnapshot();
+  const data = buildOutlook(s, symbol);
+  if (!data) return res.status(404).json({ ok: false, error: `Unknown symbol ${symbol}` });
+  const gs = gexSymbolFor(GEX_SYMBOLS, data.symbol);
+  if (gs) {
+    try {
+      const g = await Promise.race([gexFor(gs), new Promise<never>((_, rej) => setTimeout(() => rej(new Error('gex timeout')), 3500))]);
+      data.overlay = gexOverlay(g as any, data.display);
+    } catch { data.overlay = [{ tone: 'neutral', en: 'Gamma exposure (GEX) is temporarily unavailable for this market — nothing is shown rather than made-up numbers.', ur: 'اس مارکیٹ کے لیے گیما ایکسپوژر (GEX) عارضی طور پر دستیاب نہیں — من گھڑت نمبر دکھانے کے بجائے کچھ نہیں دکھایا جاتا۔' }]; }
+  }
+  cacheHeaders(res, s);
+  res.json({ ok: true, data });
+}
+macroRouter.get('/outlook/:symbol', async (req: Request, res: Response) => { try { await outlookHandler(String(req.params.symbol), res); } catch (err) { fail(res, err); } });
+macroRouter.get('/gold-outlook', async (_req: Request, res: Response) => { try { await outlookHandler('XAUUSD', res); } catch (err) { fail(res, err); } });
 
 /** GET /api/macro/sentiment — live trader positioning for FX, commodities, indices and crypto USDT pairs. */
 macroRouter.get('/sentiment', async (_req: Request, res: Response) => {
