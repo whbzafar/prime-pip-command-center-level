@@ -15,6 +15,11 @@ describe('vibe quality gates', () => {
   it('sigma drops woman-bashing / dating content but keeps discipline', () => { expect(passes(mv('d', 'Silent discipline mindset'), 'sigma', false)).toBe(true); expect(passes(mv('e', 'Sigma rules for dating women'), 'sigma', false)).toBe(false); });
   it('explicit titles never pass any vibe', () => { for (const v of ['sigma', 'intense', 'trader', 'nature', 'serene', 'dreamy', 'stories'] as const) expect(passes(mv('f', 'Hot bikini luxury yacht party'), v, false)).toBe(false); });
   it('reels need short clips or flagged shorts', () => { expect(passes(mv('g', 'Calm ocean', { duration: '0:45' }), 'nature', true)).toBe(true); expect(passes(mv('h', 'Calm ocean', { duration: '12:00' }), 'nature', true)).toBe(false); expect(passes(mv('i', 'Sigma short', { short: true, duration: '0:30' }), 'sigma', true)).toBe(true); });
+  it('psychology keeps real explainers and drops self-harm and hype', () => {
+    expect(passes(mv('p1', 'Anxiety explained by a psychologist', { duration: '12:00', views: 90000 }), 'psychology', false)).toBe(true);
+    expect(passes(mv('p2', 'Suicide methods and psychology', { duration: '12:00', views: 90000 }), 'psychology', false)).toBe(false);
+    expect(passes(mv('p3', 'Cure anxiety fast miracle', { duration: '12:00', views: 90000 }), 'psychology', false)).toBe(false);
+  });
   it('for-you mix favours the viewer’s taste but still includes every vibe, with no duplicates', () => {
     const mk = (p: string, n: number) => Array.from({ length: n }, (_, i) => mv(`${p}${i}`, p));
     const out = mixLists({ nature: mk('n', 30), sigma: mk('s', 30), dreamy: mk('d', 30) }, { nature: 11, sigma: 1, dreamy: 1 });

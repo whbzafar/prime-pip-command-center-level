@@ -126,6 +126,8 @@ const FundamentalCalendar = React.lazy(() => import('./components/FundamentalCal
 const FundamentalIndicators = React.lazy(() => import('./components/FundamentalIndicators').then((m) => ({ default: m.FundamentalIndicators })));
 const FreehandWorkspace = React.lazy(() => import('./components/FreehandWorkspace').then((m) => ({ default: m.FreehandWorkspace })));
 const CommunityChat = React.lazy(() => import('./components/CommunityChat').then((m) => ({ default: m.CommunityChat })));
+const KnowledgeHub = React.lazy(() => import('./components/hubs/KnowledgeHub').then((m) => ({ default: m.KnowledgeHub })));
+const FundedHub = React.lazy(() => import('./components/hubs/FundedHub').then((m) => ({ default: m.FundedHub })));
 const BookSessionView = React.lazy(() => import('./components/BookSessionView').then((m) => ({ default: m.BookSessionView })));
 const TradingResearchCenter = React.lazy(() => import('./components/TradingResearchCenter').then((m) => ({ default: m.TradingResearchCenter })));
 const PremiumSignalsHub = React.lazy(() => import('./components/PremiumSignalsHub').then((m) => ({ default: m.PremiumSignalsHub })));
@@ -514,7 +516,7 @@ export default function App() {
         };
         setLockedCategoryModal({
           ...summary,
-          shortDesc: isAdminTab ? '🔒 Owner access only' : tab === 'COMMUNITY' ? '🔒 Coming soon' : '🔒 Subscription required',
+          shortDesc: isAdminTab ? '🔒 Owner access only' : tab === 'WALLET' ? '⏳ Coming Soon' : '🔒 Subscription required',
         });
         return false;
       }
@@ -1429,7 +1431,7 @@ export default function App() {
 
   return (
     <div className="prime-command-shell w-full max-w-full min-h-screen text-slate-100 flex flex-col selection:bg-blue-500/30 selection:text-cyan-200 relative overflow-x-clip">
-      <CommunicationNotifications currentUser={currentUser} onOpenCommunication={() => undefined} onOpenSubscription={() => setIsSubscriptionModalOpen(true)} />
+      <CommunicationNotifications currentUser={currentUser} onOpenCommunication={(c) => { if (c) { try { sessionStorage.setItem('ppfx_pending_dm', JSON.stringify(c)); } catch {} window.dispatchEvent(new CustomEvent('ppfx-open-dm', { detail: c })); } handleSelectTab('COMMUNITY'); }} onOpenSubscription={() => setIsSubscriptionModalOpen(true)} />
       {sessionChecked && currentUser && !isUserAdmin(currentUser) && !(currentUser.province && currentUser.city) && !popupSeen(`loc:${currentUser.id}`) && (
         <LocationPromptModal user={currentUser} onSaved={(u) => { markPopup(`loc:${u.id}`); setCurrentUser(u); }} />
       )}
@@ -1447,7 +1449,7 @@ export default function App() {
       <StaticStars />
       {newEraOpen && currentUser && <NewEraWelcome name={welcomeName(currentUser)} onEnter={() => { markNewEraSeen(currentUser.id); setNewEraOpen(false); }} onFounder={() => { markNewEraSeen(currentUser.id); setNewEraOpen(false); setFounderMin(false); setFounderOpen(true); }} />}
       {founderOpen && <React.Suspense fallback={null}><FounderExperienceModal isOpen isMinimized={founderMin} onClose={() => { setFounderOpen(false); setFounderMin(false); }} onMinimize={() => setFounderMin(true)} onReopen={() => setFounderMin(false)} /></React.Suspense>}
-      {currentUser && !isDemoMode && <StudentRecorder />}
+      {currentUser && !isDemoMode && isUserAdmin(currentUser) && <StudentRecorder />}
       <SecurityWarningModal userId={currentUser && !isUserAdmin(currentUser) ? currentUser.id : undefined} />
       <Header
         activeTab={activeTab as any}
@@ -1612,8 +1614,29 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'PRIME_TUTOR' && <StudentTutor />}
-        {activeTab === 'PRIME_AGENT' && (currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') && <PrimeAgent />}
+        {activeTab === 'PRIME_AGENT' && isUserAdmin(currentUser) && (
+          <TabErrorBoundary tabName="Prime Agent">
+            <PrimeAgent />
+          </TabErrorBoundary>
+        )}
+
+        {activeTab === 'KNOWLEDGE' && (
+          <TabErrorBoundary tabName="Knowledge Hub">
+            <KnowledgeHub />
+          </TabErrorBoundary>
+        )}
+
+        {activeTab === 'FUNDED' && (
+          <TabErrorBoundary tabName="Funded Accounts">
+            <FundedHub />
+          </TabErrorBoundary>
+        )}
+
+        {activeTab === 'COMMUNITY' && (
+          <TabErrorBoundary tabName="Student Chat & Friends">
+            <CommunityChat currentUser={currentUser} onOpenLogin={() => setIsLoginModalOpen(true)} />
+          </TabErrorBoundary>
+        )}
 
         {activeTab === 'SBT_MODELS' && (
           <SbtModelsHub />

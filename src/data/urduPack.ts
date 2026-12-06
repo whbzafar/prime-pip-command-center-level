@@ -177,18 +177,28 @@ export const PACKS: Record<string, CategoryPack> = {
     P('Read Only Balances', 'Apna USDT balance dekhein, koi key nahi, koi khatra nahi.', 'اپنا یو ایس ڈی ٹی بیلنس دیکھیں، کوئی کی نہیں، کوئی خطرہ نہیں۔', /My balances/),
     P('Deal Calculator', 'Apna rate daalein, deal ka hisaab saaf nazar aaye.', 'اپنا ریٹ ڈالیں، ڈیل کا حساب صاف نظر آئے۔', /Deal calculator/),
     P('Licensed Route', 'Sirf licensed platform chunein, hum kisi ka paisa nahi rakhte.', 'صرف لائسنسڈ پلیٹ فارم چنیں، ہم کسی کا پیسہ نہیں رکھتے۔', /Licensed route/)] },
-  BOOK_SESSION: { hook: ['Apne mentor se seedha, one on one.', 'اپنے مینٹر سے سیدھا، ون آن ون۔'], parts: [
-    P('Direct Mentorship', 'Owner se seedha mentorship, live aur one on one.', 'اونر سے سیدھا مینٹرشپ، لائیو اور ون آن ون۔', /DIRECT OWNER|VERIFIED DIRECT/),
-    P('Choose Your Session', 'Apni zaroorat ka session chunein, chhe qisam mein se.', 'اپنی ضرورت کا سیشن چنیں، چھ قسموں میں سے۔', /SELECT MENTORSHIP TYPE/),
-    P('Journal Audit', 'Apni trades ka audit, ghaltiyan saamne.', 'اپنی ٹریڈز کا آڈٹ، غلطیاں سامنے۔', /Journal Audit/),
-    P('SBT Deep Dive', 'Teen mahine mein das SBT models ki poori training.', 'تین مہینے میں دس ایس بی ٹی ماڈلز کی پوری ٹریننگ۔', /SBT Model Deep Dive/),
-    P('Mind and Risk Reset', 'Psychology reset aur risk protocol, alag sessions.', 'سائیکالوجی ریسیٹ اور رسک پروٹوکول، الگ سیشنز۔', /Psychology \/ Emotion|Risk Protocol/),
-    P('Pick Date and Time', 'Pakistan ke waqt mein apni date aur time slot chunein.', 'پاکستان کے وقت میں اپنی ڈیٹ اور ٹائم سلاٹ چنیں۔', /PREFERRED DATE|TIME SLOT/)] },
+  BOOK_SESSION: { hook: ['Teen mahine ka practical trading course, pehli class free.', 'تین مہینے کا پریکٹیکل ٹریڈنگ کورس، پہلی کلاس فری۔'], parts: [
+    P('Three Month Course', 'Teen mahine ka course, teen level: Basic, Medium aur Advanced.', 'تین مہینے کا کورس، تین لیول: بیسک، میڈیم اور ایڈوانسڈ۔', /3 months|Trading Course/),
+    P('Free First Class', 'Pehli class bilkul free hai, Basic se Medium tak.', 'پہلی کلاس بالکل فری ہے، بیسک سے میڈیم تک۔', /First class is FREE|free class/i),
+    P('Fee and Discount', 'Fees bees hazar rupay, aur terminal fee par paanch percent discount.', 'فیس بیس ہزار روپے، اور ٹرمینل فیس پر پانچ فیصد ڈسکاؤنٹ۔', /PKR 20,000|5% discount/),
+    P('What You Will Learn', 'Basic mein buniyad, Medium mein market structure, Advanced mein SBT models aur risk.', 'بیسک میں بنیاد، میڈیم میں مارکیٹ اسٹرکچر، ایڈوانسڈ میں ایس بی ٹی ماڈلز اور رسک۔', /What you will learn/),
+    P('Live Classes and Streams', 'Haftay mein teen lectures, aur din mein do live streams.', 'ہفتے میں تین لیکچرز، اور دن میں دو لائیو اسٹریمز۔', /3 lectures|Live streams twice/),
+    P('Join on WhatsApp', 'WhatsApp par message karein aur class mein shamil ho jayein.', 'واٹس ایپ پر میسج کریں اور کلاس میں شامل ہو جائیں۔', /WhatsApp/)] },
   META5_PREMIUM: { hook: ['Poora MT5 terminal, ab aap ke browser mein.', 'پورا ایم ٹی فائیو ٹرمنل، اب آپ کے براؤزر میں۔'], parts: [
     P('MetaTrader 5 Inside', 'MetaTrader 5, seedha app ke andar, kuch install nahi.', 'میٹا ٹریڈر فائیو، سیدھا ایپ کے اندر، کچھ انسٹال نہیں۔', /MetaTrader 5/),
     P('PC and Mobile Version', 'PC version ya mobile version, ek click mein badlein.', 'پی سی ورژن یا موبائل ورژن، ایک کلک میں بدلیں۔', /PC version|Mobile version/),
     P('Broker Connection', 'Apna broker chunein aur connect ho jayein.', 'اپنا بروکر چنیں اور کنیکٹ ہو جائیں۔', /Broker/),
     P('Full Screen', 'Full screen ya naye tab mein, bara terminal.', 'فل اسکرین یا نئے ٹیب میں، بڑا ٹرمنل۔', /Full screen|New tab/)] },
+  KNOWLEDGE: { hook: ['Trading gehrai se seekhein, behtareen free sources se.', 'ٹریڈنگ گہرائی سے سیکھیں، بہترین فری ذرائع سے۔'], parts: [
+    P('Study Path', 'Chhe qadam ka raasta, buniyad se funded evaluation tak.', 'چھ قدم کا راستہ، بنیاد سے فنڈڈ ایویلیویشن تک۔', /study path/i),
+    P('Free Courses', 'Universities aur BabyPips ke free courses.', 'یونیورسٹیوں اور بیبی پپس کے فری کورسز۔', /Free courses/),
+    P('Official Data', 'Fed, ECB, IMF aur CFTC ka asli data.', 'فیڈ، ای سی بی، آئی ایم ایف اور سی ایف ٹی سی کا اصل ڈیٹا۔', /Official data/),
+    P('Books and Glossary', 'Zaroori kitabein aur trading ki lughat, search ke saath.', 'ضروری کتابیں اور ٹریڈنگ کی لغت، سرچ کے ساتھ۔', /Essential reading|Glossary/)] },
+  FUNDED: { hook: ['Funded account challenge plan ke saath pass karein, qismat se nahi.', 'فنڈڈ اکاؤنٹ چیلنج پلان کے ساتھ پاس کریں، قسمت سے نہیں۔'], parts: [
+    P('Challenge Planner', 'Target aur loss limits ko roz ke risk mein badlein.', 'ٹارگٹ اور لاس لمٹس کو روز کے رسک میں بدلیں۔', /Challenge planner/),
+    P('Readiness Checklist', 'Challenge se pehle dus sawalon ki checklist.', 'چیلنج سے پہلے دس سوالوں کی چیک لسٹ۔', /Readiness checklist/),
+    P('Why Traders Fail', 'Zyada risk, revenge trading aur overtrading se bachein.', 'زیادہ رسک، ریوینج ٹریڈنگ اور اوور ٹریڈنگ سے بچیں۔', /Why most evaluations fail/),
+    P('Videos', 'Funded challenge ki videos aur live streams.', 'فنڈڈ چیلنج کی ویڈیوز اور لائیو اسٹریمز۔', /Videos/)] },
   COMMUNITY: { hook: ['Akele nahi, traders ki poori community ke saath.', 'اکیلے نہیں، ٹریڈرز کی پوری کمیونٹی کے ساتھ۔'], parts: [
     P('Live Chat', 'Live chat aur setups ki sharing.', 'لائیو چیٹ اور سیٹ اپس کی شیئرنگ۔'),
     P('Private Messages', 'Dosti ki request aur private messaging.', 'دوستی کی ریکویسٹ اور پرائیویٹ میسجنگ۔'),

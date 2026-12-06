@@ -17,6 +17,8 @@ import {
   ShieldAlert,
   Bell,
   Wallet,
+  Library,
+  Trophy,
   Brain,
   Terminal,
   Compass,
@@ -97,6 +99,8 @@ export type MainNavTab =
   | 'SBT_MODELS'
   | 'PRIME_AGENT'
   | 'PRIME_TUTOR'
+  | 'KNOWLEDGE'
+  | 'FUNDED'
   | 'COMMUNITY'
   | 'BOOK_SESSION'
   | 'ACCOUNTS'
@@ -458,20 +462,22 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'CHART_ANALYSIS' as MainNavTab, label: '12. UNLIMITED CHART ANALYSIS', icon: Activity, highlight: true },
     { id: 'META5_PREMIUM' as MainNavTab, label: '13. MT5', icon: Smartphone, highlight: false, locked: true, comingSoon: false },
     { id: 'COMPOUNDING' as MainNavTab, label: '14. COMPOUNDING TOOLS', icon: Calculator },
-    { id: 'PERFORMANCE' as MainNavTab, label: '15. PERFORMANCE REPORT', icon: BarChart3 },
-    { id: 'DAILY_DEV' as MainNavTab, label: '16. DAILY DEVELOPMENT', icon: Award },
-    { id: 'PSYCHOLOGY' as MainNavTab, label: '17. PSYCHOLOGICAL CENTER', icon: Brain, highlight: true },
-    { id: 'CALMING_TOOLS' as MainNavTab, label: '18. TRADING TOOL SUITE', icon: Wind, highlight: true },
-    { id: 'MOTIVATION' as MainNavTab, label: '18b. MOTIVATION', icon: Sparkles, highlight: true },
-    { id: 'RESEARCH' as MainNavTab, label: '19. ACADEMIC RESEARCH', icon: Compass, highlight: true },
-    { id: 'FREEHAND_WORKSPACE' as MainNavTab, label: '20. FREEHAND CANVAS', icon: PenTool },
+    { id: 'PSYCHOLOGY' as MainNavTab, label: '15. PSYCHOLOGICAL CENTER', icon: Brain, highlight: true },
+    { id: 'RESEARCH' as MainNavTab, label: '16. ACADEMIC RESEARCH', icon: Compass, highlight: true },
+    { id: 'PERFORMANCE' as MainNavTab, label: '17. PERFORMANCE REPORT', icon: BarChart3 },
+    { id: 'DAILY_DEV' as MainNavTab, label: '18. DAILY DEVELOPMENT', icon: Award },
+    { id: 'CALMING_TOOLS' as MainNavTab, label: '19. TRADING TOOL SUITE', icon: Wind, highlight: true },
+    { id: 'MOTIVATION' as MainNavTab, label: '20. MOTIVATION', icon: Sparkles, highlight: true },
+    { id: 'FREEHAND_WORKSPACE' as MainNavTab, label: '21. FREEHAND CANVAS', icon: PenTool },
     { id: 'WALLET' as MainNavTab, label: '22. WALLET (USDT SAFETY)', icon: Wallet, highlight: true },
     { id: 'PRO_LEARNING' as MainNavTab, label: '23. PRO TRADING LEARNING', icon: GraduationCap, highlight: true, comingSoon: false, locked: false },
-    { id: 'PRIME_TUTOR' as MainNavTab, label: '23b. PRIME TUTOR (ASK WAHAB AI)', icon: GraduationCap, highlight: true },
-    { id: 'BOOK_SESSION' as MainNavTab, label: '25. BOOK A SESSION', icon: MessageSquare, highlight: true },
-    { id: 'SETTINGS' as MainNavTab, label: '26. DATA EXPORT & BACKUP', icon: Settings2 },
-    ...((currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') ? [{ id: 'PRIME_AGENT' as MainNavTab, label: '28. PRIME AGENT (BETA)', icon: Brain, highlight: true }] : []),
-    { id: 'ADMIN' as MainNavTab, label: '27. ADMIN PANEL (OWNER)', icon: ShieldCheck, highlight: currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER' },
+    { id: 'KNOWLEDGE' as MainNavTab, label: '24. KNOWLEDGE HUB', icon: Library, highlight: true },
+    { id: 'FUNDED' as MainNavTab, label: '25. FUNDED ACCOUNTS', icon: Trophy, highlight: true },
+    { id: 'COMMUNITY' as MainNavTab, label: '26. STUDENT CHAT & FRIENDS', icon: Users, highlight: true },
+    { id: 'BOOK_SESSION' as MainNavTab, label: '27. BOOK A SESSION', icon: MessageSquare, highlight: true },
+    { id: 'SETTINGS' as MainNavTab, label: '28. DATA EXPORT & BACKUP', icon: Settings2 },
+    ...((currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') ? [{ id: 'PRIME_AGENT' as MainNavTab, label: '29. PRIME AGENT (BETA)', icon: Brain, highlight: true }] : []),
+    { id: 'ADMIN' as MainNavTab, label: '30. ADMIN PANEL (OWNER)', icon: ShieldCheck, highlight: currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER' },
   ];
 
   const handleNavClick = (id: MainNavTab) => {

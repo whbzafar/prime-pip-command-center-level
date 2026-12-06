@@ -83,6 +83,14 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
     id: string; username: string; displayName: string;
   } | null>(null);
   const [isCallModalOpen, setIsCallModalOpen] = useState(false);
+  // A message notification asks to open that student's chat (works before and after this tab mounts).
+  useEffect(() => {
+    const open = (c: { id: string; username: string; displayName?: string }) => { setActivePrivateContact({ id: c.id, username: c.username, displayName: c.displayName || c.username }); setCommMode('PRIVATE'); };
+    try { const raw = sessionStorage.getItem('ppfx_pending_dm'); if (raw) { sessionStorage.removeItem('ppfx_pending_dm'); const c = JSON.parse(raw); if (c?.id) open(c); } } catch {}
+    const h = (e: Event) => { const c = (e as CustomEvent).detail; if (c?.id) { try { sessionStorage.removeItem('ppfx_pending_dm'); } catch {} open(c); } };
+    window.addEventListener('ppfx-open-dm', h);
+    return () => window.removeEventListener('ppfx-open-dm', h);
+  }, []);
   const [isIncomingCall, setIsIncomingCall] = useState(false);
   const [callTargetUser, setCallTargetUser] = useState<{
     id: string; username: string; displayName: string;
