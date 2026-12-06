@@ -889,7 +889,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
             <Radio className="w-3.5 h-3.5" />
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-military font-bold text-slate-200">PRIMEPIPFX COMMUNICATIONS</span>
+            <span className="text-xs font-military font-bold text-slate-200">CONTACTS</span>
             <span className="text-[9px] font-mono-code px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-bold">
               {onlineCount} ONLINE
             </span>
@@ -924,7 +924,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
           </div>
           <div className="flex items-center gap-2">
             <h2 className="text-xs font-military font-bold tracking-wider text-slate-100 flex items-center gap-1.5">
-              <span>PRIMEPIPFX COMMUNICATIONS</span>
+              <span>CONTACTS</span>
               <span className="text-[9px] font-mono-code px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-bold">
                 {onlineCount} ONLINE ({allTraders.length} REGISTERED)
               </span>

@@ -13,6 +13,7 @@ const NAMES: Record<string, string[]> = {
   PERFORMANCE: ['performance', 'performance report'], DAILY_DEV: ['daily development', 'daily dev'], PSYCHOLOGY: ['psychological', 'psychology center', 'psychological center'],
   CALMING_TOOLS: ['calming', 'tool suite', 'breathing'], MOTIVATION: ['motivation'], RESEARCH: ['academic research', 'research'], FREEHAND_WORKSPACE: ['freehand', 'canvas'],
   PRO_LEARNING: ['pro learning', 'trading learning', 'learning'],
+  COMMUNITY: ['contacts', 'student chat', 'chat with classmates', 'friends and groups'],
   BOOK_SESSION: ['book a session', 'course', 'trading course'], WALLET: ['wallet'],
 };
 

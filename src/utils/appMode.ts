@@ -10,8 +10,8 @@ export const BASIC_TABS: readonly string[] = [
   'FUNDAMENTAL_INDICATORS', 'FREEHAND_WORKSPACE', 'PRO_TRADING', 'META5_PREMIUM', 'PRIME_AGENT',
   'COMPOUNDING', 'PSYCHOLOGY', 'BACKTESTING',
 ];
-/** Always reachable in Basic so owners and account screens never get locked out. */
-const ALWAYS = ['ADMIN', 'ACCOUNTS'];
+/** Keep administration, account access and member communication reachable in Basic. */
+const ALWAYS = ['ADMIN', 'ACCOUNTS', 'COMMUNITY'];
 
 export const getAppMode = (): AppMode => {
   try { return localStorage.getItem(KEY) === 'basic' ? 'basic' : 'pro'; } catch { return 'pro'; }

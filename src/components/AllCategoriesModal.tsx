@@ -310,6 +310,16 @@ export const ALL_CATEGORIES_DATA: CategoryItem[] = [
     section: 'Tools & Systems',
     icon: ShieldCheck,
   },
+  {
+    id: 'COMMUNITY',
+    num: '28',
+    label: 'Contacts',
+    name: 'Contacts',
+    desc: 'Find classmates, chat privately or in groups, make voice and video calls, and share files or your screen.',
+    section: 'Tools & Systems',
+    icon: Users,
+    highlight: true,
+  },
 ];
 
 interface AllCategoriesModalProps {
