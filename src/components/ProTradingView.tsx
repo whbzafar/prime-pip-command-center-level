@@ -2803,6 +2803,20 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
     return () => window.removeEventListener('ppfx:open-chart', on);
   }, []);
 
+  // Commands from Ask Prime: symbol, timeframe, clear the chart, chart engine.
+  useEffect(() => {
+    const apply = (d: any) => {
+      if (d.symbol) selectRef.current(String(d.symbol));
+      if (d.interval) setSelectedInterval(normalizeInterval(String(d.interval)));
+      if (d.engine === 'pro' || d.engine === 'tv') setChartEngine(d.engine);
+      if (d.clear) hideAllPine();
+    };
+    const on = (e: Event) => { const d = (e as CustomEvent).detail || {}; if (d.target === 'PRO_TRADING') apply(d); };
+    window.addEventListener('ppfx-ui-cmd', on);
+    try { const raw = sessionStorage.getItem('ppfx_pending_ui_cmd'); if (raw) { const d = JSON.parse(raw); if (d?.target === 'PRO_TRADING') { sessionStorage.removeItem('ppfx_pending_ui_cmd'); window.setTimeout(() => apply(d), 400); } } } catch { /* ignore */ }
+    return () => window.removeEventListener('ppfx-ui-cmd', on);
+  }, []);
+
   const handleSelectSymbol = (sym: string, brokerOverride?: string) => {
     const parsed = parseSymbolAndBroker(sym, brokerOverride || selectedBroker);
     const cleanSym = parsed.symbol;

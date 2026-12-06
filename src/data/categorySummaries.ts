@@ -275,6 +275,13 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
       'Psychological timeline tracking your emotional evolution over time',
     ],
   },
+  MOTIVATION: {
+    id: 'MOTIVATION',
+    name: 'Motivation Hub',
+    shortDesc: 'Endless uplifting videos, plus a Psychology tab with explainers and talks on the mind.',
+    overview: 'A calm, endless video feed to keep you going: comeback stories, discipline, trader mindset, nature and calm visuals, and a Psychology tab with lectures and explainers on anxiety, stress, habits, emotions and how the mind works.',
+    keyFeatures: ['Psychology tab for learning and support', 'Trader Mind videos on discipline and emotions', 'Stories, Sigma, Nature and Serene feeds', 'Save videos and get more like them', 'Reels view'],
+  },
   CALMING_TOOLS: {
     id: 'CALMING_TOOLS',
     name: '14. Trading Tool Suite',

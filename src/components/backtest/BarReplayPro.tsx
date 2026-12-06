@@ -267,6 +267,7 @@ export const BarReplayPro: React.FC = () => {
   }, [entry, period]);
   const skipReload = useRef(false);
   const loadSeq = useRef(0); // only the newest load may apply its bars (prevents races)
+  const loadDoneSeq = useRef(0); // the newest load that has finished (the AI agent waits for it before placing a trade)
 
   const load = useCallback(async (overrideStart?: string) => {
     if (!feedRef.current) return;
@@ -341,7 +342,7 @@ export const BarReplayPro: React.FC = () => {
       chartRef.current?.applyNewData(all.slice(0, cur + 1));
     } catch (e: any) {
       if (!stale()) { setError(e?.message || String(e)); barsRef.current = []; setBars([]); setCur(0); chartRef.current?.applyNewData([]); }
-    } finally { if (!stale()) setLoading(false); }
+    } finally { if (!stale()) { loadDoneSeq.current = my; setLoading(false); } }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startDate, periodText, fetchWith, coverage, ticker]);
 
@@ -442,6 +443,41 @@ export const BarReplayPro: React.FC = () => {
     };
     setPos([...posRef.current, { ...p, ...addLines(p) }]);
   };
+
+  // ── commands from Ask Prime (symbol, timeframe, how far back, capital, lots/risk, SL/TP, place a trade)
+  const cmdRef = useRef<{ side?: 1 | -1; seq: number; expectLoad: boolean; at: number } | null>(null);
+  const applyCmd = (d: any) => {
+    const t = d.symbol ? String(d.symbol).toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
+    const newTicker = t && CATALOG.some((c) => c.ticker === t) && t !== ticker;
+    const newPeriod = d.timeframe && PERIOD_MS[d.timeframe as string] && d.timeframe !== periodText;
+    if (t && !CATALOG.some((c) => c.ticker === t)) { setNotice(`Ask Prime: ${t} is not in this replay catalogue.`); return; }
+    if (newTicker) setTicker(t);
+    if (newPeriod) setPeriodText(d.timeframe);
+    if (Number(d.balance) > 0) { setStartBalance(Number(d.balance)); setBalanceDraft(String(d.balance)); }
+    if (d.lots !== undefined && Number(d.lots) > 0) { setRiskPct(0); setLots(Number(d.lots)); }
+    if (d.riskPct !== undefined && Number(d.riskPct) >= 0) setRiskPct(Number(d.riskPct));
+    if (d.slPips !== undefined && Number(d.slPips) >= 0) setSlPips(Number(d.slPips));
+    if (d.tpPips !== undefined && Number(d.tpPips) >= 0) setTpPips(Number(d.tpPips));
+    let dateLoad = false;
+    if (d.date && /^\d{4}-\d{2}-\d{2}/.test(String(d.date))) { const v = `${String(d.date).slice(0, 10)}T${/T(\d{2}:\d{2})/.exec(String(d.date))?.[1] || '00:00'}`; setStartDate(v); dateLoad = true; if (!newTicker && !newPeriod) void load(v); }
+    cmdRef.current = { side: d.side === 'sell' ? -1 : d.side === 'buy' ? 1 : undefined, seq: loadSeq.current, expectLoad: Boolean(newTicker || newPeriod || dateLoad), at: Date.now() };
+  };
+  useEffect(() => {
+    const on = (e: Event) => { const d = (e as CustomEvent).detail || {}; if (d.target === 'BACKTESTING') applyCmd(d); };
+    window.addEventListener('ppfx-ui-cmd', on);
+    try { const raw = sessionStorage.getItem('ppfx_pending_ui_cmd'); if (raw) { const d = JSON.parse(raw); if (d?.target === 'BACKTESTING') { sessionStorage.removeItem('ppfx_pending_ui_cmd'); applyCmd(d); } } } catch { /* ignore */ }
+    return () => window.removeEventListener('ppfx-ui-cmd', on);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ticker, periodText]);
+  useEffect(() => {
+    const c = cmdRef.current; if (!c) return;
+    if (Date.now() - c.at > 90_000) { cmdRef.current = null; return; }
+    if (c.expectLoad && !(loadSeq.current > c.seq && loadDoneSeq.current === loadSeq.current)) return;
+    if (!bars.length || !lastBar) return;
+    cmdRef.current = null;
+    if (c.side) open(c.side);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bars, loading, cursor, slPips, tpPips, riskPct, lots, startBalance]);
 
   const closePos = (pos: Position, exit: number, reason: ClosedTrade['reason'], time: number) => {
     pos.overlays.forEach((id) => chartRef.current?.removeOverlay(id));

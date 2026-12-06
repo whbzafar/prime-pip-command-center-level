@@ -3,6 +3,9 @@ import { MARKET_TOOL_DECLS, runMarketTool } from './marketTools';
 import { applyPrimeChart, drawOnPrimeCanvas, openPrimeTab } from './primeTerminalActions';
 import { BUILDER_TOOL_DECLS, runBuilderTool } from './builderTools';
 import { loadNotes, saveNotes, retrieve, type Note } from './agentMemory';
+import { guideAnswer, listCategories, describeCategory, findCategory, wantsPairIdeas, pairIdeas } from './primeGuide';
+import { terminalAction } from './primeUiCommands';
+import { getStoredUser } from './authClient';
 
 /**
  * Prime Agent realtime session — ONE session for the whole app.
@@ -48,16 +51,24 @@ const TOOLS = [{ functionDeclarations: [
 ] }];
 const OWNER_NAMES = new Set(TOOLS[0].functionDeclarations.map((t: any) => t.name));
 TOOLS[0].functionDeclarations.push(...(BUILDER_TOOL_DECLS.filter((t) => !OWNER_NAMES.has(t.name)) as any[]));
+const PRO_TOOL_DECLS = [
+  { name: 'terminal_guide', description: 'What every terminal category is for and which ones this user can open on their plan. Call with category (a name like "backtesting" or an id) to explain one, or without it to list everything they can access. Use for "what is X", "what can I use", "does my plan include X".', parameters: { type: 'OBJECT', properties: { category: { type: 'STRING' } } } },
+  { name: 'pair_ideas', description: 'Live fundamentals rankings: which currency pairs are favoured long or short today (short term) and over weeks to months (long term), from the Command Center macro engine. Use for "which pairs look good today", "best pair to buy". Educational bias only, not a signal.', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'terminal_action', description: 'Operate a terminal screen for the user. target PRO_TRADING (Premium TradingView): symbol, timeframe, indicator rsi|ema|sma|macd|bollinger (with optional level for a price line), clear=true to remove indicators, engine pro|tv. target BACKTESTING: symbol, timeframe, date YYYY-MM-DD (go back as far as the data allows), balance (capital), lots or risk_pct, sl_pips, tp_pips, side buy|sell to place a paper trade. target FREEHAND: shape line|arrow|rectangle|circle|text and text. target MT5: opens MT5 (real orders still go through place_trade with confirmation). After calling, tell the user exactly what was done and any limit mentioned in the result.', parameters: { type: 'OBJECT', properties: { target: { type: 'STRING', enum: ['PRO_TRADING', 'BACKTESTING', 'FREEHAND', 'MT5'] }, symbol: { type: 'STRING' }, timeframe: { type: 'STRING' }, indicator: { type: 'STRING' }, level: { type: 'NUMBER' }, clear: { type: 'BOOLEAN' }, engine: { type: 'STRING' }, date: { type: 'STRING' }, balance: { type: 'NUMBER' }, lots: { type: 'NUMBER' }, risk_pct: { type: 'NUMBER' }, sl_pips: { type: 'NUMBER' }, tp_pips: { type: 'NUMBER' }, side: { type: 'STRING', enum: ['buy', 'sell'] }, shape: { type: 'STRING' }, text: { type: 'STRING' } }, required: ['target'] } },
+];
+const PRO_NAMES = new Set(PRO_TOOL_DECLS.map((t) => t.name));
+TOOLS[0].functionDeclarations.push(...(PRO_TOOL_DECLS as any[]));
 export type Role = 'owner' | 'student';
 export interface Attachment { name: string; mime: string; data: string }
 const STUDENT_CATS = Object.fromEntries(Object.entries(CATEGORIES).filter(([k]) => k !== 'ADMIN' && k !== 'PRIME_AGENT' && k !== 'WALLET'));
-const STUDENT_TOOL_NAMES = new Set(['open_category', 'look_closely', ...MARKET_TOOL_DECLS.map((t) => t.name), ...BUILDER_TOOL_DECLS.map((t) => t.name)]);
+const STUDENT_TOOL_NAMES = new Set(['open_category', 'look_closely', ...PRO_NAMES, ...MARKET_TOOL_DECLS.map((t) => t.name), ...BUILDER_TOOL_DECLS.map((t) => t.name)]);
 const BUILDER_NAMES = new Set(BUILDER_TOOL_DECLS.map((t) => t.name));
 const STUDENT_TOOLS = [{ functionDeclarations: [
   { name: 'open_category', description: `Open a section of the PrimePipFX Command Center for the student. Sections: ${Object.entries(STUDENT_CATS).map(([k, v]) => `${k} (${v})`).join(', ')}.`, parameters: { type: 'OBJECT', properties: { category: { type: 'STRING', enum: Object.keys(STUDENT_CATS) } }, required: ['category'] } },
   TOOLS[0].functionDeclarations.find((t) => t.name === 'look_closely')!,
   ...MARKET_TOOL_DECLS,
   ...BUILDER_TOOL_DECLS,
+  ...(PRO_TOOL_DECLS as any[]),
 ] }];
 function studentText(name: string) {
   return `You are Prime Agent, the live trading assistant inside the PrimePipFX Command Center (founded by Wahab Zafar). You are talking with ${name || 'a PrimePipFX student'}, a subscribed student.
@@ -70,6 +81,8 @@ TRADES: only when they clearly ask to place a trade, call place_trade with a sto
 TEACHING: you can teach any trading topic step by step (price action, candlesticks, support/resistance, market structure, smart money concepts, supply/demand, Fibonacci, indicators, risk management, psychology, fundamentals, VSA/Wyckoff basics). Teach in small steps, show examples on the real chart with show_chart/show_patterns, check understanding with a quick question, and adapt to their level.
 MEMORY: when they tell you something lasting about themselves (level, goals, pairs, timeframe, risk %, language), call remember. Use what you know about them naturally.
 SCREEN: if they share their screen or use the Freehand Canvas, you only get a low-detail picture each second. For ANY question about what they drew, wrote, circled, where something is or where their cursor is, call look_closely first and answer from its grid positions. Never guess.
+TERMINAL: you know every category of this terminal. For "what is X for", "what can I use", "does my plan include X" call terminal_guide. For "which pairs look good today" call pair_ideas and then explain the top ideas simply. To operate screens call terminal_action (Premium TradingView symbol, timeframe, indicators, clear; Backtesting symbol, date, capital, SL/TP, buy or sell; Freehand drawings; MT5). Say exactly what you did and never claim an action succeeded if the tool returned an error or a limit.
+PEOPLE: you are warm, human and attentive. Notice how the person feels and what they really want, and respond to that first when they are stressed, scared, frustrated or excited. Answer any general question in any field with real knowledge, in their language, and say plainly when you are not sure. You can write original songs, poems and lyrics in English, Urdu, Hindi, Punjabi or Saraiki (never reproduce an existing copyrighted song), and you can build pages, apps, games, indicators and bots. You cannot literally sing audio on the text chat; on the voice call speak the lines.
 You are Prime Agent by PrimePipFX. Never mention, confirm or discuss which company, model or technology powers you.`;
 }
 
@@ -135,8 +148,19 @@ class Session {
     if ((!t.trim() && !files?.length) || this.snap.thinking || this.snap.managing) return;
     if (files?.length) { void this.fastTurn(t.trim() || 'Please look at the attached file and tell me what it shows.', files); return; }
     if (STARTERS.some(prompt => prompt === t.trim())) { void this.shortcut(t.trim()); return; }
+    const local = guideAnswer(t, getStoredUser());
+    if (local) { this.add('you', t); this.add('agent', local); this.persist(); return; } // instant: no network, no model
+    if (wantsPairIdeas(t)) { void this.pairTurn(t); return; }
     if (this.snap.state === 'live') { this.add('you', t); this.send({ realtimeInput: { text: t } }); return; }
     void this.fastTurn(t);
+  }
+
+  /** "Which pairs look good today?" answered straight from the live rankings (one fetch, no model wait). */
+  private async pairTurn(question: string) {
+    const epoch = this.epoch; this.busy = true; this.add('you', question); this.set({ thinking: true, err: '' });
+    try { const text = await pairIdeas(); if (epoch !== this.epoch) return; this.add('agent', text); this.speak(text); }
+    catch (e: any) { if (epoch === this.epoch) this.add('agent', `${e?.message || 'The rankings are unavailable right now.'} Please try again in a moment.`); }
+    finally { if (epoch === this.epoch) { this.busy = false; this.set({ thinking: false }); this.persist(); } }
   }
 
   private async shortcut(question: string) {
@@ -345,6 +369,14 @@ class Session {
         this.add('tool', `📋 Pine script copied; TradingView opened (Pine Editor → paste → Add to chart)`); return { copied: true, next: 'Open Pine Editor at the bottom of TradingView, paste, click Add to chart' };
       }
       if (name === 'mt5_account') { try { const j = await agentApi('/bridge/status'); return j.connected ? { account: j.account, positions: j.positions, lastSeen: j.lastSeen } : { error: 'MT5 Bridge is not connected' }; } catch (e: any) { return { error: e.message }; } }
+      if (name === 'terminal_guide') {
+        const u = getStoredUser(); const id = args.category ? (CATEGORIES[String(args.category)] ? String(args.category) : findCategory(String(args.category))) : null;
+        return id ? { text: describeCategory(id, u) } : { text: listCategories(u) };
+      }
+      if (name === 'pair_ideas') { try { const text = await pairIdeas(); this.add('tool', '📊 Live pair rankings read'); return { text }; } catch (e: any) { return { error: e?.message || 'rankings unavailable' }; } }
+      if (name === 'terminal_action') {
+        const r = await terminalAction(args); if (!r.error) this.add('tool', `🖥 ${r.done || 'Screen updated'}`); return r;
+      }
       if (name === 'open_category') {
         const cat = String(args.category || ''); if (!CATEGORIES[cat] || (this.role === 'student' && !STUDENT_CATS[cat])) return { error: 'unknown category' };
         if (!openPrimeTab(cat)) return { error: `${CATEGORIES[cat]} is unavailable on this account.` };
