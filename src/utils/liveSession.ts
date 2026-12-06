@@ -1,4 +1,5 @@
 import { agentApi, queuePush } from './agentCloud';
+import { getStoredToken } from './authClient';
 import { MARKET_TOOL_DECLS, runMarketTool } from './marketTools';
 import { applyPrimeChart, drawOnPrimeCanvas, openPrimeTab } from './primeTerminalActions';
 import { BUILDER_TOOL_DECLS, runBuilderTool } from './builderTools';
@@ -124,7 +125,7 @@ if (typeof document !== 'undefined') document.addEventListener('pointermove', (e
 
 /** Set-of-Mark style overlay: a labelled grid (A-H × 1-6) and, if known, a "YOU ARE HERE" crosshair. */
 function markGrid(src: CanvasImageSource, w: number, h: number, here?: { x: number; y: number } | null): string {
-  const scale = Math.min(1, 1366 / Math.max(w, h)); const W = Math.round(w * scale), Hh = Math.round(h * scale);
+  const scale = Math.min(1, 1920 / Math.max(w, h)); const W = Math.round(w * scale), Hh = Math.round(h * scale);
   const c = document.createElement('canvas'); c.width = W; c.height = Hh; const g = c.getContext('2d')!;
   g.fillStyle = '#0b1220'; g.fillRect(0, 0, W, Hh); g.drawImage(src, 0, 0, W, Hh);
   const cols = 'ABCDEFGH', rows = 6; g.lineWidth = 1; g.strokeStyle = 'rgba(255,230,0,0.45)'; g.font = `bold ${Math.max(11, Math.round(W / 90))}px sans-serif`;
@@ -132,7 +133,7 @@ function markGrid(src: CanvasImageSource, w: number, h: number, here?: { x: numb
   for (let j = 1; j < rows; j++) { const y = (Hh * j) / rows; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
   for (let i = 0; i < 8; i++) for (let j = 0; j < rows; j++) { const x = (W * i) / 8 + 3, y = (Hh * j) / rows + 3; const t = `${cols[i]}${j + 1}`; g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(x - 1, y - 1, g.measureText(t).width + 4, Math.max(13, W / 80)); g.fillStyle = '#ffe600'; g.textBaseline = 'top'; g.fillText(t, x + 1, y); }
   if (here) { const x = here.x * scale, y = here.y * scale; g.strokeStyle = '#ff00ff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 14, y); g.lineTo(x + 14, y); g.moveTo(x, y - 14); g.lineTo(x, y + 14); g.stroke(); g.fillStyle = '#ff00ff'; g.fillText('YOU ARE HERE', x + 8, y + 8); }
-  return c.toDataURL('image/jpeg', 0.82);
+  return c.toDataURL('image/jpeg', 0.9);
 }
 
 class Session {
@@ -142,6 +143,7 @@ class Session {
   private ws: WebSocket | null = null; private inCtx: AudioContext | null = null; private outCtx: AudioContext | null = null; private node: AudioWorkletNode | null = null;
   private mic: MediaStream | null = null; private disp: MediaStream | null = null; video: HTMLVideoElement | null = null; private frameTimer: any = null;
   role: Role = 'owner'; userName = ''; private chat: any[] = []; private revision = 0; private savedLines: Line[] | undefined; private saveQueue: Promise<void> = Promise.resolve(); private epoch = 0; speakReplies = false; private heard = ''; private nudged = false; private lookAhead: { at: number; p: Promise<any> } | null = null;
+  private liveReady = false; private warm: { p: Promise<any>; at: number; role: Role; model: string } | null = null;
   private playHead = 0; private sources: AudioBufferSourceNode[] = []; private resumeHandle: string | null = null; private wanted = false; private callId = 0; private modelIdx = 0; private hiRes = true;
 
   subscribe(fn: (s: Snapshot) => void) { this.subs.add(fn); fn(this.snap); return () => { this.subs.delete(fn); }; }
@@ -153,7 +155,22 @@ class Session {
     this.set({ lines });
   }
   setVoice(v: string) { this.set({ voice: v }); try { localStorage.setItem('ppfx_live_voice', v); } catch { /* */ } }
-  private send(o: any) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(o)); }
+  private send(o: any) { if (this.ws?.readyState !== 1) return; if (o?.realtimeInput && !this.liveReady) return; this.ws.send(JSON.stringify(o)); }
+  /** Get the voice token ready BEFORE the person taps "Voice call" (called when Ask Prime opens), so the call connects without a server round trip. */
+  prewarm(role: Role = 'owner') {
+    if (this.wanted || this.snap.state === 'live' || this.snap.managing) return;
+    if (this.warm && this.warm.role === role && Date.now() - this.warm.at < 60_000) return;
+    const model = MODELS[0]; const p = agentApi('/live/token', { model, role });
+    p.catch(() => { if (this.warm?.p === p) this.warm = null; });
+    this.warm = { p, at: Date.now(), role, model };
+  }
+  /** Use the pre-fetched token when it is still fresh (the server allows ~2 min to open the session), otherwise fetch one now. */
+  private takeToken(model: string): Promise<any> {
+    const w = this.warm; this.warm = null;
+    const fresh = () => agentApi('/live/token', { model, role: this.role });
+    if (w && w.role === this.role && w.model === model && Date.now() - w.at < 90_000) return w.p.catch(fresh);
+    return fresh();
+  }
   /** Silent context for the model (no reply is triggered). */
   category = '';
   context(text: string) { const m = /opened the (.+) category/.exec(text); if (m) this.category = m[1]; if (this.snap.state === 'live') this.send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[${text}]` }] }], turnComplete: false } }); }
@@ -288,18 +305,56 @@ class Session {
     const decls = (this.role === 'student' ? STUDENT_TOOLS : TOOLS)[0].functionDeclarations;
     try {
       for (let round = 0; round < 8; round++) {
-        const j = await agentApi('/assist', { role: this.role, system: this.sysText() + '\nThis is TEXT chat: answer clearly and concisely; short paragraphs or bullets are fine. The user may attach images, PDFs or documents: study them carefully and answer their question about them (for chart screenshots describe the instrument, timeframe, trend/structure, key levels and patterns actually visible, and say what you cannot read; never invent values that are not in the file).', tools: decls, contents: this.lightHistory() });
-        if (epoch !== this.epoch) return;
+        const reqBody = { role: this.role, system: this.sysText() + '\nThis is TEXT chat: answer clearly and concisely; short paragraphs or bullets are fine. The user may attach images, PDFs or documents: study them carefully and answer their question about them (for chart screenshots describe the instrument, timeframe, trend/structure, key levels and patterns actually visible, and say what you cannot read; never invent values that are not in the file).', tools: decls, contents: this.lightHistory() };
+        let j: any; let live = false;
+        const dead = () => epoch !== this.epoch;
+        try {
+          j = await this.streamAssist(reqBody, (acc) => {
+            const x = this.snap.lines.slice();
+            if (!live) { live = true; x.push({ who: 'agent', text: acc, at: Date.now() }); } else x[x.length - 1] = { ...x[x.length - 1], text: acc, at: Date.now() };
+            this.set({ lines: x.slice(-120) });
+          }, { dead });
+        } catch (e: any) {
+          if (dead()) return;
+          if (live) { this.set({ lines: this.snap.lines.slice(0, -1) }); live = false; }
+          if (e?.fatal) throw e;
+          j = await agentApi('/assist', reqBody);
+        }
+        if (dead()) return;
         this.chat.push(j.content);
-        if (j.text && !j.calls?.length) { this.add('agent', j.text); this.speak(j.text); break; }
-        if (j.text) this.add('agent', j.text);
-        if (!j.calls?.length) { if (!j.text) this.add('agent', 'I could not form an answer to that. Please rephrase it or try again in a moment.'); break; }
+        if (live) { if (!j.calls?.length) { this.speak(j.text); break; } }
+        else {
+          if (j.text && !j.calls?.length) { this.add('agent', j.text); this.speak(j.text); break; }
+          if (j.text) this.add('agent', j.text);
+          if (!j.calls?.length) { if (!j.text) this.add('agent', 'I could not form an answer to that. Please rephrase it or try again in a moment.'); break; }
+        }
         const responses: any[] = [];
         for (const c of j.calls) { const out = await this.runTool(c.name, c.args || {}); if (epoch !== this.epoch) return; responses.push({ functionResponse: { name: c.name, id: c.id, response: { output: out } } }); }
         this.chat.push({ role: 'user', parts: responses });
       }
     } catch (e: any) { if (epoch !== this.epoch) return; this.add('agent', `Sorry — I couldn't answer just now (${String(e.message || 'network problem').slice(0, 140)}). Please send it again in a moment.`); this.chat.pop(); }
     finally { if (epoch !== this.epoch) return; this.busy = false; this.set({ thinking: false }); this.persist(); if (this.chat.length > 60) this.chat = this.chat.slice(-40); }
+  }
+  /** Streaming chat: shows words as they arrive. Returns the same shape as /assist, or throws so the caller can fall back. */
+  private async streamAssist(body: any, onText: (acc: string) => void, signal: { dead: () => boolean }): Promise<any> {
+    const t = getStoredToken();
+    const r = await fetch('/api/agent/assist/stream', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) }, body: JSON.stringify(body) });
+    if (!r.ok || !r.body) { const j = await r.json().catch(() => ({})); throw Object.assign(new Error(j.error || `Request failed (${r.status})`), { fatal: r.status === 429 || r.status === 401 || r.status === 403 }); }
+    const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '', acc = '', final: any = null, err = '', partial = false;
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i: number;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+        const line = chunk.split('\n').find((l) => l.startsWith('data:')); if (!line) continue;
+        let m: any; try { m = JSON.parse(line.slice(5)); } catch { continue; }
+        if (m.t) { acc += m.t; if (!signal.dead()) onText(acc); } else if (m.done) final = m; else if (m.error) { err = m.error; partial = !!m.partial; }
+      }
+      if (signal.dead()) { try { await reader.cancel(); } catch { /* */ } break; }
+    }
+    if (final) return final;
+    throw Object.assign(new Error(err || 'stream ended'), { partial, acc });
   }
   /** History for the server: big attachments are only sent with the turn that carried them (not again on every round). */
   private lightHistory() {
@@ -459,11 +514,11 @@ class Session {
     }
   };
 
-  private async connect() {
-    const callId = this.callId;
+  private async connect(tokP?: Promise<any>) {
+    const callId = this.callId; this.liveReady = false;
     this.set({ state: 'connecting', err: '' });
     let tok: any;
-    try { tok = await agentApi('/live/token', { model: MODELS[this.modelIdx], role: this.role }); } catch (e: any) { if (callId !== this.callId) return; this.set({ state: 'error', err: `${e.message} You can keep typing below.` }); this.wanted = false; this.stopAll(); return; }
+    try { tok = await (tokP ?? this.takeToken(MODELS[this.modelIdx])); } catch (e: any) { if (callId !== this.callId) return; this.set({ state: 'error', err: `${e.message} You can keep typing below.` }); this.wanted = false; this.stopAll(); return; }
     if (callId !== this.callId || !this.wanted) return;
     const model = MODELS[this.modelIdx]; // the token is model-agnostic; use our own model id (the API response text is white-labelled)
     this.set({ model: 'Prime Agent' });
@@ -472,12 +527,12 @@ class Session {
     sock.onopen = () => sock.send(JSON.stringify({ setup: {
       model: `models/${model}`,
       generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: this.snap.voice } } }, ...(this.hiRes ? { mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {}), ...(this.role === 'student' ? { temperature: 0.5 } : {}) },
-      systemInstruction: { parts: [{ text: this.sysText() + '\nVOICE CALL RULES: never greet and never speak first (no "How can I help you today?"). Stay silent until the user speaks, then answer.' }] },
+      systemInstruction: { parts: [{ text: this.sysText() + '\nVOICE CALL RULES: never greet and never speak first (no "How can I help you today?"). Stay silent until the user speaks, then answer.\nSCREEN RULES: when the screen is shared, read exactly what is visible (symbol, timeframe, price labels, indicator names, drawn lines) and say where on screen you see it. If something is too small or blurry to read, say so and ask the person to zoom in instead of guessing; for fine details call look_closely. Never invent chart levels you cannot see.' }] },
       tools: this.role === 'student' ? STUDENT_TOOLS : TOOLS, inputAudioTranscription: {}, outputAudioTranscription: {},
       contextWindowCompression: { slidingWindow: {} },
       sessionResumption: this.resumeHandle ? { handle: this.resumeHandle } : {},
     } }));
-    sock.onmessage = (e) => { if (this.ws !== sock) return; if (!ready && String(e.data).includes('setupComplete')) ready = true; void this.onMessage(e); };
+    sock.onmessage = (e) => { if (this.ws !== sock) return; if (!ready && String(e.data).includes('setupComplete')) { ready = true; this.liveReady = true; } void this.onMessage(e); };
     sock.onclose = (e) => {
       if (this.ws !== sock) return;
       if (!ready && this.wanted && this.hiRes) { this.hiRes = false; void this.connect(); return; } // retry the same model at standard detail
@@ -493,19 +548,28 @@ class Session {
     const callId = ++this.callId;
     this.role = role; this.userName = userName; this.heard = ''; this.nudged = false;
     this.wanted = true; this.modelIdx = 0; this.hiRes = true; this.resumeHandle = null; this.set({ state: 'connecting', err: '' });
-    try {
-      const mic = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-      if (callId !== this.callId) { mic.getTracks().forEach(track => track.stop()); return; }
-      this.mic = mic;
+    // Everything that can happen at the same time does: the token request, the microphone, the audio engine and the socket all start together
+    // (they used to run one after another, which is where the slow "Connecting…" came from).
+    const tokP = this.takeToken(MODELS[this.modelIdx]); tokP.catch(() => undefined);
+    const audio = (async () => {
       const ctx = new AudioContext({ sampleRate: 16000 }); this.inCtx = ctx;
-      const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })); await ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
-      if (callId !== this.callId) return;
+      const outCtx = new AudioContext({ sampleRate: 24000 }); this.outCtx = outCtx; void outCtx.resume().catch(() => undefined); void ctx.resume().catch(() => undefined);
+      const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
+      const [mic] = await Promise.all([
+        navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }),
+        ctx.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url)),
+      ]);
+      if (callId !== this.callId) { mic.getTracks().forEach((track) => track.stop()); return; }
+      this.mic = mic;
       this.node = new AudioWorkletNode(ctx, 'pcm16');
       this.node.port.onmessage = (e) => this.send({ realtimeInput: { audio: { data: b64(e.data), mimeType: 'audio/pcm;rate=16000' } } });
-      ctx.createMediaStreamSource(this.mic).connect(this.node);
-      this.outCtx = new AudioContext({ sampleRate: 24000 });
-    } catch (e: any) { if (callId !== this.callId) return; this.wanted = false; this.stopAll(); this.set({ state: 'error', err: e?.name === 'NotAllowedError' ? 'Microphone permission was declined.' : `Microphone could not start: ${e?.message || e}` }); return; }
-    await this.connect();
+      ctx.createMediaStreamSource(mic).connect(this.node);
+    })();
+    audio.catch(() => undefined);
+    const conn = this.connect(tokP);
+    try { await audio; }
+    catch (e: any) { if (callId !== this.callId) return; this.wanted = false; this.stopAll(); this.set({ state: 'error', err: e?.name === 'NotAllowedError' ? 'Microphone permission was declined.' : `Microphone could not start: ${e?.message || e}` }); return; }
+    await conn;
   }
   stop() { this.callId++; this.persist(); this.wanted = false; this.stopAll(); this.set({ state: 'off', hearing: false }); }
   toggleMute() { const m = !this.snap.muted; this.node?.port.postMessage(m); this.set({ muted: m }); }
@@ -522,7 +586,7 @@ class Session {
     const callId = this.callId;
     if (this.snap.screen) { clearInterval(this.frameTimer); this.disp?.getTracks().forEach((t) => t.stop()); this.disp = null; this.set({ screen: false }); return; }
     try {
-      const s: MediaStream = await (navigator.mediaDevices as any).getDisplayMedia({ video: { frameRate: { ideal: 2, max: 3 }, cursor: 'always', width: { ideal: 1600 }, height: { ideal: 900 } } as any, audio: false });
+      const s: MediaStream = await (navigator.mediaDevices as any).getDisplayMedia({ video: { frameRate: { ideal: 5, max: 10 }, cursor: 'always', width: { ideal: 2560 }, height: { ideal: 1440 } } as any, audio: false });
       if (callId !== this.callId || !this.wanted || this.disp) { s.getTracks().forEach(track => track.stop()); return; }
       this.disp = s;
       // a hidden video element owned by the session (not by any page), so frames keep flowing on every category
@@ -530,27 +594,29 @@ class Session {
       this.video.srcObject = s; void this.video.play().catch(() => undefined);
       s.getVideoTracks()[0].addEventListener('ended', () => { if (this.disp !== s) return; this.disp = null; clearInterval(this.frameTimer); this.set({ screen: false }); });
       const c = document.createElement('canvas'); const tiny = document.createElement('canvas'); tiny.width = 32; tiny.height = 18;
-      let prev: Uint8ClampedArray | null = null; let lastSent = 0; let sending = false;
+      let prev: Uint8ClampedArray | null = null; let lastSent = 0; let sending = false; let moving = false;
       const pump = (force: boolean) => {
         const v = this.video; if (!v || !v.videoWidth || v.readyState < 2 || this.ws?.readyState !== 1 || sending) return;
-        if ((this.ws as any).bufferedAmount > 400_000) return; // network is behind: skip this frame instead of piling up
+        if ((this.ws as any).bufferedAmount > 900_000) return; // network is behind: skip this frame instead of piling up
         try {
           const tg = tiny.getContext('2d', { willReadFrequently: true })!; tg.drawImage(v, 0, 0, 32, 18); const cur = tg.getImageData(0, 0, 32, 18).data;
           let diff = 0; if (prev) for (let k = 0; k < cur.length; k += 4) diff += Math.abs(cur[k] - prev[k]) + Math.abs(cur[k + 1] - prev[k + 1]) + Math.abs(cur[k + 2] - prev[k + 2]);
           const changed = !prev || diff / (cur.length / 4) > 3; prev = cur;
+          // When the screen stops changing, send ONE extra-sharp frame (full width, high quality) so small text and chart labels are readable.
+          const settled = !changed && moving; moving = changed;
           // unchanged screen: send a keep-alive frame only every ~8 s; changed screen: at most once a second
-          if (!force && !changed && Date.now() - lastSent < 8000) return;
-          const w = Math.min(1024, v.videoWidth), h = Math.round((v.videoHeight * w) / v.videoWidth); c.width = w; c.height = h;
+          if (!force && !changed && !settled && Date.now() - lastSent < 8000) return;
+          const crisp = force || settled; const w = Math.min(crisp ? 1920 : 1366, v.videoWidth), h = Math.round((v.videoHeight * w) / v.videoWidth); c.width = w; c.height = h;
           c.getContext('2d')!.drawImage(v, 0, 0, w, h); sending = true; lastSent = Date.now();
           c.toBlob((b) => {
             if (!b) { sending = false; return; }
             const fr = new FileReader(); fr.onloadend = () => { sending = false; const d = String(fr.result).split(',')[1]; if (d) this.send({ realtimeInput: { video: { data: d, mimeType: 'image/jpeg' } } }); }; fr.readAsDataURL(b);
-          }, 'image/jpeg', 0.72);
+          }, 'image/jpeg', crisp ? 0.9 : 0.8);
         } catch { sending = false; }
       };
       this.video.addEventListener('loadeddata', () => pump(true), { once: true });
       setTimeout(() => pump(true), 400);
-      this.frameTimer = setInterval(() => pump(false), 1000);
+      this.frameTimer = setInterval(() => pump(false), 700);
       this.set({ screen: true }); this.add('tool', '🖥 Screen shared: the agent watches it live on every category (it sends new frames only when something changes).');
     } catch { if (callId !== this.callId) return; this.set({ err: 'Screen sharing was not started (declined, or not supported on this device; use a laptop).' }); }
   }

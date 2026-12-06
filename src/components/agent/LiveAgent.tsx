@@ -118,6 +118,8 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
   useEffect(() => { liveSession.speakReplies = speak; try { localStorage.setItem('ppfx_agent_speak', speak ? '1' : '0'); } catch { /* unavailable */ } }, [speak]);
   useEffect(() => { const f = (e: Event) => liveSession.setMemories((e as CustomEvent).detail); window.addEventListener('ppfx-memories', f); return () => window.removeEventListener('ppfx-memories', f); }, []);
   useEffect(() => { if (onCall && !hidden) setOpen(true); }, [onCall]);
+  // Panel opened (or about to): fetch the voice token now so "Voice call" connects instantly. Skipped for locked users.
+  useEffect(() => { if (open && !hidden && !locked) { liveSession.prewarm(role); const t = setInterval(() => liveSession.prewarm(role), 50_000); return () => clearInterval(t); } }, [open, hidden, locked, role]);
   useEffect(() => { if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight; }, [s.lines, history, open, s.thinking]);
   function dismiss(end: boolean) {
     if (end && onCall) liveSession.stop();

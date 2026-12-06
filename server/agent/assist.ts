@@ -237,5 +237,72 @@ assistRouter.post('/assist', express.json({ limit: '14mb' }), async (req: Reques
     res.status(isBusyErr(e) || /busy/.test(String(e?.message)) ? 503 : 502).json({ ok: false, error: isBusyErr(e) || /busy/.test(String(e?.message)) ? 'Prime Agent is serving many people right now — trying again in a moment usually works.' : `Prime Agent hit a problem (${clean(e?.message, 120)}).` });
   }
 });
+// ── streaming chat: words appear as the model writes them (Server-Sent Events). The client falls back to /assist if this cannot start. ──
+assistRouter.post('/assist/stream', express.json({ limit: '14mb' }), async (req: Request, res: Response) => {
+  if (!deps) return;
+  let student = req.body?.role !== 'owner';
+  if (!student) {
+    let staff = false;
+    try { staff = await deps.requireStaff(req, { status: () => ({ json: () => undefined }) } as any); } catch { staff = false; }
+    if (!staff && !isStaffUser(req)) student = true;
+  }
+  if (student && !(await deps.requireMember(req, res))) return;
+  const key = userKey(req) || String(req.ip);
+  if (limited(`assist:${key}`, student ? 20 : 40)) return res.status(429).json({ ok: false, error: 'You are sending messages very fast — wait a few seconds.' });
+  const contents = Array.isArray(req.body?.contents) ? req.body.contents.slice(-50) : [];
+  if (!contents.length) return res.status(400).json({ ok: false, error: 'Empty message.' });
+  const system = `${GUARD}\n\n${clean(req.body?.system, 16_000)}`;
+  const decls = Array.isArray(req.body?.tools) && req.body.tools.length ? req.body.tools.slice(0, 60) : undefined;
+  const tools = decls ? [{ functionDeclarations: decls }] : undefined;
+  res.status(200).set({ 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  (res as any).flushHeaders?.();
+  const ev = (o: any) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(o)}\n\n`); };
+  let closed = false; res.on('close', () => { closed = true; });
+  try {
+    await serial(key, async () => {
+      await acquire();
+      try {
+        const pool = aiPool(); const clients = pool.length ? pool : [deps!.getAi()].filter(Boolean);
+        const lastText = String(contents[contents.length - 1]?.parts?.find((x: any) => typeof x?.text === 'string')?.text || '');
+        const simple = contents.length <= 6 && lastText.length > 0 && lastText.length < 140 && !contents.some((c: any) => c?.parts?.some((x: any) => x?.inlineData));
+        const order = simple ? [...ENGINES].sort((a, b) => Number(/lite/.test(b)) - Number(/lite/.test(a))) : ENGINES;
+        let lastErr: any = null;
+        for (const model of order) {
+          for (let ci = 0; ci < clients.length; ci++) {
+            if (closed) return;
+            const ek = `g${ci}:${model}`; if (cooling(ek) || cooling(`g${ci}`)) continue;
+            const ai = clients[(rr++ + ci) % clients.length];
+            let started = false; const parts: any[] = []; let streamed = '';
+            try {
+              const mk = (fast: boolean) => ai.models.generateContentStream({ model, contents, config: { systemInstruction: system, tools, temperature: student ? 0.4 : 0.6, maxOutputTokens: 8192, ...(fast ? { thinkingConfig: /3\./.test(model) ? { thinkingLevel: 'minimal' } : { thinkingBudget: 0 } } : {}) } as any });
+              let stream: any;
+              try { stream = await Promise.race([mk(true), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 20_000))]); }
+              catch (e: any) { if (/think/i.test(String(e?.message))) stream = await mk(false); else throw e; }
+              for await (const chunk of stream) {
+                if (closed) return;
+                for (const p of chunk?.candidates?.[0]?.content?.parts || []) {
+                  if (p.thought) continue;
+                  if (typeof p.text === 'string' && p.text) { started = true; streamed += p.text; ev({ t: p.text }); const last = parts[parts.length - 1]; if (last && typeof last.text === 'string' && !last.functionCall) last.text += p.text; else parts.push({ text: p.text }); }
+                  else if (p.functionCall) { started = true; parts.push({ functionCall: p.functionCall }); }
+                }
+              }
+              const calls = parts.filter((p) => p.functionCall).map((p) => ({ name: p.functionCall.name, args: p.functionCall.args || {}, id: p.functionCall.id }));
+              const text = streamed.trim();
+              if (!calls.length && !text) { lastErr = new Error('empty'); continue; }
+              ev({ done: true, content: { role: 'model', parts }, calls, text });
+              return;
+            } catch (e: any) {
+              lastErr = e; const m = String(e?.message || e); console.warn(`[agent] stream ${model} failed: ${m.slice(0, 160)}`);
+              if (started) { ev({ error: 'The connection dropped mid-answer.', partial: true }); return; }
+              coolDown(ek, e);
+            }
+          }
+        }
+        ev({ error: isBusyErr(lastErr) ? 'busy' : String(lastErr?.message || 'failed').slice(0, 120) });
+      } finally { release(); }
+    });
+  } catch (e: any) { ev({ error: String(e?.message || 'failed').slice(0, 120) }); }
+  res.end();
+});
 assistRouter.get('/assist/health', (_req, res) => res.json({ ok: true, ...schedulerStats() }));
 export const __test = { acquire, release, serial };
