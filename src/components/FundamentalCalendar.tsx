@@ -1,3 +1,4 @@
+import { NewsImpactChips, NewsImpactPanel } from './NewsImpactPanel';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { peekCalendar, weekEndpoint, monthEndpoint, warmCalendar } from '../services/economicCalendarService';
 import {
@@ -1181,6 +1182,7 @@ export const FundamentalCalendar: React.FC = () => {
                                           {ev.period}
                                         </span>
                                       )}
+                                      <NewsImpactChips ev={ev} />
                                     </div>
                                     <span className="text-[10px] text-slate-500 hidden 2xl:inline shrink-0 max-w-[140px] truncate">
                                       {ev.source}
@@ -1509,6 +1511,8 @@ export const FundamentalCalendar: React.FC = () => {
                                               {ev.recommendedPosture}
                                             </span>
                                           </div>
+
+                                          <NewsImpactPanel ev={ev} />
 
                                           {/* Cross-Asset Matrix */}
                                           {ev.marketRelevance && (
