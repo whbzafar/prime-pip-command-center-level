@@ -23,21 +23,25 @@ let cache: { at: number; data: Rankings } | null = null;
 export function useRankings(pollMs = 60_000) {
   const [data, setData] = useState<Rankings | null>(cache?.data || peekJson<{ data: Rankings }>('/api/macro/rankings')?.data || null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
+    let failed = false;
     const load = async () => {
       try {
         const j = await fetchJsonSafe<{ ok: boolean; data: Rankings }>('/api/macro/rankings');
+        failed = false;
         cache = { at: Date.now(), data: j.data };
         if (live) { setData(j.data); setError(null); }
-      } catch (e: any) { if (live) setError(e?.message || 'Rankings unavailable'); }
+      } catch (e: any) { failed = true; if (live) setError(e?.message || 'Rankings unavailable'); }
     };
-    if (!cache || Date.now() - cache.at > pollMs) load();
+    if (attempt || !cache || Date.now() - cache.at > pollMs) void load();
     const id = setInterval(() => { if (!document.hidden) load(); }, pollMs);
-    const fast = setInterval(() => { if (!document.hidden && cache?.data?.warming) load(); }, 8_000); // while the engine is still warming up, check again every few seconds
-    return () => { live = false; clearInterval(id); clearInterval(fast); };
-  }, [pollMs]);
-  return { data, error };
+    const fast = setInterval(() => { if (!document.hidden && (failed || cache?.data?.warming)) load(); }, 8_000);
+    window.addEventListener('online', load);
+    return () => { live = false; clearInterval(id); clearInterval(fast); window.removeEventListener('online', load); };
+  }, [pollMs, attempt]);
+  return { data, error, retry: () => setAttempt(current => current + 1) };
 }
 
 const Chip: React.FC<{ p: RankedPair; horizon: 'shortTerm' | 'longTerm'; onSelect: (s: string) => void; active?: boolean }> = ({ p, horizon, onSelect, active }) => {
@@ -56,7 +60,7 @@ const Chip: React.FC<{ p: RankedPair; horizon: 'shortTerm' | 'longTerm'; onSelec
 
 /** Live fundamental bias: strongest bullish and bearish pairs; click → chart. */
 export const LiveBiasStrip: React.FC<{ onSelect: (engineSymbol: string) => void; activeSymbol?: string; compact?: boolean }> = ({ onSelect, activeSymbol, compact }) => {
-  const { data, error } = useRankings();
+  const { data, error, retry } = useRankings();
   const [horizon, setHorizon] = useState<'shortTerm' | 'longTerm'>('shortTerm');
   const set = data?.[horizon];
   const active = (activeSymbol || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
@@ -73,7 +77,12 @@ export const LiveBiasStrip: React.FC<{ onSelect: (engineSymbol: string) => void;
         </div>
       </div>
       {!data && !error && <div className="flex items-center gap-2 text-[11px] text-slate-500"><RefreshCw className="w-3 h-3 animate-spin" /> Loading live scores…</div>}
-      {error && !data && <div className="text-[11px] text-amber-300">{error} — retrying automatically.</div>}
+      {error && (
+        <div role="status" className="flex flex-wrap items-center gap-2 text-[11px] text-amber-300">
+          {data ? 'Showing saved rankings while the live feed reconnects.' : error}
+          <button type="button" onClick={retry} className="underline">Retry rankings</button>
+        </div>
+      )}
       {set && (
         <div className={`grid gap-1.5 ${compact ? '' : 'md:grid-cols-2'}`}>
           {([['Bullish', set.bullish], ['Bearish', set.bearish]] as const).map(([label, list]) => (

@@ -9,6 +9,17 @@ export const titleOf = (src: string) => (src.match(/(?:indicator|strategy|librar
 // ───────────────────────────── symbol / timeframe mapping
 const ALIAS: Record<string, string> = { SPX500: 'US500', NAS100: 'US100', BRENT: 'UKOIL' };
 export const catalogFor = (sym: string) => { const c = sym.replace(/^[A-Z_]+:/, '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return CATALOG.find((e) => e.ticker === (ALIAS[c] || c)); };
+export function chartCatalogFor(symbol: string, broker?: string): CatalogEntry | undefined {
+  const known = catalogFor(symbol);
+  if (known || broker !== 'FOREXCOM') return known;
+  const ticker = symbol.replace(/^FOREXCOM:/i, '').replace('/', '').toUpperCase();
+  if (!/^[A-Z]{6}$/.test(ticker)) return undefined;
+  const base = ticker.slice(0, 3);
+  const quote = ticker.slice(3);
+  const currencies = Intl.supportedValuesOf('currency');
+  if (base === quote || !currencies.includes(base) || !currencies.includes(quote)) return undefined;
+  return { ticker, name: `${base}/${quote}`, shortName: ticker, market: 'forex', exchange: 'FOREX.com', pricePrecision: quote === 'JPY' ? 3 : 5, volumePrecision: 0 };
+}
 /** TradingView interval (1, 5, 60, 240, D, W, M) → Vela timeframe (same notation). */
 export const velaTf = (iv: string) => ({ '1': '1', '3': '3', '5': '5', '15': '15', '30': '30', '60': '60', '120': '120', '180': '180', '240': '240', D: 'D', '1D': 'D', W: 'W', '1W': 'W', M: 'M', '1M': 'M' } as Record<string, string>)[iv] || '60';
 export const PERIOD_TEXT: Record<string, string> = { '1': '1m', '3': '3m', '5': '5m', '15': '15m', '30': '30m', '60': '1H', '120': '2H', '240': '4H', D: 'D', W: 'W', M: 'M' };
@@ -174,7 +185,12 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
     info: () => ({ name: 'tradingview', displayName: 'TradingView', capabilities: {} }) as any,
     async getSymbolInfo(ticker: string) {
       const info = await base.getSymbolInfo!(ticker.replace(/^TRADINGVIEW:/i, ''));
-      return { ...info, ticker, exchange: feedSymbol(ticker).split(':')[0] };
+      const resolved = feedSymbol(ticker);
+      const exchange = resolved.split(':')[0];
+      const entry = chartCatalogFor(resolved, exchange) ?? catalogFor(ticker);
+      const quote = entry?.market === 'forex' ? entry.ticker.slice(3) : info?.currency;
+      const pricescale = entry ? 10 ** entry.pricePrecision : undefined;
+      return { ...info, ticker, exchange, currency: quote, ...(pricescale ? { pricescale, mintick: 1 / pricescale } : {}) };
     },
     async getBars(ticker, timeframe, range) {
       const symbol = feedSymbol(ticker);

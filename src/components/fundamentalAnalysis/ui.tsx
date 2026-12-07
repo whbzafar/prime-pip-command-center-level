@@ -41,7 +41,7 @@ export function fetchJsonSafe<T = any>(url: string, init?: RequestInit): Promise
 async function fetchJsonRaw<T = any>(url: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(url, { cache: 'no-store', ...init });
+    res = await fetch(url, { cache: 'no-store', ...init, signal: init?.signal ?? AbortSignal.timeout(12_000) });
   } catch {
     throw new Error(typeof navigator !== 'undefined' && !navigator.onLine ? 'You are offline — the data will update as soon as the connection returns.' : 'Could not reach the server — retrying automatically.');
   }
