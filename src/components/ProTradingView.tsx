@@ -6,6 +6,7 @@ import { PRICE_STANDARD } from '../config/pricing';
 import { serverNow } from '../utils/serverClock';
 import { barCloseIn, fmtCountdown, fmtDuration, marketStatus, sessionKind } from '../utils/marketSession';
 import { LiveBiasStrip, chartSymbolFor } from './fundamentalAnalysis/LiveBiasStrip';
+import { fetchJsonSafe, fmtScore } from './fundamentalAnalysis/ui';
 import { CATALOG } from './chartAnalysis/fullHistoryDatafeed';
 const PinePanelLazy = React.lazy(() => import('./pine/PinePanel'));
 const loadPineMainChart = () => import('./pine/PineMainChart');
@@ -33,7 +34,7 @@ class ProChartGuard extends React.Component<{ children: React.ReactNode; onFallb
 }
 import { DRAFT_ID, pineLib, loadLibrary as loadPineLibrary, hideAll as hideAllPine } from './pine/pineLibrary';
 import { chooseChartSurface } from './pine/chartSurface';
-import { catalogFor } from './pine/pineData';
+import { chartCatalogFor } from './pine/pineData';
 import { hasPrimeChartAction } from '../utils/primeChartAction';
 import { TvChartTools } from './pine/TvChartTools';
 import { PineIndicatorChips } from './pine/PineIndicatorChips';
@@ -1594,8 +1595,10 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   // Pine indicators switched ON for the main chart (persisted per browser).
   const readPineSelection = () => {
     const { shown, scripts, loaded, isAdmin, draft } = pineLib.get();
+    const active = scripts.filter(script => shown.includes(script.id));
     return {
-      count: shown.filter(id => id === DRAFT_ID ? isAdmin && Boolean(draft) : scripts.some(script => script.id === id)).length,
+      count: active.length + (isAdmin && draft && shown.includes(DRAFT_ID) ? 1 : 0),
+      sbt: active.some(script => /\bSBT\b/i.test(script.name)),
       restoring: !loaded && shown.length > 0,
       isAdmin,
     };
@@ -1608,7 +1611,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
     const sync = () => {
       const next = readPineSelection();
       setPineSelection(previous => previous.count === next.count && previous.restoring === next.restoring &&
-        previous.isAdmin === next.isAdmin ? previous : next);
+        previous.isAdmin === next.isAdmin && previous.sbt === next.sbt ? previous : next);
     };
     const off = pineLib.subscribe(sync);
     sync();
@@ -1620,13 +1623,21 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
     try { return localStorage.getItem('ppfx_premium_engine') === 'pro' ? 'pro' : 'tv'; } catch { return 'tv'; }
   });
   useEffect(() => { try { localStorage.setItem('ppfx_premium_engine', chartEngine); } catch {} }, [chartEngine]);
-  const surface = chooseChartSurface({
-    selection: chartEngine, supported: Boolean(catalogFor(selectedSymbol)),
+  const [proFeed, setProFeed] = useState(() => {
+    try { return localStorage.getItem('ppfx_pro_chart_feed') || 'auto'; } catch { return 'auto'; }
+  });
+  useEffect(() => { try { localStorage.setItem('ppfx_pro_chart_feed', proFeed); } catch {} }, [proFeed]);
+  const proBroker = proFeed === 'auto' ? (pineSelection.sbt ? 'FOREXCOM' : '') : proFeed === 'native' ? '' : proFeed;
+  const chartBroker = chartEngine === 'pro' ? proBroker : selectedBroker;
+  const chartSupported = Boolean(chartCatalogFor(selectedSymbol, chartBroker));
+  const surface = chartEngine === 'pro' && proFeed === 'auto' && pineSelection.restoring ? 'loading' : chooseChartSurface({
+    selection: chartEngine, supported: chartSupported,
     selected: pineShownCount, restoring: pineSelection.restoring, originalWidget,
   });
   const pineOnChart = surface === 'pro' || surface === 'broker';
   const widgetOnChart = surface === 'widget';
-  const tradingViewFeed = useCallback((ticker: string) => resolveTradingViewSymbol(ticker, selectedBroker), [selectedBroker]);
+  const brokerOnChart = pineOnChart && chartBroker ? chartBroker : undefined;
+  const tradingViewFeed = useCallback((ticker: string) => resolveTradingViewSymbol(ticker, chartBroker), [chartBroker]);
   const chooseTradingView = () => { setOriginalWidget(false); setChartEngine('tv'); };
   // TradingView feed: volume on/off is remembered for every pair (TradingView itself forgets it on each load).
   // Keep drawings on the TradingView chart: its own timeframe bar switches timeframe INSIDE the chart (drawings stay);
@@ -1905,36 +1916,76 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   // Dynamic helper to resolve fundamental data for ANY symbol (FX, Indices, Metals, Crypto)
   // LIVE fundamentals engine (/api/macro) — replaces the static directory wherever a live pair exists.
   // The last good scores are kept on this device and shown at once, so the pair chips never sit on "… live score" while the server wakes up.
-  const cachedMacro = (() => { try { const j = JSON.parse(localStorage.getItem('ppfx_macro_overview_v1') || 'null'); return j && Date.now() - j.at < 6 * 3600_000 ? j : null; } catch { return null; } })();
+  const [cachedMacro] = useState(() => { try { const j = JSON.parse(localStorage.getItem('ppfx_macro_overview_v1') || 'null'); return j && Date.now() - j.at < 6 * 3600_000 ? j : null; } catch { return null; } });
   const [livePairs, setLivePairs] = useState<Record<string, any>>(cachedMacro?.pairs || {});
   const [liveAssets, setLiveAssets] = useState<Record<string, any>>(cachedMacro?.assets || {});
   const [liveSent, setLiveSent] = useState<Record<string, any>>({});
+  const [fundamentalsUnavailable, setFundamentalsUnavailable] = useState(false);
+  const applyMacroOverview = useCallback((data: any) => {
+    const pairs = Array.isArray(data?.pairs) ? data.pairs : [];
+    const assets = Array.isArray(data?.assets) ? data.assets : [];
+    if (![...pairs, ...assets].some(row => Number.isFinite(row?.score))) return false;
+    const pairMap = Object.fromEntries(pairs.map((row: any) => [row.symbol, row]));
+    const assetMap = Object.fromEntries(assets.map((row: any) => [row.symbol, row]));
+    try {
+      localStorage.setItem('ppfx_macro_overview_v1', JSON.stringify({
+        at: Date.now(),
+        pairs: pairMap,
+        assets: Object.fromEntries(assets.filter((row: any) => row.score != null).map((row: any) => [row.symbol, row])),
+      }));
+    } catch { /* Storage is optional. */ }
+    setLivePairs(pairMap);
+    setLiveAssets(previous => Object.fromEntries(Object.entries(assetMap).map(([symbol, row]) => [
+      symbol, row.score == null && previous[symbol]?.score != null ? previous[symbol] : row,
+    ])));
+    setFundamentalsUnavailable(false);
+    return true;
+  }, []);
   useEffect(() => {
     let alive = true;
-    const load = async () => {
+    let running = false;
+    let timer = 0;
+    let retry = 0;
+    const retries = [4_000, 10_000, 20_000];
+    const loadOverview = async () => {
+      if (running) return;
+      running = true;
+      window.clearTimeout(timer);
+      let delay = 60_000;
       try {
-        const [ov, se] = await Promise.all([
-          fetch('/api/macro/overview').then((r) => (r.ok ? r.json() : null)).catch(() => null),
-          fetch('/api/macro/sentiment').then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        ]);
-        if (!alive) return;
-        if (!ov?.ok) { failed = true; }
-        if (ov?.ok) {
-          try { localStorage.setItem('ppfx_macro_overview_v1', JSON.stringify({ at: Date.now(), pairs: Object.fromEntries((ov.data.pairs || []).map((p: any) => [p.symbol, p])), assets: Object.fromEntries((ov.data.assets || []).filter((a: any) => a.score != null).map((a: any) => [a.symbol, a])) })); } catch { /* storage full */ }
-          setLivePairs(Object.fromEntries((ov.data.pairs || []).map((p: any) => [p.symbol, p])));
-          setLiveAssets((prev) => Object.fromEntries((ov.data.assets || []).map((a: any) => [a.symbol, a.score == null && prev[a.symbol]?.score != null ? prev[a.symbol] : a])));
+        if (!document.hidden) {
+          const result = await fetchJsonSafe('/api/macro/overview');
+          if (alive && !applyMacroOverview(result.data)) throw new Error('Fundamental scores are warming up');
+          retry = 0;
         }
-        if (se?.ok) setLiveSent(Object.fromEntries((se.data.rows || []).map((r: any) => [r.symbol, r])));
-      } catch { /* keep last */ }
+      } catch {
+        if (alive) setFundamentalsUnavailable(true);
+        if (retry < retries.length) delay = retries[retry++];
+      } finally {
+        running = false;
+        if (alive) timer = window.setTimeout(loadOverview, delay);
+      }
     };
-    // a failed or slow first answer is retried after 4 s, 10 s and 20 s instead of waiting a full minute
-    const retries = [4000, 10000, 20000]; let ri = 0; let timer = 0;
-    const cycle = async () => { failed = false; await load(); if (!alive) return; if (failed && ri < retries.length) timer = window.setTimeout(cycle, retries[ri++]); };
-    let failed = false;
-    void cycle();
-    const id = setInterval(() => { if (!document.hidden) load(); }, 60_000);
-    return () => { alive = false; clearInterval(id); window.clearTimeout(timer); };
-  }, []);
+    const loadSentiment = async () => {
+      if (document.hidden) return;
+      try {
+        const result = await fetchJsonSafe('/api/macro/sentiment');
+        if (alive && Array.isArray(result.data?.rows)) setLiveSent(Object.fromEntries(result.data.rows.map((row: any) => [row.symbol, row])));
+      } catch { /* Keep the latest successful sentiment reading. */ }
+    };
+    const reconnect = () => { void loadOverview(); void loadSentiment(); };
+    reconnect();
+    const sentimentTimer = window.setInterval(loadSentiment, 60_000);
+    window.addEventListener('online', reconnect);
+    document.addEventListener('visibilitychange', reconnect);
+    return () => {
+      alive = false;
+      window.clearInterval(sentimentTimer);
+      window.clearTimeout(timer);
+      window.removeEventListener('online', reconnect);
+      document.removeEventListener('visibilitychange', reconnect);
+    };
+  }, [applyMacroOverview]);
   // Stocks are scored on demand (SEC filings load lazily): fetch any stock whose score is still empty.
   useEffect(() => {
     const pending = ['NVDA', 'AAPL', 'MSFT', 'AMZN', 'GOOGL', 'META', 'TSLA', 'AMD', 'NFLX', 'JPM'].filter((t) => liveAssets[t] && liveAssets[t].score == null);
@@ -1942,7 +1993,8 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
     let alive = true;
     (async () => {
       for (const t of pending) {
-        const j = await fetch(`/api/macro/asset/${t}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        if (!alive) return;
+        const j = await fetchJsonSafe(`/api/macro/asset/${t}`).catch(() => null);
         if (alive && j?.ok && j.data?.score != null) setLiveAssets((prev) => ({ ...prev, [t]: j.data }));
       }
     })();
@@ -1964,7 +2016,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
         lp = { symbol: a.symbol, base: a.symbol, quote: '', assetClass: a.assetClass, score: a.score, bias: a.bias, confidence: a.confidence,
           baseScore: a.score, quoteScore: null, explanation: a.summary || a.explanation || `${a.name} live fundamental score ${a.score > 0 ? '+' : ''}${Number(a.score).toFixed(1)}.` };
       }
-      if (lp && lp.score !== null && lp.score !== undefined) {
+      if (lp && Number.isFinite(lp.score)) {
         const sc = Math.round(lp.score);
         const isBull = lp.score > 5, isBear = lp.score < -5;
         const ls = liveSent[clean] || liveSent[engineSym];
@@ -1974,8 +2026,8 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
           bias: (isBull ? 'BULLISH' : isBear ? 'BEARISH' : 'NEUTRAL') as BiasClassification,
           biasLabel: `${label} (LIVE)`, isBullish: isBull, isBearish: isBear, score: sc,
           confidence: lp.confidence ?? 0,
-          rateDiff: `${lp.base} ${lp.baseScore === null ? '—' : (lp.baseScore > 0 ? '+' : '') + lp.baseScore.toFixed(1)} vs ${lp.quote} ${lp.quoteScore === null ? '—' : (lp.quoteScore > 0 ? '+' : '') + lp.quoteScore.toFixed(1)} → ${sc > 0 ? '+' : ''}${sc}`,
-          yieldSpread: ls ? `${ls.longPct}% long / ${ls.shortPct}% short${ls.method === 'derived' ? ' (derived)' : ''} · ${ls.contrarian === 'NEUTRAL' ? 'neutral' : 'contrarian ' + ls.contrarian.toLowerCase()}` : 'No live retail data for this instrument',
+          rateDiff: `${lp.base} ${fmtScore(Number.isFinite(lp.baseScore) ? lp.baseScore : null)} vs ${lp.quote} ${fmtScore(Number.isFinite(lp.quoteScore) ? lp.quoteScore : null)} → ${sc > 0 ? '+' : ''}${sc}`,
+          yieldSpread: ls && typeof ls.contrarian === 'string' ? `${ls.longPct}% long / ${ls.shortPct}% short${ls.method === 'derived' ? ' (derived)' : ''} · ${ls.contrarian === 'NEUTRAL' ? 'neutral' : 'contrarian ' + ls.contrarian.toLowerCase()}` : 'No live retail data for this instrument',
           rationale: lp.explanation,
           drivers: [lp.explanation],
           tradeSuitability: Math.abs(sc) >= 25 ? 'Strong fundamental divergence' : Math.abs(sc) >= 10 ? 'Moderate fundamental edge' : 'No clear fundamental edge',
@@ -2099,13 +2151,11 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   const handleSyncLiveFundamentals = async () => {
     setIsSyncingLiveFundamental(true);
     try {
-      const ov = await fetch('/api/macro/overview?refresh=1').then((r) => (r.ok ? r.json() : null));
-      if (!ov?.ok) throw new Error('feed');
-      setLivePairs(Object.fromEntries((ov.data.pairs || []).map((p: any) => [p.symbol, p])));
-      setLiveAssets(Object.fromEntries((ov.data.assets || []).map((a: any) => [a.symbol, a])));
+      const ov = await fetchJsonSafe('/api/macro/overview');
+      if (!applyMacroOverview(ov.data)) throw new Error('Fundamental scores are warming up');
       setOrderToast({ message: '✓ Live fundamentals refreshed from the macro engine.', isSuccess: true });
     } catch {
-      setOrderToast({ message: 'Live fundamental feed is not reachable right now. Showing the last live reading; it retries automatically.', isSuccess: false });
+      setFundamentalsUnavailable(true);
     } finally {
       setIsSyncingLiveFundamental(false);
     }
@@ -3475,6 +3525,12 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
         {/* LIVE FUNDAMENTAL BIAS — strongest bullish / bearish pairs from the live engine; click → chart */}
         <div className="px-3 pt-2">
           <LiveBiasStrip activeSymbol={selectedSymbol} onSelect={(sym) => handleSelectSymbol(chartSymbolFor(sym))} />
+          {fundamentalsUnavailable && (
+            <div role="status" className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-amber-200">
+              {Object.keys(livePairs).length ? 'Showing the latest saved fundamentals.' : 'Live fundamentals are temporarily unavailable.'}
+              <button type="button" disabled={isSyncingLiveFundamental} onClick={() => void handleSyncLiveFundamentals()} className="underline disabled:opacity-50">Retry fundamentals</button>
+            </div>
+          )}
         </div>
 
         {/* ===================================================================== */}
@@ -4065,14 +4121,18 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
                   Volume {tvVolume ? 'ON' : 'OFF'}
                 </button>
               )}
-              {/* BROKER — which broker's prices the TradingView chart shows (the Pro chart has its own feed) */}
-              <label className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 pl-2 pr-1 py-1 text-[11px] font-bold text-slate-300" title="Open this pair with another broker's prices. Broker feeds are shown on the TradingView chart; the Pro chart uses its own institutional feed.">
+              <label className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 pl-2 pr-1 py-1 text-[11px] font-bold text-slate-300" title="Choose the price feed for this chart.">
                 <Building2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                <select data-testid="broker-select" aria-label="Broker" value={chartEngine === 'tv' ? selectedBroker : ''} onChange={(e) => { const v = e.target.value; if (!v) { setChartEngine('pro'); return; } setSelectedBroker(v); setChartEngine('tv'); }}
+                <select data-testid="broker-select" aria-label="Broker" value={chartBroker} onChange={(e) => {
+                    const value = e.target.value;
+                    if (chartEngine === 'pro') setProFeed(value || 'native');
+                    else if (value) setSelectedBroker(value);
+                    else { setProFeed('native'); setChartEngine('pro'); }
+                  }}
                   className="bg-transparent text-slate-100 outline-none cursor-pointer max-w-[150px]">
                   <option value="" className="bg-slate-900">Broker: Pro feed</option>
                   {BROKERS.map((b) => <option key={b.id} value={b.prefix} className="bg-slate-900">{b.label}</option>)}
-                  {chartEngine === 'tv' && !FX_BROKER_PREFIXES.has(selectedBroker) && <option value={selectedBroker} className="bg-slate-900">{selectedBroker}</option>}
+                  {chartBroker && !FX_BROKER_PREFIXES.has(chartBroker) && <option value={chartBroker} className="bg-slate-900">{chartBroker}</option>}
                 </select>
               </label>
 
@@ -4180,12 +4240,17 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
 
       {/* ONE-CLICK INDICATORS (all users): click = apply on the chart, click again = hide */}
       {!(isFullscreen && pineOnChart) && <div className="px-1"><PineIndicatorChips paused={chartEngine === 'tv' && widgetOnChart} onApply={chartEngine === 'tv' ? () => setOriginalWidget(false) : undefined} /></div>}
+      {surface === 'pro' && brokerOnChart && (
+        <div data-testid="pro-chart-broker-feed" className="px-1 text-[11px] text-slate-300">
+          Pro Chart feed <strong className="text-cyan-200">{tradingViewFeed(selectedSymbol)}</strong>
+        </div>
+      )}
       {chartEngine === 'tv' && pineShownCount > 0 && surface !== 'loading' && (
         <div data-testid="broker-indicator-mode" className="flex flex-wrap items-center gap-2 px-1 text-[11px] text-slate-300">
           {surface === 'broker'
             ? <span>TradingView feed <strong className="text-cyan-200">{tradingViewSymbol}</strong> · Indicators run in PrimePipFX</span>
             : <span>Private indicators are paused in the original TradingView widget.</span>}
-          {catalogFor(selectedSymbol) && <button type="button" onClick={() => setOriginalWidget(surface === 'broker')}
+          {chartSupported && <button type="button" onClick={() => setOriginalWidget(surface === 'broker')}
             className="rounded-md border border-slate-700 px-2 py-1 font-semibold text-cyan-200 hover:border-cyan-500">
             {surface === 'broker' ? 'Open original widget' : 'Resume private indicators'}
           </button>}
@@ -4214,7 +4279,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
           {pineOnChart && (
             <div className="w-full flex-1 min-h-0 relative z-10">
               <ProChartGuard key={surface} onFallback={() => { setOriginalWidget(true); setChartEngine('tv'); }}><React.Suspense fallback={<div className="p-4 text-[12px] text-slate-400">Loading chart…</div>}>
-                <PineMainChartLazy key={surface === 'broker' ? `broker-${selectedBroker}` : 'pro'} broker={surface === 'broker' ? selectedBroker : undefined} tvFeed={surface === 'broker' ? tradingViewFeed : undefined} symbol={selectedSymbol} interval={selectedInterval} onSymbolChange={(sym) => handleSelectSymbol(sym)} onIntervalChange={(iv) => { if (normalizeInterval(iv) !== selectedInterval) handleIntervalChange(iv); }} onToggleFullscreen={toggleFullscreen} />
+                <PineMainChartLazy key={brokerOnChart ?? 'native'} broker={brokerOnChart} tvFeed={brokerOnChart ? tradingViewFeed : undefined} symbol={selectedSymbol} interval={selectedInterval} onSymbolChange={(sym) => handleSelectSymbol(sym)} onIntervalChange={(iv) => { if (normalizeInterval(iv) !== selectedInterval) handleIntervalChange(iv); }} onToggleFullscreen={toggleFullscreen} />
               </React.Suspense></ProChartGuard>
             </div>
           )}

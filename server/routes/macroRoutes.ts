@@ -73,7 +73,8 @@ macroRouter.get('/overview', async (_req: Request, res: Response) => {
   try {
     // On serverless each instance keeps its own source-health list; make sure the retail-sentiment
     // sources have been checked on THIS instance so the Data Audit never shows them as un-checked.
-    const sentimentReady = Promise.race([getSentiment().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 4000))]);
+    // Long-running instances already refresh sentiment in the macro scheduler.
+    const sentimentReady = SERVERLESS ? Promise.race([getSentiment().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 4000))]) : null;
     const [s] = await Promise.all([getSnapshot(), sentimentReady]);
     cacheHeaders(res, s);
     res.json({ ok: true, data: overview(s) });

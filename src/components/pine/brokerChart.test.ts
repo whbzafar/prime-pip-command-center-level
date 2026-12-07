@@ -1,11 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chooseChartSurface } from './chartSurface';
-import { makeTvProvider } from './pineData';
+import { chartCatalogFor, makeTvProvider } from './pineData';
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('TradingView indicator chart', () => {
   const tradingView = { selection: 'tv' as const, supported: true, selected: 0, restoring: false, originalWidget: false };
+
+  it('lets a FOREX.com chart open additional currency pairs by exact symbol', () => {
+    expect(chartCatalogFor('FOREXCOM:SGD/JPY', 'FOREXCOM')).toMatchObject({ ticker: 'SGDJPY', market: 'forex', pricePrecision: 3 });
+    expect(chartCatalogFor('EURPLN', 'FOREXCOM')).toMatchObject({ ticker: 'EURPLN', market: 'forex' });
+    expect(chartCatalogFor('EURPLN')).toBeUndefined();
+    expect(chartCatalogFor('FOOBAR', 'FOREXCOM')).toBeUndefined();
+  });
 
   it('waits for the private grant, then keeps the selected indicator in TradingView mode', () => {
     expect(chooseChartSurface({ ...tradingView, restoring: true })).toBe('loading');

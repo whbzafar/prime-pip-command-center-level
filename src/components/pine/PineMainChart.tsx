@@ -25,7 +25,7 @@ import { VelaWorkspace } from '@luxalgo/vela/workspace';
 import { TvLeftToolbar } from './TvLeftToolbar';
 import { registerIcon, registerRendererLayer, registerWidgetAction } from '@luxalgo/vela/plugin';
 import { PineWorkerEngine } from '@luxalgo/vela-pinets';
-import { catalogFor, makeProvider, makeTvProvider, normTf, prewarmPopular, velaTf, venueSymbol as dataVenueSymbol } from './pineData';
+import { chartCatalogFor, makeProvider, makeTvProvider, normTf, prewarmPopular, velaTf, venueSymbol as dataVenueSymbol } from './pineData';
 import { takePrimeChartAction } from '../../utils/primeChartAction';
 import { DRAFT_ID, hideIndicator, indicatorStatus, loadLibrary, pineLib, setIndicatorStatus, showIndicator, type LibraryScript } from './pineLibrary';
 import { RemotePineEngine, REMOTE_LANG, remoteRef, withoutStatsPanels } from './remoteEngine';
@@ -191,7 +191,7 @@ export const PineMainChart: React.FC<{
   const [slow, setSlow] = useState(false);
   const [build, setBuild] = useState(0);
   const [lib, setLib] = useState(() => ({ ...pineLib.get() }));
-  const entry = useMemo(() => catalogFor(symbol), [symbol]);
+  const entry = useMemo(() => chartCatalogFor(symbol, broker), [symbol, broker]);
   const digits = entry?.pricePrecision ?? 2;
   // the chart library's legend rounds prices >= 1 to 2 decimals; give it the symbol's real precision (see scripts/patch-vela.mjs)
   (globalThis as any).__velaDp = digits;
@@ -441,7 +441,7 @@ export const PineMainChart: React.FC<{
   }, [tf, ready, saveDrawings, ensureDrawings]);
 
   useEffect(() => {
-    if (!ready || !entry || tvFeed) return;
+    if (!ready || !entry) return;
     const apply = async () => {
       const chart = ws.current?.chart;
       if (!chart || tickerRef.current !== entry.ticker) return;
