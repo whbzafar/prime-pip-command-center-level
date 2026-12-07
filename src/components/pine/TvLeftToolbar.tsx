@@ -59,7 +59,7 @@ export const TvLeftToolbar: React.FC<{ getChart: () => Chart | null; ready: bool
   const [snap, setSnap] = useState<'off' | 'weak' | 'strong'>('off');
   const [stay, setStay] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
-  const [pos, setPos] = useState<{ x: number; y: number; height: number } | null>(null);
+  const [pos, setPos] = useState<{ x: number; y: number; height: number; width: number } | null>(null);
   const [favs, setFavs] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(FAV_KEY) || '[]'); } catch { return []; } });
   const [last, setLast] = useState<Record<string, string>>(() => { try { return JSON.parse(localStorage.getItem(LAST_KEY) || '{}'); } catch { return {}; } });
   const [trashAsk, setTrashAsk] = useState(false);
@@ -94,7 +94,8 @@ export const TvLeftToolbar: React.FC<{ getChart: () => Chart | null; ready: bool
     const rail = root.current;
     const anchor = open && rail?.querySelector<HTMLElement>(`[data-grp="${open}"]`);
     const parent = rail?.parentElement;
-    if (!rail || !anchor || !parent) return;
+    const chart = parent?.parentElement;
+    if (!rail || !anchor || !parent || !chart) return;
     const position = () => {
       const boundary = parent.getBoundingClientRect();
       const row = anchor.getBoundingClientRect();
@@ -104,15 +105,18 @@ export const TvLeftToolbar: React.FC<{ getChart: () => Chart | null; ready: bool
       if (row.bottom < top || row.top >= bottom) { setPos(null); return; }
       const y = Math.max(top, Math.min(row.top, bottom - 120 * scale));
       const xScale = boundary.width / parent.clientWidth || 1;
+      const right = Math.min(chart.getBoundingClientRect().right, window.innerWidth);
       setPos({
         x: (row.right - boundary.left) / xScale + 4,
         y: (y - boundary.top) / scale,
         height: Math.min(430, (bottom - y) / scale - 4),
+        width: Math.min(280, (right - row.right) / xScale - 8),
       });
     };
     position();
     const observer = new ResizeObserver(position);
     observer.observe(parent);
+    observer.observe(chart);
     window.addEventListener('scroll', position, true);
     window.addEventListener('resize', position);
     return () => {
@@ -175,7 +179,7 @@ export const TvLeftToolbar: React.FC<{ getChart: () => Chart | null; ready: bool
       </div>
       {group && pos && (
         <div ref={menu} role="menu" aria-label={group.title} data-testid="tvl-tool-menu" onKeyDown={e => { if (e.key === 'Escape') setOpen(null); }}
-          style={{ position: 'absolute', left: pos.x, top: pos.y, width: 'min(280px, calc(100vw - 60px))', maxHeight: pos.height, overflowY: 'auto', background: bg, color: fg, border: `1px solid ${line}`, borderRadius: 6, boxShadow: '0 8px 28px rgba(0,0,0,.28)', padding: '4px 0', zIndex: 80 }}>
+          style={{ position: 'absolute', left: pos.x, top: pos.y, width: pos.width, maxHeight: pos.height, overflowY: 'auto', background: bg, color: fg, border: `1px solid ${line}`, borderRadius: 6, boxShadow: '0 8px 28px rgba(0,0,0,.28)', padding: '4px 0', zIndex: 80 }}>
           <div style={{ padding: '6px 14px', fontSize: 10, fontWeight: 700, letterSpacing: '.08em', textTransform: 'uppercase', opacity: .6 }}>{group.title}</div>
           {group.tools.map(t => (
             <div key={t} style={{ display: 'flex', alignItems: 'center', height: 32, padding: '0 8px 0 14px', fontSize: 13, background: active === t ? sel : 'transparent' }}
@@ -196,6 +200,7 @@ export const TvLeftToolbar: React.FC<{ getChart: () => Chart | null; ready: bool
           {favs.map((t, idx) => (
             <button key={t} type="button" data-testid={`tv-fav-${t}`} data-fav={t} title={`${label(t)} — drag to reorder`}
               aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
+              aria-pressed={active === t}
               onClick={e => {
                 if (e.detail > 0 && suppressClick.current) return;
                 arm(null, active === t ? null : t);
