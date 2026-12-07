@@ -29,6 +29,7 @@ import { chartCatalogFor, makeProvider, makeTvProvider, normTf, prewarmPopular, 
 import { takePrimeChartAction } from '../../utils/primeChartAction';
 import { DRAFT_ID, hideIndicator, indicatorStatus, loadLibrary, pineLib, setIndicatorStatus, showIndicator, type LibraryScript } from './pineLibrary';
 import { RemotePineEngine, REMOTE_LANG, remoteRef, withoutStatsPanels } from './remoteEngine';
+import { executeSbt } from './sbtPreview';
 import { markOnScreen, priceAlerts, type AlertCondition, type PriceAlert } from './priceAlerts';
 
 interface Running { key: string; remove: () => void }
@@ -182,6 +183,7 @@ export const PineMainChart: React.FC<{
   const wrap = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const ws = useRef<VelaWorkspace | null>(null);
+  const getChart = useCallback(() => ws.current?.chart ?? null, []);
   const running = useRef(new Map<string, Running>());
   const queue = useRef<Promise<void>>(Promise.resolve());
   const tickerRef = useRef<string>('');
@@ -304,6 +306,9 @@ export const PineMainChart: React.FC<{
   useEffect(() => {
     if (!host.current || !entry) return;
     registerPlugins(); ensureTvSkin(); host.current.classList.add('ppfx-tv-skin');
+    const currentMarket = () => getChart()?.market;
+    const remote = new RemotePineEngine(broker, currentMarket);
+    remote.preloadShown();
     const w = new VelaWorkspace(host.current, {
       layout: false, symbol: venueSymbol(entry.ticker), timeframe: tf, bars: HISTORY_BARS, theme: savedTheme(), live: true, persist: false,
       timezone: 'Asia/Karachi',
@@ -318,7 +323,24 @@ export const PineMainChart: React.FC<{
           else setFeedFailure(current => current?.symbol === symbol && current.timeframe === timeframe ? null : current);
         }),
       },
-      engines: { pine: () => { const e: any = new PineWorkerEngine(); const ex = e.execute.bind(e); e.execute = (req: any, h: any) => ex(req, withoutStatsPanels(h)); return e; }, [REMOTE_LANG]: () => new RemotePineEngine(broker) },
+      engines: {
+        pine: () => {
+          const engine = new PineWorkerEngine();
+          const execute = engine.execute.bind(engine);
+          engine.execute = (req, handlers) => {
+            const rendered = withoutStatsPanels(handlers);
+            const instanceId = (req.prepared.token as { instanceId?: string }).instanceId;
+            const script = pineLib.get().scripts.find(row => `ind_${row.id}` === instanceId);
+            if (instanceId && script && /\bSBT\b/i.test(script.name)) {
+              const scope = JSON.stringify(['local', broker, script.id, script.updatedAt]);
+              return executeSbt(execute, req, rendered, { scope, instanceId, currentMarket, startWorkerEarly: true });
+            }
+            return execute(req, rendered);
+          };
+          return engine;
+        },
+        [REMOTE_LANG]: () => remote,
+      },
     } as any);
     ws.current = w;
     tickerRef.current = entry.ticker;
@@ -615,7 +637,7 @@ export const PineMainChart: React.FC<{
   return (
     <div ref={wrap} className="relative w-full overflow-hidden" style={{ height }}>
       <div ref={host} className="absolute inset-y-0 right-0 left-[48px]" />
-      <div className="absolute inset-y-0 left-0 z-30"><TvLeftToolbar getChart={() => (ws.current?.chart ?? null)} ready={ready} onClearAll={clearAllObjects} /></div>
+      <div className="absolute inset-y-0 left-0 z-30"><TvLeftToolbar getChart={getChart} ready={ready} onClearAll={clearAllObjects} /></div>
       {ready && (
         <div className="absolute left-14 bottom-9 z-20 flex items-center gap-1.5">
           
