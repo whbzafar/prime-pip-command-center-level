@@ -3,7 +3,7 @@
  * click again hides it. Shows the published indicators (the admin also sees private ones).
  */
 import React, { useEffect, useState } from 'react';
-import { Activity, Check, Loader2, Search, X } from 'lucide-react';
+import { Activity, TriangleAlert, Check, Loader2, Search, X } from 'lucide-react';
 import { hideIndicator, indicatorStatus, loadLibrary, pineLib, showIndicator } from './pineLibrary';
 
 export const PineIndicatorChips: React.FC<{ paused?: boolean; onApply?: () => void }> = ({ paused, onApply }) => {
@@ -14,10 +14,16 @@ export const PineIndicatorChips: React.FC<{ paused?: boolean; onApply?: () => vo
   // the ones on the chart first, then the rest; filtered by the search box
   const list = [...s.scripts].sort((a, b) => Number(s.shown.includes(b.id)) - Number(s.shown.includes(a.id))).filter((x) => !ql || x.name.toLowerCase().includes(ql) || s.shown.includes(x.id));
   if (!s.loaded) return null;
-  if (!s.scripts.length) return null;
+  if (!s.scripts.length && !s.error) return null;
   return (
     <div className="flex items-center gap-1.5 flex-wrap">
       <span className="text-[10px] uppercase tracking-wider text-slate-500 flex items-center gap-1"><Activity className="w-3 h-3 text-violet-300" />Indicators</span>
+      {s.error && (
+        <span role="status" className="flex items-center gap-1.5 text-[11px] text-amber-200">
+          Could not load indicator access.
+          <button type="button" onClick={() => void loadLibrary(true)} className="underline">Retry indicators</button>
+        </span>
+      )}
       {s.scripts.length > 4 && (
         <label className="relative">
           <Search className="w-3 h-3 absolute left-2 top-1/2 -translate-y-1/2 text-slate-500" />
@@ -34,9 +40,10 @@ export const PineIndicatorChips: React.FC<{ paused?: boolean; onApply?: () => vo
               if (on) hideIndicator(x.id);
               else { onApply?.(); showIndicator(x.id); }
             }}
-            title={on ? (paused ? 'Selected. Paused in the original widget.' : 'On the chart — click to hide') : 'Click to apply on the chart'}
+            title={on ? (paused ? 'Selected. Paused in the original widget.' : st?.text ?? 'On the chart — click to hide') : 'Click to apply on the chart'}
             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition ${on ? 'bg-violet-500/25 border-violet-400/60 text-violet-100' : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white hover:border-violet-400/50'}`}>
-            {on && !paused && (st?.kind === 'busy' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />)}
+            {on && !paused && (st?.kind === 'busy' ? <Loader2 className="w-3 h-3 animate-spin" /> :
+              st?.kind === 'error' ? <TriangleAlert className="w-3 h-3 text-amber-300" aria-label="Indicator error" /> : <Check className="w-3 h-3" />)}
             {x.name}{s.isAdmin && x.published === false ? ' (private)' : ''}
           </button>
         );
