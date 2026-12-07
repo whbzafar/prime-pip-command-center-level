@@ -336,13 +336,18 @@ class Session {
     finally { if (epoch !== this.epoch) return; this.busy = false; this.set({ thinking: false }); this.persist(); if (this.chat.length > 60) this.chat = this.chat.slice(-40); }
   }
   /** Streaming chat: shows words as they arrive. Returns the same shape as /assist, or throws so the caller can fall back. */
+  private static streamOff = (): boolean => { try { return Date.now() < Number(sessionStorage.getItem('ppfx_stream_off') || 0); } catch { return false; } };
+  private static markStreamOff = () => { try { sessionStorage.setItem('ppfx_stream_off', String(Date.now() + 15 * 60_000)); } catch { /* */ } };
   private async streamAssist(body: any, onText: (acc: string) => void, signal: { dead: () => boolean }): Promise<any> {
+    if (Session.streamOff()) throw Object.assign(new Error('streaming paused'), { skip: true });
     const t = getStoredToken();
-    const r = await fetch('/api/agent/assist/stream', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) }, body: JSON.stringify(body) });
+    const ac = new AbortController(); let first = false;
+    const startTimer = setTimeout(() => { if (!first) { Session.markStreamOff(); ac.abort(); } }, 5000); // nothing at all within 5 s: this server cannot stream, use the normal reply path
+    const r = await fetch('/api/agent/assist/stream', { method: 'POST', signal: ac.signal, credentials: 'include', headers: { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) }, body: JSON.stringify(body) });
     if (!r.ok || !r.body) { const j = await r.json().catch(() => ({})); throw Object.assign(new Error(j.error || `Request failed (${r.status})`), { fatal: r.status === 429 || r.status === 401 || r.status === 403 }); }
     const reader = r.body.getReader(); const dec = new TextDecoder(); let last = Date.now(); const watch = setInterval(() => { if (Date.now() - last > 30_000) { try { void reader.cancel(); } catch { /* */ } } }, 3000); let buf = '', acc = '', final: any = null, err = '', partial = false;
     for (;;) {
-      const { value, done } = await reader.read(); if (done) break; last = Date.now();
+      const { value, done } = await reader.read(); if (done) break; last = Date.now(); if (!first) { first = true; clearTimeout(startTimer); }
       buf += dec.decode(value, { stream: true });
       let i: number;
       while ((i = buf.indexOf('\n\n')) >= 0) {
@@ -353,7 +358,7 @@ class Session {
       }
       if (signal.dead()) { try { await reader.cancel(); } catch { /* */ } break; }
     }
-    clearInterval(watch);
+    clearInterval(watch); clearTimeout(startTimer);
     if (final) return final;
     throw Object.assign(new Error(err || 'stream ended'), { partial, acc });
   }

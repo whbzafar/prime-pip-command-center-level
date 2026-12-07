@@ -276,7 +276,7 @@ assistRouter.post('/assist/stream', express.json({ limit: '14mb' }), async (req:
             try {
               const mk = (fast: boolean) => ai.models.generateContentStream({ model, contents, config: { systemInstruction: system, tools, temperature: student ? 0.4 : 0.6, maxOutputTokens: 8192, ...(fast ? { thinkingConfig: /3\./.test(model) ? { thinkingLevel: 'minimal' } : { thinkingBudget: 0 } } : {}) } as any });
               let stream: any;
-              try { stream = await Promise.race([mk(true), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 20_000))]); }
+              try { stream = await Promise.race([mk(true), new Promise((_, rej) => setTimeout(() => rej(new Error('stream-slow')), 4_000))]); }
               catch (e: any) { if (/think/i.test(String(e?.message))) stream = await mk(false); else throw e; }
               const it = stream[Symbol.asyncIterator]();
               for (;;) {
@@ -297,6 +297,7 @@ assistRouter.post('/assist/stream', express.json({ limit: '14mb' }), async (req:
             } catch (e: any) {
               lastErr = e; const m = String(e?.message || e); console.warn(`[agent] stream ${model} failed: ${m.slice(0, 160)}`);
               if (started) { ev({ error: 'The connection dropped mid-answer.', partial: true }); return; }
+              if (/stream-slow/.test(m)) { ev({ error: 'stream-slow' }); return; } // headers not here in 4 s: let the client use the normal reply path right away
               coolDown(ek, e);
             }
           }
