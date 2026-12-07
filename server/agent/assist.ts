@@ -278,7 +278,10 @@ assistRouter.post('/assist/stream', express.json({ limit: '14mb' }), async (req:
               let stream: any;
               try { stream = await Promise.race([mk(true), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 20_000))]); }
               catch (e: any) { if (/think/i.test(String(e?.message))) stream = await mk(false); else throw e; }
-              for await (const chunk of stream) {
+              const it = stream[Symbol.asyncIterator]();
+              for (;;) {
+                const nx: any = await Promise.race([it.next(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25_000))]);
+                if (nx.done) break; const chunk = nx.value;
                 if (closed) return;
                 for (const p of chunk?.candidates?.[0]?.content?.parts || []) {
                   if (p.thought) continue;

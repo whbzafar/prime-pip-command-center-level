@@ -340,9 +340,9 @@ class Session {
     const t = getStoredToken();
     const r = await fetch('/api/agent/assist/stream', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) }, body: JSON.stringify(body) });
     if (!r.ok || !r.body) { const j = await r.json().catch(() => ({})); throw Object.assign(new Error(j.error || `Request failed (${r.status})`), { fatal: r.status === 429 || r.status === 401 || r.status === 403 }); }
-    const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '', acc = '', final: any = null, err = '', partial = false;
+    const reader = r.body.getReader(); const dec = new TextDecoder(); let last = Date.now(); const watch = setInterval(() => { if (Date.now() - last > 30_000) { try { void reader.cancel(); } catch { /* */ } } }, 3000); let buf = '', acc = '', final: any = null, err = '', partial = false;
     for (;;) {
-      const { value, done } = await reader.read(); if (done) break;
+      const { value, done } = await reader.read(); if (done) break; last = Date.now();
       buf += dec.decode(value, { stream: true });
       let i: number;
       while ((i = buf.indexOf('\n\n')) >= 0) {
@@ -353,6 +353,7 @@ class Session {
       }
       if (signal.dead()) { try { await reader.cancel(); } catch { /* */ } break; }
     }
+    clearInterval(watch);
     if (final) return final;
     throw Object.assign(new Error(err || 'stream ended'), { partial, acc });
   }
@@ -496,7 +497,7 @@ class Session {
 
   private onMessage = async (ev: MessageEvent) => {
     let m: any; try { m = JSON.parse(typeof ev.data === 'string' ? ev.data : await (ev.data as Blob).text()); } catch { return; }
-    if (m.setupComplete) { this.set({ state: 'live', err: '' }); return; }
+    if (m.setupComplete) { this.liveReady = true; this.set({ state: 'live', err: '' }); return; }
     if (m.sessionResumptionUpdate?.newHandle) this.resumeHandle = m.sessionResumptionUpdate.newHandle;
     if (m.goAway) { this.add('tool', '↻ Refreshing the connection…'); this.reconnect(); return; }
     const sc = m.serverContent;
@@ -535,9 +536,10 @@ class Session {
     sock.onmessage = (e) => { if (this.ws !== sock) return; if (!ready && String(e.data).includes('setupComplete')) { ready = true; this.liveReady = true; } void this.onMessage(e); };
     sock.onclose = (e) => {
       if (this.ws !== sock) return;
-      if (!ready && this.wanted && this.hiRes) { this.hiRes = false; void this.connect(); return; } // retry the same model at standard detail
-      if (!ready && this.wanted && this.modelIdx < MODELS.length - 1) { this.modelIdx++; this.hiRes = true; void this.connect(); return; }
-      if (this.wanted && ready) { this.reconnect(); return; }
+      const wasReady = ready || this.liveReady;
+      if (!wasReady && this.wanted && this.hiRes) { this.hiRes = false; void this.connect(); return; } // retry the same model at standard detail
+      if (!wasReady && this.wanted && this.modelIdx < MODELS.length - 1) { this.modelIdx++; this.hiRes = true; void this.connect(); return; }
+      if (this.wanted && wasReady) { this.reconnect(); return; }
       if (this.wanted) { this.set({ state: 'error', err: /exhaust|quota|limit|1011|busy/i.test(String(e.reason)) ? 'Voice lines are busy right now. Keep typing below — Prime Agent answers in chat, and you can try voice again in a minute.' : `The voice connection closed${e.reason ? `: ${e.reason}` : ''}. Type below to continue, or press voice again.` }); this.wanted = false; this.stopAll(); }
     };
   }
