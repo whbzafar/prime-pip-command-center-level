@@ -208,6 +208,12 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
       const signal = opts?.signal;
       const size = historySize(range);
       const firstSize = range.from === undefined && range.to === undefined ? Math.min(800, size) : size;
+      const fullHit = brokerBarsCache.get(`${symbol}|${normTf(timeframe)}|${size}`);
+      if (signal?.aborted) return [];
+      if (fullHit && firstSize < size && Date.now() - fullHit.at < 60_000) {
+        onHistory?.(symbol, normTf(timeframe), null);
+        return fullHit.bars.slice();
+      }
       let bars: OHLCV[];
       try {
         bars = await load(symbol, timeframe, firstSize, range, signal);

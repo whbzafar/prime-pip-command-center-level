@@ -1,0 +1,73 @@
+import type { PineWorkerEngine } from '@luxalgo/vela-pinets';
+import { getStoredUser } from '../../utils/authClient';
+
+type Execute = PineWorkerEngine['execute'];
+type Request = Parameters<Execute>[0];
+type Handlers = Parameters<Execute>[1];
+
+const previews = new Map<string, { at: number; model: Parameters<Handlers['onModel']>[0] }>();
+const PREVIEW_TTL = 120_000;
+
+/** Paint the last matching SBT result while the engine refreshes it. */
+export function executeSbt(
+  execute: Execute,
+  req: Request,
+  handlers: Handlers,
+  { scope, instanceId, currentMarket, startWorkerEarly = false }: {
+    scope: string;
+    instanceId: string;
+    currentMarket?: () => { symbol: string; timeframe: string } | undefined;
+    startWorkerEarly?: boolean;
+  },
+) {
+  const viewer = getStoredUser()?.id;
+  const latestBar = () => (req.getBars?.() ?? req.bars).at(-1)?.time;
+  const key = (time: number) => JSON.stringify([
+    viewer, scope, req.market.symbol, req.market.timeframe, req.market.chartStyle,
+    req.market.session, req.inputs, req.props, time,
+  ]);
+  const time = latestBar();
+  const cached = viewer && time ? previews.get(key(time)) : undefined;
+  const hit = cached && Date.now() - cached.at < PREVIEW_TTL ? cached.model : undefined;
+  let stopped = false;
+  let rendered = false;
+  let settingsChanged = false;
+  const active = () => {
+    const market = currentMarket?.();
+    return !stopped && (!market || (market.symbol === req.market.symbol && market.timeframe === req.market.timeframe));
+  };
+
+  // Vela attaches the returned session before it processes a model.
+  if (hit) queueMicrotask(() => {
+    if (active() && !rendered && !settingsChanged) handlers.onModel({ ...hit, id: instanceId });
+  });
+
+  const session = execute(
+    // With no cached drawing to show, run on the first candles. The worker
+    // automatically reruns on all candles when it receives "complete".
+    startWorkerEarly && !hit && req.historyState === 'backfill' ? { ...req, historyState: 'complete' } : req,
+    {
+      ...handlers,
+      onModel(model) {
+        if (!active()) return;
+        rendered = true;
+        const last = latestBar();
+        if (viewer && last && !settingsChanged) {
+          const k = key(last);
+          previews.delete(k);
+          previews.set(k, { at: Date.now(), model });
+          if (previews.size > 24) previews.delete(previews.keys().next().value!);
+        }
+        handlers.onModel(model);
+      },
+    },
+  );
+  return {
+    ...session,
+    stop() { stopped = true; session.stop(); },
+    update(inputs, props) {
+      settingsChanged = true;
+      session.update(inputs, props);
+    },
+  };
+}

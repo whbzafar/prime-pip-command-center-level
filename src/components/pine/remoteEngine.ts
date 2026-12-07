@@ -8,6 +8,7 @@
  */
 import { authInit, pineLib, setIndicatorStatus } from './pineLibrary';
 import { getStoredUser } from '../../utils/authClient';
+import { executeSbt } from './sbtPreview';
 
 /** The SBT indicator's own right-hand "models" table is not shown on the chart (everything else it draws stays). */
 const hidesTables = (id: string) => /\bSBT\b/i.test(pineLib.get().scripts.find((s) => s.id === id)?.name || '');
@@ -29,18 +30,6 @@ export const leanModel = (m: any) => {
   return o;
 };
 export const withoutStatsPanels = (handlers: any) => ({ ...handlers, onModel: (m: any) => handlers.onModel(leanModel(m)) });
-/** Last model per indicator + pair + timeframe: shown instantly on the next visit while the fresh run is on its way. */
-const modelCache = new Map<string, any>();
-const rememberModel = (k: string, m: any) => { modelCache.delete(k); modelCache.set(k, m); if (modelCache.size > 16) modelCache.delete(modelCache.keys().next().value as string); };
-
-/**
- * Speed: the server asks for extra series (other timeframes/symbols) in rounds, and every round re-runs the script.
- * We remember what each indicator asked for last time and fetch it up-front (in parallel), so the next run — after a pair
- * or timeframe switch — usually needs one round instead of several.
- */
-type NeedTpl = { symbol: string; timeframe: string; range?: any };
-const needTemplates = new Map<string, NeedTpl[]>();
-const SYM = '$SYM';
 
 let warmed = false;
 /** Compile every strategy on the server in the background (once per visit), so clicking one later skips the compile wait. */
@@ -68,26 +57,59 @@ type Handlers = { onModel(m: any): void; onError?(e: Error): void; onWarning?(w:
 export class RemotePineEngine {
   readonly language = REMOTE_LANG;
   readonly capabilities = { streaming: false, visibleRange: false, inputs: true, props: true };
+  private readonly preparing = new Map<string, Promise<any>>();
 
-  constructor(private readonly broker = '') {}
+  constructor(
+    private readonly broker = '',
+    private readonly currentMarket?: () => { symbol: string; timeframe: string } | undefined,
+  ) {}
 
   private scope(id: string) {
     const { scripts } = pineLib.get();
     return JSON.stringify([getStoredUser()?.id, this.broker, id, scripts.find(script => script.id === id)?.updatedAt]);
   }
 
-  async prepare(source: string, instanceId: string): Promise<any> {
+  preloadShown() {
+    const { shown, scripts, isAdmin } = pineLib.get();
+    const script = scripts.find(row => shown.includes(row.id) && /\bSBT\b/i.test(row.name));
+    if (script && !(isAdmin && script.source)) {
+      void this.prepare(remoteRef(script.id), `ind_${script.id}`).catch(() => {});
+    }
+  }
+
+  prepare(source: string, instanceId: string): Promise<any> {
     const id = idOf(source);
     const scope = this.scope(id);
+    const key = JSON.stringify([scope, instanceId]);
+    let pending = this.preparing.get(key);
+    if (!pending) {
+      pending = this.loadPrepared(id, instanceId, scope).then(prepared => {
+        // Retain a successful preload just long enough for the chart to attach.
+        setTimeout(() => this.preparing.delete(key), 10_000);
+        return prepared;
+      }).catch(error => {
+        this.preparing.delete(key);
+        throw error;
+      });
+      this.preparing.set(key, pending);
+    }
+    return pending;
+  }
+
+  private async loadPrepared(id: string, instanceId: string, scope: string) {
     const r = await fetch('/api/pine/prepare', authInit({ method: 'POST', signal: AbortSignal.timeout(15_000), body: JSON.stringify({ id, instanceId }) }));
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) throw new Error(j.error || `Indicator unavailable (HTTP ${r.status})`);
-    if (Array.isArray(j.needs) && j.needs.length && !needTemplates.has(scope)) needTemplates.set(scope, j.needs);
     return { ...j.prepared, token: { id, instanceId, scope } };
   }
 
   execute(req: any, handlers: Handlers) {
     const { id, instanceId, scope } = req.prepared.token as { id: string; instanceId: string; scope: string };
+    return executeSbt((request, callbacks) => this.runSession(request, callbacks), req, handlers, { scope, instanceId, currentMarket: this.currentMarket });
+  }
+
+  private runSession(req: any, handlers: Handlers) {
+    const { id, instanceId } = req.prepared.token as { id: string; instanceId: string };
     let inputs = { ...(req.inputs || {}) };
     let props = { ...(req.props || {}) };
     let stopped = false;
@@ -97,38 +119,16 @@ export class RemotePineEngine {
     let lastAttemptAt = 0;
     let lastBarTime = 0;
     let ctrl: AbortController | null = null;
-    const series: Record<string, any[]> = {};
     let waitingForHistory = req.historyState === 'backfill';
     const reportFailure = (error: Error) => {
       setIndicatorStatus(id, { kind: 'error', text: error.message });
       handlers.onError?.(error);
     };
 
-    const keyOf = (symbol: string, timeframe: string) => `${String(symbol).toUpperCase()}|${timeframe}`;
-    const prefetch = async () => {
-      const tpl = needTemplates.get(scope);
-      if (!tpl?.length || !req.fetchSeries) return;
-      await Promise.all(tpl.map(async (n) => {
-        const symbol = n.symbol === SYM ? req.market.symbol : n.symbol;
-        const k = keyOf(symbol, n.timeframe);
-        if (series[k]) return;
-        try {
-          const rows = await req.fetchSeries(symbol, n.timeframe, n.range || {});
-          series[k] = (rows || []).slice(-MAX_BARS * 2).map((b: any) => [b.time, b.open, b.high, b.low, b.close, b.volume ?? 0]);
-        } catch { /* the normal round will ask again */ }
-      }));
-    };
-    const remember = (need: any[]) => {
-      const cur = needTemplates.get(scope) || [];
-      for (const n of need) {
-        const t: NeedTpl = { symbol: String(n.symbol).toUpperCase() === String(req.market.symbol).toUpperCase() ? SYM : String(n.symbol), timeframe: n.timeframe, range: n.range };
-        if (!cur.some((c) => c.symbol === t.symbol && c.timeframe === t.timeframe)) cur.push(t);
-      }
-      needTemplates.set(scope, cur);
-    };
+    const chartSymbol = String(req.market.symbol).toUpperCase();
+    const bareSymbol = chartSymbol.replace(/^[^:]+:/, '');
+    const compact = (b: any) => [b.time, b.open, b.high, b.low, b.close, b.volume ?? 0];
     let firstRound = true;
-    const mkey = () => JSON.stringify([scope, String(req.market.symbol).toUpperCase(), req.market.timeframe, inputs, props]);
-    { const hit = modelCache.get(mkey()); if (hit) setTimeout(() => { if (!stopped && !lastRunAt) handlers.onModel({ ...hit, id: instanceId }); }, 0); }
     const run = async () => {
       if (stopped) return;
       if (running) { dirty = true; return; }
@@ -136,11 +136,12 @@ export class RemotePineEngine {
       try {
         const all = (req.getBars?.() || req.bars || []) as any[];
         const quick = firstRound && all.length > QUICK_BARS; // first paint: a short run on the newest bars, then the full history right after
-        const bars = all.slice(quick ? -QUICK_BARS : -MAX_BARS).map((b) => [b.time, b.open, b.high, b.low, b.close, b.volume ?? 0]); // compact rows: half the upload
+        const bars = all.slice(quick ? -QUICK_BARS : -MAX_BARS).map(compact);
         if (!bars.length) return;
         lastAttemptAt = Date.now();
         lastBarTime = bars[bars.length - 1][0] as number;
-        if (firstRound) { firstRound = false; await prefetch(); if (stopped) return; }
+        firstRound = false;
+        const series: Record<string, any[]> = {};
         for (let round = 0; round < 4 && !stopped; round++) {
           ctrl = new AbortController();
           const r = await fetch('/api/pine/run', authInit({
@@ -155,19 +156,18 @@ export class RemotePineEngine {
             return;
           }
           if (j.need?.length) {
-            remember(j.need);
-            if (!req.fetchSeries) { for (const n of j.need) series[`${String(n.symbol).toUpperCase()}|${n.timeframe}`] = []; continue; }
             await Promise.all(j.need.map(async (n: any) => {
               let rows: any[] = [];
-              try { rows = await req.fetchSeries(n.symbol, n.timeframe, n.range || {}); } catch { rows = []; }
-              series[`${String(n.symbol).toUpperCase()}|${n.timeframe}`] = (rows || []).slice(-MAX_BARS * 2).map((b: any) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume ?? 0 }));
+              const symbol = String(n.symbol).toUpperCase();
+              const feedSymbol = symbol === bareSymbol ? chartSymbol : n.symbol;
+              try { rows = await req.fetchSeries?.(feedSymbol, n.timeframe, n.range || {}) || []; } catch { /* unavailable */ }
+              series[`${symbol}|${n.timeframe}`] = rows.slice(-MAX_BARS * 2).map(compact);
             }));
             continue;
           }
           for (const w of j.warnings || []) handlers.onWarning?.({ message: w });
           for (const a of j.alerts || []) handlers.onAlert?.(a);
           const out = { ...leanModel(j.model), ...(hidesTables(id) ? { tables: [] } : {}), id: instanceId };
-          rememberModel(mkey(), out);
           handlers.onModel(out);
           if (pineLib.get().shown.includes(id)) setIndicatorStatus(id, { kind: 'ok', text: 'Indicator is on the chart' });
           handlers.onDone?.();
@@ -197,7 +197,7 @@ export class RemotePineEngine {
       },
       setVisibleRange() { /* not viewport dependent */ },
       notifyBars(reason?: 'backfill' | 'complete') {
-        if (reason === 'backfill') { if (Date.now() - lastRunAt > 4000) run(); return; }
+        if (reason === 'backfill') return;
         if (reason === 'complete') { waitingForHistory = false; run(); return; }
         if (waitingForHistory) return;
         // Live tick: re-run on every new bar, otherwise at most every 20 s.
