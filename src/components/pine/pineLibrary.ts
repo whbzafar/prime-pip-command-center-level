@@ -68,7 +68,7 @@ export function loadLibrary(force = false): Promise<void> {
   }
   inflight = (async () => {
     try {
-      const r = await fetch('/api/pine/scripts', authInit({ signal: controller.signal }));
+      const r = await fetch('/api/pine/scripts', authInit({ signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) }));
       const j = await r.json().catch(() => ({}));
       if (controller.signal.aborted) return;
       if (r.status === 401 || r.status === 403) {

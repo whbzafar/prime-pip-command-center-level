@@ -145,7 +145,7 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
     return symbol.includes(':') ? symbol : feedFor(symbol);
   };
   const get = async (symbol: string, timeframe: string, count: number, signal?: AbortSignal): Promise<OHLCV[]> => {
-    const timeout = AbortSignal.timeout(22_000);
+    const timeout = AbortSignal.timeout(10_000);
     const q = new URLSearchParams({ symbol, tf: normTf(timeframe), count: String(count) });
     const response = await fetch(`/api/tv/bars?${q}`, authInit({ signal: signal ? AbortSignal.any([signal, timeout]) : timeout }));
     const data = await response.json().catch(() => null);
@@ -176,7 +176,17 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
       const info = await base.getSymbolInfo!(ticker.replace(/^TRADINGVIEW:/i, ''));
       return { ...info, ticker, exchange: feedSymbol(ticker).split(':')[0] };
     },
-    getBars: (ticker, timeframe, range) => load(feedSymbol(ticker), timeframe, historySize(range), range),
+    async getBars(ticker, timeframe, range) {
+      const symbol = feedSymbol(ticker);
+      try {
+        const bars = await load(symbol, timeframe, historySize(range), range);
+        if (range.from === undefined && range.to === undefined) onHistory?.(symbol, normTf(timeframe), null);
+        return bars;
+      } catch (error) {
+        if (range.from === undefined && range.to === undefined) onHistory?.(symbol, normTf(timeframe), error instanceof Error ? error.message : 'The selected feed is unavailable.');
+        throw error;
+      }
+    },
     async getBarsProgressive(ticker: string, timeframe: string, range: BarsRange, onBatch: (bars: OHLCV[]) => void, opts?: { signal?: AbortSignal }) {
       const symbol = feedSymbol(ticker);
       const signal = opts?.signal;

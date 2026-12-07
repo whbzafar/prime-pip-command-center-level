@@ -8,7 +8,8 @@ import { barCloseIn, fmtCountdown, fmtDuration, marketStatus, sessionKind } from
 import { LiveBiasStrip, chartSymbolFor } from './fundamentalAnalysis/LiveBiasStrip';
 import { CATALOG } from './chartAnalysis/fullHistoryDatafeed';
 const PinePanelLazy = React.lazy(() => import('./pine/PinePanel'));
-const PineMainChartLazy = React.lazy(() => import('./pine/PineMainChart'));
+const loadPineMainChart = () => import('./pine/PineMainChart');
+const PineMainChartLazy = React.lazy(loadPineMainChart);
 /** If the Pro chart cannot start on a device (older Chromebook / low memory / blocked storage), show a clear retry card instead of a blank or crashed tab. */
 class ProChartGuard extends React.Component<{ children: React.ReactNode; onFallback: () => void }, { err: string | null }> {
   declare props: { children: React.ReactNode; onFallback: () => void };
@@ -1611,6 +1612,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
     };
     const off = pineLib.subscribe(sync);
     sync();
+    if (pineLib.get().shown.length) void loadPineMainChart().catch(() => {});
     loadPineLibrary();
     return off;
   }, [currentUser?.id]);

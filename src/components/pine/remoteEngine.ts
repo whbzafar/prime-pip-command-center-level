@@ -6,7 +6,7 @@
  * reaches the browser. `request.security` series are loaded here from the app's own feed when
  * the server asks for them, then the run completes on the server.
  */
-import { authInit, pineLib } from './pineLibrary';
+import { authInit, pineLib, setIndicatorStatus } from './pineLibrary';
 import { getStoredUser } from '../../utils/authClient';
 
 /** The SBT indicator's own right-hand "models" table is not shown on the chart (everything else it draws stays). */
@@ -79,7 +79,7 @@ export class RemotePineEngine {
   async prepare(source: string, instanceId: string): Promise<any> {
     const id = idOf(source);
     const scope = this.scope(id);
-    const r = await fetch('/api/pine/prepare', authInit({ method: 'POST', body: JSON.stringify({ id, instanceId }) }));
+    const r = await fetch('/api/pine/prepare', authInit({ method: 'POST', signal: AbortSignal.timeout(15_000), body: JSON.stringify({ id, instanceId }) }));
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) throw new Error(j.error || `Indicator unavailable (HTTP ${r.status})`);
     if (Array.isArray(j.needs) && j.needs.length && !needTemplates.has(scope)) needTemplates.set(scope, j.needs);
@@ -94,10 +94,15 @@ export class RemotePineEngine {
     let running = false;
     let dirty = false;
     let lastRunAt = 0;
+    let lastAttemptAt = 0;
     let lastBarTime = 0;
     let ctrl: AbortController | null = null;
     const series: Record<string, any[]> = {};
     let waitingForHistory = req.historyState === 'backfill';
+    const reportFailure = (error: Error) => {
+      setIndicatorStatus(id, { kind: 'error', text: error.message });
+      handlers.onError?.(error);
+    };
 
     const keyOf = (symbol: string, timeframe: string) => `${String(symbol).toUpperCase()}|${timeframe}`;
     const prefetch = async () => {
@@ -133,18 +138,22 @@ export class RemotePineEngine {
         const quick = firstRound && all.length > QUICK_BARS; // first paint: a short run on the newest bars, then the full history right after
         const bars = all.slice(quick ? -QUICK_BARS : -MAX_BARS).map((b) => [b.time, b.open, b.high, b.low, b.close, b.volume ?? 0]); // compact rows: half the upload
         if (!bars.length) return;
+        lastAttemptAt = Date.now();
         lastBarTime = bars[bars.length - 1][0] as number;
         if (firstRound) { firstRound = false; await prefetch(); if (stopped) return; }
         for (let round = 0; round < 4 && !stopped; round++) {
           ctrl = new AbortController();
           const r = await fetch('/api/pine/run', authInit({
             method: 'POST',
-            signal: ctrl.signal,
+            signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(35_000)]),
             body: JSON.stringify({ id, market: { symbol: req.market.symbol, timeframe: req.market.timeframe, symbolInfo: req.market.symbolInfo }, bars, inputs, props, series }),
           }));
           const j = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
           if (stopped) return;
-          if (!j.ok) { handlers.onError?.(Object.assign(new Error(j.error || 'The indicator failed to run.'), { line: j.line ?? null })); return; }
+          if (!j.ok) {
+            reportFailure(Object.assign(new Error(j.error || 'The indicator failed to run.'), { line: j.line ?? null }));
+            return;
+          }
           if (j.need?.length) {
             remember(j.need);
             if (!req.fetchSeries) { for (const n of j.need) series[`${String(n.symbol).toUpperCase()}|${n.timeframe}`] = []; continue; }
@@ -160,13 +169,16 @@ export class RemotePineEngine {
           const out = { ...leanModel(j.model), ...(hidesTables(id) ? { tables: [] } : {}), id: instanceId };
           rememberModel(mkey(), out);
           handlers.onModel(out);
+          if (pineLib.get().shown.includes(id)) setIndicatorStatus(id, { kind: 'ok', text: 'Indicator is on the chart' });
           handlers.onDone?.();
           lastRunAt = Date.now();
           if (quick) dirty = true; // follow up with the full-history run
           return;
         }
       } catch (err: any) {
-        if (!stopped && err?.name !== 'AbortError') handlers.onError?.(new Error(`Could not reach the indicator server: ${err?.message || err}`));
+        if (!stopped && err?.name !== 'AbortError') {
+          reportFailure(new Error(err?.name === 'TimeoutError' ? 'The indicator calculation timed out. It will retry on the next update.' : 'Could not reach the indicator server. It will retry on the next update.'));
+        }
       } finally {
         running = false;
         if (dirty && !stopped) setTimeout(run, 50);
@@ -191,7 +203,7 @@ export class RemotePineEngine {
         // Live tick: re-run on every new bar, otherwise at most every 20 s.
         const all = (req.getBars?.() || []) as any[];
         const t = all.length ? all[all.length - 1].time : 0;
-        if (t !== lastBarTime || Date.now() - lastRunAt > TICK_RERUN_MS) run();
+        if (t !== lastBarTime || Date.now() - Math.max(lastRunAt, lastAttemptAt) > TICK_RERUN_MS) run();
       },
     };
   }
