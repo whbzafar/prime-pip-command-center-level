@@ -702,7 +702,7 @@ export const AUTHORITATIVE_SBT_MODELS: SbtModelSourceRecord[] = [
     id: 'SBT-08',
     modelNumber: 8,
     sourcePage: 9,
-    sourceDiagramVersion: 'SBT-08A-v1',
+    sourceDiagramVersion: 'SBT-08-v2',
     title: 'S B T Model (8 A & 8 B)',
     subtitle: 'BOS Level Inducement: IDM-A Support Shelf & IDM-B Swing Low above BOS',
     category: 'LIQUIDITY_ENGINEERING',
@@ -724,45 +724,15 @@ export const AUTHORITATIVE_SBT_MODELS: SbtModelSourceRecord[] = [
       { id: 'a_buy8a', fromX: 365, fromY: 210, toX: 330, toY: 165, text: 'BUY', color: BLUE },
     ],
     variations: [
-      {
-        id: '8-A',
-        name: 'SBT Model (8 A)',
-        sourcePage: 9,
-        sourceDiagramVersion: 'SBT-08A-v1',
-        subtitle: 'Page 9 Left: IDM-A consolidation shelf directly above BOS line',
-        candles: MODEL_8A_CANDLES,
-        zones: [{ id: 'z8a_v', x: 95, y: 145, width: 260, height: 22, label: 'BOS Level' }],
-        lines: [
-          { id: 'bos8a_v', x1: 95, y1: 150, x2: 235, y2: 150, label: 'Bos', labelX: 145, labelY: 142 },
-          { id: 'idm8a_v', x1: 270, y1: 145, x2: 315, y2: 145, label: 'IDM-A', labelX: 280, labelY: 158 },
-        ],
-        brackets: [],
-        arrows: [
-          { id: 'a_buy8a_v', fromX: 365, fromY: 210, toX: 330, toY: 165, text: 'BUY', color: BLUE },
-        ],
-      },
-      {
-        id: '8-B',
-        name: 'SBT Model (8 B)',
-        sourcePage: 9,
-        sourceDiagramVersion: 'SBT-08B-v1',
-        subtitle: 'Page 9 Right: IDM-B swing low formed directly above BOS line',
-        candles: MODEL_8B_CANDLES,
-        zones: [{ id: 'z8b_v', x: 95, y: 145, width: 260, height: 22, label: 'BOS Level' }],
-        lines: [
-          { id: 'bos8b_v', x1: 95, y1: 150, x2: 235, y2: 150, label: 'Bos', labelX: 145, labelY: 142 },
-          { id: 'idm8b_v', x1: 275, y1: 150, x2: 320, y2: 150, label: 'IDM-B', labelX: 285, labelY: 162 },
-        ],
-        brackets: [],
-        arrows: [
-          { id: 'a_buy8b_v', fromX: 365, fromY: 210, toX: 325, toY: 165, text: 'BUY', color: BLUE },
-        ],
-      },
+      { id: '8-A-BULLISH', name: '8A Bullish', sourcePage: 9, sourceDiagramVersion: 'SBT-08-v2-8-a-bullish', subtitle: 'Bullish IDM-A setup (8A)', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '8-A-BEARISH', name: '8A Bearish', sourcePage: 9, sourceDiagramVersion: 'SBT-08-v2-8-a-bearish', subtitle: 'Bearish IDM-A setup (8A)', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '8-B-BULLISH', name: '8B Bullish', sourcePage: 9, sourceDiagramVersion: 'SBT-08-v2-8-b-bullish', subtitle: 'Bullish IDM-B setup (8B): FVG, SnD, OB', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '8-B-BEARISH', name: '8B Bearish', sourcePage: 9, sourceDiagramVersion: 'SBT-08-v2-8-b-bearish', subtitle: 'Bearish IDM-B setup (8B): FVG, SnD, OB', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
     ],
   },
 
   // --------------------------------------------------------------------------
-  // MODEL 9 (Pages 10 & 11) - Turtle Soup Single Wick vs Two Candle
+  // MODEL 9 (Pages 10 & 11) - Turtle Soup
   // --------------------------------------------------------------------------
   {
     id: 'SBT-09',

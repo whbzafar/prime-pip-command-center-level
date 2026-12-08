@@ -74,10 +74,10 @@ export const getSbtAssetPath = (modelNumber: number, variationId?: string): stri
       };
       return `/SBT/model-07/${f7[variationId || ''] || '7a-bullish'}.png`;
     }
-    case 8:
-      return variationId === '8-B'
-        ? '/SBT/pdf-exact/model-08B.png'
-        : '/SBT/pdf-exact/model-08A.png';
+    case 8: {
+      const f8: Record<string, string> = { '8-A-BULLISH': '8a-bullish', '8-A-BEARISH': '8a-bearish', '8-B-BULLISH': '8b-bullish', '8-B-BEARISH': '8b-bearish' };
+      return `/SBT/model-08/${f8[variationId || ''] || '8a-bullish'}.png`;
+    }
     case 9:
       return variationId === '9-TWO_CANDLE' || variationId === '9-TWO-CANDLE' || variationId === '9-B'
         ? '/SBT/pdf-exact/model-09-twocandle.png'

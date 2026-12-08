@@ -117,3 +117,17 @@ describe('SBT Model 7 (updated): 7A / 7B views, Variation 2 and Wrong 7B', () =>
     expect(SBT_MODELS.find((x) => x.id === 'SBT-07')!.variations.map((v) => v.id)).toEqual(ids);
   });
 });
+
+describe('SBT Model 8 (updated images): 8A / 8B, bullish and bearish', () => {
+  const ids = ['8-A-BULLISH', '8-A-BEARISH', '8-B-BULLISH', '8-B-BEARISH'];
+  it('keeps its rules and offers four views with their own existing images', () => {
+    expect(SBT_RULES['SBT-08A']).toHaveLength(6);
+    const m = AUTHORITATIVE_SBT_MODELS.find((x) => x.id === 'SBT-08')!;
+    expect(m.variations!.map((v) => v.id)).toEqual(ids);
+    const paths = ids.map((id) => getSbtAssetPath(8, id));
+    expect(new Set(paths).size).toBe(4);
+    for (const p of paths) expect(fs.existsSync(`public${p}`)).toBe(true);
+    expect(getSbtAssetPath(8)).toBe(paths[0]);
+    expect(SBT_MODELS.find((x) => x.id === 'SBT-08')!.variations.map((v) => v.id)).toEqual(ids);
+  });
+});
