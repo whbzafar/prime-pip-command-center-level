@@ -581,6 +581,10 @@ export const AUTHORITATIVE_SBT_MODELS: SbtModelSourceRecord[] = [
       { id: 'br_fvg4', x1: 170, x2: 215, y1: 195, y2: 210, label: 'FVG', labelPos: 'BOTTOM' },
     ],
     arrows: [],
+    variations: [
+      { id: '4-BULLISH', name: 'Bullish', sourcePage: 4, sourceDiagramVersion: 'SBT-04-v2-bullish', subtitle: 'Bullish BOS, CISD/OB at area 2, Buy', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '4-BEARISH', name: 'Bearish', sourcePage: 4, sourceDiagramVersion: 'SBT-04-v2-bearish', subtitle: 'Bearish BOS, CISD/OB at area 2, Sell', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+    ],
   },
 
   // --------------------------------------------------------------------------

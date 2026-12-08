@@ -70,8 +70,12 @@ describe('SBT Model 4 (updated, OB Lvl 2)', () => {
     expect(SBT_RULES['SBT-04'][1]).toMatch(/CISD\/OB at the area of 2/);
     expect(SBT_RULES['SBT-04'][6]).toMatch(/First target will be area of 3/);
     expect(SBT_MODELS.find((m) => m.id === 'SBT-04')!.rules).toEqual(SBT_RULES['SBT-04']);
+    const m4 = AUTHORITATIVE_SBT_MODELS.find((x) => x.id === 'SBT-04')!;
+    expect(m4.variations!.map((v) => v.id)).toEqual(['4-BULLISH', '4-BEARISH']);
     expect(getSbtAssetPath(4)).toBe('/SBT/model-04/bullish.png');
-    expect(fs.existsSync('public/SBT/model-04/bullish.png')).toBe(true);
+    expect(getSbtAssetPath(4, '4-BEARISH')).toBe('/SBT/model-04/bearish.png');
+    for (const f of ['bullish', 'bearish']) expect(fs.existsSync(`public/SBT/model-04/${f}.png`)).toBe(true);
+    expect(SBT_MODELS.find((x) => x.id === 'SBT-04')!.variations.map((v) => v.id)).toEqual(['4-BULLISH', '4-BEARISH']);
   });
 });
 

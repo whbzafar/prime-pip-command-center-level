@@ -60,7 +60,7 @@ export const getSbtAssetPath = (modelNumber: number, variationId?: string): stri
     case 3:
       return variationId === '3-BEARISH' ? '/SBT/model-03/bearish.png' : '/SBT/model-03/bullish.png';
     case 4:
-      return '/SBT/model-04/bullish.png';
+      return variationId === '4-BEARISH' ? '/SBT/model-04/bearish.png' : '/SBT/model-04/bullish.png';
     case 5: {
       const m5 = /^5-([123])-(BULLISH|BEARISH)$/.exec(variationId || '');
       return m5 ? `/SBT/model-05/${m5[2].toLowerCase()}-${m5[1]}.png` : '/SBT/model-05/bullish-1.png';

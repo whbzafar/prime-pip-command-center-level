@@ -429,9 +429,60 @@ export const SBT_MODELS: SbtModel[] = [
     ],
     variations: [
       {
-        id: '4-DEFAULT',
-        name: 'Standard Model 4',
-        subtitle: 'Unmitigated OB/CISD with FVG alignment retested cleanly',
+        id: '4-BULLISH',
+        name: 'Bullish',
+        subtitle: 'Bullish CISD/OB at area 2, tested without a close below it',
+        candles: [
+          { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
+          { id: 2, open: 35, close: 50, high: 54, low: 34, type: 'BULLISH' },
+          { id: 3, open: 50, close: 68, high: 70, low: 48, type: 'BULLISH' }, // Swing High
+          { id: 4, open: 68, close: 52, high: 70, low: 50, type: 'BEARISH' },
+          { id: 5, open: 52, close: 36, high: 53, low: 34, type: 'BEARISH' }, // OB / CISD
+          { id: 6, open: 36, close: 56, high: 58, low: 35, type: 'BULLISH' },
+          { id: 7, open: 56, close: 76, high: 78, low: 55, type: 'BULLISH' }, // BOS break
+          { id: 8, open: 76, close: 96, high: 98, low: 75, type: 'BULLISH' }, // Peak
+          { id: 9, open: 96, close: 82, high: 97, low: 80, type: 'BEARISH' },
+          { id: 10, open: 82, close: 68, high: 83, low: 66, type: 'BEARISH' },
+          { id: 11, open: 68, close: 54, high: 69, low: 52, type: 'BEARISH' },
+          { id: 12, open: 54, close: 40, high: 55, low: 36, type: 'BEARISH' }, // Tests OB
+          { id: 13, open: 40, close: 62, high: 65, low: 39, type: 'BULLISH', highlight: true }, // Buy Entry
+        ],
+        zones: [
+          {
+            id: 'z-m4-ob',
+            name: 'Unmitigated OB/CISD (Area 2)',
+            yTop: 52,
+            yBottom: 34,
+            xStart: 4.8,
+            xEnd: 13.5,
+            color: 'rgba(148, 163, 184, 0.28)',
+            borderColor: 'rgba(148, 163, 184, 0.65)',
+            label: 'Unmitigated OB / Area 2',
+            type: 'DEMAND',
+          },
+          {
+            id: 'z-m4-fvg',
+            name: 'FVG around Area 2',
+            yTop: 66,
+            yBottom: 56,
+            xStart: 5.8,
+            xEnd: 7.5,
+            color: 'rgba(245, 158, 11, 0.15)',
+            borderColor: 'rgba(245, 158, 11, 0.4)',
+            label: 'FVG',
+            type: 'FVG',
+          },
+        ],
+        lines: [
+          { y: 70, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
+        ],
+        entryArrow: { x: 12.8, y: 40, text: 'BUY', dir: 'UP' },
+        notes: 'Strict rule: OB/CISD must be unmitigated and market cannot close at all below Area 2.',
+      },
+      {
+        id: '4-BEARISH',
+        name: 'Bearish',
+        subtitle: 'Bearish CISD/OB at area 2, tested without a close below it',
         candles: [
           { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
           { id: 2, open: 35, close: 50, high: 54, low: 34, type: 'BULLISH' },
