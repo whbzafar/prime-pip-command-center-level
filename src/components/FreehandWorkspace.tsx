@@ -111,17 +111,23 @@ export interface ImpulseCandle { cx: number; top: number; bottom: number; w: num
  *  Open is the height at the start of the step and close the height at its end, so the candles trace exactly what was drawn. */
 export const impulseCandles = (points: Array<{ x: number; y: number }>, step = 26): ImpulseCandle[] => {
   if (points.length < 2) return [];
+  // A fast stroke can arrive as just a few far-apart points: resample the path every ~3px so candles are always evenly spaced and follow the line
+  const dense: Array<{ x: number; y: number }> = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i]; const d = Math.hypot(b.x - a.x, b.y - a.y); const n = Math.max(1, Math.ceil(d / 3));
+    for (let k = 1; k <= n; k++) dense.push({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n });
+  }
+  points = dense;
   const cols = impulseSegmentColors(points); const out: ImpulseCandle[] = [];
   let acc = 0; let startIdx = 0;
   const w = Math.max(6, Math.min(16, step * 0.5)); // body at most half the step, so neighbouring candles never touch
+  // Candles are spaced by HORIZONTAL travel (like time on a chart), so steep strokes still get side-by-side candles with a gap
   for (let i = 1; i < points.length; i++) {
-    acc += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    acc += Math.abs(points[i].x - points[i - 1].x);
     const legEnds = i === points.length - 1 || cols[i] !== cols[i - 1];
-    if (acc >= step || legEnds) {
-      if (acc >= step * 0.45 || out.length === 0) {
-        const o = points[startIdx].y, c = points[i].y; const up = cols[Math.max(0, i - 1)] === IMPULSE_UP;
-        out.push({ cx: (points[startIdx].x + points[i].x) / 2, top: Math.min(o, c), bottom: Math.max(o, c), w, up });
-      }
+    if (acc >= step || (legEnds && (acc >= step * 0.8 || out.length === 0))) {
+      const o = points[startIdx].y, c = points[i].y; const up = cols[Math.max(0, i - 1)] === IMPULSE_UP;
+      out.push({ cx: (points[startIdx].x + points[i].x) / 2, top: Math.min(o, c), bottom: Math.max(o, c), w, up });
       acc = 0; startIdx = i;
     }
   }
@@ -5431,16 +5437,16 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
           const setLevel = (i: number, patch: Partial<FibConfig['levels'][number]>) =>
             apply({ levels: cfg.levels.map((l, k) => (k === i ? { ...l, ...patch } : l)) });
           const numOrUndef = (v: string) => (v.trim() === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
-          const inp = 'w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-1.5 py-0.5 text-[11px] text-slate-800 dark:text-slate-100';
+          const inp = 'w-full rounded-md border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-[11px] text-white placeholder:text-slate-400';
           return (
             <div
               data-testid="fib-settings"
-              className="absolute right-3 top-28 z-[70] w-72 max-h-[70vh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 shadow-xl p-3 text-slate-700 dark:text-slate-200 pointer-events-auto"
+              className="absolute right-3 top-28 z-[70] w-72 max-h-[70vh] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900/95 shadow-xl p-3 text-slate-200 pointer-events-auto"
               onPointerDown={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-extrabold">Fib Retracement settings{selFib ? '' : ' (new drawings)'}</span>
-                <button type="button" className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700"
+                <button type="button" className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-white hover:bg-slate-600"
                   onClick={() => apply({ levels: defaultFibConfig().levels })}>Reset levels</button>
               </div>
               <div className="grid grid-cols-2 gap-2 mb-2">

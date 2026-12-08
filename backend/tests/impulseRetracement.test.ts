@@ -37,5 +37,11 @@ describe('Impulse-Retracement candles', () => {
     expect(c.length).toBeGreaterThan(3);
     for (let i = 1; i < c.length; i++) expect(c[i].cx - c[i].w / 2 - (c[i - 1].cx + c[i - 1].w / 2)).toBeGreaterThan(4);
   });
+  it('a stroke made of only two far-apart points still gives many small, evenly spaced candles', () => {
+    const c = impulseCandles([{ x: 0, y: 200 }, { x: 200, y: 20 }], 28);
+    expect(c.length).toBeGreaterThan(5);
+    for (const k of c) expect(k.bottom - k.top).toBeLessThan(40); // 200px across, 180px up: about 25px of rise per candle
+    expect(c.every((k) => k.up)).toBe(true);
+  });
   it('returns nothing for a single point', () => { expect(impulseCandles([{ x: 0, y: 0 }])).toEqual([]); });
 });
