@@ -153,15 +153,15 @@ export const SBT_QUESTIONS: SbtQuestion[] = [
     type: 'RULE_ID',
     difficulty: 'INTERMEDIATE',
     modelId: 'SBT-05',
-    prompt: 'In SBT Model (5), what two types of order blocks can align with the Mitigation Block?',
+    prompt: 'In SBT Model (5), what two types of order blocks can overlap/touch the area of the MB?',
     options: [
       'Only 1-minute order blocks',
-      'Single candle OB or Multiple Candle Order Block (MCOB)',
+      'Single candle OB (SCOB) or Multiple Candle Order Block (MCOB)',
       'Breaker blocks and volume imbalance blocks only',
       'Rejection blocks and vacuum blocks only',
     ],
     correctAnswerIndex: 1,
-    explanation: 'SBT Model 5 Rule 4 explicitly specifies: "OB can either be Single candle OB or MCOB."',
+    explanation: 'SBT Model 5 Rule 4 explicitly specifies: "It can either be a SCOB/MCOB."',
     sourceRuleCitation: 'SBT Model 5, Rule 4',
   },
 

@@ -20,7 +20,7 @@ interface SbtDeterministicChartProps {
  * shown for Models 1-10 match the supplied reference artwork.
  */
 // Models whose charts were replaced by the updated Bullish / Bearish artwork
-const UPDATED_MODELS = new Set([1, 2, 3, 4]);
+const UPDATED_MODELS = new Set([1, 2, 3, 4, 5]);
 
 export const SbtDeterministicChart: React.FC<SbtDeterministicChartProps> = ({
   model,
@@ -93,7 +93,7 @@ export const SbtDeterministicChart: React.FC<SbtDeterministicChartProps> = ({
       </div>
 
       <div className="border-t border-slate-200 bg-slate-50 px-3 py-1.5 text-[10px] text-slate-500">
-        {UPDATED_MODELS.has(modelNumber) ? `Visual source: the updated SBT Model ${modelNumber} chart${modelNumber === 4 ? ' (Bullish setup; the Bearish setup is its mirror image)' : 's'} supplied by the course${modelNumber === 4 ? '' : ' (Bullish and Bearish)'}.` : 'Visual source: supplied Official SBT PDF. The displayed candle artwork is not reconstructed or approximated by a separate vector candle engine.'}
+        {UPDATED_MODELS.has(modelNumber) ? `Visual source: the updated SBT Model ${modelNumber} chart${modelNumber === 4 ? ' (Bullish setup; the Bearish setup is its mirror image)' : modelNumber === 5 ? 's (3 multi-candle variations, Bullish and Bearish)' : 's'} supplied by the course${modelNumber >= 4 ? '' : ' (Bullish and Bearish)'}.` : 'Visual source: supplied Official SBT PDF. The displayed candle artwork is not reconstructed or approximated by a separate vector candle engine.'}
       </div>
     </div>
   );

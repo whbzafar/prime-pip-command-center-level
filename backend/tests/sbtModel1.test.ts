@@ -58,7 +58,8 @@ describe('SBT display labels', () => {
     expect(withSbtLabel('SBT Model 3 - Fair Value Gap')).toBe('SBT Model 3 · FVG Lvl 1 - Fair Value Gap');
     expect(withSbtLabel('SBT Model 10')).toBe('SBT Model 10');
     expect(withSbtLabel('SBT Model 4')).toBe('SBT Model 4 · OB Lvl 2');
-    expect(withSbtLabel('SBT Model 5')).toBe('SBT Model 5');
+    expect(withSbtLabel('SBT Model 5')).toBe('SBT Model 5 · OB Lvl 1');
+    expect(withSbtLabel('SBT Model 6')).toBe('SBT Model 6');
   });
   it('is idempotent', () => { const once = withSbtLabel('SBT Model 1'); expect(withSbtLabel(once)).toBe(once); });
 });
@@ -71,5 +72,24 @@ describe('SBT Model 4 (updated, OB Lvl 2)', () => {
     expect(SBT_MODELS.find((m) => m.id === 'SBT-04')!.rules).toEqual(SBT_RULES['SBT-04']);
     expect(getSbtAssetPath(4)).toBe('/SBT/model-04/bullish.png');
     expect(fs.existsSync('public/SBT/model-04/bullish.png')).toBe(true);
+  });
+});
+
+describe('SBT Model 5 (updated, OB Lvl 1): three multi-candle variations, both directions', () => {
+  it('has the 8 updated rules', () => {
+    expect(SBT_RULES['SBT-05']).toHaveLength(8);
+    expect(SBT_RULES['SBT-05'][2]).toMatch(/overlap\/touch the area of MB/);
+    expect(SBT_RULES['SBT-05'][7]).toMatch(/First target will be area of 3/);
+    expect(SBT_MODELS.find((m) => m.id === 'SBT-05')!.rules).toEqual(SBT_RULES['SBT-05']);
+  });
+  it('offers six variations, each mapped to its own existing image', () => {
+    const ids = ['5-1-BULLISH', '5-2-BULLISH', '5-3-BULLISH', '5-1-BEARISH', '5-2-BEARISH', '5-3-BEARISH'];
+    const m = AUTHORITATIVE_SBT_MODELS.find((x) => x.id === 'SBT-05')!;
+    expect(m.variations!.map((v) => v.id)).toEqual(ids);
+    const paths = ids.map((id) => getSbtAssetPath(5, id));
+    expect(new Set(paths).size).toBe(6);
+    for (const p of paths) expect(fs.existsSync(`public${p}`)).toBe(true);
+    expect(getSbtAssetPath(5)).toBe(paths[0]);
+    expect(SBT_MODELS.find((x) => x.id === 'SBT-05')!.variations.map((v) => v.id)).toEqual(ids);
   });
 });

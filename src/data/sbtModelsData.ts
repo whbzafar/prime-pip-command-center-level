@@ -488,35 +488,35 @@ export const SBT_MODELS: SbtModel[] = [
   {
     id: 'SBT-05',
     number: 5,
-    name: 'SBT Model (5)',
-    title: 'Bearish OB/CISD Aligned with Mitigation Block (Single OB & MCOB)',
-    subtitle: 'OB created before BOS aligning with Mitigation Block; supports Single Candle OB or Multiple Candle OB',
+    name: 'SBT Model (5) · OB Lvl 1',
+    title: 'Order Block (OB) Retest Model (Multi-Candle OB)',
+    subtitle: 'An OB created before the BOS overlaps/touches the MB; the market tests the MB without closing below it; buy at the next open',
     category: 'CONTINUATION',
     rules: [
-      '1. There must be a Bos.',
-      '2. There must be a bearish OB/CISD, that aligns with Mitigation Block.',
-      '3. OB should have to be created before Bos.',
-      '4. OB can either be Single candle OB or MCOB.',
-      '5. Ob should be unmitigated.',
-      '6. The testing candle should not close above MB (or below MB for buy setups).',
-      '7. Enter trade at the opening of next Candle.',
-      '8. First target at 3.',
+      '1. There must be a BOS.',
+      '2. Market should create a OB before Bos.',
+      '3. OB should overlap/touch the area of MB.',
+      '4. It can either be a SCOB/MCOB.',
+      '5. We will wait for the market to test the area of MB.',
+      '6. Testing candle should not close below MB.',
+      '7. We will buy at the opening of next candle.',
+      '8. First target will be area of 3.',
     ],
-    entryCondition: 'Enter at opening of next candle once testing candle respects the MB alignment.',
-    targetCondition: 'First target at Area 3.',
-    invalidationCondition: 'Testing candle closes beyond the Mitigation Block boundary.',
+    entryCondition: 'Buy at the opening of the next candle once the market tests the area of the MB and the testing candle does not close below it (Sell on the bearish setup, mirrored).',
+    targetCondition: 'First target will be area of 3.',
+    invalidationCondition: 'The testing candle closes below the MB (above it for a sell).',
     numberedMarkers: [
-      { marker: 1, title: 'Break of Structure', description: 'Confirmed structural break.' },
-      { marker: 2, title: 'OB Aligned with MB', description: 'Bearish OB/CISD formed before BOS that aligns with the Mitigation Block.' },
-      { marker: 3, title: 'Single OB / MCOB', description: 'Can be single candle or multiple candle order block (MCOB).' },
-      { marker: 4, title: 'Testing Candle', description: 'Tests the zone without closing through MB.' },
-      { marker: 5, title: 'Execution', description: 'Enter trade on opening of next candle.' },
+      { marker: 1, title: 'BOS', description: 'There must be a break of structure.' },
+      { marker: 2, title: 'OB before the BOS', description: 'The market creates an OB (single or multi-candle: SCOB/MCOB) before the BOS.' },
+      { marker: 3, title: 'OB overlaps the MB', description: 'The OB should overlap/touch the area of the MB.' },
+      { marker: 4, title: 'Test of the MB', description: 'Wait for the market to test the area of the MB. The testing candle must not close below the MB.' },
+      { marker: 5, title: 'Execution', description: 'Buy (Sell on the bearish setup) at the opening of the next candle. First target: the area of 3.' },
     ],
     variations: [
       {
-        id: '5A-SINGLE',
-        name: 'Model 5 — Single Candle OB',
-        subtitle: 'Single candle order block aligning with Mitigation Block',
+        id: '5-1-BULLISH',
+        name: 'Bullish 1',
+        subtitle: 'Bullish multi-candle OB, variation 1',
         candles: [
           { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
           { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },
@@ -524,37 +524,194 @@ export const SBT_MODELS: SbtModel[] = [
           { id: 4, open: 68, close: 54, high: 70, low: 52, type: 'BEARISH' },
           { id: 5, open: 54, close: 38, high: 55, low: 36, type: 'BEARISH' },
           { id: 6, open: 38, close: 56, high: 58, low: 36, type: 'BULLISH' },
-          { id: 7, open: 56, close: 72, high: 74, low: 55, type: 'BULLISH' }, // Single OB aligning with MB
-          { id: 8, open: 72, close: 92, high: 95, low: 70, type: 'BULLISH' }, // BOS break
-          { id: 9, open: 92, close: 105, high: 108, low: 90, type: 'BULLISH' },
-          { id: 10, open: 105, close: 90, high: 106, low: 88, type: 'BEARISH' },
-          { id: 11, open: 90, close: 74, high: 91, low: 72, type: 'BEARISH' }, // Retest
-          { id: 12, open: 74, close: 90, high: 92, low: 73, type: 'BULLISH', highlight: true }, // Buy
+          { id: 7, open: 56, close: 65, high: 68, low: 54, type: 'BULLISH' }, // Candle 1 of MCOB
+          { id: 8, open: 65, close: 74, high: 76, low: 64, type: 'BULLISH' }, // Candle 2 of MCOB
+          { id: 9, open: 74, close: 94, high: 96, low: 73, type: 'BULLISH' }, // BOS break
+          { id: 10, open: 94, close: 108, high: 110, low: 93, type: 'BULLISH' },
+          { id: 11, open: 108, close: 92, high: 109, low: 90, type: 'BEARISH' },
+          { id: 12, open: 92, close: 76, high: 93, low: 74, type: 'BEARISH' }, // Retest
+          { id: 13, open: 76, close: 92, high: 94, low: 75, type: 'BULLISH', highlight: true }, // Buy
         ],
         zones: [
           {
-            id: 'z-m5a-mb',
-            name: 'Mitigation Block & Single OB',
-            yTop: 74,
+            id: 'z-m5b-mcob',
+            name: 'MCOB Aligned with MB',
+            yTop: 76,
             yBottom: 68,
             xStart: 2.8,
-            xEnd: 12.5,
+            xEnd: 13.5,
             color: 'rgba(148, 163, 184, 0.35)',
             borderColor: 'rgba(148, 163, 184, 0.7)',
-            label: 'MB / Single OB',
+            label: 'Un Test Mcob',
             type: 'MB',
           },
         ],
         lines: [
-          { y: 70, xStart: 2.8, xEnd: 8.5, label: 'Bos', color: '#000000' },
+          { y: 70, xStart: 2.8, xEnd: 9.5, label: 'Bos', color: '#000000' },
         ],
-        entryArrow: { x: 11.8, y: 74, text: 'BUY', dir: 'UP' },
-        notes: 'PDF Page 5 (Left diagram): "Un Test" Single candle OB with FVG aligning with MB.',
+        entryArrow: { x: 12.8, y: 76, text: 'BUY', dir: 'UP' },
+        notes: 'PDF Page 5 (Right diagram): "Un Test Mcob". Multi-candle order block aligning with MB.',
       },
       {
-        id: '5B-MCOB',
-        name: 'Model 5 — Multiple Candle OB (MCOB)',
-        subtitle: 'Multiple candle order block (MCOB) aligning with Mitigation Block',
+        id: '5-2-BULLISH',
+        name: 'Bullish 2',
+        subtitle: 'Bullish multi-candle OB, variation 2',
+        candles: [
+          { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
+          { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },
+          { id: 3, open: 52, close: 68, high: 70, low: 50, type: 'BULLISH' },
+          { id: 4, open: 68, close: 54, high: 70, low: 52, type: 'BEARISH' },
+          { id: 5, open: 54, close: 38, high: 55, low: 36, type: 'BEARISH' },
+          { id: 6, open: 38, close: 56, high: 58, low: 36, type: 'BULLISH' },
+          { id: 7, open: 56, close: 65, high: 68, low: 54, type: 'BULLISH' }, // Candle 1 of MCOB
+          { id: 8, open: 65, close: 74, high: 76, low: 64, type: 'BULLISH' }, // Candle 2 of MCOB
+          { id: 9, open: 74, close: 94, high: 96, low: 73, type: 'BULLISH' }, // BOS break
+          { id: 10, open: 94, close: 108, high: 110, low: 93, type: 'BULLISH' },
+          { id: 11, open: 108, close: 92, high: 109, low: 90, type: 'BEARISH' },
+          { id: 12, open: 92, close: 76, high: 93, low: 74, type: 'BEARISH' }, // Retest
+          { id: 13, open: 76, close: 92, high: 94, low: 75, type: 'BULLISH', highlight: true }, // Buy
+        ],
+        zones: [
+          {
+            id: 'z-m5b-mcob',
+            name: 'MCOB Aligned with MB',
+            yTop: 76,
+            yBottom: 68,
+            xStart: 2.8,
+            xEnd: 13.5,
+            color: 'rgba(148, 163, 184, 0.35)',
+            borderColor: 'rgba(148, 163, 184, 0.7)',
+            label: 'Un Test Mcob',
+            type: 'MB',
+          },
+        ],
+        lines: [
+          { y: 70, xStart: 2.8, xEnd: 9.5, label: 'Bos', color: '#000000' },
+        ],
+        entryArrow: { x: 12.8, y: 76, text: 'BUY', dir: 'UP' },
+        notes: 'PDF Page 5 (Right diagram): "Un Test Mcob". Multi-candle order block aligning with MB.',
+      },
+      {
+        id: '5-3-BULLISH',
+        name: 'Bullish 3',
+        subtitle: 'Bullish multi-candle OB, variation 3',
+        candles: [
+          { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
+          { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },
+          { id: 3, open: 52, close: 68, high: 70, low: 50, type: 'BULLISH' },
+          { id: 4, open: 68, close: 54, high: 70, low: 52, type: 'BEARISH' },
+          { id: 5, open: 54, close: 38, high: 55, low: 36, type: 'BEARISH' },
+          { id: 6, open: 38, close: 56, high: 58, low: 36, type: 'BULLISH' },
+          { id: 7, open: 56, close: 65, high: 68, low: 54, type: 'BULLISH' }, // Candle 1 of MCOB
+          { id: 8, open: 65, close: 74, high: 76, low: 64, type: 'BULLISH' }, // Candle 2 of MCOB
+          { id: 9, open: 74, close: 94, high: 96, low: 73, type: 'BULLISH' }, // BOS break
+          { id: 10, open: 94, close: 108, high: 110, low: 93, type: 'BULLISH' },
+          { id: 11, open: 108, close: 92, high: 109, low: 90, type: 'BEARISH' },
+          { id: 12, open: 92, close: 76, high: 93, low: 74, type: 'BEARISH' }, // Retest
+          { id: 13, open: 76, close: 92, high: 94, low: 75, type: 'BULLISH', highlight: true }, // Buy
+        ],
+        zones: [
+          {
+            id: 'z-m5b-mcob',
+            name: 'MCOB Aligned with MB',
+            yTop: 76,
+            yBottom: 68,
+            xStart: 2.8,
+            xEnd: 13.5,
+            color: 'rgba(148, 163, 184, 0.35)',
+            borderColor: 'rgba(148, 163, 184, 0.7)',
+            label: 'Un Test Mcob',
+            type: 'MB',
+          },
+        ],
+        lines: [
+          { y: 70, xStart: 2.8, xEnd: 9.5, label: 'Bos', color: '#000000' },
+        ],
+        entryArrow: { x: 12.8, y: 76, text: 'BUY', dir: 'UP' },
+        notes: 'PDF Page 5 (Right diagram): "Un Test Mcob". Multi-candle order block aligning with MB.',
+      },
+      {
+        id: '5-1-BEARISH',
+        name: 'Bearish 1',
+        subtitle: 'Bearish multi-candle OB, variation 1',
+        candles: [
+          { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
+          { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },
+          { id: 3, open: 52, close: 68, high: 70, low: 50, type: 'BULLISH' },
+          { id: 4, open: 68, close: 54, high: 70, low: 52, type: 'BEARISH' },
+          { id: 5, open: 54, close: 38, high: 55, low: 36, type: 'BEARISH' },
+          { id: 6, open: 38, close: 56, high: 58, low: 36, type: 'BULLISH' },
+          { id: 7, open: 56, close: 65, high: 68, low: 54, type: 'BULLISH' }, // Candle 1 of MCOB
+          { id: 8, open: 65, close: 74, high: 76, low: 64, type: 'BULLISH' }, // Candle 2 of MCOB
+          { id: 9, open: 74, close: 94, high: 96, low: 73, type: 'BULLISH' }, // BOS break
+          { id: 10, open: 94, close: 108, high: 110, low: 93, type: 'BULLISH' },
+          { id: 11, open: 108, close: 92, high: 109, low: 90, type: 'BEARISH' },
+          { id: 12, open: 92, close: 76, high: 93, low: 74, type: 'BEARISH' }, // Retest
+          { id: 13, open: 76, close: 92, high: 94, low: 75, type: 'BULLISH', highlight: true }, // Buy
+        ],
+        zones: [
+          {
+            id: 'z-m5b-mcob',
+            name: 'MCOB Aligned with MB',
+            yTop: 76,
+            yBottom: 68,
+            xStart: 2.8,
+            xEnd: 13.5,
+            color: 'rgba(148, 163, 184, 0.35)',
+            borderColor: 'rgba(148, 163, 184, 0.7)',
+            label: 'Un Test Mcob',
+            type: 'MB',
+          },
+        ],
+        lines: [
+          { y: 70, xStart: 2.8, xEnd: 9.5, label: 'Bos', color: '#000000' },
+        ],
+        entryArrow: { x: 12.8, y: 76, text: 'BUY', dir: 'UP' },
+        notes: 'PDF Page 5 (Right diagram): "Un Test Mcob". Multi-candle order block aligning with MB.',
+      },
+      {
+        id: '5-2-BEARISH',
+        name: 'Bearish 2',
+        subtitle: 'Bearish multi-candle OB, variation 2',
+        candles: [
+          { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
+          { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },
+          { id: 3, open: 52, close: 68, high: 70, low: 50, type: 'BULLISH' },
+          { id: 4, open: 68, close: 54, high: 70, low: 52, type: 'BEARISH' },
+          { id: 5, open: 54, close: 38, high: 55, low: 36, type: 'BEARISH' },
+          { id: 6, open: 38, close: 56, high: 58, low: 36, type: 'BULLISH' },
+          { id: 7, open: 56, close: 65, high: 68, low: 54, type: 'BULLISH' }, // Candle 1 of MCOB
+          { id: 8, open: 65, close: 74, high: 76, low: 64, type: 'BULLISH' }, // Candle 2 of MCOB
+          { id: 9, open: 74, close: 94, high: 96, low: 73, type: 'BULLISH' }, // BOS break
+          { id: 10, open: 94, close: 108, high: 110, low: 93, type: 'BULLISH' },
+          { id: 11, open: 108, close: 92, high: 109, low: 90, type: 'BEARISH' },
+          { id: 12, open: 92, close: 76, high: 93, low: 74, type: 'BEARISH' }, // Retest
+          { id: 13, open: 76, close: 92, high: 94, low: 75, type: 'BULLISH', highlight: true }, // Buy
+        ],
+        zones: [
+          {
+            id: 'z-m5b-mcob',
+            name: 'MCOB Aligned with MB',
+            yTop: 76,
+            yBottom: 68,
+            xStart: 2.8,
+            xEnd: 13.5,
+            color: 'rgba(148, 163, 184, 0.35)',
+            borderColor: 'rgba(148, 163, 184, 0.7)',
+            label: 'Un Test Mcob',
+            type: 'MB',
+          },
+        ],
+        lines: [
+          { y: 70, xStart: 2.8, xEnd: 9.5, label: 'Bos', color: '#000000' },
+        ],
+        entryArrow: { x: 12.8, y: 76, text: 'BUY', dir: 'UP' },
+        notes: 'PDF Page 5 (Right diagram): "Un Test Mcob". Multi-candle order block aligning with MB.',
+      },
+      {
+        id: '5-3-BEARISH',
+        name: 'Bearish 3',
+        subtitle: 'Bearish multi-candle OB, variation 3',
         candles: [
           { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
           { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },
@@ -594,7 +751,7 @@ export const SBT_MODELS: SbtModel[] = [
   },
 
   // =========================================================================
-  // MODEL 6 (HTF Reversal Model)
+  // MODEL 6
   // =========================================================================
   {
     id: 'SBT-06',

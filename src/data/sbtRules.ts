@@ -51,16 +51,16 @@ export const SBT_RULES: Record<string, string[]> = {
     '8. SL, Breakeven, partial close, final target = ???',
   ],
 
-  // Page 5 - S B T Model (5)
+  // SBT Model (5) - UPDATED rules (Order Block, Level 1). Three multi-candle OB variations, Bullish and Bearish; same rules for all six
   'SBT-05': [
-    '1. There must be a Bos.',
-    '2. There must be a bearish OB/CISD, that aligns with Mitigation Block.',
-    '3. OB should have to be created before Bos.',
-    '4. OB can either be Single candle OB or MCOB.',
-    '5. Ob should be unmitigated.',
-    '6. The testing candle should not close above MB.',
-    '7. Enter sell at the opening of next Candle.',
-    '8. First target at 3.',
+    '1. There must be a BOS.',
+    '2. Market should create a OB before Bos.',
+    '3. OB should overlap/touch the area of MB.',
+    '4. It can either be a SCOB/MCOB.',
+    '5. We will wait for the market to test the area of MB.',
+    '6. Testing candle should not close below MB.',
+    '7. We will buy at the opening of next candle.',
+    '8. First target will be area of 3.',
   ],
 
   // Page 6 - S B T Model (6) - Reversal Model
