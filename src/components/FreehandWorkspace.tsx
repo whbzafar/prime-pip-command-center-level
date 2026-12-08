@@ -61,6 +61,8 @@ import {
   Split,
 } from 'lucide-react';
 
+import { FibConfig, defaultFibConfig, fibLevelY, fibLevelPrice, fibLabel, normalizeFibLevels, fibVerticalExtent } from '../utils/fibonacci';
+
 export type Tool =
   | 'SELECT'
   | 'PAN'
@@ -148,6 +150,7 @@ export interface CanvasItem {
   imageDataUrl?: string;
   imageWidth?: number;
   imageHeight?: number;
+  fib?: FibConfig; // Fibonacci Retracement settings (levels, colours, prices, extension)
 }
 
 // Automatic Freehand Shape Recognition Engine
@@ -471,6 +474,17 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
   }, [showToast, isLocked]);
 
   const [isDraggingSelected, setIsDraggingSelected] = useState<boolean>(false);
+  // Fibonacci Retracement: default settings used for every new drawing (persisted); a selected drawing carries its own copy
+  const [fibDefaults, setFibDefaults] = useState<FibConfig>(() => {
+    try {
+      const raw = localStorage.getItem('ppfx_fib_defaults');
+      if (raw) { const p = JSON.parse(raw); if (p && Array.isArray(p.levels)) return { ...defaultFibConfig(), ...p, levels: normalizeFibLevels(p.levels) }; }
+    } catch { /* ignore */ }
+    return defaultFibConfig();
+  });
+  useEffect(() => { try { localStorage.setItem('ppfx_fib_defaults', JSON.stringify(fibDefaults)); } catch { /* ignore */ } }, [fibDefaults]);
+  const fibDefaultsRef = useRef<FibConfig>(fibDefaults);
+  fibDefaultsRef.current = fibDefaults;
   const [dragStartCoord, setDragStartCoord] = useState<{ x: number; y: number } | null>(null);
   const [activeResizeHandle, setActiveResizeHandle] = useState<ResizeHandleType | null>(null);
   const [resizeStartCoord, setResizeStartCoord] = useState<{ x: number; y: number } | null>(null);
@@ -1815,6 +1829,13 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
         return;
       }
 
+      // F8: Fibonacci Retracement tool
+      if (e.key === 'F8') {
+        e.preventDefault();
+        handleToolSelect('FIBONACCI');
+        return;
+      }
+
       // E: Eraser tool
       if ((e.key.toLowerCase() === 'e' || e.code === 'KeyE') && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
@@ -2237,6 +2258,21 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
         if (Math.abs(x - it.x1) <= hitTolerance) return it;
       }
 
+      // Fibonacci Retracement: click on any visible level line (within its horizontal span) or on the trend line
+      if (it.tool === 'FIBONACCI' && it.fib && it.x1 !== undefined && it.y1 !== undefined && it.x2 !== undefined && it.y2 !== undefined) {
+        const lo = Math.min(it.x1, it.x2), hi = Math.max(it.x1, it.x2);
+        const L0 = it.fib.extend === 'left' || it.fib.extend === 'both' ? -Infinity : lo;
+        const R0 = it.fib.extend === 'right' || it.fib.extend === 'both' ? Infinity : hi;
+        if (x >= L0 - hitTolerance && x <= R0 + hitTolerance) {
+          for (const lv of it.fib.levels) {
+            if (lv.visible && Math.abs(y - fibLevelY(it.y1, it.y2, lv.value, it.fib.reverse)) <= hitTolerance) return it;
+          }
+        }
+        const l2 = (it.x2 - it.x1) ** 2 + (it.y2 - it.y1) ** 2;
+        const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - it.x1) * (it.x2 - it.x1) + (y - it.y1) * (it.y2 - it.y1)) / l2));
+        if (Math.hypot(x - (it.x1 + t * (it.x2 - it.x1)), y - (it.y1 + t * (it.y2 - it.y1))) <= hitTolerance) return it;
+      }
+
       // Instant trend line segment distance test
       if (
         it.tool === 'LINE' &&
@@ -2393,6 +2429,41 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
       }
       ctx.strokeStyle = item.color;
       ctx.stroke();
+    }
+
+    // 4b. FIBONACCI RETRACEMENT (TradingView style): level 0 on the end point, level 1 on the start point
+    else if (item.tool === 'FIBONACCI' && item.fib && item.x1 !== undefined && item.y1 !== undefined && item.x2 !== undefined && item.y2 !== undefined) {
+      const f = item.fib;
+      const lo = Math.min(item.x1, item.x2), hi = Math.max(item.x1, item.x2);
+      const cw = ctx.canvas.width / dpr / (zoom || 1);
+      const xL = f.extend === 'left' || f.extend === 'both' ? lo - cw * 4 : lo;
+      const xR = f.extend === 'right' || f.extend === 'both' ? hi + cw * 4 : hi;
+      const lvls = f.levels.filter((l) => l.visible).slice().sort((a, b) => a.value - b.value);
+      const ys = lvls.map((l) => fibLevelY(item.y1!, item.y2!, l.value, f.reverse));
+      ctx.save();
+      if (f.background) {
+        for (let i = 1; i < lvls.length; i++) {
+          ctx.globalAlpha = Math.max(0, Math.min(1, f.bgOpacity));
+          ctx.fillStyle = lvls[i].color;
+          ctx.fillRect(xL, Math.min(ys[i - 1], ys[i]), xR - xL, Math.abs(ys[i] - ys[i - 1]));
+        }
+        ctx.globalAlpha = 1;
+      }
+      lvls.forEach((l, i) => {
+        ctx.strokeStyle = l.color; ctx.lineWidth = Math.max(1 * dpr, (f.lineWidth || 2) * dpr * 0.75);
+        ctx.beginPath(); ctx.moveTo(xL, ys[i]); ctx.lineTo(xR, ys[i]); ctx.stroke();
+        const text = fibLabel(l.value, fibLevelPrice(f.startPrice, f.endPrice, l.value, f.reverse), f.showLevels, f.showPrice);
+        if (text) {
+          ctx.font = `600 ${12 * dpr}px 'Inter', -apple-system, sans-serif`;
+          ctx.fillStyle = l.color; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+          ctx.fillText(text, xL - 6 * dpr, ys[i]);
+        }
+      });
+      if (f.showTrend) {
+        ctx.setLineDash([6 * dpr, 5 * dpr]); ctx.strokeStyle = '#787B86'; ctx.lineWidth = Math.max(1 * dpr, 1.5 * dpr);
+        ctx.beginPath(); ctx.moveTo(item.x1, item.y1); ctx.lineTo(item.x2, item.y2); ctx.stroke(); ctx.setLineDash([]);
+      }
+      ctx.restore();
     }
 
     // 5. TREND LINE (Straight trend line between points with anchor endpoints)
@@ -3243,6 +3314,9 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
         x2: coords.x,
         y2: coords.y,
       };
+    } else if (tool === 'FIBONACCI') {
+      const f = fibDefaultsRef.current;
+      draft = { ...baseDraft, x1: coords.x, y1: coords.y, x2: coords.x, y2: coords.y, fib: { ...f, levels: f.levels.map((l) => ({ ...l })) } };
     } else {
       draft = {
         ...baseDraft,
@@ -3405,6 +3479,17 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
               ...it,
               strokeWidth: Number(nextStroke.toFixed(2)),
             };
+          }
+
+          // FIBONACCI: handles move the anchor that sits on that side, so start/end points can be re-placed
+          if (it.tool === 'FIBONACCI' && it.x1 !== undefined && it.y1 !== undefined && it.x2 !== undefined && it.y2 !== undefined) {
+            const h = activeResizeHandle;
+            let { x1, y1, x2, y2 } = it;
+            if (h.includes('e')) { if (x1 >= x2) x1 += dx; else x2 += dx; }
+            if (h.includes('w')) { if (x1 <= x2) x1 += dx; else x2 += dx; }
+            if (h.includes('s')) { if (y1 >= y2) y1 += dy; else y2 += dy; }
+            if (h.includes('n')) { if (y1 <= y2) y1 += dy; else y2 += dy; }
+            return { ...it, x1, y1, x2, y2 };
           }
 
           // RECTANGLE, CIRCLE, IMAGE Resizing
@@ -3681,6 +3766,12 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
         });
         setItems((prev) => [...prev, guide, ...candles]);
         setSelectedItemId(null);
+      } else if (finalDraft.tool === 'FIBONACCI') {
+        // a plain click with no drag is not a retracement: ignore it
+        if (Math.hypot((finalDraft.x2 ?? 0) - (finalDraft.x1 ?? 0), (finalDraft.y2 ?? 0) - (finalDraft.y1 ?? 0)) >= 6) {
+          setItems((prev) => [...prev, finalDraft]);
+          setSelectedItemId(finalDraft.id);
+        }
       } else if (finalDraft.tool === 'SMART_PENCIL' && finalDraft.points) {
         const smartItem = recognizeSmartShape(
           finalDraft.points,
@@ -4246,6 +4337,23 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
                 <TrendingUp className="w-3.5 h-3.5 text-emerald-500" />
                 <span className="text-[11px] font-bold">Impulse-Retracement</span>
                 <span className="text-[9px] px-1 py-0.2 rounded bg-black/10 dark:bg-white/10 font-mono">F7</span>
+              </button>
+
+              {/* 1c. Fibonacci Retracement (F8): TradingView style, between Pencil and Eraser */}
+              <button
+                type="button"
+                onClick={() => handleToolSelect('FIBONACCI')}
+                title="Fibonacci Retracement (F8) - Click the start, drag to the end: levels are drawn automatically and can be edited"
+                data-testid="tool-fib"
+                className={`px-2 py-1 rounded-xl transition cursor-pointer flex items-center gap-1 shrink-0 ${
+                  tool === 'FIBONACCI'
+                    ? 'bg-amber-500 text-white shadow-xs font-bold ring-1.5 ring-amber-300'
+                    : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold'
+                }`}
+              >
+                <Percent className="w-3.5 h-3.5 text-amber-500" />
+                <span className="text-[11px] font-bold">Fib Retracement</span>
+                <span className="text-[9px] px-1 py-0.2 rounded bg-black/10 dark:bg-white/10 font-mono">F8</span>
               </button>
 
               {/* 2. Eraser (E) - Shifted to the side next to Pencil so it stays clearly visible in full-screen and standard views */}
@@ -5308,6 +5416,76 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
         })()}
 
         {/* ============================================================== */}
+        {/* FIBONACCI RETRACEMENT SETTINGS (levels, colours, prices, extend) */}
+        {/* ============================================================== */}
+        {(() => {
+          const selFib = items.find((it) => it.id === selectedItemId && it.tool === 'FIBONACCI' && it.fib);
+          if (!selFib && tool !== 'FIBONACCI') return null;
+          const cfg: FibConfig = selFib?.fib ?? fibDefaults;
+          const apply = (patch: Partial<FibConfig>) => {
+            if (selFib) {
+              setItems((prev) => prev.map((it) => (it.id === selFib.id && it.fib ? { ...it, fib: { ...it.fib, ...patch } } : it)));
+            }
+            setFibDefaults((d) => ({ ...d, ...patch }));
+          };
+          const setLevel = (i: number, patch: Partial<FibConfig['levels'][number]>) =>
+            apply({ levels: cfg.levels.map((l, k) => (k === i ? { ...l, ...patch } : l)) });
+          const numOrUndef = (v: string) => (v.trim() === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
+          const inp = 'w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-1.5 py-0.5 text-[11px] text-slate-800 dark:text-slate-100';
+          return (
+            <div
+              data-testid="fib-settings"
+              className="absolute right-3 top-28 z-[70] w-72 max-h-[70vh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 shadow-xl p-3 text-slate-700 dark:text-slate-200 pointer-events-auto"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs font-extrabold">Fib Retracement settings{selFib ? '' : ' (new drawings)'}</span>
+                <button type="button" className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700"
+                  onClick={() => apply({ levels: defaultFibConfig().levels })}>Reset levels</button>
+              </div>
+              <div className="grid grid-cols-2 gap-2 mb-2">
+                <label className="text-[10px] font-semibold">Start price (level 1)
+                  <input data-testid="fib-start-price" className={inp} type="number" step="any" placeholder="optional" defaultValue={cfg.startPrice ?? ''} key={`sp-${selFib?.id ?? 'd'}`}
+                    onChange={(e) => apply({ startPrice: numOrUndef(e.target.value) })} />
+                </label>
+                <label className="text-[10px] font-semibold">End price (level 0)
+                  <input data-testid="fib-end-price" className={inp} type="number" step="any" placeholder="optional" defaultValue={cfg.endPrice ?? ''} key={`ep-${selFib?.id ?? 'd'}`}
+                    onChange={(e) => apply({ endPrice: numOrUndef(e.target.value) })} />
+                </label>
+              </div>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1 mb-2 text-[10px] font-semibold">
+                <label className="flex items-center gap-1"><input type="checkbox" checked={cfg.showLevels} onChange={(e) => apply({ showLevels: e.target.checked })} />Show levels</label>
+                <label className="flex items-center gap-1"><input type="checkbox" checked={cfg.showPrice} onChange={(e) => apply({ showPrice: e.target.checked })} />Show prices</label>
+                <label className="flex items-center gap-1"><input type="checkbox" checked={cfg.showTrend} onChange={(e) => apply({ showTrend: e.target.checked })} />Trend line</label>
+                <label className="flex items-center gap-1"><input type="checkbox" checked={cfg.background} onChange={(e) => apply({ background: e.target.checked })} />Background</label>
+                <label className="flex items-center gap-1"><input type="checkbox" checked={cfg.reverse} onChange={(e) => apply({ reverse: e.target.checked })} />Reverse</label>
+                <label className="flex items-center gap-1">Extend
+                  <select className={inp} value={cfg.extend} onChange={(e) => apply({ extend: e.target.value as FibConfig['extend'] })}>
+                    <option value="none">None</option><option value="left">Left</option><option value="right">Right</option><option value="both">Both</option>
+                  </select>
+                </label>
+              </div>
+              <div className="space-y-1">
+                {cfg.levels.map((l, i) => (
+                  <div key={`${i}-${l.value}`} className="flex items-center gap-1.5">
+                    <input type="checkbox" title="Show this level" checked={l.visible} onChange={(e) => setLevel(i, { visible: e.target.checked })} />
+                    <input type="number" step="any" defaultValue={l.value} className={`${inp} !w-20`}
+                      onBlur={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) apply({ levels: normalizeFibLevels(cfg.levels.map((x, k) => (k === i ? { ...x, value: v } : x))) }); }} />
+                    <input type="color" value={l.color.length === 7 ? l.color : '#787B86'} className="w-7 h-6 p-0 border-0 bg-transparent cursor-pointer" onChange={(e) => setLevel(i, { color: e.target.value })} />
+                    <button type="button" title="Remove level" className="ml-auto text-rose-500 text-xs px-1" onClick={() => apply({ levels: cfg.levels.filter((_, k) => k !== i) })}>✕</button>
+                  </div>
+                ))}
+              </div>
+              <button type="button" data-testid="fib-add-level" className="mt-2 w-full text-[11px] font-bold rounded-lg bg-amber-500 hover:bg-amber-600 text-white py-1"
+                onClick={() => {
+                  const max = cfg.levels.reduce((m, l) => Math.max(m, l.value), 0);
+                  apply({ levels: normalizeFibLevels([...cfg.levels, { value: Number((max + 1).toFixed(3)), color: '#2962FF', visible: true }]) });
+                }}>+ Add custom level</button>
+            </div>
+          );
+        })()}
+
+        {/* ============================================================== */}
         {/* INTERACTIVE HTML5 CANVAS AREA (EDGE-TO-EDGE IN FULLSCREEN)     */}
         {/* ============================================================== */}
         <canvas
@@ -6039,6 +6217,20 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
           >
             <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
             <span>Impulse-Retracement (F7)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleToolSelect('FIBONACCI')}
+            data-testid="tool-fib-header"
+            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
+              tool === 'FIBONACCI'
+                ? 'bg-amber-600 text-white border-amber-500 shadow-sm'
+                : 'bg-slate-900/80 text-slate-300 border-slate-700 hover:bg-slate-800'
+            }`}
+            title="Fibonacci Retracement (F8)"
+          >
+            <Percent className="w-3.5 h-3.5 text-amber-400" />
+            <span>Fib Retracement (F8)</span>
           </button>
           <button
             type="button"
