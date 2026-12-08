@@ -80,17 +80,18 @@ export const SBT_MODELS: SbtModel[] = [
     subtitle: 'Mark lowest bearish closing candle from open to lowest wick after Bullish BOS; enter buy on retest',
     category: 'CONTINUATION',
     rules: [
-      '1. We have a Bos.',
-      '2. We will mark lowest bearish closing candle around area of 2.',
-      '3. From open to lowest wick.',
-      '4. We will wait for the market to test this zone.',
-      '5. Testing candle should not close below area of 2.',
-      '6. We will enter Buy at the opening of next candle.',
-      '7. Target will be area of 3.',
+      '1. There must be a Bos.',
+      '2. We will mark lowest bearish close at the area of 2.',
+      '3. We will mark the opening of lowest bearish close, and lowest wick after that. In case of a doji candle, we will mark zone through wick to wick.',
+      '4. We will wait for market to come back and test the area of 2.',
+      '5. Testing candle should not close below 2, it can close inside/outside it can make a wick below, or it can either be a bullish or bearish candle.',
+      '6. We will Buy at the opening of next candle, in same timeframe.',
+      '7. First target will be area of 3.',
+      '8. SL, Breakeven, Partials, Next targets = ???',
     ],
-    entryCondition: 'Enter Buy at the opening of next candle once testing candle respects the zone without closing below Area 2.',
-    targetCondition: 'Target will be Area 3 (the swing high created by the BOS impulse).',
-    invalidationCondition: 'Testing candle closes below the marked Area 2 zone (below the lowest wick).',
+    entryCondition: 'Enter at the opening of the next candle, in the same timeframe, once the testing candle respects area 2 (Buy on the bullish setup, Sell on the bearish one).',
+    targetCondition: 'First target will be area of 3.',
+    invalidationCondition: 'The testing candle closes beyond area 2 (below it for a buy, above it for a sell).',
     numberedMarkers: [
       { marker: 1, title: 'Break of Structure (BOS)', description: 'Bullish BOS confirmed by clear body closure above swing high.' },
       { marker: 2, title: 'Lowest Bearish Candle (Area 2)', description: 'Mark the lowest bearish candle from open to lowest wick at the pullback base.' },
@@ -100,9 +101,48 @@ export const SBT_MODELS: SbtModel[] = [
     ],
     variations: [
       {
-        id: '1-DEFAULT',
-        name: 'Standard Model 1',
+        id: '1-BULLISH',
+        name: 'Bullish',
         subtitle: 'Bullish BOS followed by clean retest of lowest bearish candle',
+        candles: [
+          { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
+          { id: 2, open: 35, close: 50, high: 54, low: 34, type: 'BULLISH' },
+          { id: 3, open: 50, close: 68, high: 70, low: 48, type: 'BULLISH' }, // Swing High
+          { id: 4, open: 68, close: 52, high: 70, low: 50, type: 'BEARISH' },
+          { id: 5, open: 52, close: 36, high: 53, low: 34, type: 'BEARISH' }, // Lowest Bearish Candle (Area 2)
+          { id: 6, open: 36, close: 55, high: 58, low: 34, type: 'BULLISH' },
+          { id: 7, open: 55, close: 76, high: 78, low: 54, type: 'BULLISH' }, // Breaks BOS
+          { id: 8, open: 76, close: 95, high: 98, low: 75, type: 'BULLISH' }, // Peak Area 3
+          { id: 9, open: 95, close: 80, high: 96, low: 78, type: 'BEARISH' },
+          { id: 10, open: 80, close: 65, high: 82, low: 63, type: 'BEARISH' },
+          { id: 11, open: 65, close: 50, high: 66, low: 48, type: 'BEARISH' },
+          { id: 12, open: 50, close: 38, high: 52, low: 35, type: 'BEARISH' }, // Tests zone without closing below
+          { id: 13, open: 38, close: 60, high: 63, low: 37, type: 'BULLISH', highlight: true }, // Entry Buy
+        ],
+        zones: [
+          {
+            id: 'z-m1-ob',
+            name: 'Area 2 — Lowest Bearish Candle',
+            yTop: 52,
+            yBottom: 34,
+            xStart: 4.5,
+            xEnd: 14.5,
+            color: 'rgba(148, 163, 184, 0.25)',
+            borderColor: 'rgba(148, 163, 184, 0.6)',
+            label: 'Area 2 (Open to Lowest Wick)',
+            type: 'DEMAND',
+          },
+        ],
+        lines: [
+          { y: 70, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
+        ],
+        entryArrow: { x: 12.8, y: 38, text: 'BUY', dir: 'UP' },
+        notes: 'Strict source rule: from open of candle 5 to lowest wick forms Area 2. Testing candle 12 cannot close below Area 2.',
+      },
+      {
+        id: '1-BEARISH',
+        name: 'Bearish',
+        subtitle: 'Bearish BOS followed by a clean retest of area 2 (mirror of the bullish setup)',
         candles: [
           { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
           { id: 2, open: 35, close: 50, high: 54, low: 34, type: 'BULLISH' },

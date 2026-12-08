@@ -54,7 +54,7 @@ export const SbtDeterministicChart: React.FC<SbtDeterministicChartProps> = ({
         <div className="flex items-center gap-2 min-w-0">
           <span className="inline-flex items-center gap-1.5 rounded bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700 border border-emerald-200">
             <ShieldCheck className="h-3.5 w-3.5" />
-            PDF SOURCE-EXACT
+            {modelNumber === 1 ? 'UPDATED MODEL 1' : 'PDF SOURCE-EXACT'}
           </span>
           <span className="truncate text-xs font-semibold text-slate-700">{title}</span>
         </div>
@@ -90,7 +90,7 @@ export const SbtDeterministicChart: React.FC<SbtDeterministicChartProps> = ({
       </div>
 
       <div className="border-t border-slate-200 bg-slate-50 px-3 py-1.5 text-[10px] text-slate-500">
-        Visual source: supplied Official SBT PDF. The displayed candle artwork is not reconstructed or approximated by a separate vector candle engine.
+        {modelNumber === 1 ? 'Visual source: the updated SBT Model 1 charts supplied by the course (Bullish and Bearish).' : 'Visual source: supplied Official SBT PDF. The displayed candle artwork is not reconstructed or approximated by a separate vector candle engine.'}
       </div>
     </div>
   );

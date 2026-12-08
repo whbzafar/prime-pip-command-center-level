@@ -466,14 +466,14 @@ export const AUTHORITATIVE_SBT_MODELS: SbtModelSourceRecord[] = [
     id: 'SBT-01',
     modelNumber: 1,
     sourcePage: 1,
-    sourceDiagramVersion: 'SBT-01-v1',
+    sourceDiagramVersion: 'SBT-01-v2',
     title: 'S B T Model (1)',
-    subtitle: 'Lowest bearish closing candle around area of 2 from open to lowest wick',
+    subtitle: 'BOS, then the lowest bearish close at area 2 (open to lowest wick). Wait for the retest, then enter at the next open. Bullish and bearish setups share the same rules.',
     category: 'CONTINUATION',
     rules: SBT_RULES['SBT-01'],
-    entryCondition: 'We will enter Buy at the opening of next candle after testing candle respects Area 2.',
-    invalidationCondition: 'Testing candle closes below area of 2.',
-    targetCondition: 'Target will be area of 3.',
+    entryCondition: 'Enter at the opening of the next candle, in the same timeframe, once the testing candle respects area 2 (Buy on the bullish setup, Sell on the bearish one).',
+    invalidationCondition: 'The testing candle closes beyond area 2 (below it for a buy, above it for a sell).',
+    targetCondition: 'First target will be area of 3. SL, Breakeven, Partials and next targets: to be defined.',
     viewBox: '0 0 460 330',
     candles: MODEL_1_CANDLES,
     zones: [
@@ -484,6 +484,10 @@ export const AUTHORITATIVE_SBT_MODELS: SbtModelSourceRecord[] = [
     ],
     brackets: [],
     arrows: [],
+    variations: [
+      { id: '1-BULLISH', name: 'Bullish', sourcePage: 1, sourceDiagramVersion: 'SBT-01-v2-bullish', subtitle: 'Bullish BOS, retest of area 2, Buy', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '1-BEARISH', name: 'Bearish', sourcePage: 1, sourceDiagramVersion: 'SBT-01-v2-bearish', subtitle: 'Bearish BOS, retest of area 2, Sell', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+    ],
   },
 
   // --------------------------------------------------------------------------

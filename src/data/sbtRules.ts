@@ -5,15 +5,16 @@
 // ============================================================================
 
 export const SBT_RULES: Record<string, string[]> = {
-  // Page 1 - S B T Model (1)
+  // SBT Model (1) - UPDATED rules (Bullish and Bearish use the same rules; the bearish setup is the mirror image)
   'SBT-01': [
-    '1. We have a Bos.',
-    '2. We will mark lowest bearish closing candle around area of 2.',
-    '3. From open to lowest wick',
-    '4. We will wait for the market to test this zone.',
-    '5. Testing candle should not close below area of 2.',
-    '6. We will enter Buy at the opening of next candle.',
-    '7. Target will be area of 3.',
+    '1. There must be a Bos.',
+    '2. We will mark lowest bearish close at the area of 2.',
+    '3. We will mark the opening of lowest bearish close, and lowest wick after that. In case of a doji candle, we will mark zone through wick to wick.',
+    '4. We will wait for market to come back and test the area of 2.',
+    '5. Testing candle should not close below 2, it can close inside/outside it can make a wick below, or it can either be a bullish or bearish candle.',
+    '6. We will Buy at the opening of next candle, in same timeframe.',
+    '7. First target will be area of 3.',
+    '8. SL, Breakeven, Partials, Next targets = ???',
   ],
 
   // Page 2 - S B T Model (2)

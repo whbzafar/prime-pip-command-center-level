@@ -54,7 +54,7 @@ const SBT_KEY_CONCEPTS: Record<number, string> = {
 export const getSbtAssetPath = (modelNumber: number, variationId?: string): string => {
   switch (modelNumber) {
     case 1:
-      return '/SBT/pdf-exact/model-01.png';
+      return variationId === '1-BEARISH' ? '/SBT/model-01/bearish.png' : '/SBT/model-01/bullish.png';
     case 2:
       return '/SBT/pdf-exact/model-02.png';
     case 3:
@@ -92,6 +92,42 @@ export const getSbtDownloadName = (modelNumber: number, variationId?: string): s
   const suffix = variationId ? `-${variationId.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : '';
   return `SBT-Model-${modelNumber}${suffix}.png`;
 };
+
+
+/** Variation switch. Bullish / Bearish get their own colours and arrows; other models keep the generic style. */
+const VariationSwitch: React.FC<{
+  variations: Array<{ id: string; name: string }>;
+  activeId: string;
+  onSelect: (id: string) => void;
+}> = ({ variations, activeId, onSelect }) => (
+  <>
+    <span className="text-[11px] font-mono-code text-slate-400 px-1 font-semibold">
+      {variations.every((v) => /BULLISH|BEARISH/.test(v.id)) ? 'Direction:' : 'Variation:'}
+    </span>
+    {variations.map((v) => {
+      const on = activeId === v.id;
+      const bull = v.id.endsWith('BULLISH');
+      const bear = v.id.endsWith('BEARISH');
+      const cls = bull
+        ? on ? 'bg-emerald-500 text-slate-950 border-emerald-300 shadow-[0_0_14px_rgba(16,185,129,0.45)]' : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20'
+        : bear
+        ? on ? 'bg-rose-500 text-white border-rose-300 shadow-[0_0_14px_rgba(244,63,94,0.45)]' : 'bg-rose-500/10 text-rose-300 border-rose-500/30 hover:bg-rose-500/20'
+        : on ? 'bg-teal-500/20 text-teal-300 border-teal-500/40' : 'bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700';
+      return (
+        <button
+          key={v.id}
+          type="button"
+          data-testid={`sbt-variation-${v.id}`}
+          aria-pressed={on}
+          onClick={() => onSelect(v.id)}
+          className={`px-3.5 py-1.5 rounded-lg text-xs font-mono-code font-extrabold transition cursor-pointer border ${cls}`}
+        >
+          {bull ? '▲ ' : bear ? '▼ ' : ''}{v.name}
+        </button>
+      );
+    })}
+  </>
+);
 
 export type SbtHubView =
   | 'ALL_MODELS'
@@ -489,23 +525,11 @@ export const SbtModelsHub: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2">
                 {activeModel.variations && activeModel.variations.length > 1 ? (
                   <>
-                    <span className="text-[11px] font-mono-code text-slate-400 px-1 font-semibold">
-                      Variation:
-                    </span>
-                    {activeModel.variations.map((v) => (
-                      <button
-                        key={v.id}
-                        type="button"
-                        onClick={() => setActiveVariationId(v.id)}
-                        className={`px-3 py-1 rounded-lg text-xs font-mono-code font-bold transition cursor-pointer border ${
-                          (activeVariationId || activeModel.variations![0].id) === v.id
-                            ? 'bg-teal-500/20 text-teal-300 border-teal-500/40'
-                            : 'bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700'
-                        }`}
-                      >
-                        {v.name}
-                      </button>
-                    ))}
+                    <VariationSwitch
+                      variations={activeModel.variations}
+                      activeId={activeVariationId || activeModel.variations![0].id}
+                      onSelect={setActiveVariationId}
+                    />
                   </>
                 ) : (
                   <span className="text-[11px] font-mono-code text-teal-400/90 font-bold px-1">
@@ -647,6 +671,11 @@ export const SbtModelsHub: React.FC = () => {
                       <span>{rule.replace(/^\d+\.\s*/, '')}</span>
                     </div>
                   ))}
+                  {activeModel.variations && activeModel.variations.every((v) => /BULLISH|BEARISH/.test(v.id)) && (
+                    <div className="mt-1 rounded-lg border border-teal-500/30 bg-teal-500/10 px-3 py-2 text-[11px] text-teal-200 leading-relaxed">
+                      These rules apply to both the <b className="text-emerald-300">Bullish</b> and the <b className="text-rose-300">Bearish</b> setup. For a bearish setup, mirror them: the BOS breaks downward, area 2 is the highest bullish close, the testing candle must not close above it, and you Sell at the next open.
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -750,6 +779,15 @@ export const SbtModelsHub: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* 3D Graphical Representation Chart */}
             <div className="lg:col-span-7 bg-slate-950/60 border border-slate-800 rounded-2xl p-4 sm:p-6 shadow-2xl">
+              {activeModel.variations && activeModel.variations.length > 1 && (
+                <div className="flex flex-wrap items-center gap-2 mb-3">
+                  <VariationSwitch
+                    variations={activeModel.variations}
+                    activeId={activeVariationId || activeModel.variations[0].id}
+                    onSelect={setActiveVariationId}
+                  />
+                </div>
+              )}
               <SbtDeterministicChart
                 model={activeModel}
                 selectedVariationId={activeVariationId}

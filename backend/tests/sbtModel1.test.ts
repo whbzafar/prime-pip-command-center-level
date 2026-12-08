@@ -1,0 +1,24 @@
+import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import { SBT_RULES } from '../../src/data/sbtRules';
+import { AUTHORITATIVE_SBT_MODELS } from '../../src/data/sbtModelsSourceData';
+import { SBT_MODELS } from '../../src/data/sbtModelsData';
+import { getSbtAssetPath } from '../../src/components/sbt/SbtModelsHub';
+
+describe('SBT Model 1 (updated): Bullish and Bearish', () => {
+  it('has the 8 updated rules, shared by both directions', () => {
+    expect(SBT_RULES['SBT-01']).toHaveLength(8);
+    expect(SBT_RULES['SBT-01'][0]).toMatch(/There must be a Bos/);
+    expect(SBT_RULES['SBT-01'][2]).toMatch(/doji candle/);
+    expect(SBT_RULES['SBT-01'][6]).toMatch(/First target will be area of 3/);
+    expect(SBT_MODELS.find((m) => m.id === 'SBT-01')!.rules).toEqual(SBT_RULES['SBT-01']);
+  });
+  it('offers Bullish and Bearish, each with its own image that exists on disk', () => {
+    const m = AUTHORITATIVE_SBT_MODELS.find((x) => x.id === 'SBT-01')!;
+    expect(m.variations!.map((v) => v.id)).toEqual(['1-BULLISH', '1-BEARISH']);
+    const bull = getSbtAssetPath(1, '1-BULLISH'); const bear = getSbtAssetPath(1, '1-BEARISH');
+    expect(bull).not.toBe(bear);
+    expect(getSbtAssetPath(1)).toBe(bull); // default view is bullish
+    for (const p of [bull, bear]) expect(fs.existsSync(`public${p}`)).toBe(true);
+  });
+});
