@@ -134,8 +134,11 @@ describe('SBT Model 8 (updated images): 8A / 8B, bullish and bearish', () => {
 
 describe('SBT Model 9 (updated images): two variations, bullish and bearish', () => {
   const ids = ['9-1-BULLISH', '9-2-BULLISH', '9-1-BEARISH', '9-2-BEARISH'];
-  it('offers four views with their own existing images and unchanged rules', () => {
-    expect(SBT_RULES['SBT-09'].length).toBeGreaterThan(0);
+  it('has the 9 updated rules and four views with their own existing images', () => {
+    expect(SBT_RULES['SBT-09']).toHaveLength(9);
+    expect(SBT_RULES['SBT-09'][2]).toMatch(/There is no idm present/);
+    expect(SBT_RULES['SBT-09'][6]).toMatch(/close back above the LS/);
+    expect(SBT_MODELS.find((x) => x.id === 'SBT-09')!.rules).toEqual(SBT_RULES['SBT-09']);
     const m = AUTHORITATIVE_SBT_MODELS.find((x) => x.id === 'SBT-09')!;
     expect(m.variations!.map((v) => v.id)).toEqual(ids);
     const paths = ids.map((id) => getSbtAssetPath(9, id));

@@ -116,12 +116,15 @@ export const SBT_RULES: Record<string, string[]> = {
 
   // Pages 10 & 11 - S B T Model (9)
   'SBT-09': [
-    '1. We have one of those conditions.',
-    '2. We dont see any Inducement.',
-    '3. Market comes to area of 2, we wont buy even if testing candle closes above 2.',
-    '4. We will wait for a turtle soup, till next PD array(below 2) which should be unmitigated.',
-    '5. Incase of turtle with wick, then we will enter on the opening of next candle.',
-    '6. In case of turtle soup with two candles, we will wait for 2nd candle to close back above the area of 2.',
+    '1. There must be a Bos.',
+    '2. We have observed one of 5 conditions on area of 2.',
+    '3. There is no idm present.',
+    '4. When the market reach area of 2, we will wait for market to sweep below area of 2, till the next available unmitigated SND/OB/FVG.',
+    '5. Once we have a wick till next pd array, we will wait for the candle to close.',
+    '6. Sweeping candle should not close below area of 2.',
+    '7. If it does close below 2, we will wait for next candle to close back above the LS.',
+    '8. We will buy at the opening of next candle.',
+    '9. First target will be area of 3.',
   ],
 
   // Page 12 - S B T Model (10)
