@@ -17,17 +17,14 @@ export const SBT_RULES: Record<string, string[]> = {
     '8. SL, Breakeven, Partials, Next targets = ???',
   ],
 
-  // Page 2 - S B T Model (2)
+  // SBT Model (2) - UPDATED rules (Bullish and Bearish use the same rules; the bearish setup is the mirror image)
   'SBT-02': [
-    '1. We mark mitigation Block.',
-    '2. Market creates a demand zone which must overlap with MB.',
-    '3. Demand candle must form before Bos.',
-    '4. We have a Bullish Bos.',
-    '5. Market comes back to test MB.',
-    '6. Testing candle should not close below the area of MB.',
-    '7. Testing candle can either be bullish or bearish and it can close anywhere except below the MB.',
-    '8. We will enter Buy at the opening or start of next candle.',
-    '9. First target will be area of 3.',
+    '1. There must be a BoS.',
+    '2. Market should create a bearish candle, that overlaps with MB, before doing Bos.',
+    '3. We will wait for market to test the area of MITIGATION Block.',
+    '4. We will Buy at the opening of very next candle.',
+    '5. First target will be area of 3, and then next targets.',
+    '6. SL, Breakeven, Partials close, Exit, next targets = ?',
   ],
 
   // Page 3 - S B T Model (3)

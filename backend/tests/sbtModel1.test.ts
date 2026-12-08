@@ -22,3 +22,19 @@ describe('SBT Model 1 (updated): Bullish and Bearish', () => {
     for (const p of [bull, bear]) expect(fs.existsSync(`public${p}`)).toBe(true);
   });
 });
+
+describe('SBT Model 2 (updated): Bullish and Bearish', () => {
+  it('has the 6 updated rules shared by both directions', () => {
+    expect(SBT_RULES['SBT-02']).toHaveLength(6);
+    expect(SBT_RULES['SBT-02'][1]).toMatch(/overlaps with MB, before doing Bos/);
+    expect(SBT_RULES['SBT-02'][5]).toMatch(/Partials close, Exit/);
+    expect(SBT_MODELS.find((m) => m.id === 'SBT-02')!.rules).toEqual(SBT_RULES['SBT-02']);
+  });
+  it('switches between two existing images', () => {
+    const m = AUTHORITATIVE_SBT_MODELS.find((x) => x.id === 'SBT-02')!;
+    expect(m.variations!.map((v) => v.id)).toEqual(['2-BULLISH', '2-BEARISH']);
+    const bull = getSbtAssetPath(2, '2-BULLISH'); const bear = getSbtAssetPath(2, '2-BEARISH');
+    expect(bull).not.toBe(bear); expect(getSbtAssetPath(2)).toBe(bull);
+    for (const p of [bull, bear]) expect(fs.existsSync(`public${p}`)).toBe(true);
+  });
+});

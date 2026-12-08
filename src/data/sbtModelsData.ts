@@ -192,30 +192,65 @@ export const SBT_MODELS: SbtModel[] = [
     subtitle: 'Demand zone created before BOS overlapping with Mitigation Block; enter on retest',
     category: 'CONTINUATION',
     rules: [
-      '1. We mark mitigation Block.',
-      '2. Market creates a demand zone which must overlap with MB.',
-      '3. Demand candle must form before Bos.',
-      '4. We have a Bullish Bos.',
-      '5. Market comes back to test MB.',
-      '6. Testing candle should not close below the area of MB.',
-      '7. Testing candle can either be bullish or bearish and it can close anywhere except below the MB.',
-      '8. We will enter Buy at the opening or start of next candle.',
-      '9. First target will be area of 3.',
+      '1. There must be a BoS.',
+      '2. Market should create a bearish candle, that overlaps with MB, before doing Bos.',
+      '3. We will wait for market to test the area of MITIGATION Block.',
+      '4. We will Buy at the opening of very next candle.',
+      '5. First target will be area of 3, and then next targets.',
+      '6. SL, Breakeven, Partials close, Exit, next targets = ?',
     ],
-    entryCondition: 'Enter Buy at the opening or start of next candle after testing candle respects the MB area without closing below it.',
-    targetCondition: 'First target will be Area 3 (swing high created during the impulse).',
-    invalidationCondition: 'Testing candle closes below the area of the Mitigation Block (MB).',
+    entryCondition: 'Enter at the opening of the very next candle after the market tests the Mitigation Block (Buy on the bullish setup, Sell on the bearish one).',
+    targetCondition: 'First target will be area of 3, and then next targets.',
+    invalidationCondition: 'The market does not hold the Mitigation Block: there is no valid test of the MB area, or no BoS happened.',
     numberedMarkers: [
-      { marker: 1, title: 'Mitigation Block (MB)', description: 'Previous structural level marked as the Mitigation Block.' },
-      { marker: 2, title: 'Demand Zone Overlap', description: 'Demand candle formed before the BOS that directly overlaps with the MB.' },
-      { marker: 3, title: 'Bullish BOS', description: 'Market breaks structure to the upside creating Area 3 high.' },
-      { marker: 4, title: 'Test of MB', description: 'Market retraces to test MB; testing candle can be bullish or bearish but cannot close below MB.' },
-      { marker: 5, title: 'Buy Execution', description: 'Enter Buy at start of next candle.' },
+      { marker: 1, title: 'BoS', description: 'There must be a break of structure.' },
+      { marker: 2, title: 'Overlapping candle', description: 'Before the BoS, the market creates a bearish candle that overlaps with the Mitigation Block (MB).' },
+      { marker: 3, title: 'Area 3', description: 'First target: the area of 3, then the next targets.' },
+      { marker: 4, title: 'Test of MB', description: 'Wait for the market to come back and test the area of the Mitigation Block.' },
+      { marker: 5, title: 'Execution', description: 'Buy (or Sell on the bearish setup) at the opening of the very next candle.' },
     ],
     variations: [
       {
-        id: '2-DEFAULT',
-        name: 'Standard Model 2',
+        id: '2-BULLISH',
+        name: 'Bullish',
+        subtitle: 'Bullish BoS, retest of the Mitigation Block, Buy',
+        candles: [
+          { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
+          { id: 2, open: 35, close: 50, high: 54, low: 34, type: 'BULLISH' },
+          { id: 3, open: 50, close: 68, high: 70, low: 48, type: 'BULLISH' }, // Swing High 1
+          { id: 4, open: 68, close: 54, high: 70, low: 52, type: 'BEARISH' },
+          { id: 5, open: 54, close: 38, high: 55, low: 36, type: 'BEARISH' },
+          { id: 6, open: 38, close: 56, high: 58, low: 36, type: 'BULLISH' },
+          { id: 7, open: 56, close: 68, high: 70, low: 55, type: 'BULLISH' }, // Demand candle overlapping MB
+          { id: 8, open: 68, close: 88, high: 90, low: 67, type: 'BULLISH' }, // BOS break
+          { id: 9, open: 88, close: 104, high: 106, low: 86, type: 'BULLISH' }, // Area 3
+          { id: 10, open: 104, close: 86, high: 105, low: 84, type: 'BEARISH' },
+          { id: 11, open: 86, close: 68, high: 88, low: 67, type: 'BEARISH' }, // Retest of MB
+          { id: 12, open: 68, close: 85, high: 88, low: 67, type: 'BULLISH', highlight: true }, // Buy Entry
+        ],
+        zones: [
+          {
+            id: 'z-m2-mb',
+            name: 'Mitigation Block (MB) & Demand Overlap',
+            yTop: 72,
+            yBottom: 66,
+            xStart: 2.8,
+            xEnd: 12.5,
+            color: 'rgba(148, 163, 184, 0.35)',
+            borderColor: 'rgba(148, 163, 184, 0.7)',
+            label: 'MB / Demand Overlap',
+            type: 'MB',
+          },
+        ],
+        lines: [
+          { y: 70, xStart: 2.8, xEnd: 8.5, label: 'Bos', color: '#000000' },
+        ],
+        entryArrow: { x: 11.8, y: 68, text: 'BUY', dir: 'UP' },
+        notes: 'Rule 7: Testing candle can be either bullish or bearish and close anywhere except below MB.',
+      },
+      {
+        id: '2-BEARISH',
+        name: 'Bearish',
         subtitle: 'Demand zone overlapping with MB retested for bullish continuation',
         candles: [
           { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },

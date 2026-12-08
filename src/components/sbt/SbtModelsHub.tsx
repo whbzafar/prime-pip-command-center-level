@@ -56,7 +56,7 @@ export const getSbtAssetPath = (modelNumber: number, variationId?: string): stri
     case 1:
       return variationId === '1-BEARISH' ? '/SBT/model-01/bearish.png' : '/SBT/model-01/bullish.png';
     case 2:
-      return '/SBT/pdf-exact/model-02.png';
+      return variationId === '2-BEARISH' ? '/SBT/model-02/bearish.png' : '/SBT/model-02/bullish.png';
     case 3:
       return '/SBT/pdf-exact/model-03.png';
     case 4:
@@ -93,6 +93,11 @@ export const getSbtDownloadName = (modelNumber: number, variationId?: string): s
   return `SBT-Model-${modelNumber}${suffix}.png`;
 };
 
+
+const SBT_MIRROR_NOTE: Record<number, string> = {
+  1: 'For a bearish setup, mirror them: the BOS breaks downward, area 2 is the highest bullish close, the testing candle must not close above it, and you Sell at the next open.',
+  2: 'For a bearish setup, mirror them: the BoS breaks downward, a bullish candle overlapping the Mitigation Block forms before it, the market tests the MB from below, and you Sell at the opening of the very next candle.',
+};
 
 /** Variation switch. Bullish / Bearish get their own colours and arrows; other models keep the generic style. */
 const VariationSwitch: React.FC<{
@@ -673,7 +678,7 @@ export const SbtModelsHub: React.FC = () => {
                   ))}
                   {activeModel.variations && activeModel.variations.every((v) => /BULLISH|BEARISH/.test(v.id)) && (
                     <div className="mt-1 rounded-lg border border-teal-500/30 bg-teal-500/10 px-3 py-2 text-[11px] text-teal-200 leading-relaxed">
-                      These rules apply to both the <b className="text-emerald-300">Bullish</b> and the <b className="text-rose-300">Bearish</b> setup. For a bearish setup, mirror them: the BOS breaks downward, area 2 is the highest bullish close, the testing candle must not close above it, and you Sell at the next open.
+                      These rules apply to both the <b className="text-emerald-300">Bullish</b> and the <b className="text-rose-300">Bearish</b> setup. {SBT_MIRROR_NOTE[activeModel.modelNumber] || 'For the bearish setup, mirror every rule: the BOS breaks downward and you Sell at the next open.'}
                     </div>
                   )}
                 </div>

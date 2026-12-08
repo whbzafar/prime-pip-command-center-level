@@ -497,14 +497,14 @@ export const AUTHORITATIVE_SBT_MODELS: SbtModelSourceRecord[] = [
     id: 'SBT-02',
     modelNumber: 2,
     sourcePage: 2,
-    sourceDiagramVersion: 'SBT-02-v1',
+    sourceDiagramVersion: 'SBT-02-v2',
     title: 'S B T Model (2)',
-    subtitle: 'Mitigation Block with overlapping demand candle formed before Bos',
+    subtitle: 'BOS, a candle that overlaps the Mitigation Block formed before it, then the retest of the MB and entry at the very next open. Bullish and bearish share the same rules.',
     category: 'CONTINUATION',
     rules: SBT_RULES['SBT-02'],
-    entryCondition: 'We will enter Buy at the opening or start of next candle.',
-    invalidationCondition: 'Testing candle closes below the area of MB.',
-    targetCondition: 'First target will be area of 3.',
+    entryCondition: 'Enter at the opening of the very next candle after the market tests the Mitigation Block (Buy on the bullish setup, Sell on the bearish one).',
+    invalidationCondition: 'The market does not hold the Mitigation Block: there is no valid test of the MB area, or no BoS happened.',
+    targetCondition: 'First target will be area of 3, and then next targets. SL, Breakeven, Partials close and Exit: to be defined.',
     viewBox: '0 0 460 330',
     candles: MODEL_2_CANDLES,
     zones: [
@@ -515,6 +515,10 @@ export const AUTHORITATIVE_SBT_MODELS: SbtModelSourceRecord[] = [
     ],
     brackets: [],
     arrows: [],
+    variations: [
+      { id: '2-BULLISH', name: 'Bullish', sourcePage: 2, sourceDiagramVersion: 'SBT-02-v2-bullish', subtitle: 'Bullish BoS, test of the Mitigation Block, Buy', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '2-BEARISH', name: 'Bearish', sourcePage: 2, sourceDiagramVersion: 'SBT-02-v2-bearish', subtitle: 'Bearish BoS, test of the Mitigation Block, Sell', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+    ],
   },
 
   // --------------------------------------------------------------------------
