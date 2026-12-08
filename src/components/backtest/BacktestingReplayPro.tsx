@@ -1327,9 +1327,9 @@ export const BacktestingReplayPro: React.FC<BacktestingReplayProProps> = ({
                 onChange={(e) => setStrategyTag(e.target.value)}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 outline-none cursor-pointer"
               >
-                <option value="SBT Model 1 - Liquidity Sweep">SBT Model 1 - Liquidity Sweep</option>
-                <option value="SBT Model 2 - Market Structure Shift (MSS)">SBT Model 2 - Market Structure Shift (MSS)</option>
-                <option value="SBT Model 3 - Fair Value Gap Mitigation">SBT Model 3 - Fair Value Gap Mitigation</option>
+                <option value="SBT Model 1 - Liquidity Sweep">SBT Model 1 · D&S Lvl 2 - Liquidity Sweep</option>
+                <option value="SBT Model 2 - Market Structure Shift (MSS)">SBT Model 2 · D&S Lvl 1 - Market Structure Shift (MSS)</option>
+                <option value="SBT Model 3 - Fair Value Gap Mitigation">SBT Model 3 · FVG Lvl 1 - Fair Value Gap Mitigation</option>
                 <option value="SBT Model 4 - Order Block Reaction">SBT Model 4 - Order Block Reaction</option>
                 <option value="SBT Model 5 - Multi-Timeframe Confluence">SBT Model 5 - Multi-Timeframe Confluence</option>
                 <option value="Institutional Breakout">Institutional Breakout</option>

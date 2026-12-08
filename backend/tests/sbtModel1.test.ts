@@ -49,3 +49,15 @@ describe('SBT Model 3 (updated) and the new level labels', () => {
     for (const v of ['3-BULLISH', '3-BEARISH']) expect(fs.existsSync(`public${getSbtAssetPath(3, v)}`)).toBe(true);
   });
 });
+
+import { withSbtLabel } from '../../src/utils/sbtLabels';
+describe('SBT display labels', () => {
+  it('adds the level labels to Models 1-3 only', () => {
+    expect(withSbtLabel('SBT Model 1')).toBe('SBT Model 1 · D&S Lvl 2');
+    expect(withSbtLabel('SBT Model (2)')).toBe('SBT Model (2) · D&S Lvl 1');
+    expect(withSbtLabel('SBT Model 3 - Fair Value Gap')).toBe('SBT Model 3 · FVG Lvl 1 - Fair Value Gap');
+    expect(withSbtLabel('SBT Model 10')).toBe('SBT Model 10');
+    expect(withSbtLabel('SBT Model 4')).toBe('SBT Model 4');
+  });
+  it('is idempotent', () => { const once = withSbtLabel('SBT Model 1'); expect(withSbtLabel(once)).toBe(once); });
+});

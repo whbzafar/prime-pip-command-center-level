@@ -75,7 +75,7 @@ export const SBT_MODELS: SbtModel[] = [
   {
     id: 'SBT-01',
     number: 1,
-    name: 'SBT Model (1)',
+    name: 'SBT Model (1) · D&S Lvl 2',
     title: 'Lowest Bearish Order Block Retest After BOS',
     subtitle: 'Mark lowest bearish closing candle from open to lowest wick after Bullish BOS; enter buy on retest',
     category: 'CONTINUATION',
@@ -187,7 +187,7 @@ export const SBT_MODELS: SbtModel[] = [
   {
     id: 'SBT-02',
     number: 2,
-    name: 'SBT Model (2)',
+    name: 'SBT Model (2) · D&S Lvl 1',
     title: 'Mitigation Block (MB) Overlapping with Demand Zone',
     subtitle: 'Demand zone created before BOS overlapping with Mitigation Block; enter on retest',
     category: 'CONTINUATION',
@@ -295,7 +295,7 @@ export const SBT_MODELS: SbtModel[] = [
   {
     id: 'SBT-03',
     number: 3,
-    name: 'SBT Model (3)',
+    name: 'SBT Model (3) · FVG Lvl 1',
     title: 'Fair Value Gap (FVG) Retest Model',
     subtitle: 'Price forms an impulsive BOS creating a clean FVG at the structural break level; retested for continuation',
     category: 'CONTINUATION',

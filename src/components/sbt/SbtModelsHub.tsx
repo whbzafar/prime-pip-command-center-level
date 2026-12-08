@@ -39,9 +39,9 @@ const SBT_SOURCE_TIMEFRAMES: Record<number, string> = {
 };
 
 const SBT_KEY_CONCEPTS: Record<number, string> = {
-  1: 'D&S Lvl 2',
-  2: 'D&S Lvl 1',
-  3: 'FVG Level 1',
+  1: 'Demand & Supply (D&S) · Lvl 2',
+  2: 'Demand & Supply (D&S) · Lvl 1',
+  3: 'Fair Value Gap (FVG) · Lvl 1',
   4: 'Order Block',
   5: 'Order Block at Level 1',
   6: 'Reversal Model',
@@ -778,7 +778,7 @@ export const SbtModelsHub: React.FC = () => {
         <FullscreenViewer
           isOpen={isFullscreenModelOpen}
           onClose={() => setIsFullscreenModelOpen(false)}
-          title={`SBT MODEL 0${activeModel.modelNumber}: ${activeModel.title}`}
+          title={`SBT MODEL 0${activeModel.modelNumber}${SBT_KEY_CONCEPTS[activeModel.modelNumber] && activeModel.modelNumber <= 3 ? ` · ${SBT_KEY_CONCEPTS[activeModel.modelNumber]}` : ''}: ${activeModel.title}`}
           categoryBadge="03. SBT MODELS"
           subtitle={`${activeModel.subtitle} • Source Diagram Page ${activeModel.sourcePage}`}
         >

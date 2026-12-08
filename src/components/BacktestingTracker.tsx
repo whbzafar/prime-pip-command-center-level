@@ -37,9 +37,9 @@ interface BacktestingTrackerProps {
 }
 
 export const SBT_MODEL_CONCEPTS = [
-  { number: 1, name: 'SBT Model 1 (Lowest Bearish OB)', concept: 'Lowest Bearish OB', category: 'CONTINUATION' },
-  { number: 2, name: 'SBT Model 2 (Mitigation Block / Demand)', concept: 'Mitigation Block / Demand', category: 'CONTINUATION' },
-  { number: 3, name: 'SBT Model 3 (FVG)', concept: 'FVG', category: 'CONTINUATION' },
+  { number: 1, name: 'SBT Model 1 · D&S Lvl 2 (Lowest Bearish OB)', concept: 'Lowest Bearish OB', category: 'CONTINUATION' },
+  { number: 2, name: 'SBT Model 2 · D&S Lvl 1 (Mitigation Block / Demand)', concept: 'Mitigation Block / Demand', category: 'CONTINUATION' },
+  { number: 3, name: 'SBT Model 3 · FVG Lvl 1 (FVG)', concept: 'FVG', category: 'CONTINUATION' },
   { number: 4, name: 'SBT Model 4 (Order Block)', concept: 'Order Block', category: 'CONTINUATION' },
   { number: 5, name: 'SBT Model 5 (Order Block at Level 1)', concept: 'Order Block at Level 1', category: 'CONTINUATION' },
   { number: 6, name: 'SBT Model 6 (Reversal Model)', concept: 'Reversal Model', category: 'REVERSAL' },

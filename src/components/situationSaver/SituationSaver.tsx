@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { withSbtLabel } from '../../utils/sbtLabels';
 import {
   Search,
   Filter,
@@ -507,7 +508,7 @@ export const SituationSaver: React.FC<SituationSaverProps> = ({
                 className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-white font-mono-code focus:border-purple-400 outline-none"
               >
                 {ALL_SBT_MODELS.map((m) => (
-                  <option key={m} value={m}>{m}</option>
+                  <option key={m} value={m}>{withSbtLabel(m)}</option>
                 ))}
               </select>
             </div>
@@ -640,7 +641,7 @@ export const SituationSaver: React.FC<SituationSaverProps> = ({
           >
             <option value="ALL">All SBT Models</option>
             {ALL_SBT_MODELS.map((m) => (
-              <option key={m} value={m}>{m}</option>
+              <option key={m} value={m}>{withSbtLabel(m)}</option>
             ))}
           </select>
 
@@ -1821,7 +1822,7 @@ const CreateSituationModal: React.FC<CreateSituationModalProps> = ({
                 className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-white font-mono-code focus:border-cyan-400 outline-none"
               >
                 {ALL_SBT_MODELS.map((m) => (
-                  <option key={m} value={m}>{m}</option>
+                  <option key={m} value={m}>{withSbtLabel(m)}</option>
                 ))}
               </select>
             </div>

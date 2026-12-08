@@ -35,7 +35,7 @@ export const SBT_QUESTIONS: SbtQuestion[] = [
     type: 'RULE_ID',
     difficulty: 'FOUNDATION',
     modelId: 'SBT-01',
-    prompt: 'In SBT Model (1), exactly how is the order block zone around Area 2 marked?',
+    prompt: 'In SBT Model (1) · D&S Lvl 2, exactly how is the order block zone around Area 2 marked?',
     subtext: 'Reference the official PDF rules for Model 1',
     options: [
       'From the highest wick of the swing to the lowest body close',
@@ -52,7 +52,7 @@ export const SBT_QUESTIONS: SbtQuestion[] = [
     type: 'ENTRY_TARGET',
     difficulty: 'INTERMEDIATE',
     modelId: 'SBT-01',
-    prompt: 'Where is the exact entry taken and what is the primary target in SBT Model (1)?',
+    prompt: 'Where is the exact entry taken and what is the primary target in SBT Model (1) · D&S Lvl 2?',
     options: [
       'Enter limit order at 50% of the zone; Target is 1:1 risk-reward',
       'Enter Buy at the opening of the next candle after the test; Target is Area 3 (the swing high)',
@@ -68,7 +68,7 @@ export const SBT_QUESTIONS: SbtQuestion[] = [
     type: 'TRUE_FALSE',
     difficulty: 'FOUNDATION',
     modelId: 'SBT-01',
-    prompt: 'True or False: In SBT Model (1), the testing candle is allowed to close below the lower boundary of Area 2 as long as the wick sweeps liquidity.',
+    prompt: 'True or False: In SBT Model (1) · D&S Lvl 2, the testing candle is allowed to close below the lower boundary of Area 2 as long as the wick sweeps liquidity.',
     options: ['True', 'False'],
     correctAnswerIndex: 1,
     explanation: 'False! Rule 5 strictly states: "Testing candle should not close below area of 2." Any candle closure below Area 2 invalidates the model.',
@@ -83,7 +83,7 @@ export const SBT_QUESTIONS: SbtQuestion[] = [
     type: 'RULE_ID',
     difficulty: 'INTERMEDIATE',
     modelId: 'SBT-02',
-    prompt: 'In SBT Model (2), what is the mandatory requirement for the demand candle relative to the BOS and the Mitigation Block (MB)?',
+    prompt: 'In SBT Model (2) · D&S Lvl 1, what is the mandatory requirement for the demand candle relative to the BOS and the Mitigation Block (MB)?',
     options: [
       'Demand candle must form after the BOS and sit below the MB',
       'Demand candle must form before the BOS and must overlap with the MB',
@@ -99,7 +99,7 @@ export const SBT_QUESTIONS: SbtQuestion[] = [
     type: 'TRUE_FALSE',
     difficulty: 'INTERMEDIATE',
     modelId: 'SBT-02',
-    prompt: 'In SBT Model (2), must the testing candle be bullish to enter the trade?',
+    prompt: 'In SBT Model (2) · D&S Lvl 1, must the testing candle be bullish to enter the trade?',
     options: [
       'True — it must be a bullish rejection candle',
       'False — the testing candle can be either bullish or bearish as long as it does not close below the MB',
@@ -119,8 +119,8 @@ export const SBT_QUESTIONS: SbtQuestion[] = [
     modelId: 'SBT-03',
     prompt: 'Which SBT Model is defined primarily by an unmitigated Fair Value Gap (FVG) formed at the structural break level during an impulsive BOS?',
     options: [
-      'SBT Model (1)',
-      'SBT Model (3)',
+      'SBT Model (1) · D&S Lvl 2',
+      'SBT Model (3) · FVG Lvl 1',
       'SBT Model (6)',
       'SBT Model (9)',
     ],

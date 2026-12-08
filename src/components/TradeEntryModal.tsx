@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { withSbtLabel } from '../utils/sbtLabels';
 import { AccountCoachCard } from './AccountCoachCard';
 import { coachFor } from '../utils/accountCoach';
 import { createPortal } from 'react-dom';
@@ -2001,7 +2002,7 @@ export const TradeEntryModal: React.FC<TradeEntryModalProps> = ({
                   >
                     {SBT_STRATEGY_MODELS.map((s) => (
                       <option key={s} value={s}>
-                        {s}
+                        {withSbtLabel(s)}
                       </option>
                     ))}
                   </select>
