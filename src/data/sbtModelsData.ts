@@ -880,17 +880,26 @@ export const SBT_MODELS: SbtModel[] = [
     subtitle: 'Price forms support liquidity pool (IDM); sweeps through IDM into Area 2 demand without closing below',
     category: 'LIQUIDITY_ENGINEERING',
     rules: [
-      '1. We have one of those 4 conditions.',
-      '2. Prices retrace back to the area around 2.',
-      '3. We see prices rising higher above level 2.',
-      '4. It creates a support area below which there will be Liquidity getting engineered.',
-      '5. Prices either break below that idm or wick through that idm, and test the area of 2.',
-      '6. Testing candle should not close below the area of 2.',
-      '7. We will enter Buy at the opening of Next candle, targeting 3.',
+      '1. There must be a Bos.',
+      '2. We have any of 5 conditions being applied on area of 2.',
+      '3. We cant buy directly on area of 2.',
+      '4. We need to see whether we have inducement produced or not.',
+      '5. IDM can be formed in two ways, IDM A and IDM B.',
+      '6. In IDM A, market creates at least one bullish candle below mitigation block.',
+      '7. This idm can be formed either before reaching area of 2, or after reaching area of 2.',
+      '8. Once idm has been created, we need to see prices going below the idm and testing the area of 2.',
+      '9. In IDM B, market creates a support which can be SND/OB/Two candle retracement, before doing BoS.',
+      '10. In IDM B the idm must not overlap with mitigation block.',
+      '11. If the idm candle is testing the area of 2 we cant use that as our idm.',
+      '12. We must see atleast one bullish candle after the test of area 2.  only and only if we see another snd/ob (that might test area 2 or not), then we can use it as our IDM B.',
+      '13. After the sweep of IDM, we will need to see a test of 2.',
+      '14. Testing candle should not close below area of 2.',
+      '15. We will at the opening of next candle.',
+      '16. First target will be area of 3.',
     ],
-    entryCondition: 'Enter Buy at the opening of Next candle once testing candle sweeps through IDM, tests Area 2, and closes without breaking below Area 2.',
-    targetCondition: 'Target Area 3 (the swing high).',
-    invalidationCondition: 'Testing candle closes below the boundary of Area 2.',
+    entryCondition: 'After the sweep of the IDM, wait for a test of the area of 2 and enter at the opening of the next candle (Buy on the bullish setup, Sell on the bearish one). The testing candle must not close below area 2.',
+    targetCondition: 'First target will be area of 3.',
+    invalidationCondition: 'The testing candle closes below the area of 2 (above it for a sell).',
     numberedMarkers: [
       { marker: 1, title: 'Break of Structure (BOS)', description: 'Bullish BOS established.' },
       { marker: 2, title: 'Retrace to Area 2', description: 'Price retraces near Area 2 and rises higher.' },
@@ -900,9 +909,9 @@ export const SBT_MODELS: SbtModel[] = [
     ],
     variations: [
       {
-        id: '7A',
-        name: 'Model 7A — IDM-A Support Pool Sweep',
-        subtitle: 'Multi-candle support pool engineered liquidity swept into Area 2',
+        id: '7-A-BULLISH',
+        name: '7A Bullish',
+        subtitle: 'Bullish IDM A setup',
         candles: [
           { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
           { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },
@@ -942,9 +951,171 @@ export const SBT_MODELS: SbtModel[] = [
         notes: 'PDF Page 7: IDM-A represents support area with engineered liquidity. Sweep into Area 2 triggers buy.',
       },
       {
-        id: '7B',
-        name: 'Model 7B — IDM-B with OB/SnD/Two Candle Below',
-        subtitle: 'Engineered IDM-B with dedicated OB/SnD/Two-Candle zone sitting below',
+        id: '7-A-BEARISH',
+        name: '7A Bearish',
+        subtitle: 'Bearish IDM A setup',
+        candles: [
+          { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
+          { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },
+          { id: 3, open: 52, close: 68, high: 70, low: 50, type: 'BULLISH' }, // Swing High
+          { id: 4, open: 68, close: 52, high: 70, low: 50, type: 'BEARISH' },
+          { id: 5, open: 52, close: 36, high: 53, low: 34, type: 'BEARISH' }, // Area 2 base
+          { id: 6, open: 36, close: 56, high: 58, low: 35, type: 'BULLISH' },
+          { id: 7, open: 56, close: 76, high: 78, low: 55, type: 'BULLISH' }, // BOS
+          { id: 8, open: 76, close: 94, high: 96, low: 75, type: 'BULLISH' }, // Area 3
+          { id: 9, open: 94, close: 78, high: 95, low: 76, type: 'BEARISH' },
+          { id: 10, open: 78, close: 55, high: 80, low: 54, type: 'BEARISH' }, // Retrace toward 2
+          { id: 11, open: 55, close: 64, high: 66, low: 54, type: 'BULLISH' }, // Creates IDM-A support
+          { id: 12, open: 64, close: 55, high: 65, low: 54, type: 'BEARISH' }, // Equal low 1
+          { id: 13, open: 55, close: 63, high: 65, low: 54, type: 'BULLISH' }, // Equal low 2
+          { id: 14, open: 63, close: 38, high: 64, low: 35, type: 'BEARISH' }, // Sweeps IDM-A into Area 2!
+          { id: 15, open: 38, close: 62, high: 65, low: 37, type: 'BULLISH', highlight: true }, // Buy Entry
+        ],
+        zones: [
+          {
+            id: 'z-m7a-area2',
+            name: 'Area 2 Demand Zone',
+            yTop: 52,
+            yBottom: 34,
+            xStart: 4.8,
+            xEnd: 15.5,
+            color: 'rgba(148, 163, 184, 0.3)',
+            borderColor: 'rgba(148, 163, 184, 0.7)',
+            label: 'Area 2',
+            type: 'DEMAND',
+          },
+        ],
+        lines: [
+          { y: 70, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
+          { y: 54, xStart: 10.5, xEnd: 13.5, label: 'IDM-A', color: '#000000', dashed: true },
+        ],
+        entryArrow: { x: 14.8, y: 38, text: 'BUY', dir: 'UP' },
+        notes: 'PDF Page 7: IDM-A represents support area with engineered liquidity. Sweep into Area 2 triggers buy.',
+      },
+      {
+        id: '7-B-BULLISH',
+        name: '7B Bullish',
+        subtitle: 'Bullish IDM B setup',
+        candles: [
+          { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
+          { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },
+          { id: 3, open: 52, close: 68, high: 70, low: 50, type: 'BULLISH' },
+          { id: 4, open: 68, close: 48, high: 70, low: 46, type: 'BEARISH' }, // Retrace
+          { id: 5, open: 48, close: 40, high: 49, low: 38, type: 'BEARISH' }, // OB / SnD / Two Candle
+          { id: 6, open: 40, close: 58, high: 60, low: 39, type: 'BULLISH' },
+          { id: 7, open: 58, close: 78, high: 80, low: 57, type: 'BULLISH' }, // BOS
+          { id: 8, open: 78, close: 96, high: 98, low: 77, type: 'BULLISH' }, // Area 3
+          { id: 9, open: 96, close: 76, high: 97, low: 74, type: 'BEARISH' },
+          { id: 10, open: 76, close: 62, high: 77, low: 60, type: 'BEARISH' }, // IDM-B support
+          { id: 11, open: 62, close: 72, high: 74, low: 61, type: 'BULLISH' },
+          { id: 12, open: 72, close: 42, high: 73, low: 39, type: 'BEARISH' }, // Sweeps IDM-B into OB/SnD
+          { id: 13, open: 42, close: 66, high: 68, low: 41, type: 'BULLISH', highlight: true }, // Buy Entry
+        ],
+        zones: [
+          {
+            id: 'z-m7b-obsnd',
+            name: 'OB / SnD / Two Candle Zone',
+            yTop: 48,
+            yBottom: 38,
+            xStart: 4.5,
+            xEnd: 13.5,
+            color: 'rgba(148, 163, 184, 0.3)',
+            borderColor: 'rgba(148, 163, 184, 0.7)',
+            label: 'OB/SnD/Two Candle',
+            type: 'DEMAND',
+          },
+        ],
+        lines: [
+          { y: 70, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
+          { y: 60, xStart: 9.8, xEnd: 11.5, label: 'IDM-B', color: '#000000', dashed: true },
+        ],
+        entryArrow: { x: 12.8, y: 42, text: 'BUY', dir: 'UP' },
+        notes: 'PDF Page 8: IDM-B sits above OB/SnD/Two Candle. Sweep through IDM-B into the zone triggers buy.',
+      },
+      {
+        id: '7-B-BEARISH',
+        name: '7B Bearish',
+        subtitle: 'Bearish IDM B setup',
+        candles: [
+          { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
+          { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },
+          { id: 3, open: 52, close: 68, high: 70, low: 50, type: 'BULLISH' },
+          { id: 4, open: 68, close: 48, high: 70, low: 46, type: 'BEARISH' }, // Retrace
+          { id: 5, open: 48, close: 40, high: 49, low: 38, type: 'BEARISH' }, // OB / SnD / Two Candle
+          { id: 6, open: 40, close: 58, high: 60, low: 39, type: 'BULLISH' },
+          { id: 7, open: 58, close: 78, high: 80, low: 57, type: 'BULLISH' }, // BOS
+          { id: 8, open: 78, close: 96, high: 98, low: 77, type: 'BULLISH' }, // Area 3
+          { id: 9, open: 96, close: 76, high: 97, low: 74, type: 'BEARISH' },
+          { id: 10, open: 76, close: 62, high: 77, low: 60, type: 'BEARISH' }, // IDM-B support
+          { id: 11, open: 62, close: 72, high: 74, low: 61, type: 'BULLISH' },
+          { id: 12, open: 72, close: 42, high: 73, low: 39, type: 'BEARISH' }, // Sweeps IDM-B into OB/SnD
+          { id: 13, open: 42, close: 66, high: 68, low: 41, type: 'BULLISH', highlight: true }, // Buy Entry
+        ],
+        zones: [
+          {
+            id: 'z-m7b-obsnd',
+            name: 'OB / SnD / Two Candle Zone',
+            yTop: 48,
+            yBottom: 38,
+            xStart: 4.5,
+            xEnd: 13.5,
+            color: 'rgba(148, 163, 184, 0.3)',
+            borderColor: 'rgba(148, 163, 184, 0.7)',
+            label: 'OB/SnD/Two Candle',
+            type: 'DEMAND',
+          },
+        ],
+        lines: [
+          { y: 70, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
+          { y: 60, xStart: 9.8, xEnd: 11.5, label: 'IDM-B', color: '#000000', dashed: true },
+        ],
+        entryArrow: { x: 12.8, y: 42, text: 'BUY', dir: 'UP' },
+        notes: 'PDF Page 8: IDM-B sits above OB/SnD/Two Candle. Sweep through IDM-B into the zone triggers buy.',
+      },
+      {
+        id: '7-B-VAR2',
+        name: '7B Variation 2',
+        subtitle: 'Valid IDM B setup, variation 2',
+        candles: [
+          { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
+          { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },
+          { id: 3, open: 52, close: 68, high: 70, low: 50, type: 'BULLISH' },
+          { id: 4, open: 68, close: 48, high: 70, low: 46, type: 'BEARISH' }, // Retrace
+          { id: 5, open: 48, close: 40, high: 49, low: 38, type: 'BEARISH' }, // OB / SnD / Two Candle
+          { id: 6, open: 40, close: 58, high: 60, low: 39, type: 'BULLISH' },
+          { id: 7, open: 58, close: 78, high: 80, low: 57, type: 'BULLISH' }, // BOS
+          { id: 8, open: 78, close: 96, high: 98, low: 77, type: 'BULLISH' }, // Area 3
+          { id: 9, open: 96, close: 76, high: 97, low: 74, type: 'BEARISH' },
+          { id: 10, open: 76, close: 62, high: 77, low: 60, type: 'BEARISH' }, // IDM-B support
+          { id: 11, open: 62, close: 72, high: 74, low: 61, type: 'BULLISH' },
+          { id: 12, open: 72, close: 42, high: 73, low: 39, type: 'BEARISH' }, // Sweeps IDM-B into OB/SnD
+          { id: 13, open: 42, close: 66, high: 68, low: 41, type: 'BULLISH', highlight: true }, // Buy Entry
+        ],
+        zones: [
+          {
+            id: 'z-m7b-obsnd',
+            name: 'OB / SnD / Two Candle Zone',
+            yTop: 48,
+            yBottom: 38,
+            xStart: 4.5,
+            xEnd: 13.5,
+            color: 'rgba(148, 163, 184, 0.3)',
+            borderColor: 'rgba(148, 163, 184, 0.7)',
+            label: 'OB/SnD/Two Candle',
+            type: 'DEMAND',
+          },
+        ],
+        lines: [
+          { y: 70, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
+          { y: 60, xStart: 9.8, xEnd: 11.5, label: 'IDM-B', color: '#000000', dashed: true },
+        ],
+        entryArrow: { x: 12.8, y: 42, text: 'BUY', dir: 'UP' },
+        notes: 'PDF Page 8: IDM-B sits above OB/SnD/Two Candle. Sweep through IDM-B into the zone triggers buy.',
+      },
+      {
+        id: '7-B-WRONG',
+        name: 'Wrong 7B',
+        subtitle: 'INVALID 7B example: do not trade this',
         candles: [
           { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
           { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },

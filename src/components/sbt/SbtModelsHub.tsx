@@ -67,10 +67,13 @@ export const getSbtAssetPath = (modelNumber: number, variationId?: string): stri
     }
     case 6:
       return '/SBT/pdf-exact/model-06.png';
-    case 7:
-      return variationId === '7-B'
-        ? '/SBT/pdf-exact/model-07B.png'
-        : '/SBT/pdf-exact/model-07A.png';
+    case 7: {
+      const f7: Record<string, string> = {
+        '7-A-BULLISH': '7a-bullish', '7-A-BEARISH': '7a-bearish', '7-B-BULLISH': '7b-bullish',
+        '7-B-BEARISH': '7b-bearish', '7-B-VAR2': '7b-variation-2', '7-B-WRONG': '7b-wrong',
+      };
+      return `/SBT/model-07/${f7[variationId || ''] || '7a-bullish'}.png`;
+    }
     case 8:
       return variationId === '8-B'
         ? '/SBT/pdf-exact/model-08B.png'
@@ -116,10 +119,13 @@ const VariationSwitch: React.FC<{
       const on = activeId === v.id;
       const bull = v.id.endsWith('BULLISH');
       const bear = v.id.endsWith('BEARISH');
+      const wrong = v.id.endsWith('WRONG');
       const cls = bull
         ? on ? 'bg-emerald-500 text-slate-950 border-emerald-300 shadow-[0_0_14px_rgba(16,185,129,0.45)]' : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20'
         : bear
         ? on ? 'bg-rose-500 text-white border-rose-300 shadow-[0_0_14px_rgba(244,63,94,0.45)]' : 'bg-rose-500/10 text-rose-300 border-rose-500/30 hover:bg-rose-500/20'
+        : wrong
+        ? on ? 'bg-amber-500 text-slate-950 border-amber-300 shadow-[0_0_14px_rgba(245,158,11,0.45)]' : 'bg-amber-500/10 text-amber-300 border-amber-500/30 hover:bg-amber-500/20'
         : on ? 'bg-teal-500/20 text-teal-300 border-teal-500/40' : 'bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700';
       return (
         <button
@@ -130,7 +136,7 @@ const VariationSwitch: React.FC<{
           onClick={() => onSelect(v.id)}
           className={`px-3.5 py-1.5 rounded-lg text-xs font-mono-code font-extrabold transition cursor-pointer border ${cls}`}
         >
-          {bull ? '▲ ' : bear ? '▼ ' : ''}{v.name}
+          {bull ? '▲ ' : bear ? '▼ ' : wrong ? '✕ ' : ''}{v.name}
         </button>
       );
     })}

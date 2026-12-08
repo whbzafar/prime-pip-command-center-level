@@ -74,26 +74,24 @@ export const SBT_RULES: Record<string, string[]> = {
     '7. If we are not able to see a H1 MsS and we see 4 candles closing beyond the HTF OB in H1, then this OB will be invalidated and we will continue taking trades on H1.',
   ],
 
-  // Page 7 - S B T Model (7 A)
-  'SBT-07A': [
-    '1. We have one of those 4 conditions.',
-    '2. Prices retrace back to the area around 2.',
-    '3. We see prices rising higher above level 2.',
-    '4. It creates a support area below which there will be Liquidity getting engineered.',
-    '5. Prices either break below that idm or wick through that idm, and test the area of 2.',
-    '6. Testing candle should not close below the area of 2.',
-    '7. We will enter Buy at the opening of Next candle, targeting 3.',
-  ],
-
-  // Page 8 - S B T Model (7 B)
-  'SBT-07B': [
-    '1. We have one of those 4 conditions.',
-    '2. Prices retrace back to the area around 2.',
-    '3. We see prices rising higher above level 2.',
-    '4. It creates a support area below which there will be Liquidity getting engineered.',
-    '5. Prices either break below that idm or wick through that idm, and test the area of 2.',
-    '6. Testing candle should not close below the area of 2.',
-    '7. We will enter Buy at the opening of Next candle, targeting 3.',
+  // SBT Model (7) - UPDATED rules (7A = IDM A, 7B = IDM B; one shared list, bullish and bearish views, 7B Variation 2 and a Wrong 7B example)
+  'SBT-07': [
+    '1. There must be a Bos.',
+    '2. We have any of 5 conditions being applied on area of 2.',
+    '3. We cant buy directly on area of 2.',
+    '4. We need to see whether we have inducement produced or not.',
+    '5. IDM can be formed in two ways, IDM A and IDM B.',
+    '6. In IDM A, market creates at least one bullish candle below mitigation block.',
+    '7. This idm can be formed either before reaching area of 2, or after reaching area of 2.',
+    '8. Once idm has been created, we need to see prices going below the idm and testing the area of 2.',
+    '9. In IDM B, market creates a support which can be SND/OB/Two candle retracement, before doing BoS.',
+    '10. In IDM B the idm must not overlap with mitigation block.',
+    '11. If the idm candle is testing the area of 2 we cant use that as our idm.',
+    '12. We must see atleast one bullish candle after the test of area 2.  only and only if we see another snd/ob (that might test area 2 or not), then we can use it as our IDM B.',
+    '13. After the sweep of IDM, we will need to see a test of 2.',
+    '14. Testing candle should not close below area of 2.',
+    '15. We will at the opening of next candle.',
+    '16. First target will be area of 3.',
   ],
 
   // Page 9 - S B T Model (8 A)
