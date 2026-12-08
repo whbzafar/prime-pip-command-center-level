@@ -15,16 +15,53 @@ export const GUIDE_INTRO = {
   ur: { title: 'پرائم پپ ایف ایکس کمانڈ سینٹر', lead: 'ایک ہی ٹرمینل جو نئے طالب علم کو "ٹریڈنگ کیا ہے؟" سے لے کر پلان کیے ہوئے، محفوظ، ریکارڈ شدہ اور ریویو کیے ہوئے ٹریڈ تک آسان زبان میں لے جاتا ہے۔ نیچے سب کچھ ایپ کے اندر موجود ہے۔' },
 };
 
-export const GUIDE_BENEFITS: { en: string; ur: string }[] = [
-  { en: 'Learn step by step: from zero knowledge to the 11 SBT models, with a 3-month practical course and a learning library.', ur: 'قدم بہ قدم سیکھیں: بالکل صفر سے 11 SBT ماڈلز تک، 3 ماہ کے عملی کورس اور لرننگ لائبریری کے ساتھ۔' },
-  { en: 'Protect your money: lot size calculator, 1% risk rule, daily loss limit and a 2-trade circuit breaker stop emotional over-trading.', ur: 'اپنے پیسے کی حفاظت: لاٹ سائز کیلکولیٹر، 1% رسک اصول، روزانہ نقصان کی حد اور 2 ٹریڈ کا سرکٹ بریکر جذباتی اوور ٹریڈنگ روکتے ہیں۔' },
-  { en: 'Build discipline: a 3-phase pre-trade checklist makes sure you never enter on impulse.', ur: 'نظم و ضبط بنائیں: 3 مراحل کی پری ٹریڈ چیک لسٹ یقینی بناتی ہے کہ آپ جذبات میں آ کر انٹری نہ لیں۔' },
-  { en: 'Know what moves the market: live news calendar in Pakistan time, institutional positioning (COT), retail sentiment and Gamma Exposure (GEX) levels.', ur: 'جانیں مارکیٹ کون چلاتا ہے: پاکستانی وقت میں لائیو نیوز کیلنڈر، اداروں کی پوزیشننگ (COT)، ریٹیل سینٹیمنٹ اور گیما ایکسپوژر (GEX) لیولز۔' },
-  { en: 'Practise without risk: replay history candle by candle and paper-trade before using real money.', ur: 'بغیر خطرے کے پریکٹس: تاریخی چارٹ کو کینڈل بہ کینڈل چلائیں اور اصلی پیسوں سے پہلے پیپر ٹریڈنگ کریں۔' },
-  { en: 'See your real progress: journal, win rate, profit factor and mistakes show exactly what to fix.', ur: 'اصل پیش رفت دیکھیں: جرنل، وِن ریٹ، پرافٹ فیکٹر اور غلطیاں بتاتی ہیں کہ کیا ٹھیک کرنا ہے۔' },
-  { en: 'Control your mind: psychology tools, breathing timers and motivation help after losses and during stress.', ur: 'اپنے ذہن پر قابو: سائیکالوجی ٹولز، سانس کی مشقیں اور موٹیویشن نقصان اور دباؤ میں مدد دیتے ہیں۔' },
-  { en: 'Never alone: classmates, chat, calls, a mentor to book, and the Ask Prime assistant that answers in English or Urdu.', ur: 'کبھی اکیلے نہیں: کلاس فیلوز، چیٹ، کالز، بک ہونے والا مینٹور اور Ask Prime اسسٹنٹ جو انگریزی یا اردو میں جواب دیتا ہے۔' },
-  { en: 'Honest by design: tools show real data or say "unavailable". Nothing is a promise of profit and nothing is financial advice.', ur: 'ایمانداری سے بنایا گیا: ٹولز اصل ڈیٹا دکھاتے ہیں یا "دستیاب نہیں" لکھتے ہیں۔ کوئی چیز منافع کی ضمانت یا مالی مشورہ نہیں۔' },
+export interface Benefit { icon: string; en: { t: string; d: string; list?: string[] }; ur: { t: string; d: string; list?: string[] } }
+/** The ten models documented inside the terminal's SBT Models category (names as in the app). */
+export const SBT_MODEL_LIST: string[] = [
+  'Model 1: Lowest Bearish Order Block Retest After BOS',
+  'Model 2: Mitigation Block (MB) Overlapping with Demand Zone',
+  'Model 3: Fair Value Gap (FVG) Retest',
+  'Model 4: Unmitigated OB/CISD with FVG around Area of 2',
+  'Model 5: Bearish OB/CISD Aligned with Mitigation Block',
+  'Model 6: Reversal, Unmitigated Daily/Weekly OB to H1 MSS',
+  'Model 7: Engineered Liquidity (IDM-A & IDM-B) Sweep into Area 2',
+  'Model 8: Inducement (IDM-A & IDM-B) Sweep Direct to BOS Mitigation',
+  'Model 9: No-Inducement Turtle Soup (Single Wick & Two-Candle)',
+  'Model 10: Unmitigated PD Array Sweep & Close Back Area',
+  'Model 11: taught in the Advanced level of the course',
+];
+export const GUIDE_BENEFITS: Benefit[] = [
+  { icon: '🌍',
+    en: { t: 'Fundamentals: our flagship, most in-demand module', d: 'Learn to read the real drivers of price: interest rates, inflation, jobs, central banks, institutional positioning (COT) and crowd sentiment. Then see them live in the News Calendar and Fundamental Indicators, so every trade starts with a reason.' },
+    ur: { t: 'فنڈامینٹلز: ہمارا سب سے مقبول اور نمایاں ماڈیول', d: 'قیمت کو چلانے والے اصل عوامل پڑھنا سیکھیں: شرحِ سود، مہنگائی، روزگار، مرکزی بینک، اداروں کی پوزیشننگ (COT) اور عوامی سینٹیمنٹ۔ پھر انہیں نیوز کیلنڈر اور فنڈامینٹل انڈیکیٹرز میں لائیو دیکھیں، تاکہ ہر ٹریڈ کی ایک وجہ ہو۔' } },
+  { icon: '🎯',
+    en: { t: 'All 11 SBT models: learn them and keep access', d: 'You are taught every model step by step and keep the full playbook inside the terminal, with entry checklists, targets and invalidation rules:', list: SBT_MODEL_LIST },
+    ur: { t: 'تمام 11 SBT ماڈلز: سیکھیں اور ہمیشہ رسائی رکھیں', d: 'آپ کو ہر ماڈل قدم بہ قدم سکھایا جاتا ہے اور مکمل پلے بک ٹرمینل کے اندر ہمیشہ آپ کے پاس رہتی ہے، انٹری چیک لسٹ، اہداف اور انولیڈیشن رولز کے ساتھ:', list: [
+      'ماڈل 1: BOS کے بعد سب سے نچلے بیئرش آرڈر بلاک کا ری ٹیسٹ', 'ماڈل 2: مٹیگیشن بلاک (MB) اور ڈیمانڈ زون کا اوورلیپ', 'ماڈل 3: فیئر ویلیو گیپ (FVG) ری ٹیسٹ', 'ماڈل 4: ایریا 2 کے گرد FVG کے ساتھ ان مٹیگیٹڈ OB/CISD', 'ماڈل 5: مٹیگیشن بلاک کے ساتھ ہم آہنگ بیئرش OB/CISD', 'ماڈل 6: ریورسل، ڈیلی/ویکلی OB سے H1 MSS تک', 'ماڈل 7: انجینئرڈ لیکویڈیٹی (IDM-A اور IDM-B) سویپ ایریا 2 میں', 'ماڈل 8: انڈیوسمنٹ سویپ سے سیدھا BOS مٹیگیشن تک', 'ماڈل 9: بغیر انڈیوسمنٹ ٹرٹل سوپ (سنگل وِک اور ٹو کینڈل)', 'ماڈل 10: ان مٹیگیٹڈ PD ارے سویپ اور کلوز بیک ایریا', 'ماڈل 11: کورس کے ایڈوانسڈ لیول میں سکھایا جاتا ہے'] } },
+  { icon: '🧠',
+    en: { t: 'Trading Psychology: the skill that decides who survives', d: 'Most losses come from emotion, not analysis. Learn to control fear, greed and revenge trading with the Psychological Center, tilt warnings, CBT thought records, breathing tools and a daily discipline routine.' },
+    ur: { t: 'ٹریڈنگ سائیکالوجی: وہ ہنر جو بقا کا فیصلہ کرتا ہے', d: 'زیادہ تر نقصان جذبات سے ہوتا ہے، تجزیے سے نہیں۔ سائیکالوجیکل سینٹر، ٹِلٹ وارننگ، CBT خیالات کے ریکارڈ، سانس کے ٹولز اور روزانہ نظم و ضبط کے معمول سے خوف، لالچ اور بدلے کی ٹریڈنگ پر قابو پانا سیکھیں۔' } },
+  { icon: '📈',
+    en: { t: 'Premium TradingView with unlimited drawing tools', d: 'A full TradingView chart terminal inside the app: every drawing tool without limits, indicators, real-time quotes, candle-close countdown, and saving and sharing of your charts.' },
+    ur: { t: 'پریمیم ٹریڈنگ ویو، لامحدود ڈرائنگ ٹولز کے ساتھ', d: 'ایپ کے اندر مکمل ٹریڈنگ ویو چارٹ ٹرمینل: بغیر حد کے ہر ڈرائنگ ٹول، انڈیکیٹرز، ریئل ٹائم کوٹس، کینڈل بند ہونے کا کاؤنٹ ڈاؤن، اور اپنے چارٹس کا محفوظ اور شیئر کرنا۔' } },
+  { icon: '🧭',
+    en: { t: 'Know which currency pairs to trade, and why', d: 'You are guided on which pairs to focus on, backed by fundamental analysis: the news calendar, institutional positioning and sentiment tell you which currencies are strong or weak right now.' },
+    ur: { t: 'جانیں کون سے کرنسی پیئرز ٹریڈ کریں، اور کیوں', d: 'آپ کی رہنمائی کی جاتی ہے کہ کن پیئرز پر توجہ دیں، فنڈامینٹل تجزیے کی بنیاد پر: نیوز کیلنڈر، اداروں کی پوزیشننگ اور سینٹیمنٹ بتاتے ہیں کہ اس وقت کون سی کرنسی مضبوط یا کمزور ہے۔' } },
+  { icon: '✏️',
+    en: { t: 'Freehand Canvas and unlimited chart backtesting', d: 'Draw and mark any chart without limits on the Freehand Canvas, and practise on as much history as you like with the Backtesting replay: step candle by candle, paper-trade and log results to your journal, with no money at risk.' },
+    ur: { t: 'فری ہینڈ کینوس اور لامحدود چارٹ بیک ٹیسٹنگ', d: 'فری ہینڈ کینوس پر کسی بھی چارٹ پر بغیر حد کے ڈرائنگ اور مارکنگ کریں، اور بیک ٹیسٹنگ ریپلے کے ساتھ جتنی چاہیں تاریخ پر پریکٹس کریں: کینڈل بہ کینڈل چلائیں، پیپر ٹریڈ کریں اور نتائج جرنل میں درج کریں، بغیر پیسے کے خطرے کے۔' } },
+  { icon: '🛡️',
+    en: { t: 'Protect your capital', d: 'Lot size calculator, the 1% risk rule, a daily loss limit and a 2-trade circuit breaker stop emotional over-trading, and a 3-phase pre-trade checklist keeps you from entering on impulse.' },
+    ur: { t: 'اپنے سرمائے کی حفاظت', d: 'لاٹ سائز کیلکولیٹر، 1% رسک اصول، روزانہ نقصان کی حد اور 2 ٹریڈ کا سرکٹ بریکر جذباتی اوور ٹریڈنگ روکتے ہیں، اور 3 مراحل کی پری ٹریڈ چیک لسٹ آپ کو جذبات میں انٹری لینے سے بچاتی ہے۔' } },
+  { icon: '📊',
+    en: { t: 'See your real progress', d: 'The journal, win rate, profit factor and mistake tags show exactly what to fix, week by week.' },
+    ur: { t: 'اپنی اصل پیش رفت دیکھیں', d: 'جرنل، وِن ریٹ، پرافٹ فیکٹر اور غلطی کے ٹیگز ہفتہ بہ ہفتہ بتاتے ہیں کہ کیا ٹھیک کرنا ہے۔' } },
+  { icon: '🤝',
+    en: { t: 'Never learn alone', d: '3-month course with live classes and WhatsApp support, classmates and chat, a mentor you can book, and the Ask Prime assistant that answers in English or Urdu.' },
+    ur: { t: 'کبھی اکیلے نہ سیکھیں', d: 'لائیو کلاسز اور واٹس ایپ سپورٹ کے ساتھ 3 ماہ کا کورس، کلاس فیلوز اور چیٹ، بُک ہونے والا مینٹور، اور Ask Prime اسسٹنٹ جو انگریزی یا اردو میں جواب دیتا ہے۔' } },
+  { icon: '✅',
+    en: { t: 'Honest by design', d: 'Tools show real data or say "unavailable". Nothing here promises profit and nothing is financial advice.' },
+    ur: { t: 'ایمانداری سے بنایا گیا', d: 'ٹولز اصل ڈیٹا دکھاتے ہیں یا "دستیاب نہیں" لکھتے ہیں۔ یہاں کوئی چیز منافع کی ضمانت یا مالی مشورہ نہیں۔' } },
 ];
 
 export const GUIDE_STEPS: { en: string; ur: string }[] = [

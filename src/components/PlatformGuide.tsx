@@ -55,8 +55,19 @@ const GuideOverlay: React.FC<{ lang: Lang; setLang: (l: Lang) => void; onMinimis
             <div className="text-lg font-black text-white">{GUIDE_INTRO[lang].title}</div>
             <p className="mt-1 text-sm text-slate-300">{GUIDE_INTRO[lang].lead}</p>
           </div>
-          <h3 className="mt-5 flex items-center gap-2 text-sm font-black uppercase tracking-wide text-emerald-300"><Sparkles className="h-4 w-4" />{t.benefits}</h3>
-          <ul className="mt-2 space-y-2">{GUIDE_BENEFITS.map((b, i) => <li key={i} className="flex gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-sm"><span className="mt-0.5 text-emerald-300">✓</span><span>{b[lang]}</span></li>)}</ul>
+          <h3 className="mt-6 flex items-center gap-2 text-sm font-black uppercase tracking-widest text-emerald-300"><Sparkles className="h-4 w-4" />{t.benefits}</h3>
+          <div className="mt-3 space-y-3" data-testid="guide-benefits">{GUIDE_BENEFITS.map((b, i) => { const L = b[lang]; return (
+            <div key={i} className={`relative overflow-hidden rounded-2xl border p-4 ${i === 0 ? 'border-amber-400/50 bg-gradient-to-br from-amber-400/15 via-amber-400/5 to-transparent' : 'border-emerald-500/25 bg-gradient-to-br from-emerald-500/10 to-transparent'}`}>
+              <div className="flex gap-3">
+                <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xl ${i === 0 ? 'bg-amber-400/20' : 'bg-emerald-500/15'}`} aria-hidden>{b.icon}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2"><span className="text-[11px] font-black text-slate-500" dir="ltr">{String(i + 1).padStart(2, '0')}</span>{i === 0 && <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-slate-950" dir="ltr">★ {ur ? 'سب سے پہلے' : 'Flagship'}</span>}</div>
+                  <div className="mt-0.5 text-[15px] font-black leading-snug text-white">{L.t}</div>
+                  <p className="mt-1 text-sm text-slate-300">{L.d}</p>
+                  {L.list && <ol className="mt-3 grid gap-1.5 sm:grid-cols-2">{L.list.map((m, k) => <li key={k} className="flex gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1.5 text-[12.5px] text-slate-200"><span className="mt-0.5 text-emerald-300">✓</span><span>{m}</span></li>)}</ol>}
+                </div>
+              </div>
+            </div>); })}</div>
           <h3 className="mt-5 text-sm font-black uppercase tracking-wide text-amber-300">{t.steps}</h3>
           <ol className="mt-2 space-y-2">{GUIDE_STEPS.map((s, i) => <li key={i} className="flex gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-sm"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-400 text-xs font-black text-slate-950">{i + 1}</span><span>{s[lang]}</span></li>)}</ol>
           <h3 className="mt-6 text-sm font-black uppercase tracking-wide text-cyan-300">{t.all}</h3>
