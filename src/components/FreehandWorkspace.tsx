@@ -111,7 +111,7 @@ export const impulseCandles = (points: Array<{ x: number; y: number }>, step = 2
   if (points.length < 2) return [];
   const cols = impulseSegmentColors(points); const out: ImpulseCandle[] = [];
   let acc = 0; let startIdx = 0;
-  const w = Math.max(6, Math.min(22, step * 0.7));
+  const w = Math.max(6, Math.min(16, step * 0.5)); // body at most half the step, so neighbouring candles never touch
   for (let i = 1; i < points.length; i++) {
     acc += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
     const legEnds = i === points.length - 1 || cols[i] !== cols[i - 1];
@@ -2305,7 +2305,8 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
         }
         ctx.globalAlpha = 1;
         // the candles themselves: green on the way up, red on the way down
-        for (const c of impulseCandles(item.points, (item.candleWidth || 26))) {
+        // while drawing: live preview of the candles. Once committed the candles are separate items (candleWidth === 0 marks the guide line)
+        for (const c of (item.candleWidth === 0 ? [] : impulseCandles(item.points, 28))) {
           const col = c.up ? IMPULSE_UP : IMPULSE_DOWN; const h = Math.max(6, c.bottom - c.top); const wick = Math.max(5, h * 0.35);
           ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = Math.max(1.5, baseW * 0.8);
           ctx.beginPath(); ctx.moveTo(c.cx, c.top - wick); ctx.lineTo(c.cx, c.bottom + wick); ctx.stroke();
@@ -3662,6 +3663,23 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
         }
         setItems((prev) => [...prev, finalCandle]);
         // Continuous creation: Do NOT select so next click immediately drops another candle
+        setSelectedItemId(null);
+      } else if (finalDraft.tool === 'IMPULSE' && finalDraft.points && finalDraft.points.length > 1) {
+        // Guide line stays as one thin item; every candle becomes its own, normal candle item (move / resize / delete one by one)
+        const stamp = Date.now();
+        const guide: CanvasItem = { ...finalDraft, candleWidth: 0 };
+        const candles: CanvasItem[] = impulseCandles(finalDraft.points, 28).map((c, i) => {
+          const col = c.up ? IMPULSE_UP : IMPULSE_DOWN;
+          return {
+            id: `candle-${stamp}-${i}-${Math.random().toString(36).substr(2, 5)}`,
+            tool: c.up ? 'CANDLE_BULLISH' : 'CANDLE_BEARISH',
+            color: col, fillColor: col, strokeWidth: 2,
+            candleType: c.up ? 'BULLISH' : 'BEARISH',
+            candleWidth: c.w, candleOpacity: 1.0,
+            x1: c.cx - c.w / 2, x2: c.cx + c.w / 2, y1: c.top, y2: c.bottom,
+          } as CanvasItem;
+        });
+        setItems((prev) => [...prev, guide, ...candles]);
         setSelectedItemId(null);
       } else if (finalDraft.tool === 'SMART_PENCIL' && finalDraft.points) {
         const smartItem = recognizeSmartShape(

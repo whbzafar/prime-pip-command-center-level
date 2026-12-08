@@ -32,5 +32,10 @@ describe('Impulse-Retracement candles', () => {
   it('every candle body stays inside the drawn price range and has positive width', () => {
     const ys = [200, 150, 100, 130, 170]; for (const c of run(ys)) { expect(c.top).toBeGreaterThanOrEqual(Math.min(...ys)); expect(c.bottom).toBeLessThanOrEqual(Math.max(...ys)); expect(c.w).toBeGreaterThan(0); }
   });
+  it('leaves a visible gap between neighbouring candles', () => {
+    const c = impulseCandles(Array.from({ length: 40 }, (_, i) => ({ x: i * 6, y: 300 - i * 5 })), 28);
+    expect(c.length).toBeGreaterThan(3);
+    for (let i = 1; i < c.length; i++) expect(c[i].cx - c[i].w / 2 - (c[i - 1].cx + c[i - 1].w / 2)).toBeGreaterThan(4);
+  });
   it('returns nothing for a single point', () => { expect(impulseCandles([{ x: 0, y: 0 }])).toEqual([]); });
 });
