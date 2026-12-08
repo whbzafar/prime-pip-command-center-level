@@ -27,9 +27,16 @@ export const SBT_RULES: Record<string, string[]> = {
     '6. SL, Breakeven, Partials close, Exit, next targets = ?',
   ],
 
-  // Page 3 - S B T Model (3)
+  // SBT Model (3) - UPDATED rules (Bullish and Bearish use the same rules; the bearish setup is the mirror image)
   'SBT-03': [
-    '(1) Fair Value Gap',
+    '1. There must be a Bos.',
+    '2. Market should create a Fvg that overlaps with Mitigation Block.',
+    '3. We will wait for the market to test the area of MB.',
+    '4. Testing candle should not close below MB.',
+    '5. It can close inside the zone, outside the zone, make a wick below, make bearish candle or Bullish candle, but it should not close below the MB.',
+    '6. We will Buy at the opening of next candle.',
+    '7. First target will be area of 3.',
+    '8. SL, Breakeven, partials, next targets = ?',
   ],
 
   // Page 4 - S B T Model (4)

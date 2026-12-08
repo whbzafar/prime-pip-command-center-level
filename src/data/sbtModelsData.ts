@@ -300,25 +300,66 @@ export const SBT_MODELS: SbtModel[] = [
     subtitle: 'Price forms an impulsive BOS creating a clean FVG at the structural break level; retested for continuation',
     category: 'CONTINUATION',
     rules: [
-      '1. Market creates a Bullish Bos.',
-      '2. Clean Fair Value Gap (FVG) formed at/around the BOS displacement level.',
-      '3. Price pulls back into the unmitigated FVG.',
-      '4. Retest of FVG confirms continuation without closing through the imbalance.',
-      '5. Enter Buy on opening of next candle targeting swing high.',
+      '1. There must be a Bos.',
+      '2. Market should create a Fvg that overlaps with Mitigation Block.',
+      '3. We will wait for the market to test the area of MB.',
+      '4. Testing candle should not close below MB.',
+      '5. It can close inside the zone, outside the zone, make a wick below, make bearish candle or Bullish candle, but it should not close below the MB.',
+      '6. We will Buy at the opening of next candle.',
+      '7. First target will be area of 3.',
+      '8. SL, Breakeven, partials, next targets = ?',
     ],
-    entryCondition: 'Enter Buy on opening of next candle once price taps the FVG and rejects cleanly.',
-    targetCondition: 'Target recent swing high established by the expansion leg.',
-    invalidationCondition: 'Price closes completely below the lower boundary of the Fair Value Gap.',
+    entryCondition: 'Enter at the opening of the next candle once the market tests the area of the MB and the testing candle does not close beyond it (Buy on the bullish setup, Sell on the bearish one).',
+    targetCondition: 'First target will be area of 3.',
+    invalidationCondition: 'The testing candle closes beyond the MB (below it for a buy, above it for a sell).',
     numberedMarkers: [
-      { marker: 1, title: 'Break of Structure (BOS)', description: 'Bullish BOS with explosive displacement candle.' },
-      { marker: 2, title: 'Fair Value Gap (FVG)', description: '3-candle imbalance between candle 1 high and candle 3 low at BOS.' },
-      { marker: 3, title: 'Pullback into FVG', description: 'Controlled pullback retracing directly into the imbalance.' },
-      { marker: 4, title: 'Buy Execution', description: 'Enter Buy as FVG holds and next candle opens.' },
+      { marker: 1, title: 'BoS', description: 'There must be a break of structure.' },
+      { marker: 2, title: 'FVG overlapping the MB', description: 'The market creates a Fair Value Gap that overlaps with the Mitigation Block.' },
+      { marker: 3, title: 'Area 3', description: 'First target: the area of 3.' },
+      { marker: 4, title: 'Test of MB', description: 'Wait for the market to test the area of the MB. The testing candle must not close below the MB.' },
+      { marker: 5, title: 'Execution', description: 'Buy (or Sell on the bearish setup) at the opening of the next candle.' },
     ],
     variations: [
       {
-        id: '3-DEFAULT',
-        name: 'Standard Model 3 (FVG)',
+        id: '3-BULLISH',
+        name: 'Bullish',
+        subtitle: 'Fair Value Gap retest at the structural break level',
+        candles: [
+          { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
+          { id: 2, open: 35, close: 50, high: 54, low: 34, type: 'BULLISH' },
+          { id: 3, open: 50, close: 68, high: 70, low: 48, type: 'BULLISH' }, // Swing High
+          { id: 4, open: 68, close: 52, high: 70, low: 50, type: 'BEARISH' },
+          { id: 5, open: 52, close: 38, high: 54, low: 36, type: 'BEARISH' },
+          { id: 6, open: 38, close: 58, high: 60, low: 36, type: 'BULLISH' },
+          { id: 7, open: 58, close: 78, high: 80, low: 57, type: 'BULLISH' }, // Candle 1 of FVG
+          { id: 8, open: 78, close: 96, high: 98, low: 78, type: 'BULLISH' }, // Candle 2 (Displacement across BOS)
+          { id: 9, open: 96, close: 84, high: 97, low: 82, type: 'BEARISH' }, // Candle 3 (Pullback, creates FVG)
+          { id: 10, open: 84, close: 72, high: 85, low: 70, type: 'BEARISH' }, // Retest inside FVG
+          { id: 11, open: 72, close: 88, high: 90, low: 71, type: 'BULLISH', highlight: true }, // Continuation
+        ],
+        zones: [
+          {
+            id: 'z-m3-fvg',
+            name: 'Fair Value Gap (FVG)',
+            yTop: 76,
+            yBottom: 68,
+            xStart: 6.8,
+            xEnd: 11.5,
+            color: 'rgba(148, 163, 184, 0.3)',
+            borderColor: 'rgba(148, 163, 184, 0.7)',
+            label: 'FVG',
+            type: 'FVG',
+          },
+        ],
+        lines: [
+          { y: 70, xStart: 2.8, xEnd: 8.5, label: 'Bos', color: '#000000' },
+        ],
+        entryArrow: { x: 10.8, y: 72, text: 'BUY', dir: 'UP' },
+        notes: 'Verbatim PDF Page 3: "S B T Model (3) (Rules) (1) Fair Value Gap". Price respects FVG at the BOS level.',
+      },
+      {
+        id: '3-BEARISH',
+        name: 'Bearish',
         subtitle: 'Fair Value Gap retest at the structural break level',
         candles: [
           { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },

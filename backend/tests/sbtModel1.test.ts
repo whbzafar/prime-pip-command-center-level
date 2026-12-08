@@ -38,3 +38,14 @@ describe('SBT Model 2 (updated): Bullish and Bearish', () => {
     for (const p of [bull, bear]) expect(fs.existsSync(`public${p}`)).toBe(true);
   });
 });
+
+describe('SBT Model 3 (updated) and the new level labels', () => {
+  it('has the 8 updated rules and two directions with existing images', () => {
+    expect(SBT_RULES['SBT-03']).toHaveLength(8);
+    expect(SBT_RULES['SBT-03'][1]).toMatch(/Fvg that overlaps with Mitigation Block/);
+    expect(SBT_MODELS.find((m) => m.id === 'SBT-03')!.rules).toEqual(SBT_RULES['SBT-03']);
+    const m = AUTHORITATIVE_SBT_MODELS.find((x) => x.id === 'SBT-03')!;
+    expect(m.variations!.map((v) => v.id)).toEqual(['3-BULLISH', '3-BEARISH']);
+    for (const v of ['3-BULLISH', '3-BEARISH']) expect(fs.existsSync(`public${getSbtAssetPath(3, v)}`)).toBe(true);
+  });
+});

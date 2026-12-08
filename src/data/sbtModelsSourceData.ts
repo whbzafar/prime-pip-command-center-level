@@ -528,14 +528,14 @@ export const AUTHORITATIVE_SBT_MODELS: SbtModelSourceRecord[] = [
     id: 'SBT-03',
     modelNumber: 3,
     sourcePage: 3,
-    sourceDiagramVersion: 'SBT-03-v1',
+    sourceDiagramVersion: 'SBT-03-v2',
     title: 'S B T Model (3)',
-    subtitle: 'Fair Value Gap (FVG) creation on BOS impulse and clean retest',
+    subtitle: 'BOS, a Fair Value Gap that overlaps the Mitigation Block, then the retest of the MB and entry at the next open. Bullish and bearish share the same rules.',
     category: 'CONTINUATION',
     rules: SBT_RULES['SBT-03'],
-    entryCondition: 'Enter Buy once the testing candle taps the Fair Value Gap without closing below.',
-    invalidationCondition: 'Candle closes fully below the Fair Value Gap zone.',
-    targetCondition: 'Target swing highs created by the BOS expansion.',
+    entryCondition: 'Enter at the opening of the next candle once the market tests the area of the MB and the testing candle does not close beyond it (Buy on the bullish setup, Sell on the bearish one).',
+    invalidationCondition: 'The testing candle closes beyond the MB (below it for a buy, above it for a sell).',
+    targetCondition: 'First target will be area of 3. SL, Breakeven, partials and next targets: to be defined.',
     viewBox: '0 0 460 330',
     candles: MODEL_3_CANDLES,
     zones: [
@@ -548,6 +548,10 @@ export const AUTHORITATIVE_SBT_MODELS: SbtModelSourceRecord[] = [
       { id: 'br_fvg', x1: 215, x2: 235, y1: 150, y2: 180, label: 'FVG', labelPos: 'BOTTOM' },
     ],
     arrows: [],
+    variations: [
+      { id: '3-BULLISH', name: 'Bullish', sourcePage: 3, sourceDiagramVersion: 'SBT-03-v2-bullish', subtitle: 'Bullish BOS, FVG overlapping the MB, Buy', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '3-BEARISH', name: 'Bearish', sourcePage: 3, sourceDiagramVersion: 'SBT-03-v2-bearish', subtitle: 'Bearish BOS, FVG overlapping the MB, Sell', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+    ],
   },
 
   // --------------------------------------------------------------------------

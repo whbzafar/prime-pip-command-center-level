@@ -39,9 +39,9 @@ const SBT_SOURCE_TIMEFRAMES: Record<number, string> = {
 };
 
 const SBT_KEY_CONCEPTS: Record<number, string> = {
-  1: 'Area 2 Structure',
-  2: 'Mitigation Block',
-  3: 'FVG',
+  1: 'D&S Lvl 2',
+  2: 'D&S Lvl 1',
+  3: 'FVG Level 1',
   4: 'Order Block',
   5: 'Order Block at Level 1',
   6: 'Reversal Model',
@@ -58,7 +58,7 @@ export const getSbtAssetPath = (modelNumber: number, variationId?: string): stri
     case 2:
       return variationId === '2-BEARISH' ? '/SBT/model-02/bearish.png' : '/SBT/model-02/bullish.png';
     case 3:
-      return '/SBT/pdf-exact/model-03.png';
+      return variationId === '3-BEARISH' ? '/SBT/model-03/bearish.png' : '/SBT/model-03/bullish.png';
     case 4:
       return '/SBT/pdf-exact/model-04.png';
     case 5:
@@ -95,6 +95,7 @@ export const getSbtDownloadName = (modelNumber: number, variationId?: string): s
 
 
 const SBT_MIRROR_NOTE: Record<number, string> = {
+  3: 'For a bearish setup, mirror them: the BoS breaks downward, a Fair Value Gap overlapping the Mitigation Block forms, the market tests the MB from below and must not close above it, and you Sell at the opening of the next candle.',
   1: 'For a bearish setup, mirror them: the BOS breaks downward, area 2 is the highest bullish close, the testing candle must not close above it, and you Sell at the next open.',
   2: 'For a bearish setup, mirror them: the BoS breaks downward, a bullish candle overlapping the Mitigation Block forms before it, the market tests the MB from below, and you Sell at the opening of the very next candle.',
 };
@@ -478,7 +479,7 @@ export const SbtModelsHub: React.FC = () => {
                         <h3 className="text-base font-military font-bold text-slate-100 group-hover:text-teal-300 transition leading-snug">
                           {m.title}
                         </h3>
-                        <span className="px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/25 text-[9px] font-mono-code font-bold uppercase tracking-wide">
+                        <span className="px-2.5 py-0.5 rounded-full bg-amber-400/15 text-amber-200 border border-amber-400/40 text-[10px] font-mono-code font-extrabold tracking-wide">
                           {SBT_KEY_CONCEPTS[m.modelNumber]}
                         </span>
                       </div>
@@ -616,7 +617,7 @@ export const SbtModelsHub: React.FC = () => {
                     <h2 className="text-lg font-military font-bold text-slate-100">
                       {activeModel.title}
                     </h2>
-                    <span className="px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/25 text-[9px] font-mono-code font-bold uppercase tracking-wide">
+                    <span className="px-2.5 py-0.5 rounded-full bg-amber-400/15 text-amber-200 border border-amber-400/40 text-[10px] font-mono-code font-extrabold tracking-wide">
                       {SBT_KEY_CONCEPTS[activeModel.modelNumber]}
                     </span>
                   </div>
