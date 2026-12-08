@@ -232,8 +232,10 @@ function recordHistory(sym: string, net: number, spot: number, now: number): Gex
 }
 let lastHistWrite = new Map<string, number>();
 
+export type DataStatus = "DELAYED" | "MARKET CLOSED" | "STALE" | "PROXY DATA";
 export interface GexPayload {
-  ok: true; symbol: string; name: string; note: string; group: string; spot: number; spotAt: string; marketOpen: boolean; source: string; model: string; fetchedAt: number; stale?: boolean; usedFallback?: string; sourceNote?: string;
+  ok: true; /** honest freshness label: this free source is ~15 min delayed, never real time */ dataStatus?: DataStatus; /** when each input was produced */ stamps?: { underlying: string; chain: number; openInterest: string; calculated: number };
+  symbol: string; name: string; note: string; group: string; spot: number; spotAt: string; marketOpen: boolean; source: string; model: string; fetchedAt: number; stale?: boolean; usedFallback?: string; sourceNote?: string;
   /** feed symbol the levels convert to (null when the chain is already in market units) */ history?: GexHistorySummary; convert: { to: string; inverse?: boolean } | null; parts?: { sym: string; spot: number }[]; result: GexResult; read: ReturnType<typeof readout>;
 }
 
@@ -250,7 +252,7 @@ const blocked = new Map<Provider, number>();
 async function build(def: SymbolDef): Promise<GexPayload> {
   const now = Date.now(); let usedFallback: string | undefined;
   const label = (s: Provider) => (s === "yahoo" ? "Yahoo Finance option chain" : s === "cboe" ? "Cboe delayed option chain" : "Nasdaq.com option chain (all US option exchanges)");
-  const model = `Black-Scholes gamma, volatility solved from quoted prices, r=${(getRate() * 100).toFixed(2)}% (3-month T-bill), no dividends, next ${WINDOW_DAYS} days, strikes within ±18%`;
+  const model = `Generalized Black-Scholes-Merton (carry read from each expiry's put-call parity), volatility solved from quoted prices, r=${(getRate() * 100).toFixed(2)}% (3-month T-bill), contract multiplier 100, next ${WINDOW_DAYS} days, strikes within ±18% (every exclusion is counted in the data-quality panel)`;
   if (def.parts) {
     const got = await Promise.allSettled(def.parts.map((p) => one("nasdaq", p, "etf", now)));
     const ok = got.map((g, i) => (g.status === "fulfilled" ? { sym: def.parts![i], ...g.value } : null)).filter(Boolean) as { sym: string; res: GexResult; spot: number; at: string; open: boolean }[];
@@ -275,13 +277,18 @@ async function build(def: SymbolDef): Promise<GexPayload> {
 const freshMs = () => (usMarketOpen() ? 2 * 60_000 : 20 * 60_000); const STALE_OK_MS = 12 * 3600_000;
 const cache = new Map<string, { at: number; data: GexPayload }>(); const inflight = new Map<string, Promise<GexPayload>>();
 const defOf = (sym: string): SymbolDef => SYMBOLS.find((s) => s.sym === sym) || { sym, name: sym, group: "Stocks", src: "nasdaq", q: sym, cls: clsOf(sym), note: "Options chain for this US-listed symbol." };
+/** Honest freshness label. Both free sources are about 15 minutes delayed, so nothing here is ever called LIVE. */
+export function withStatus(d: GexPayload, now = Date.now()): GexPayload {
+  const age = now - d.fetchedAt; const status: DataStatus = d.stale || age > (d.marketOpen ? 6 : 40) * 3600_000 / 60 ? "STALE" : d.usedFallback ? "PROXY DATA" : d.marketOpen ? "DELAYED" : "MARKET CLOSED";
+  return { ...d, dataStatus: status, stamps: { underlying: d.spotAt, chain: d.fetchedAt, openInterest: "previous settlement (open interest is published once a day by the OCC)", calculated: d.result.asOf } };
+}
 export async function gexFor(symRaw: string, force = false): Promise<GexPayload> {
   const sym = symRaw.toUpperCase(); if (!/^[A-Z]{1,5}$/.test(sym)) throw new Error("Unknown symbol");
-  const hit = cache.get(sym); if (hit && !force && Date.now() - hit.at < freshMs()) return hit.data;
-  if (hit && force && Date.now() - hit.at < 30_000) return hit.data; // a refresh button cannot hammer the source
+  const hit = cache.get(sym); if (hit && !force && Date.now() - hit.at < freshMs()) return withStatus(hit.data);
+  if (hit && force && Date.now() - hit.at < 30_000) return withStatus(hit.data); // a refresh button cannot hammer the source
   let p = inflight.get(sym);
-  if (!p) { p = build(defOf(sym)).then((d) => { if (Date.now() - (lastHistWrite.get(sym) || 0) > 30 * 60_000) { lastHistWrite.set(sym, Date.now()); try { d.history = recordHistory(sym, d.result.totalNet, d.spot, Date.now()); } catch { /* ignore */ } } else { const h = cache.get(sym)?.data.history; if (h) d.history = h; } cache.set(sym, { at: Date.now(), data: d }); if (cache.size > 40) cache.delete(cache.keys().next().value as string); return d; }).finally(() => inflight.delete(sym)); inflight.set(sym, p); }
-  try { return await p; } catch (e) { if (hit && Date.now() - hit.at < STALE_OK_MS) return { ...hit.data, stale: true }; throw e; }
+  if (!p) { p = build(defOf(sym)).then((d0) => { const d = withStatus(d0); if (Date.now() - (lastHistWrite.get(sym) || 0) > 30 * 60_000) { lastHistWrite.set(sym, Date.now()); try { d.history = recordHistory(sym, d.result.totalNet, d.spot, Date.now()); } catch { /* ignore */ } } else { const h = cache.get(sym)?.data.history; if (h) d.history = h; } cache.set(sym, { at: Date.now(), data: d }); if (cache.size > 40) cache.delete(cache.keys().next().value as string); return d; }).finally(() => inflight.delete(sym)); inflight.set(sym, p); }
+  try { return await p; } catch (e) { if (hit && Date.now() - hit.at < STALE_OK_MS) return withStatus({ ...hit.data, stale: true }); throw e; }
 }
 
 /** Keeps the busiest markets warm so a visitor gets an instant answer, and the numbers stay current while the US market trades. */
