@@ -104,6 +104,28 @@ export const impulseSegmentColors = (points: Array<{ x: number; y: number }>, th
   return out;
 };
 
+export interface ImpulseCandle { cx: number; top: number; bottom: number; w: number; up: boolean }
+/** Candles laid along an Impulse-Retracement stroke: one candle per step along the path, green while the leg goes up, red while it goes down.
+ *  Open is the height at the start of the step and close the height at its end, so the candles trace exactly what was drawn. */
+export const impulseCandles = (points: Array<{ x: number; y: number }>, step = 26): ImpulseCandle[] => {
+  if (points.length < 2) return [];
+  const cols = impulseSegmentColors(points); const out: ImpulseCandle[] = [];
+  let acc = 0; let startIdx = 0;
+  const w = Math.max(6, Math.min(22, step * 0.7));
+  for (let i = 1; i < points.length; i++) {
+    acc += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    const legEnds = i === points.length - 1 || cols[i] !== cols[i - 1];
+    if (acc >= step || legEnds) {
+      if (acc >= step * 0.45 || out.length === 0) {
+        const o = points[startIdx].y, c = points[i].y; const up = cols[Math.max(0, i - 1)] === IMPULSE_UP;
+        out.push({ cx: (points[startIdx].x + points[i].x) / 2, top: Math.min(o, c), bottom: Math.max(o, c), w, up });
+      }
+      acc = 0; startIdx = i;
+    }
+  }
+  return out;
+};
+
 export interface CanvasItem {
   id: string;
   tool: Tool;
@@ -2275,10 +2297,21 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
     if (item.tool === 'IMPULSE') {
       if (item.points && item.points.length > 1) {
         const cols = impulseSegmentColors(item.points);
+        const baseW = ctx.lineWidth;
+        ctx.globalAlpha = 0.55; ctx.lineWidth = Math.max(1 * dpr, baseW * 0.5);
         for (let i = 1; i < item.points.length; i++) {
           ctx.beginPath(); ctx.strokeStyle = cols[i - 1];
           ctx.moveTo(item.points[i - 1].x, item.points[i - 1].y); ctx.lineTo(item.points[i].x, item.points[i].y); ctx.stroke();
         }
+        ctx.globalAlpha = 1;
+        // the candles themselves: green on the way up, red on the way down
+        for (const c of impulseCandles(item.points, (item.candleWidth || 26))) {
+          const col = c.up ? IMPULSE_UP : IMPULSE_DOWN; const h = Math.max(6, c.bottom - c.top); const wick = Math.max(5, h * 0.35);
+          ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = Math.max(1.5, baseW * 0.8);
+          ctx.beginPath(); ctx.moveTo(c.cx, c.top - wick); ctx.lineTo(c.cx, c.bottom + wick); ctx.stroke();
+          ctx.fillRect(c.cx - c.w / 2, c.top, c.w, h); ctx.strokeRect(c.cx - c.w / 2, c.top, c.w, h);
+        }
+        ctx.lineWidth = baseW;
       }
     }
     // 1. PEN / HIGHLIGHTER
@@ -3489,6 +3522,9 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
         pts.push({ x: coords.x, y: coords.y });
         cur.points = pts;
 
+        if (tool === 'IMPULSE') {
+          if (rafRedrawIdRef.current === null) { rafRedrawIdRef.current = requestAnimationFrame(() => { rafRedrawIdRef.current = null; redrawAll(); }); }
+        } else
         // DIRECT HARDWARE-ACCELERATED INCREMENTAL STROKE (Zero latency, stroke appears instantly under pen tip)
         if (last && canvasRef.current) {
           const ctx = canvasRef.current.getContext('2d');
