@@ -761,51 +761,15 @@ export const AUTHORITATIVE_SBT_MODELS: SbtModelSourceRecord[] = [
       { id: 'a_buy9', fromX: 380, fromY: 260, toX: 345, toY: 210, text: 'BUY', color: BLUE },
     ],
     variations: [
-      {
-        id: '9-SINGLE_WICK',
-        name: 'Single Wick Turtle Soup',
-        sourcePage: 10,
-        sourceDiagramVersion: 'SBT-09-v1-SingleWick',
-        subtitle: 'Page 10: Candle wicks down through Area 2 into lower PD array with long lower shadow',
-        candles: MODEL_9_SINGLE_WICK_CANDLES,
-        zones: [
-          { id: 'z9_area2_v', x: 170, y: 185, width: 220, height: 25, label: 'Area of 2' },
-          { id: 'z9_pd_v', x: 95, y: 235, width: 280, height: 30, label: 'PD array Unmitigated' },
-        ],
-        lines: [
-          { id: 'bos9_v', x1: 95, y1: 150, x2: 235, y2: 150, label: 'Bos', labelX: 150, labelY: 142 },
-        ],
-        brackets: [],
-        arrows: [
-          { id: 'a_pd9_v', fromX: 85, fromY: 310, toX: 120, toY: 265, text: 'PD array Unmitigated OB/SnD/FVG', color: BLUE },
-          { id: 'a_buy9_v', fromX: 380, fromY: 260, toX: 345, toY: 210, text: 'BUY', color: BLUE },
-        ],
-      },
-      {
-        id: '9-TWO_CANDLE',
-        name: 'Two Candle Turtle Soup',
-        sourcePage: 11,
-        sourceDiagramVersion: 'SBT-09-v1-TwoCandle',
-        subtitle: 'Page 11: 1st candle closes in lower PD array; 2nd candle closes back above Area 2',
-        candles: MODEL_9_TWO_CANDLE_CANDLES,
-        zones: [
-          { id: 'z9_area2_2', x: 170, y: 185, width: 220, height: 25, label: 'Area of 2' },
-          { id: 'z9_pd_2', x: 95, y: 235, width: 280, height: 30, label: 'PD array Unmitigated' },
-        ],
-        lines: [
-          { id: 'bos9_2', x1: 95, y1: 150, x2: 235, y2: 150, label: 'Bos', labelX: 150, labelY: 142 },
-        ],
-        brackets: [],
-        arrows: [
-          { id: 'a_pd9_2', fromX: 85, fromY: 310, toX: 120, toY: 265, text: 'PD array Unmitigated OB/SnD/FVG', color: BLUE },
-          { id: 'a_buy9_2', fromX: 395, fromY: 260, toX: 362, toY: 200, text: 'BUY', color: BLUE },
-        ],
-      },
+      { id: '9-1-BULLISH', name: 'Bullish 1', sourcePage: 10, sourceDiagramVersion: 'SBT-09-v2-9-1-bullish', subtitle: 'Bullish variation 1', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '9-2-BULLISH', name: 'Bullish 2', sourcePage: 10, sourceDiagramVersion: 'SBT-09-v2-9-2-bullish', subtitle: 'Bullish variation 2', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '9-1-BEARISH', name: 'Bearish 1', sourcePage: 10, sourceDiagramVersion: 'SBT-09-v2-9-1-bearish', subtitle: 'Bearish variation 1 (mirror of Bullish 1)', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '9-2-BEARISH', name: 'Bearish 2', sourcePage: 10, sourceDiagramVersion: 'SBT-09-v2-9-2-bearish', subtitle: 'Bearish variation 2 (mirror of Bullish 2)', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
     ],
   },
 
   // --------------------------------------------------------------------------
-  // MODEL 10 (Page 12) - Close Back Area 1 on Unmitigated PD Array
+  // MODEL 10 (Page 12) - Close Back
   // --------------------------------------------------------------------------
   {
     id: 'SBT-10',

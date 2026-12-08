@@ -1377,9 +1377,9 @@ export const SBT_MODELS: SbtModel[] = [
     ],
     variations: [
       {
-        id: '9A-WICK',
-        name: 'Model 9 — Single Wick Turtle Soup',
-        subtitle: 'Wick sweeps through Area 2 into unmitigated PD array below; enter on next candle open',
+        id: '9-1-BULLISH',
+        name: 'Bullish 1',
+        subtitle: 'Bullish variation 1',
         candles: [
           { id: 1, open: 15, close: 28, high: 30, low: 14, type: 'BULLISH' }, // Origin PD array
           { id: 2, open: 28, close: 46, high: 48, low: 26, type: 'BULLISH' },
@@ -1429,9 +1429,113 @@ export const SBT_MODELS: SbtModel[] = [
         notes: 'PDF Page 10: Rule 5. In case of turtle with wick, enter on opening of next candle.',
       },
       {
-        id: '9B-TWOCANDLE',
-        name: 'Model 9 — Two-Candle Turtle Soup',
-        subtitle: 'Candle 1 closes into PD array; Candle 2 closes back above Area 2 for entry',
+        id: '9-2-BULLISH',
+        name: 'Bullish 2',
+        subtitle: 'Bullish variation 2',
+        candles: [
+          { id: 1, open: 15, close: 28, high: 30, low: 14, type: 'BULLISH' }, // Origin PD array
+          { id: 2, open: 28, close: 46, high: 48, low: 26, type: 'BULLISH' },
+          { id: 3, open: 46, close: 66, high: 68, low: 44, type: 'BULLISH' },
+          { id: 4, open: 66, close: 54, high: 68, low: 52, type: 'BEARISH' },
+          { id: 5, open: 54, close: 44, high: 55, low: 42, type: 'BEARISH' }, // Area 2
+          { id: 6, open: 44, close: 62, high: 64, low: 43, type: 'BULLISH' },
+          { id: 7, open: 62, close: 82, high: 84, low: 60, type: 'BULLISH' }, // BOS break
+          { id: 8, open: 82, close: 100, high: 102, low: 80, type: 'BULLISH' },
+          { id: 9, open: 100, close: 84, high: 101, low: 82, type: 'BEARISH' },
+          { id: 10, open: 84, close: 68, high: 85, low: 66, type: 'BEARISH' },
+          { id: 11, open: 68, close: 52, high: 70, low: 50, type: 'BEARISH' },
+          { id: 12, open: 52, close: 56, high: 58, low: 50, type: 'BULLISH' },
+          { id: 13, open: 56, close: 26, high: 57, low: 24, type: 'BEARISH' }, // Candle 1 closes down into PD array
+          { id: 14, open: 26, close: 58, high: 60, low: 25, type: 'BULLISH', highlight: true }, // Candle 2 closes back above Area 2!
+        ],
+        zones: [
+          {
+            id: 'z-m9b-area2',
+            name: 'Area 2',
+            yTop: 54,
+            yBottom: 44,
+            xStart: 4.8,
+            xEnd: 14.5,
+            color: 'rgba(148, 163, 184, 0.25)',
+            borderColor: 'rgba(148, 163, 184, 0.6)',
+            label: 'Area 2',
+            type: 'DEMAND',
+          },
+          {
+            id: 'z-m9b-pd',
+            name: 'PD Array Unmitigated OB/SnD/FVG',
+            yTop: 30,
+            yBottom: 14,
+            xStart: 0.8,
+            xEnd: 14.5,
+            color: 'rgba(148, 163, 184, 0.35)',
+            borderColor: 'rgba(148, 163, 184, 0.75)',
+            label: 'PD array Unmitigated OB/SnD/FVG',
+            type: 'PD_ARRAY',
+          },
+        ],
+        lines: [
+          { y: 68, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
+        ],
+        entryArrow: { x: 13.8, y: 58, text: 'BUY', dir: 'UP' },
+        notes: 'PDF Page 11: Rule 6. Two-candle turtle soup: wait for 2nd candle to close back above Area 2.',
+      },
+      {
+        id: '9-1-BEARISH',
+        name: 'Bearish 1',
+        subtitle: 'Bearish variation 1',
+        candles: [
+          { id: 1, open: 15, close: 28, high: 30, low: 14, type: 'BULLISH' }, // Origin PD array
+          { id: 2, open: 28, close: 46, high: 48, low: 26, type: 'BULLISH' },
+          { id: 3, open: 46, close: 66, high: 68, low: 44, type: 'BULLISH' }, // Swing High
+          { id: 4, open: 66, close: 54, high: 68, low: 52, type: 'BEARISH' },
+          { id: 5, open: 54, close: 44, high: 55, low: 42, type: 'BEARISH' }, // Area 2
+          { id: 6, open: 44, close: 62, high: 64, low: 43, type: 'BULLISH' },
+          { id: 7, open: 62, close: 82, high: 84, low: 60, type: 'BULLISH' }, // BOS break
+          { id: 8, open: 82, close: 100, high: 102, low: 80, type: 'BULLISH' }, // High
+          { id: 9, open: 100, close: 84, high: 101, low: 82, type: 'BEARISH' },
+          { id: 10, open: 84, close: 68, high: 85, low: 66, type: 'BEARISH' },
+          { id: 11, open: 68, close: 52, high: 70, low: 50, type: 'BEARISH' },
+          { id: 12, open: 52, close: 56, high: 58, low: 50, type: 'BULLISH' }, // In Area 2, NO BUY
+          { id: 13, open: 56, close: 46, high: 57, low: 22, type: 'BEARISH' }, // WICK sweeps to PD array!
+          { id: 14, open: 46, close: 68, high: 70, low: 45, type: 'BULLISH', highlight: true }, // Buy Entry
+        ],
+        zones: [
+          {
+            id: 'z-m9a-area2',
+            name: 'Area 2 (Do Not Buy Without Inducement)',
+            yTop: 54,
+            yBottom: 44,
+            xStart: 4.8,
+            xEnd: 14.5,
+            color: 'rgba(148, 163, 184, 0.25)',
+            borderColor: 'rgba(148, 163, 184, 0.6)',
+            label: 'Area 2',
+            type: 'DEMAND',
+          },
+          {
+            id: 'z-m9a-pd',
+            name: 'PD Array Unmitigated OB/SnD/FVG',
+            yTop: 30,
+            yBottom: 14,
+            xStart: 0.8,
+            xEnd: 14.5,
+            color: 'rgba(148, 163, 184, 0.35)',
+            borderColor: 'rgba(148, 163, 184, 0.75)',
+            label: 'PD array Unmitigated OB/SnD/FVG',
+            type: 'PD_ARRAY',
+          },
+        ],
+        lines: [
+          { y: 68, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
+        ],
+        entryArrow: { x: 13.8, y: 46, text: 'BUY', dir: 'UP' },
+        notes: 'PDF Page 10: Rule 5. In case of turtle with wick, enter on opening of next candle.',
+      },
+      {
+        id: '9-2-BEARISH',
+        name: 'Bearish 2',
+        subtitle: 'Bearish variation 2',
         candles: [
           { id: 1, open: 15, close: 28, high: 30, low: 14, type: 'BULLISH' }, // Origin PD array
           { id: 2, open: 28, close: 46, high: 48, low: 26, type: 'BULLISH' },
