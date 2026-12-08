@@ -21,7 +21,7 @@ export const SBT_MODEL_LIST: string[] = [
   'Model 1 · Demand & Supply (D&S) Lvl 2: Lowest Bearish Order Block Retest After BOS',
   'Model 2 · D&S Lvl 1: Mitigation Block (MB) Overlapping with Demand Zone',
   'Model 3 · FVG Lvl 1: Fair Value Gap (FVG) Retest',
-  'Model 4: Unmitigated OB/CISD with FVG around Area of 2',
+  'Model 4 · Order Block (OB) Lvl 2: BOS, then the CISD/OB at area 2 is tested',
   'Model 5: Bearish OB/CISD Aligned with Mitigation Block',
   'Model 6: Reversal, Unmitigated Daily/Weekly OB to H1 MSS',
   'Model 7: Engineered Liquidity (IDM-A & IDM-B) Sweep into Area 2',
@@ -37,7 +37,7 @@ export const GUIDE_BENEFITS: Benefit[] = [
   { icon: '🎯',
     en: { t: 'All 11 SBT models: learn them and keep access', d: 'You are taught every model step by step and keep the full playbook inside the terminal, with entry checklists, targets and invalidation rules:', list: SBT_MODEL_LIST },
     ur: { t: 'تمام 11 SBT ماڈلز: سیکھیں اور ہمیشہ رسائی رکھیں', d: 'آپ کو ہر ماڈل قدم بہ قدم سکھایا جاتا ہے اور مکمل پلے بک ٹرمینل کے اندر ہمیشہ آپ کے پاس رہتی ہے، انٹری چیک لسٹ، اہداف اور انولیڈیشن رولز کے ساتھ:', list: [
-      'ماڈل 1 · Demand & Supply (D&S) Lvl 2: BOS کے بعد سب سے نچلے بیئرش آرڈر بلاک کا ری ٹیسٹ', 'ماڈل 2 · D&S Lvl 1: مٹیگیشن بلاک (MB) اور ڈیمانڈ زون کا اوورلیپ', 'ماڈل 3 · FVG Lvl 1: فیئر ویلیو گیپ (FVG) ری ٹیسٹ', 'ماڈل 4: ایریا 2 کے گرد FVG کے ساتھ ان مٹیگیٹڈ OB/CISD', 'ماڈل 5: مٹیگیشن بلاک کے ساتھ ہم آہنگ بیئرش OB/CISD', 'ماڈل 6: ریورسل، ڈیلی/ویکلی OB سے H1 MSS تک', 'ماڈل 7: انجینئرڈ لیکویڈیٹی (IDM-A اور IDM-B) سویپ ایریا 2 میں', 'ماڈل 8: انڈیوسمنٹ سویپ سے سیدھا BOS مٹیگیشن تک', 'ماڈل 9: بغیر انڈیوسمنٹ ٹرٹل سوپ (سنگل وِک اور ٹو کینڈل)', 'ماڈل 10: ان مٹیگیٹڈ PD ارے سویپ اور کلوز بیک ایریا', 'ماڈل 11: کورس کے ایڈوانسڈ لیول میں سکھایا جاتا ہے'] } },
+      'ماڈل 1 · Demand & Supply (D&S) Lvl 2: BOS کے بعد سب سے نچلے بیئرش آرڈر بلاک کا ری ٹیسٹ', 'ماڈل 2 · D&S Lvl 1: مٹیگیشن بلاک (MB) اور ڈیمانڈ زون کا اوورلیپ', 'ماڈل 3 · FVG Lvl 1: فیئر ویلیو گیپ (FVG) ری ٹیسٹ', 'ماڈل 4 · Order Block (OB) Lvl 2: BOS کے بعد ایریا 2 کے CISD/OB کا ٹیسٹ', 'ماڈل 5: مٹیگیشن بلاک کے ساتھ ہم آہنگ بیئرش OB/CISD', 'ماڈل 6: ریورسل، ڈیلی/ویکلی OB سے H1 MSS تک', 'ماڈل 7: انجینئرڈ لیکویڈیٹی (IDM-A اور IDM-B) سویپ ایریا 2 میں', 'ماڈل 8: انڈیوسمنٹ سویپ سے سیدھا BOS مٹیگیشن تک', 'ماڈل 9: بغیر انڈیوسمنٹ ٹرٹل سوپ (سنگل وِک اور ٹو کینڈل)', 'ماڈل 10: ان مٹیگیٹڈ PD ارے سویپ اور کلوز بیک ایریا', 'ماڈل 11: کورس کے ایڈوانسڈ لیول میں سکھایا جاتا ہے'] } },
   { icon: '🧠',
     en: { t: 'Trading Psychology: the skill that decides who survives', d: 'Most losses come from emotion, not analysis. Learn to control fear, greed and revenge trading with the Psychological Center, tilt warnings, CBT thought records, breathing tools and a daily discipline routine.' },
     ur: { t: 'ٹریڈنگ سائیکالوجی: وہ ہنر جو بقا کا فیصلہ کرتا ہے', d: 'زیادہ تر نقصان جذبات سے ہوتا ہے، تجزیے سے نہیں۔ سائیکالوجیکل سینٹر، ٹِلٹ وارننگ، CBT خیالات کے ریکارڈ، سانس کے ٹولز اور روزانہ نظم و ضبط کے معمول سے خوف، لالچ اور بدلے کی ٹریڈنگ پر قابو پانا سیکھیں۔' } },

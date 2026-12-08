@@ -57,7 +57,19 @@ describe('SBT display labels', () => {
     expect(withSbtLabel('SBT Model (2)')).toBe('SBT Model (2) · D&S Lvl 1');
     expect(withSbtLabel('SBT Model 3 - Fair Value Gap')).toBe('SBT Model 3 · FVG Lvl 1 - Fair Value Gap');
     expect(withSbtLabel('SBT Model 10')).toBe('SBT Model 10');
-    expect(withSbtLabel('SBT Model 4')).toBe('SBT Model 4');
+    expect(withSbtLabel('SBT Model 4')).toBe('SBT Model 4 · OB Lvl 2');
+    expect(withSbtLabel('SBT Model 5')).toBe('SBT Model 5');
   });
   it('is idempotent', () => { const once = withSbtLabel('SBT Model 1'); expect(withSbtLabel(once)).toBe(once); });
+});
+
+describe('SBT Model 4 (updated, OB Lvl 2)', () => {
+  it('has the 8 updated rules, the bullish image and the label', () => {
+    expect(SBT_RULES['SBT-04']).toHaveLength(8);
+    expect(SBT_RULES['SBT-04'][1]).toMatch(/CISD\/OB at the area of 2/);
+    expect(SBT_RULES['SBT-04'][6]).toMatch(/First target will be area of 3/);
+    expect(SBT_MODELS.find((m) => m.id === 'SBT-04')!.rules).toEqual(SBT_RULES['SBT-04']);
+    expect(getSbtAssetPath(4)).toBe('/SBT/model-04/bullish.png');
+    expect(fs.existsSync('public/SBT/model-04/bullish.png')).toBe(true);
+  });
 });

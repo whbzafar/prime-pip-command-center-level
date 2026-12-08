@@ -39,13 +39,16 @@ export const SBT_RULES: Record<string, string[]> = {
     '8. SL, Breakeven, partials, next targets = ?',
   ],
 
-  // Page 4 - S B T Model (4)
+  // SBT Model (4) - UPDATED rules (Order Block, Level 2). Bullish image supplied; the bearish setup is the mirror image
   'SBT-04': [
-    '1. There must be a FVG around area of 2.',
-    '2. There must be a BOS.',
-    '3. The OB/CISD must be unmitigated.',
-    '4. Market should come to test this OB and does not close at all below the area of 2.',
-    '5. We will enter buy at the opening of next candle.',
+    '1. There must be a Bos.',
+    '2. We should have a CISD/OB at the area of 2.',
+    '3. Whether its a MCOB or SCOB we will mark the lowest candle, from opening price to low.',
+    '4. We will wait for market to test the area of 2.',
+    '5. Testing candle should not close below this area of 2.',
+    '6. We will buy at the opening of next candle.',
+    '7. First target will be area of 3.',
+    '8. SL, Breakeven, partial close, final target = ???',
   ],
 
   // Page 5 - S B T Model (5)

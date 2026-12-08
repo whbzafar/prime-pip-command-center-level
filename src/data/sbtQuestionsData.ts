@@ -133,16 +133,16 @@ export const SBT_QUESTIONS: SbtQuestion[] = [
     type: 'RULE_ID',
     difficulty: 'INTERMEDIATE',
     modelId: 'SBT-04',
-    prompt: 'In SBT Model (4), what two critical structural elements must align around the area of 2?',
+    prompt: 'In SBT Model (4), what must be present before the market tests the area of 2?',
     options: [
       'A trendline and a 200 EMA crossover',
-      'An unmitigated OB/CISD with a Fair Value Gap (FVG) around Area 2',
+      'A Bos and a CISD/OB at the area of 2',
       'Equal highs and a volume divergence indicator',
       'A double bottom with an unmitigated weekly wick',
     ],
     correctAnswerIndex: 1,
-    explanation: 'SBT Model 4 Rules 1, 2 & 3: "There must be a FVG around area of 2. There must be a BOS. The OB/CISD must be unmitigated."',
-    sourceRuleCitation: 'SBT Model 4, Rules 1-3',
+    explanation: 'SBT Model 4 Rules 1 & 2: "There must be a Bos." and "We should have a CISD/OB at the area of 2."',
+    sourceRuleCitation: 'SBT Model 4, Rules 1-2',
   },
 
   // ==========================================

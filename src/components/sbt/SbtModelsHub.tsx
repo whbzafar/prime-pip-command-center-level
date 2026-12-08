@@ -42,7 +42,7 @@ const SBT_KEY_CONCEPTS: Record<number, string> = {
   1: 'Demand & Supply (D&S) · Lvl 2',
   2: 'Demand & Supply (D&S) · Lvl 1',
   3: 'Fair Value Gap (FVG) · Lvl 1',
-  4: 'Order Block',
+  4: 'Order Block (OB) · Lvl 2',
   5: 'Order Block at Level 1',
   6: 'Reversal Model',
   7: 'Liquidity Engineering',
@@ -60,7 +60,7 @@ export const getSbtAssetPath = (modelNumber: number, variationId?: string): stri
     case 3:
       return variationId === '3-BEARISH' ? '/SBT/model-03/bearish.png' : '/SBT/model-03/bullish.png';
     case 4:
-      return '/SBT/pdf-exact/model-04.png';
+      return '/SBT/model-04/bullish.png';
     case 5:
       return variationId === '5-MCOB' || variationId === '5-MULTI' || variationId === '5-B'
         ? '/SBT/pdf-exact/model-05-mcob.png'
@@ -95,6 +95,7 @@ export const getSbtDownloadName = (modelNumber: number, variationId?: string): s
 
 
 const SBT_MIRROR_NOTE: Record<number, string> = {
+  4: 'For a bearish setup, mirror them: the BoS breaks downward, the CISD/OB at area 2 is the opposite-colour block (marked from open to high), the testing candle must not close above it, and you Sell at the opening of the next candle.',
   3: 'For a bearish setup, mirror them: the BoS breaks downward, a Fair Value Gap overlapping the Mitigation Block forms, the market tests the MB from below and must not close above it, and you Sell at the opening of the next candle.',
   1: 'For a bearish setup, mirror them: the BOS breaks downward, area 2 is the highest bullish close, the testing candle must not close above it, and you Sell at the next open.',
   2: 'For a bearish setup, mirror them: the BoS breaks downward, a bullish candle overlapping the Mitigation Block forms before it, the market tests the MB from below, and you Sell at the opening of the very next candle.',
@@ -778,7 +779,7 @@ export const SbtModelsHub: React.FC = () => {
         <FullscreenViewer
           isOpen={isFullscreenModelOpen}
           onClose={() => setIsFullscreenModelOpen(false)}
-          title={`SBT MODEL 0${activeModel.modelNumber}${SBT_KEY_CONCEPTS[activeModel.modelNumber] && activeModel.modelNumber <= 3 ? ` · ${SBT_KEY_CONCEPTS[activeModel.modelNumber]}` : ''}: ${activeModel.title}`}
+          title={`SBT MODEL 0${activeModel.modelNumber}${SBT_KEY_CONCEPTS[activeModel.modelNumber] && activeModel.modelNumber <= 4 ? ` · ${SBT_KEY_CONCEPTS[activeModel.modelNumber]}` : ''}: ${activeModel.title}`}
           categoryBadge="03. SBT MODELS"
           subtitle={`${activeModel.subtitle} • Source Diagram Page ${activeModel.sourcePage}`}
         >
