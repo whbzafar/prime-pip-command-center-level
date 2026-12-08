@@ -4,13 +4,14 @@ import { RefreshCw, Copy, Check, Info, ShieldAlert, TrendingUp, TrendingDown, Ta
 import type { TourFacts } from './GexTour';
 
 const GexTour = lazy(() => import('./GexTour'));
+const GexPro = lazy(() => import('./GexPro'));
 const MarketsGuideView = lazy(() => import('../fundamental/MarketsGuideView'));
 
 interface Row { strike: number; call: number; put: number; net: number; abs: number; callOi: number; putOi: number }
 interface Res {
   spot: number; contracts: number; used: number; expiries: { exp: number; dte: number; net: number; abs: number; oi: number }[]; totalNet: number; totalAbs: number; callGex: number; putGex: number;
   rows: Row[]; profile: { spot: number; net: number }[]; callWall: number | null; putWall: number | null; flip: number | null; magnet: number | null; maxPain: number | null;
-  flips?: number[]; flipStatus?: 'found' | 'multiple' | 'none'; uncertain?: boolean; scenarios?: { classic: number; customersLong: number; customersShort: number }; quality?: { received: number; eligible: number; excluded: { expired: number; beyondWindow: number; outsideBand: number; duplicates: number }; noIv: number; ivCoverage: number; ivCoverageByOi: number; carry: { expiries: number; fromParity: number; assumedZero: number }; params: { maxDays: number; band: number; rate: number; contractMultiplier: number }; flags: string[] }; pcrOi: number; callOi: number; putOi: number; expectedMove: { pct: number; abs: number; dte: number } | null; nearTermShare: number; regime: 'positive' | 'negative' | 'neutral'; ivAtm: number | null; vannaNet?: number; charmNet?: number;
+  heat?: { exp: number; dte: number; cells: { strike: number; net: number }[] }[]; skew?: { exp: number; dte: number; pts: { strike: number; iv: number }[] }[]; deltaNet?: number; vegaNet?: number; flips?: number[]; flipStatus?: 'found' | 'multiple' | 'none'; uncertain?: boolean; scenarios?: { classic: number; customersLong: number; customersShort: number }; quality?: { received: number; eligible: number; excluded: { expired: number; beyondWindow: number; outsideBand: number; duplicates: number }; noIv: number; ivCoverage: number; ivCoverageByOi: number; carry: { expiries: number; fromParity: number; assumedZero: number }; params: { maxDays: number; band: number; rate: number; contractMultiplier: number }; flags: string[] }; pcrOi: number; callOi: number; putOi: number; expectedMove: { pct: number; abs: number; dte: number } | null; nearTermShare: number; regime: 'positive' | 'negative' | 'neutral'; ivAtm: number | null; vannaNet?: number; charmNet?: number;
 }
 interface Payload { dataStatus?: string; stamps?: { underlying: string; chain: number; openInterest: string; calculated: number }; history?: { days: number; percentile: number | null; netMin: number; netMax: number; series: { d: string; net: number; spot: number }[] }; ok: true; symbol: string; name: string; note: string; group: string; spot: number; spotAt: string; marketOpen: boolean; source: string; model: string; fetchedAt: number; stale?: boolean; usedFallback?: string; sourceNote?: string; convert: { to: string; inverse?: boolean } | null; parts?: { sym: string; spot: number }[]; result: Res; read: { headline: string; bias: string; lines: string[] } }
 interface SymInfo { sym: string; name: string; group?: string; feed?: string; native?: boolean; inverse?: boolean; note: string }
@@ -42,6 +43,8 @@ const GexRadar: React.FC = () => {
   const [busy, setBusy] = useState(true);
   const [live, setLive] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
+  const [pro, setPro] = useState(() => { try { return localStorage.getItem('ppfx_gex_mode') === 'pro'; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem('ppfx_gex_mode', pro ? 'pro' : 'basic'); } catch { /* ignore */ } }, [pro]);
   const [showEdu, setShowEdu] = useState(false);
   const [tour, setTour] = useState(false);
   const [guide, setGuide] = useState(false);
@@ -66,6 +69,8 @@ const GexRadar: React.FC = () => {
     } finally { if (id === req.current) setBusy(false); }
   }, [sym]);
 
+  // server push: when the background worker finishes a new calculation the page updates at once; polling below remains the fallback
+  useEffect(() => { if (typeof EventSource === 'undefined') return; let es: EventSource | null = null; try { es = new EventSource(`/api/gex/${sym}/stream`); es.addEventListener('gex', (ev) => { try { const j = JSON.parse((ev as MessageEvent).data); if (j?.ok && j.symbol === sym) { fails.current = 0; setErr(''); setData(j as Payload); } } catch { /* ignore a bad frame */ } }); es.onerror = () => { /* the browser reconnects; polling covers gaps */ }; } catch { /* unsupported */ } return () => { es?.close(); }; }, [sym]);
   useEffect(() => { fails.current = 0; setData((d) => (d && d.symbol === sym ? d : null)); load(); try { localStorage.setItem('ppfx_gex_sym', sym); } catch { /* ignore */ } return () => { abort.current?.abort(); window.clearTimeout(retry.current); }; }, [load, sym]);
 
   // keep the numbers current: re-check every 30 s, reload when the reading is older than its allowed age, and as soon as the tab comes back
@@ -134,8 +139,8 @@ const GexRadar: React.FC = () => {
             <p className="text-xs text-slate-400 mt-0.5">Built from the real options chain. Free, about 15 minutes delayed, refreshed automatically.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {d && <span data-gex="status" className={`text-[10px] font-mono-code px-2 py-1 rounded border ${stale ? 'text-amber-300 border-amber-500/40' : d.marketOpen ? 'text-emerald-300 border-emerald-500/40' : 'text-slate-400 border-slate-700'}`}>{stale ? 'STALE · ' : d.marketOpen ? '● LIVE · ' : 'MARKET CLOSED · last session · '}updated {ago(d.fetchedAt)}</span>}
-            <span data-gex="actions" className="inline-flex flex-wrap items-center gap-2"><button type="button" onClick={openTour} data-testid="gex-tour-btn" className="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-1.5 rounded-lg bg-cyan-500 text-slate-950 hover:bg-cyan-400 shadow-lg shadow-cyan-500/30"><GraduationCap className="w-4 h-4" />Take the tour</button>
+            {d && <span data-gex="status" className={`text-[10px] font-mono-code px-2 py-1 rounded border ${stale ? 'text-amber-300 border-amber-500/40' : d.marketOpen ? 'text-emerald-300 border-emerald-500/40' : 'text-slate-400 border-slate-700'}`}>{stale ? 'STALE · ' : d.marketOpen ? '● DELAYED ~15 min · ' : 'MARKET CLOSED · last session · '}updated {ago(d.fetchedAt)}</span>}
+            <span data-gex="actions" className="inline-flex flex-wrap items-center gap-2"><span role="group" aria-label="View mode" className="inline-flex rounded-lg border border-slate-700 overflow-hidden text-xs"><button type="button" data-testid="gex-mode-basic" onClick={() => setPro(false)} className={`px-3 py-1.5 ${!pro ? "bg-cyan-500 text-slate-950 font-bold" : "text-slate-300"}`}>Beginner</button><button type="button" data-testid="gex-mode-pro" onClick={() => setPro(true)} className={`px-3 py-1.5 ${pro ? "bg-cyan-500 text-slate-950 font-bold" : "text-slate-300"}`}>Institutional</button></span><button type="button" onClick={openTour} data-testid="gex-tour-btn" className="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-1.5 rounded-lg bg-cyan-500 text-slate-950 hover:bg-cyan-400 shadow-lg shadow-cyan-500/30"><GraduationCap className="w-4 h-4" />Take the tour</button>
             <button type="button" onClick={() => setGuide(true)} data-testid="gex-guide-btn" className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg border border-teal-400/60 bg-teal-500/10 text-teal-200 hover:bg-teal-500/20 cursor-pointer">📘 Markets Guide</button>
             <button type="button" onClick={copyLevels} disabled={!g} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-slate-700 text-slate-200 hover:border-cyan-500/60 disabled:opacity-40">{copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}{copied ? 'Copied' : 'Copy levels'}</button>
             <button type="button" onClick={() => load(true)} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-slate-700 text-slate-200 hover:border-cyan-500/60"><RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />Refresh</button></span>
@@ -242,12 +247,14 @@ const GexRadar: React.FC = () => {
                 <div className="h-1.5 rounded bg-slate-800 overflow-hidden"><div className={`h-full ${e.net >= 0 ? 'bg-emerald-500' : 'bg-rose-500'}`} style={{ width: `${Math.max(3, (e.abs / m) * 100)}%` }} /></div></div>); })}</div>
           </Panel></div>
 
+          {g && d && <Suspense fallback={null}><GexPro g={g} sym={sym} unit={unit} status={d.dataStatus || (d.marketOpen ? "DELAYED" : "MARKET CLOSED")} shown={shown} px={px} pro={pro} /></Suspense>}
+
           <div data-gex="notes" className="rounded-2xl border border-slate-800 bg-slate-900/40 p-4 text-xs text-slate-400 space-y-1.5">
             <div className="flex items-center gap-2 text-slate-200 font-bold"><Info className="w-4 h-4 text-cyan-400" />Read this before trading it</div>
             <p>Data: {d.source}{d.parts ? ` (${d.parts.map((p) => `${p.sym} ${px(p.spot)}`).join(', ')})` : ''}. Computed {new Date(d.fetchedAt).toLocaleTimeString()}{d.stale ? ' — source is not answering, showing the last good reading' : ''}. {g.used.toLocaleString()} priced contracts used.</p>
             <p>Model: {d.model}. Open interest does not say who holds which side, so call/put gamma signs follow the standard dealer assumption (dealers long calls, short puts). These are estimates of hedging pressure, not dealer inventory.</p>
             {d.dataStatus && <p data-gex="dq-status"><b className="text-slate-200">Data status: {d.dataStatus}.</b> Prices are about 15 minutes delayed, never real time. Open interest is the previous settlement's (published once a day). Underlying price time: {d.stamps?.underlying || 'n/a'}; chain fetched {d.stamps ? new Date(d.stamps.chain).toLocaleTimeString() : ''}.</p>}
-            {g.quality && (
+            {pro && g.quality && (
               <details data-gex="dq" className="rounded-xl border border-slate-800 bg-slate-950/50 p-3"><summary className="cursor-pointer text-slate-200 font-bold">Data quality and assumptions (nothing hidden)</summary>
                 <ul className="mt-2 space-y-1 list-disc pl-4">
                   <li>Contracts received with open interest: {g.quality.received.toLocaleString()}; used in the window: {g.quality.eligible.toLocaleString()}; priced for gamma: {g.used.toLocaleString()} ({Math.round(g.quality.ivCoverage * 100)}% of them, {Math.round(g.quality.ivCoverageByOi * 100)}% by open interest).</li>

@@ -127,6 +127,8 @@ export interface GexResult {
   /** the sign of the regime flips within +-1% of price, so it is not a stable reading */ uncertain?: boolean;
   /** net GEX under three transparent open-interest sign assumptions */ scenarios?: { classic: number; customersLong: number; customersShort: number; agree: boolean };
   quality?: GexQuality;
+  /** strike x expiry net gamma (first 10 expiries, strikes within +-8%) for the heatmap */ heat?: { exp: number; dte: number; cells: { strike: number; net: number }[] }[];
+  /** implied volatility by strike for the nearest two expiries (skew) */ skew?: { exp: number; dte: number; pts: { strike: number; iv: number }[] }[];
 }
 
 /** $ gamma exposure for a 1% move in the underlying: gamma x open interest x contract multiplier x spot^2 x 1%. */
@@ -238,7 +240,10 @@ export function computeGex(all: Contract[], spot: number, now: number, opts: { m
     oiCoverage: all.length ? cs.length / Math.max(1, all.filter((c) => c.oi > 0 && c.strike > 0).length - ex.duplicates) : 0, ivCoverage: withOi ? used.length / withOi : 0, ivCoverageByOi: oiAll ? oiIv / oiAll : 0,
     carry: { expiries: expSet.length, fromParity, assumedZero: assumed }, params: { maxDays, band, rate: r, contractMultiplier: MULT, minHours: MIN_HOURS }, flags,
   };
-  return { spot, asOf: now, contracts: cs.length, used: used.length, expiries, totalNet, totalAbs, callGex, putGex, rows, profile, callWall, putWall, flip, magnet, maxPain, pcrOi: callOi ? putOi / callOi : 0, callOi, putOi, expectedMove, nearTermShare: totalAbs ? nearAbs / totalAbs : 0, regime, ivAtm, vannaNet, charmNet, deltaNet, vegaNet, flips, flipStatus, uncertain, scenarios, quality };
+  const eList = expiries.slice(0, 10);
+  const heat = eList.map((e) => { const m = new Map<number, number>(); for (const c of used) if (c.exp === e.exp && Math.abs(c.strike / spot - 1) <= 0.08) m.set(c.strike, (m.get(c.strike) || 0) + (c.type === "C" ? 1 : -1) * gammaOf(c, spot)); return { exp: e.exp, dte: e.dte, cells: [...m.entries()].sort((a, b2) => a[0] - b2[0]).map(([strike, net]) => ({ strike, net })) }; });
+  const skew = eList.slice(0, 2).map((e) => { const pts = [...new Set(used.filter((c) => c.exp === e.exp && Math.abs(c.strike / spot - 1) <= 0.12).map((c) => c.strike))].sort((a, b2) => a - b2).map((k) => ({ strike: k, iv: ivBy.get(`${e.exp}:${k}`)! })); return { exp: e.exp, dte: e.dte, pts }; });
+  return { heat, skew, spot, asOf: now, contracts: cs.length, used: used.length, expiries, totalNet, totalAbs, callGex, putGex, rows, profile, callWall, putWall, flip, magnet, maxPain, pcrOi: callOi ? putOi / callOi : 0, callOi, putOi, expectedMove, nearTermShare: totalAbs ? nearAbs / totalAbs : 0, regime, ivAtm, vannaNet, charmNet, deltaNet, vegaNet, flips, flipStatus, uncertain, scenarios, quality };
 }
 
 /** Plain-language reading of the numbers (rule based, no invented data). */

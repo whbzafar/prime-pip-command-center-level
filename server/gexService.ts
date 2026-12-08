@@ -4,6 +4,8 @@ import { computeGex, mergeGex, readout, getRate, setRate, type Contract, type Ge
 import { fredSeries } from "./fundamentalLiveFeed.js";
 import { safeReadJsonFile, safeWriteJsonFile } from "./dataPath.js";
 import { defineJob, trackJob } from "./jobsRegistry.js";
+import { recordSnapshot, snapshotsFor, backtest } from "./gexSnapshots.js";
+import { EventEmitter } from "node:events";
 
 /* Live GEX data, all free and keyless:
    - Nasdaq.com option chain: US ETFs and stocks, every US option exchange combined, about 15 minutes delayed.
@@ -26,6 +28,7 @@ export const SYMBOLS: SymbolDef[] = [
   { sym: "NDX", name: "Nasdaq-100 (NDX)", group: "Indices", src: "yahoo", q: "^NDX", cboe: "_NDX", fallback: "QQQ", feed: "NDX", native: true, note: "The real NDX index options. Levels are in index points (NAS100 / US100 on most brokers)." },
   { sym: "RUT", name: "Russell 2000 (RUT)", group: "Indices", src: "yahoo", q: "^RUT", cboe: "_RUT", fallback: "IWM", feed: "RUT", native: true, note: "Small caps, real index options." },
   { sym: "GOLD", name: "Gold XAUUSD · all gold ETFs", group: "Gold & Silver", src: "nasdaq", q: "GLD", cls: "etf", parts: ["GLD", "IAU"], feed: "XAUUSD", note: "GLD and IAU options combined, converted to XAUUSD with the live gold price. The broadest free view of gold options positioning." },
+  { sym: "GCF", name: "Gold XAUUSD · COMEX GC futures options (view A)", group: "Gold & Silver", src: "yahoo", q: "GC=F", feed: "XAUUSD", note: "Options on COMEX gold futures (100 oz per contract), the source gold desks watch. Levels are in futures terms and are converted to XAUUSD by the live basis (futures minus spot); the conversion is an approximation, not exact spot-dealer positioning. Free delayed Yahoo data: coverage can be thin." },
   { sym: "GLD", name: "Gold XAUUSD · GLD", group: "Gold & Silver", src: "nasdaq", q: "GLD", cls: "etf", feed: "XAUUSD", note: "The largest gold ETF options market, converted to XAUUSD." },
   { sym: "IAU", name: "Gold XAUUSD · IAU", group: "Gold & Silver", src: "nasdaq", q: "IAU", cls: "etf", feed: "XAUUSD", note: "Second gold ETF, converted to XAUUSD." },
   { sym: "SLV", name: "Silver XAGUSD · SLV", group: "Gold & Silver", src: "nasdaq", q: "SLV", cls: "etf", feed: "XAGUSD", note: "Silver ETF options, converted to XAGUSD." },
@@ -95,6 +98,7 @@ export const SYMBOLS: SymbolDef[] = [
   { sym: "TSLA", name: "Tesla", group: "Stocks", src: "nasdaq", q: "TSLA", cls: "stocks", note: "Retail-heavy options flow." },
   { sym: "AAPL", name: "Apple", group: "Stocks", src: "nasdaq", q: "AAPL", cls: "stocks", note: "Mega-cap." },
 ];
+export const GOLD_VIEWS = ["GCF", "GLD", "IAU", "GOLD"]; // A: COMEX futures options, B: ETFs, C: broker XAUUSD (conversion)
 const ETF_SET = new Set(["SPY", "QQQ", "IWM", "DIA", "TLT", "UUP", "USO", "UNG", "CPER", "GLD", "IAU", "SLV", "GDX", "GDXJ", "XLF", "XLE", "XLK", "XLV", "XLY", "XLP", "XLU", "SMH", "TQQQ", "SQQQ", "FXE", "FXB", "FXA", "FXY", "FXC", "FXF", "IBIT", "ETHA", "BITO", "ARKK", "EEM", "EFA", "HYG", "VXX", "SOXL"]);
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 const NASDAQ_HEAD = { "User-Agent": UA, Accept: "application/json, text/plain, */*", Origin: "https://www.nasdaq.com", Referer: "https://www.nasdaq.com/" };
@@ -249,6 +253,16 @@ async function one(src: Provider, q: string, cls: "etf" | "stocks", now: number)
 }
 
 const blocked = new Map<Provider, number>();
+/** Per-provider health, shown at /api/gex/providers. A failing provider is skipped for a while (exponential back-off) and the next authorized source is tried; the last valid snapshot is kept and marked stale. */
+interface Health { ok: number; fail: number; lastOk: number | null; lastFail: number | null; lastError: string | null; streak: number }
+const healthMap = new Map<Provider, Health>();
+function health(p: Provider, ok: boolean, err?: string) {
+  const h = healthMap.get(p) || { ok: 0, fail: 0, lastOk: null, lastFail: null, lastError: null, streak: 0 };
+  if (ok) { h.ok++; h.lastOk = Date.now(); h.streak = 0; } else { h.fail++; h.lastFail = Date.now(); h.lastError = String(err || "").slice(0, 120); h.streak++; if (h.streak >= 3) blocked.set(p, Date.now() + Math.min(30, 2 ** h.streak) * 60_000); }
+  healthMap.set(p, h);
+}
+export const gexEvents = new EventEmitter(); gexEvents.setMaxListeners(200);
+
 async function build(def: SymbolDef): Promise<GexPayload> {
   const now = Date.now(); let usedFallback: string | undefined;
   const label = (s: Provider) => (s === "yahoo" ? "Yahoo Finance option chain" : s === "cboe" ? "Cboe delayed option chain" : "Nasdaq.com option chain (all US option exchanges)");
@@ -267,7 +281,7 @@ async function build(def: SymbolDef): Promise<GexPayload> {
   if (def.cboe && def.cboe.startsWith("_")) attempts.push({ src: "nasdaq", q: def.cboe.slice(1), cls: "index" as any }); // Nasdaq.com also carries some index option chains
   if (def.fallback && def.fallback !== def.q) attempts.push({ src: "nasdaq", q: def.fallback, cls: clsOf(def.fallback), fb: true });
   const live = attempts.filter((a) => (blocked.get(a.src) || 0) < Date.now()); const order = live.length ? live : attempts; // a source that just refused this server is skipped for a while, so answers stay fast
-  for (const a of order) { try { r = await one(a.src, a.q, a.cls, now); src = a.src; if (a.fb) usedFallback = a.q; break; } catch (e: any) { if (/answered (403|429)|refused|no session/i.test(String(e?.message))) blocked.set(a.src, Date.now() + 25 * 60_000); notes.push(`${a.src}: ${String(e?.message || e).slice(0, 90)}`); } }
+  for (const a of order) { try { r = await one(a.src, a.q, a.cls, now); src = a.src; health(a.src, true); if (a.fb) usedFallback = a.q; break; } catch (e: any) { health(a.src, false, String(e?.message || e)); if (/answered (403|429)|refused|no session/i.test(String(e?.message))) blocked.set(a.src, Date.now() + 25 * 60_000); notes.push(`${a.src}: ${String(e?.message || e).slice(0, 90)}`); } }
   if (!r) throw new Error(notes.join(" | ") || "Options source unavailable");
   const native = !!def.native && !usedFallback;
   return { ok: true, symbol: def.sym, name: usedFallback ? `${def.name} (via ${usedFallback})` : def.name, note: usedFallback ? `${def.note} The index options source did not answer, so this uses ${usedFallback}, which tracks it.` : def.note, group: def.group, spot: r.spot, spotAt: r.at, marketOpen: r.open, source: label(src), model, fetchedAt: now, usedFallback, sourceNote: usedFallback ? notes.join(" | ") : undefined, convert: def.feed && !native ? { to: def.feed, ...(def.inverse ? { inverse: true } : {}) } : null, result: r.res, read: readout(r.res) };
@@ -287,12 +301,12 @@ export async function gexFor(symRaw: string, force = false): Promise<GexPayload>
   const hit = cache.get(sym); if (hit && !force && Date.now() - hit.at < freshMs()) return withStatus(hit.data);
   if (hit && force && Date.now() - hit.at < 30_000) return withStatus(hit.data); // a refresh button cannot hammer the source
   let p = inflight.get(sym);
-  if (!p) { p = build(defOf(sym)).then((d0) => { const d = withStatus(d0); if (Date.now() - (lastHistWrite.get(sym) || 0) > 30 * 60_000) { lastHistWrite.set(sym, Date.now()); try { d.history = recordHistory(sym, d.result.totalNet, d.spot, Date.now()); } catch { /* ignore */ } } else { const h = cache.get(sym)?.data.history; if (h) d.history = h; } cache.set(sym, { at: Date.now(), data: d }); if (cache.size > 40) cache.delete(cache.keys().next().value as string); return d; }).finally(() => inflight.delete(sym)); inflight.set(sym, p); }
+  if (!p) { p = build(defOf(sym)).then((d0) => { const d = withStatus(d0); if (Date.now() - (lastHistWrite.get(sym) || 0) > 30 * 60_000) { lastHistWrite.set(sym, Date.now()); try { d.history = recordHistory(sym, d.result.totalNet, d.spot, Date.now()); } catch { /* ignore */ } } else { const h = cache.get(sym)?.data.history; if (h) d.history = h; } cache.set(sym, { at: Date.now(), data: d }); recordSnapshot(sym, d.result); gexEvents.emit(sym, d); if (cache.size > 40) cache.delete(cache.keys().next().value as string); return d; }).finally(() => inflight.delete(sym)); inflight.set(sym, p); }
   try { return await p; } catch (e) { if (hit && Date.now() - hit.at < STALE_OK_MS) return withStatus({ ...hit.data, stale: true }); throw e; }
 }
 
 /** Keeps the busiest markets warm so a visitor gets an instant answer, and the numbers stay current while the US market trades. */
-const WARM = ["GOLD", "SPX", "NDX", "SPY", "QQQ", "GLD", "SLV", "RUT", "IAU", "IBIT", "USO", "FXE", "FXB", "FXA", "FXY", "FXC", "FXF", "UUP", "NVDA", "TSLA", "AAPL"]; let warming = false;
+const WARM = ["GOLD", "GCF", "SPX", "NDX", "SPY", "QQQ", "GLD", "SLV", "RUT", "IAU", "IBIT", "USO", "FXE", "FXB", "FXA", "FXY", "FXC", "FXF", "UUP", "NVDA", "TSLA", "AAPL"]; let warming = false;
 async function warm(all: boolean) {
   if (warming) return; warming = true;
   try {
@@ -312,6 +326,16 @@ export function startGexWarmer(): void {
 
 export function registerGexRoutes(app: Express): void {
   app.get("/api/gex/symbols", (_req, res) => { res.set("Cache-Control", "public, max-age=300"); res.json({ ok: true, symbols: SYMBOLS.map(({ sym, name, group, feed, native, inverse, note }) => ({ sym, name, group, feed, native, inverse, note })) }); });
+  app.get("/api/gex/providers", (_req, res) => { res.set("Cache-Control", "no-store"); res.json({ ok: true, providers: [...healthMap.entries()].map(([name, h]) => ({ name, ...h, skippedUntil: blocked.get(name) || null })), frequency: { marketOpenMs: 2 * 60_000, closedMs: 20 * 60_000, warmEveryMs: 90_000 }, note: "All sources are free, delayed about 15 minutes, and rate-limited; the app never presents them as real time." }); });
+  app.get("/api/gex/:symbol/backtest", (req, res) => { const sym = String(req.params.symbol).toUpperCase(); res.set("Cache-Control", "no-store"); res.json({ ok: true, ...backtest(sym, snapshotsFor(sym)) }); });
+  app.get("/api/gex/:symbol/stream", async (req, res) => {
+    const sym = String(req.params.symbol).toUpperCase(); if (!/^[A-Z]{1,5}$/.test(sym)) { res.status(400).end(); return; }
+    res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive", "X-Accel-Buffering": "no" }); res.flushHeaders?.();
+    const send = (d: GexPayload) => { try { res.write(`event: gex\ndata: ${JSON.stringify(withStatus(d))}\n\n`); } catch { /* closed */ } };
+    const hit = cache.get(sym); if (hit) send(hit.data);
+    const on = (d: GexPayload) => send(d); gexEvents.on(sym, on); const ka = setInterval(() => { try { res.write(": ka\n\n"); } catch { /* closed */ } }, 25_000);
+    req.on("close", () => { gexEvents.off(sym, on); clearInterval(ka); });
+  });
   app.get("/api/gex/:symbol", async (req, res) => {
     try { const d = await gexFor(String(req.params.symbol), req.query.fresh === "1"); res.set("Cache-Control", "public, max-age=30, stale-while-revalidate=90"); res.json(d); }
     catch (e: any) { res.set("Cache-Control", "no-store"); res.status(502).json({ ok: false, error: String(e?.message || e).slice(0, 200), hint: "The free options source did not answer. Nothing is shown rather than made-up numbers; try again in a minute." }); }
