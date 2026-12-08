@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Copy, Check, LifeBuoy, Handshake, CreditCard } from 'lucide-react';
 import { PaymentMethodModal } from './PaymentMethodModal';
+import { PlatformGuideButton } from './PlatformGuide';
 
 const SITE = () => location.origin;
 const LS_PARTNER = 'ppfx_partner_v1';
@@ -96,6 +97,7 @@ export const LoginHelpLinks: React.FC<{ onCreateAccount?: () => void }> = ({ onC
   const [open, setOpen] = useState<'' | 'help' | 'partner' | 'pay'>('');
   return (
     <>
+      <PlatformGuideButton />
       <button type="button" data-testid="login-payment-link" onClick={() => setOpen('pay')} className="relative z-10 mt-4 flex w-full items-center justify-center gap-2.5 rounded-2xl border border-emerald-300/50 bg-gradient-to-r from-emerald-500 via-emerald-400 to-cyan-400 px-4 py-3.5 text-sm font-black uppercase tracking-wider text-slate-950 shadow-[0_6px_28px_rgba(16,185,129,0.5)] transition hover:scale-[1.02] active:scale-[0.99] cursor-pointer">
         <span className="absolute inset-0 -z-10 animate-pulse rounded-2xl bg-emerald-400/30 blur-md" />
         <CreditCard className="h-5 w-5" /> Payment Method <span className="rounded-full bg-slate-950/80 px-2 py-0.5 text-[10px] font-bold normal-case tracking-normal text-emerald-300">$100 + $10/mo</span>
