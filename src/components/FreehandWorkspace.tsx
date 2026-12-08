@@ -69,6 +69,7 @@ export type Tool =
   | 'CANDLE_BEARISH'
   | 'PEN'
   | 'HIGHLIGHTER'
+  | 'IMPULSE'
   | 'LINE'
   | 'HORIZONTAL_LINE'
   | 'VERTICAL_LINE'
@@ -81,6 +82,27 @@ export type Tool =
   | 'ERASER'
   | 'SMART_PENCIL'
   | 'IMAGE';
+
+/** Impulse-Retracement colours. The direction you start drawing is the impulse; when the stroke reverses by more than a small
+ *  threshold the leg becomes a retracement. Net effect: every upward leg is green and every downward leg is red, whichever way you started.
+ *  Returns one colour per segment (points.length - 1). Screen y grows downward, so a smaller y is "up". */
+export const IMPULSE_UP = '#10B981';
+export const IMPULSE_DOWN = '#EF4444';
+export const impulseSegmentColors = (points: Array<{ x: number; y: number }>, threshold = 4): string[] => {
+  const n = Math.max(0, points.length - 1); const out: string[] = new Array(n);
+  let dir: 'UP' | 'DOWN' | null = null; let ext = points.length ? points[0].y : 0; let firstSet = -1;
+  for (let i = 1; i < points.length; i++) {
+    const y = points[i].y;
+    if (dir === null) { if (Math.abs(y - ext) >= threshold) { dir = y < ext ? 'UP' : 'DOWN'; ext = y; firstSet = i; } }
+    else if (dir === 'UP') { if (y < ext) ext = y; else if (y - ext >= threshold) { dir = 'DOWN'; ext = y; } }
+    else { if (y > ext) ext = y; else if (ext - y >= threshold) { dir = 'UP'; ext = y; } }
+    out[i - 1] = dir === 'UP' ? IMPULSE_UP : dir === 'DOWN' ? IMPULSE_DOWN : '';
+  }
+  // segments drawn before the first decisive move take the colour of the starting leg
+  const lead = firstSet > 0 ? out[firstSet - 1] : (points.length > 1 ? (points[points.length - 1].y < points[0].y ? IMPULSE_UP : IMPULSE_DOWN) : IMPULSE_UP);
+  for (let i = 0; i < n; i++) if (!out[i]) out[i] = lead;
+  return out;
+};
 
 export interface CanvasItem {
   id: string;
@@ -1764,6 +1786,13 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
         return;
       }
 
+      // F7: Impulse-Retracement tool
+      if (e.key === 'F7') {
+        e.preventDefault();
+        handleToolSelect('IMPULSE');
+        return;
+      }
+
       // E: Eraser tool
       if ((e.key.toLowerCase() === 'e' || e.code === 'KeyE') && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
@@ -2242,8 +2271,18 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
       ctx.lineWidth = item.strokeWidth * 6 * dpr;
     }
 
+    // 0. IMPULSE-RETRACEMENT: green for up legs, red for down legs (the starting direction is the impulse)
+    if (item.tool === 'IMPULSE') {
+      if (item.points && item.points.length > 1) {
+        const cols = impulseSegmentColors(item.points);
+        for (let i = 1; i < item.points.length; i++) {
+          ctx.beginPath(); ctx.strokeStyle = cols[i - 1];
+          ctx.moveTo(item.points[i - 1].x, item.points[i - 1].y); ctx.lineTo(item.points[i].x, item.points[i].y); ctx.stroke();
+        }
+      }
+    }
     // 1. PEN / HIGHLIGHTER
-    if (item.tool === 'PEN' || item.tool === 'HIGHLIGHTER') {
+    else if (item.tool === 'PEN' || item.tool === 'HIGHLIGHTER') {
       if (item.points && item.points.length > 1) {
         ctx.beginPath();
         ctx.moveTo(item.points[0].x, item.points[0].y);
@@ -3149,7 +3188,7 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
     };
 
     let draft: CanvasItem;
-    if (tool === 'PEN' || tool === 'HIGHLIGHTER' || tool === 'SMART_PENCIL') {
+    if (tool === 'PEN' || tool === 'HIGHLIGHTER' || tool === 'SMART_PENCIL' || tool === 'IMPULSE') {
       draft = {
         ...baseDraft,
         points: [{ x: coords.x, y: coords.y }],
@@ -3443,7 +3482,7 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
     const cur = draftRef.current || currentDraft;
     if (!cur) return;
 
-    if (tool === 'PEN' || tool === 'HIGHLIGHTER' || tool === 'SMART_PENCIL') {
+    if (tool === 'PEN' || tool === 'HIGHLIGHTER' || tool === 'SMART_PENCIL' || tool === 'IMPULSE') {
       const pts = cur.points || [];
       const last = pts[pts.length - 1];
       if (!last || Math.hypot(coords.x - last.x, coords.y - last.y) >= 1.2) {
@@ -3458,7 +3497,7 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
             ctx.save();
             ctx.translate(panOffset.x * dpr, panOffset.y * dpr);
             ctx.scale(zoom, zoom);
-            ctx.strokeStyle = cur.color;
+            ctx.strokeStyle = tool === 'IMPULSE' ? (impulseSegmentColors(pts).slice(-1)[0] || cur.color) : cur.color;
             ctx.lineWidth = (tool === 'HIGHLIGHTER' ? cur.strokeWidth * 6 : cur.strokeWidth) * dpr;
             ctx.lineCap = 'round';
             ctx.lineJoin = 'round';
@@ -4043,17 +4082,14 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
                   <Upload className="w-4 h-4 text-indigo-600" />
                   <span>Upload File from PC (Image, PDF, Drawing)</span>
                 </button>
-                <a
-                  href="https://www.tradingview.com/pricing/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => setIsHamburgerOpen(false)}
+                <button
+                  type="button"
+                  onClick={() => { setIsHamburgerOpen(false); handleNavigate('PRO_TRADING'); }}
                   className="w-full px-3 py-2 text-left rounded-xl hover:bg-sky-50 text-sky-700 font-bold flex items-center gap-2.5 transition cursor-pointer"
                 >
                   <TrendingUp className="w-4 h-4 text-sky-600" />
                   <span>TradingView Pro / Premium</span>
-                  <ExternalLink className="w-3.5 h-3.5 ml-auto text-sky-500" />
-                </a>
+                </button>
                 <div className="border-t border-slate-100 my-1" />
                 <button
                   onClick={() => {
@@ -4141,6 +4177,23 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
                 <span className="text-[9px] px-1 py-0.2 rounded bg-black/10 dark:bg-white/10 font-mono">F3</span>
               </button>
 
+              {/* 1b. Impulse-Retracement (F7): green up legs, red down legs, between Pencil and Eraser */}
+              <button
+                type="button"
+                onClick={() => handleToolSelect('IMPULSE')}
+                title="Impulse-Retracement (F7) - Draw a swing: up moves turn green, down moves turn red (the start direction is the impulse)"
+                data-testid="tool-impulse"
+                className={`px-2 py-1 rounded-xl transition cursor-pointer flex items-center gap-1 shrink-0 ${
+                  tool === 'IMPULSE'
+                    ? 'bg-emerald-600 text-white shadow-xs font-bold ring-1.5 ring-emerald-400'
+                    : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold'
+                }`}
+              >
+                <TrendingUp className="w-3.5 h-3.5 text-emerald-500" />
+                <span className="text-[11px] font-bold">Impulse-Retracement</span>
+                <span className="text-[9px] px-1 py-0.2 rounded bg-black/10 dark:bg-white/10 font-mono">F7</span>
+              </button>
+
               {/* 2. Eraser (E) - Shifted to the side next to Pencil so it stays clearly visible in full-screen and standard views */}
               <button
                 type="button"
@@ -4188,6 +4241,23 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
                   <span className="text-[11px] font-bold">Rectangle</span>
                   <span className="text-[9px] px-1 py-0.2 rounded bg-black/10 dark:bg-white/10 font-mono">F4</span>
                 </button>
+                {/* Inside / Outside colour dots, right under the rectangle tool: click a dot to open its colour picker */}
+                <div className="flex items-center gap-1.5 mt-0.5" data-testid="rect-color-dots">
+                  <label className="flex items-center gap-1 px-1.5 py-0.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer select-none" title={`Inside colour (fill): ${isInsideTransparent ? 'Transparent' : insideColor} - click to change`}>
+                    <span className="relative w-3 h-3 rounded-full border border-slate-400 shadow-xs" style={{ backgroundColor: isInsideTransparent ? 'transparent' : insideColor, backgroundImage: isInsideTransparent ? 'linear-gradient(45deg, #ccc 25%, transparent 25%, transparent 75%, #ccc 75%)' : undefined, backgroundSize: '4px 4px' }}>
+                      <input type="color" value={insideColor} aria-label="Inside colour (fill)" data-testid="rect-inside-color" className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                        onChange={(e) => { setInsideColor(e.target.value); setIsInsideTransparent(false); handleUpdateSelectedColors(undefined, e.target.value); }} />
+                    </span>
+                    <span className="text-[9px] leading-none text-slate-600 dark:text-slate-300 font-semibold">Inside</span>
+                  </label>
+                  <label className="flex items-center gap-1 px-1.5 py-0.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer select-none" title={`Outside colour (border): ${outsideColor} - click to change`}>
+                    <span className="relative w-3 h-3 rounded-full border border-slate-400 shadow-xs" style={{ backgroundColor: outsideColor }}>
+                      <input type="color" value={outsideColor} aria-label="Outside colour (border)" data-testid="rect-outside-color" className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                        onChange={(e) => { setOutsideColor(e.target.value); handleUpdateSelectedColors(e.target.value, undefined); }} />
+                    </span>
+                    <span className="text-[9px] leading-none text-slate-600 dark:text-slate-300 font-semibold">Outside</span>
+                  </label>
+                </div>
                 {/* Dot labeled "Fill/Unfill" right below the rectangle tool */}
                 <button
                   type="button"
@@ -4301,30 +4371,6 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
               </button>
 
               <div className="w-[1px] h-4 bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
-
-              {/* Outline & Fill Color Quick Indicator & Toggle */}
-              <div
-                onClick={() => setIsLeftPanelOpen((prev) => !prev)}
-                title="Border Outline & Inside Fill Colors (Click to open studio panel)"
-                className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 shrink-0"
-              >
-                <span
-                  className="w-3.5 h-3.5 rounded-full border border-slate-400 shadow-xs"
-                  style={{ backgroundColor: outsideColor }}
-                  title={`Outline / Border Color: ${outsideColor}`}
-                />
-                <span
-                  className="w-3.5 h-3.5 rounded-full border border-slate-400 shadow-xs"
-                  style={{
-                    backgroundColor: isInsideTransparent ? 'transparent' : insideColor,
-                    backgroundImage: isInsideTransparent
-                      ? 'linear-gradient(45deg, #ccc 25%, transparent 25%), linear-gradient(-45deg, #ccc 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #ccc 75%), linear-gradient(-45deg, transparent 75%, #ccc 75%)'
-                      : undefined,
-                    backgroundSize: '4px 4px',
-                  }}
-                  title={`Fill / Inside Color: ${isInsideTransparent ? 'Transparent' : insideColor}`}
-                />
-              </div>
 
               {/* Background Color Quick Popover */}
               <div className="relative">
@@ -4488,17 +4534,15 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
               </div>
 
               {/* TradingView Pro Link in Toolbar */}
-              <a
-                href="https://www.tradingview.com/pricing/"
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Open TradingView Pro / Premium Platform"
+              <button
+                type="button"
+                onClick={() => handleNavigate('PRO_TRADING')}
+                title="Open the Premium TradingView category"
                 className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-[11px] font-bold flex items-center gap-1 shadow-xs transition active:scale-95 cursor-pointer shrink-0"
               >
                 <TrendingUp className="w-3.5 h-3.5 text-sky-200" />
                 <span className="hidden md:inline">TradingView Pro</span>
-                <ExternalLink className="w-3 h-3 text-sky-200" />
-              </a>
+              </button>
 
               {/* Direct 1-Click Upload directly from PC */}
               <button
@@ -4566,17 +4610,15 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
             </button>
 
             {/* TradingView Pro / Premium Direct Link */}
-            <a
-              href="https://www.tradingview.com/pricing/"
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Open TradingView Pro / Premium Platform"
+            <button
+              type="button"
+              onClick={() => handleNavigate('PRO_TRADING')}
+              title="Open the Premium TradingView category"
               className="max-sm:hidden px-3.5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-indigo-600/25 transition active:scale-95 cursor-pointer shrink-0"
             >
               <TrendingUp className="w-4 h-4 text-sky-200" />
               <span className="hidden md:inline">TradingView Pro</span>
-              <ExternalLink className="w-3.5 h-3.5 text-sky-200" />
-            </a>
+            </button>
 
             {/* Left Sidebar Toggle Button */}
             <button
@@ -5933,6 +5975,19 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => handleToolSelect('IMPULSE')}
+            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
+              tool === 'IMPULSE'
+                ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                : 'bg-slate-900/80 text-slate-300 border-slate-700 hover:bg-slate-800'
+            }`}
+            title="Impulse-Retracement (F7) - up legs green, down legs red"
+          >
+            <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Impulse-Retracement (F7)</span>
+          </button>
+          <button
+            type="button"
             onClick={() => handleToolSelect('ERASER')}
             className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
               tool === 'ERASER'
@@ -6042,17 +6097,15 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
             <Maximize2 className="w-4 h-4" />
             <span>ENTER FULL SCREEN</span>
           </button>
-          <a
-            href="https://www.tradingview.com/pricing/"
-            target="_blank"
-            rel="noopener noreferrer"
+          <button
+            type="button"
+            onClick={() => handleNavigate('PRO_TRADING')}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-sky-300/60 bg-gradient-to-r from-sky-600 to-blue-500 hover:brightness-110 text-white shadow-md shadow-sky-500/30 font-bold text-xs transition cursor-pointer"
-            title="Open TradingView Pro / Premium"
+            title="Open the Premium TradingView category"
           >
             <TrendingUp className="w-3.5 h-3.5 text-white" />
             <span>TradingView Pro</span>
-            <ExternalLink className="w-3 h-3 ml-0.5" />
-          </a>
+          </button>
           <button
             type="button"
             onClick={() => handleNavigate('SBT_MODELS')}
