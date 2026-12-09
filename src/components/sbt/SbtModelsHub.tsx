@@ -29,6 +29,7 @@ import {
   Image as ImageIcon,
   Cpu,
   X,
+  ListChecks,
 } from 'lucide-react';
 
 const SBT_SOURCE_TIMEFRAMES: Record<number, string> = {
@@ -236,28 +237,6 @@ export const SbtModelsHub: React.FC = () => {
               <h1 className="text-xl sm:text-2xl font-military font-bold text-slate-100 tracking-wider">
                 SBT MODELS
               </h1>
-              <button
-                type="button"
-                data-testid="sbt-header-conditions"
-                aria-pressed={activeView === 'SBT_CONDITIONS'}
-                onClick={() => setActiveView(activeView === 'SBT_CONDITIONS' ? 'ALL_MODELS' : 'SBT_CONDITIONS')}
-                className={`px-3 py-1 rounded-full text-[11px] font-mono-code font-bold border transition cursor-pointer ${
-                  activeView === 'SBT_CONDITIONS' ? 'bg-teal-500 text-slate-950 border-teal-300' : 'bg-teal-500/10 text-teal-300 border-teal-500/40 hover:bg-teal-500/20'
-                }`}
-              >
-                Conditions
-              </button>
-              <button
-                type="button"
-                data-testid="sbt-header-use-cases"
-                aria-pressed={activeView === 'SBT_USE_CASES'}
-                onClick={() => setActiveView(activeView === 'SBT_USE_CASES' ? 'ALL_MODELS' : 'SBT_USE_CASES')}
-                className={`px-3 py-1 rounded-full text-[11px] font-mono-code font-bold border transition cursor-pointer ${
-                  activeView === 'SBT_USE_CASES' ? 'bg-amber-400 text-slate-950 border-amber-200' : 'bg-amber-500/10 text-amber-300 border-amber-500/40 hover:bg-amber-500/20'
-                }`}
-              >
-                Use Cases
-              </button>
   
           </div>
         </div>
@@ -375,6 +354,38 @@ export const SbtModelsHub: React.FC = () => {
         </button>
 
       </div>
+
+      {/* Three large entry cards (same look as Pro Trading Learning) */}
+      {['ALL_MODELS', 'SBT_CONDITIONS', 'SBT_USE_CASES'].includes(activeView) && (
+        <div className="grid gap-4 md:grid-cols-3" data-testid="sbt-entry-cards">
+          {([
+            { view: 'ALL_MODELS', testId: 'sbt-card-models', title: 'SBT Models', sub: 'The 10 models with bullish and bearish rules', Icon: Layers, tone: 'from-emerald-500/15 to-slate-950/60 border-emerald-500/40', icon: 'from-emerald-400 to-teal-500', arrow: 'text-emerald-300' },
+            { view: 'SBT_CONDITIONS', testId: 'sbt-header-conditions', title: 'SBT Model Conditions', sub: 'The 5 conditions, bullish and bearish', Icon: ListChecks, tone: 'from-sky-500/15 to-slate-950/60 border-sky-500/40', icon: 'from-sky-400 to-blue-500', arrow: 'text-sky-300' },
+            { view: 'SBT_USE_CASES', testId: 'sbt-header-use-cases', title: 'Fibonacci', sub: 'Finding targets and retracements (use cases)', Icon: Target, tone: 'from-fuchsia-500/15 to-slate-950/60 border-fuchsia-500/40', icon: 'from-fuchsia-400 to-violet-500', arrow: 'text-fuchsia-300' },
+          ] as const).map(({ view, testId, title, sub, Icon, tone, icon, arrow }) => {
+            const on = activeView === view;
+            return (
+              <button
+                key={view}
+                type="button"
+                data-testid={testId}
+                aria-pressed={on}
+                onClick={() => setActiveView(view as SbtHubView)}
+                className={`group flex items-center gap-4 text-left rounded-2xl border bg-gradient-to-br ${tone} p-4 transition cursor-pointer hover:scale-[1.01] ${on ? 'ring-2 ring-white/40 shadow-[0_0_28px_rgba(255,255,255,0.08)]' : 'opacity-90 hover:opacity-100'}`}
+              >
+                <span className={`shrink-0 w-12 h-12 rounded-xl bg-gradient-to-br ${icon} flex items-center justify-center text-slate-950 shadow-lg`}>
+                  <Icon className="w-6 h-6" />
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-base font-bold text-slate-50 leading-tight">{title}</span>
+                  <span className="block text-xs text-slate-300 mt-0.5">{sub}</span>
+                </span>
+                <ChevronRight className={`w-5 h-5 shrink-0 ${arrow} transition group-hover:translate-x-1`} />
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* VIEW 1: ALL MODELS (Catalog Overview) */}
       {activeView === 'ALL_MODELS' && (

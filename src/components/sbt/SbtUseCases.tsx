@@ -173,44 +173,37 @@ const TargetsView: React.FC<{ u: SbtUseCase }> = ({ u }) => {
   );
 };
 
-/** "Use Cases" section: overview picture, a selector for each use case, and a structured page per use case. */
+/** "Fibonacci" section: overview picture, then every use case laid out one under the other (nothing hidden). */
 export const SbtUseCases: React.FC = () => {
   const [zoom, setZoom] = useState(false);
-  const [active, setActive] = useState(SBT_USE_CASES[0].id);
-  const u = SBT_USE_CASES.find((x) => x.id === active) || SBT_USE_CASES[0];
+  const targets = SBT_USE_CASES.find((x) => x.id === 'UC-1-TARGETS')!;
+  const retr = SBT_USE_CASES.find((x) => x.id === 'UC-2-RETRACEMENTS')!;
 
   return (
-    <div className="space-y-4" data-testid="sbt-use-cases">
+    <div className="space-y-6" data-testid="sbt-use-cases">
       <div className="bg-slate-950/90 border border-slate-800 rounded-2xl p-5 space-y-3">
-        <h2 className="text-xl font-military font-bold text-slate-100 tracking-wider">USE CASES</h2>
-        <p className="text-xs font-mono-code text-slate-400">Click the picture to see all the use cases in full size.</p>
+        <h2 className="text-xl font-military font-bold text-slate-100 tracking-wider">FIBONACCI</h2>
+        <p className="text-xs font-mono-code text-slate-400">Use cases of the Fibonacci tool. Click the picture to see all the use cases in full size.</p>
         <button type="button" data-testid="sbt-use-cases-overview" onClick={() => setZoom(true)} className="block rounded-xl bg-white p-2 cursor-zoom-in">
           <img src={SBT_USE_CASES_OVERVIEW_IMAGE} alt="SBT use cases overview" className="block h-auto max-h-[45vh] w-auto max-w-full object-contain" draggable={false} loading="lazy" decoding="async" />
         </button>
       </div>
 
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Use cases">
-        {SBT_USE_CASES.map((x) => {
-          const on = x.id === active;
-          return (
-            <button
-              key={x.id}
-              type="button"
-              role="tab"
-              aria-selected={on}
-              data-testid={`sbt-usecase-tab-${x.id}`}
-              onClick={() => setActive(x.id)}
-              className={`px-4 py-2 rounded-xl border text-sm font-bold transition cursor-pointer ${on ? 'bg-teal-500 text-slate-950 border-teal-300 shadow-[0_0_18px_rgba(20,184,166,0.35)]' : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-teal-500/50'}`}
-            >
-              <span className="font-mono-code text-[11px] opacity-80 mr-2">USE CASE {x.number}</span>{x.title}
-            </button>
-          );
-        })}
-      </div>
+      <section className="space-y-3" data-testid={`sbt-usecase-section-${targets.id}`}>
+        <div>
+          <div className="text-[10px] font-mono-code text-teal-300 font-bold tracking-widest">USE CASE {targets.number}</div>
+          <h3 className="text-lg font-military font-bold text-slate-100">Use Case: {targets.title}</h3>
+        </div>
+        <TargetsView u={targets} />
+      </section>
 
-      <div className="space-y-4" key={u.id}>
-        {u.id === 'UC-2-RETRACEMENTS' ? <RetracementsView u={u} /> : <TargetsView u={u} />}
-      </div>
+      <section className="space-y-3" data-testid={`sbt-usecase-section-${retr.id}`}>
+        <div>
+          <div className="text-[10px] font-mono-code text-amber-300 font-bold tracking-widest">USE CASE {retr.number}</div>
+          <h3 className="text-lg font-military font-bold text-slate-100">Use Case: Finding Target for Retracement</h3>
+        </div>
+        <RetracementsView u={retr} />
+      </section>
 
       {zoom && (
         <div className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4 cursor-zoom-out" onClick={() => setZoom(false)} role="dialog" aria-label="Use cases, full size">
