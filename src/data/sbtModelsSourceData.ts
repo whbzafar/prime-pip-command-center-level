@@ -640,9 +640,9 @@ export const AUTHORITATIVE_SBT_MODELS: SbtModelSourceRecord[] = [
     subtitle: 'Reversal Model: Unmitigated HTF Daily/Weekly OB with H1 MSS shift',
     category: 'REVERSAL',
     rules: SBT_RULES['SBT-06'],
-    entryCondition: 'Shift to H1 and enter upon seeing an MsS on H1 in the direction of the HTF OB.',
-    invalidationCondition: '4 candles closing beyond the HTF OB in H1 invalidates the zone.',
-    targetCondition: 'Reversal trades till the next structural area of HTF.',
+    entryCondition: 'Shift to H1 and wait for a MSS in the direction of the OB, then trade on the SBT models being formed on H1.',
+    invalidationCondition: '4 consecutive candles closing below the OB zone on H1: ignore the OB and start following H1.',
+    targetCondition: 'Trade the SBT models formed on H1 after the MSS.',
     viewBox: '0 0 460 330',
     candles: MODEL_6_CANDLES,
     zones: [
@@ -654,6 +654,12 @@ export const AUTHORITATIVE_SBT_MODELS: SbtModelSourceRecord[] = [
     ],
     arrows: [
       { id: 'a_htf', fromX: 140, fromY: 310, toX: 75, toY: 280, text: 'Daily/Weekly OB', color: BLUE },
+    ],
+    variations: [
+      { id: '6-SINGLE-BULLISH', name: 'Single-candle OB Bullish', sourcePage: 6, sourceDiagramVersion: 'SBT-06-v2-single-bullish', subtitle: 'Bullish single-candle order block', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '6-SINGLE-BEARISH', name: 'Single-candle OB Bearish', sourcePage: 6, sourceDiagramVersion: 'SBT-06-v2-single-bearish', subtitle: 'Bearish single-candle order block (mirror)', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '6-MULTI-BULLISH', name: 'Multi-candle OB Bullish', sourcePage: 6, sourceDiagramVersion: 'SBT-06-v2-multi-bullish', subtitle: 'Bullish multi-candle order block', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '6-MULTI-BEARISH', name: 'Multi-candle OB Bearish', sourcePage: 6, sourceDiagramVersion: 'SBT-06-v2-multi-bearish', subtitle: 'Bearish multi-candle order block (mirror)', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
     ],
   },
 

@@ -58,4 +58,13 @@ export const SBT_CONDITIONS: SbtCondition[] = [
       { id: 'COND-4', label: 'Failure swing', bullishImage: `${P}failure-swing-bullish.png`, bearishImage: `${P}failure-swing-bearish.png` },
     ],
   },
+  {
+    id: 'COND-5-UNMITIGATED-RETRACE',
+    number: 5,
+    title: 'When market retrace back from Unmitigated OB/SnD',
+    appliesTo: 'Models 7 to 10',
+    variations: [
+      { id: 'COND-5', label: 'Retrace from unmitigated OB/SnD', bullishImage: `${P}unmitigated-retrace-bullish.png`, bearishImage: `${P}unmitigated-retrace-bearish.png` },
+    ],
+  },
 ];

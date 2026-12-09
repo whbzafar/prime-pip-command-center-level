@@ -173,9 +173,9 @@ describe('SBT Model 10 (updated images): 10A / 10B / 10B variation, bullish and 
 
 import { SBT_CONDITIONS, SBT_CONDITIONS_TOTAL } from '../../src/data/sbtConditions';
 describe('SBT Conditions section', () => {
-  it('lists conditions 1-4 with bullish and bearish images that exist; condition 5 is still to come', () => {
+  it('lists conditions 1-4 with bullish and bearish images that exist; all five are listed', () => {
     expect(SBT_CONDITIONS_TOTAL).toBe(5);
-    expect(SBT_CONDITIONS.map((c) => c.number)).toEqual([1, 2, 3, 4]);
+    expect(SBT_CONDITIONS.map((c) => c.number)).toEqual([1, 2, 3, 4, 5]);
     expect(SBT_CONDITIONS[0].title).toMatch(/PD Array is already Mitigated/);
     expect(SBT_CONDITIONS[0].variations).toHaveLength(2);
     expect(SBT_CONDITIONS[1].variations).toHaveLength(2);
@@ -186,5 +186,21 @@ describe('SBT Conditions section', () => {
     }
     expect(new Set(files).size).toBe(files.length);
     for (const f of files) expect(fs.existsSync(`public${f}`)).toBe(true);
+  });
+});
+
+describe('SBT Model 6 (updated): single and multi-candle OB, bullish and bearish', () => {
+  const ids = ['6-SINGLE-BULLISH', '6-SINGLE-BEARISH', '6-MULTI-BULLISH', '6-MULTI-BEARISH'];
+  it('has the 6 updated rules and four views with their own existing images', () => {
+    expect(SBT_RULES['SBT-06']).toHaveLength(6);
+    expect(SBT_RULES['SBT-06'][5]).toMatch(/4 consecutive candles closing below the OB zone on H1/);
+    expect(SBT_MODELS.find((x) => x.id === 'SBT-06')!.rules).toEqual(SBT_RULES['SBT-06']);
+    const m = AUTHORITATIVE_SBT_MODELS.find((x) => x.id === 'SBT-06')!;
+    expect(m.variations!.map((v) => v.id)).toEqual(ids);
+    const paths = ids.map((id) => getSbtAssetPath(6, id));
+    expect(new Set(paths).size).toBe(4);
+    for (const p of paths) expect(fs.existsSync(`public${p}`)).toBe(true);
+    expect(getSbtAssetPath(6)).toBe(paths[0]);
+    expect(SBT_MODELS.find((x) => x.id === 'SBT-06')!.variations.map((v) => v.id)).toEqual(ids);
   });
 });

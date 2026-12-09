@@ -61,8 +61,10 @@ export const getSbtAssetPath = (modelNumber: number, variationId?: string): stri
       const m5 = /^5-([123])-(BULLISH|BEARISH)$/.exec(variationId || '');
       return m5 ? `/SBT/model-05/${m5[2].toLowerCase()}-${m5[1]}.png` : '/SBT/model-05/bullish-1.png';
     }
-    case 6:
-      return '/SBT/pdf-exact/model-06.png';
+    case 6: {
+      const f6: Record<string, string> = { '6-SINGLE-BULLISH': 'single-bullish', '6-SINGLE-BEARISH': 'single-bearish', '6-MULTI-BULLISH': 'multi-bullish', '6-MULTI-BEARISH': 'multi-bearish' };
+      return `/SBT/model-06/${f6[variationId || ''] || 'single-bullish'}.png`;
+    }
     case 7: {
       const f7: Record<string, string> = {
         '7-A-BULLISH': '7a-bullish', '7-A-BEARISH': '7a-bearish', '7-B-BULLISH': '7b-bullish',
@@ -97,6 +99,7 @@ export const getSbtDownloadName = (modelNumber: number, variationId?: string): s
 
 
 const SBT_MIRROR_NOTE: Record<number, string> = {
+  6: 'Single-candle and multi-candle order blocks each have a Bullish and a Bearish view; the rules are the same for all four. For the bearish setup, mirror every rule: the unmitigated OB is above price and the MSS on H1 breaks downward.',
   10: 'Models 10A and 10B each have a Bullish and a Bearish view (plus a 10B variation); the rules are the same for all of them. For a bearish setup, mirror every rule: the BOS breaks downward, the market sweeps above MB, and you Sell at the next open.',
   5: 'Each direction has three multi-candle OB variations (Bullish 1-3 and Bearish 1-3); the rules are the same for all six.',
   4: 'For a bearish setup, mirror them: the BoS breaks downward, the CISD/OB at area 2 is the opposite-colour block (marked from open to high), the testing candle must not close above it, and you Sell at the opening of the next candle.',

@@ -65,13 +65,12 @@ export const SBT_RULES: Record<string, string[]> = {
 
   // Page 6 - S B T Model (6) - Reversal Model
   'SBT-06': [
-    '1. There must be a unmitigated OB on Daily or Weekly timeframe.',
-    '2. This OB doesnt have to be on a structure level.',
-    '3. When market comes to this area of unmitigated OB, this is the point where we can look for reversals.',
-    '4. We will shift to H1 timeframe.',
-    '5. Wait for a MsS on H1 in the direction of HTF OB.',
-    '6. If we get to see a MsS on H1, then we will look for reversal trades till the next structural area of HTF.',
-    '7. If we are not able to see a H1 MsS and we see 4 candles closing beyond the HTF OB in H1, then this OB will be invalidated and we will continue taking trades on H1.',
+    '1. We will mark a unmitigated OB on weekly/daily timeframe.',
+    '2. These OBs doesnt have to be on structural areas.',
+    '3. Once the market reaches these un mitigated OBs, we will go on H1 timeframe.',
+    '4. We will wait for a MSS in the direction of OB on H1.',
+    '5. After the MsS we will trade on SBT models being formed on H1.',
+    '6. If we see 4 consecutive candles closing below the OB zone on H1, we will ignore the OB and start following H1.',
   ],
 
   // SBT Model (7) - UPDATED rules (7A = IDM A, 7B = IDM B; one shared list, bullish and bearish views, 7B Variation 2 and a Wrong 7B example)
