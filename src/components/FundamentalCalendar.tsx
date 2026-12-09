@@ -156,7 +156,7 @@ const CURRENCY_FLAGS: Record<string, string> = {
 
 const MAJOR_CURRENCIES = ['ALL', 'USD', 'EUR', 'GBP', 'JPY', 'AUD', 'CAD', 'CHF', 'NZD', 'CNY'];
 
-type PeriodPreset = 'TODAY' | 'THIS_WEEK' | 'NEXT_WEEK' | 'THIS_MONTH' | 'CUSTOM_WEEK' | 'CUSTOM_RANGE';
+type PeriodPreset = 'TODAY' | 'TOMORROW' | 'THIS_WEEK' | 'NEXT_WEEK' | 'THIS_MONTH' | 'CUSTOM_WEEK' | 'CUSTOM_RANGE';
 
 /** 00:00 PKT of a YYYY-MM-DD date, as a UTC Date. */
 const pktDayStart = (key: string) => { const [y, m, d] = key.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d) - 5 * 3600_000); };
@@ -381,6 +381,11 @@ export const FundamentalCalendar: React.FC = () => {
       return { start, end, label: `${a} → ${pktKey(end.getTime())}` };
     }
     if (periodPreset === 'TODAY') return getWeekBoundsInPkt(0);
+    if (periodPreset === 'TOMORROW') {
+      // Tomorrow can fall in next week (Saturday -> Sunday), so load the week that contains it.
+      const cur = getWeekBoundsInPkt(0);
+      return Date.now() + 86400_000 > cur.end.getTime() ? getWeekBoundsInPkt(1) : cur;
+    }
     if (periodPreset === 'THIS_WEEK') return getWeekBoundsInPkt(0);
     if (periodPreset === 'NEXT_WEEK') return getWeekBoundsInPkt(1);
     return getWeekBoundsInPkt(weekOffset);
@@ -474,7 +479,7 @@ export const FundamentalCalendar: React.FC = () => {
   const filteredEvents = useMemo(() => {
     return events
       .filter((ev) => {
-        if (periodPreset === 'TODAY') {
+        if (periodPreset === 'TODAY' || periodPreset === 'TOMORROW') {
           const evKey =
             ev.pktDateKey ||
             new Intl.DateTimeFormat('en-CA', {
@@ -483,7 +488,8 @@ export const FundamentalCalendar: React.FC = () => {
               month: '2-digit',
               day: '2-digit',
             }).format(new Date(ev.utcTimestamp));
-          if (evKey !== pktNow.pktDateKey) return false;
+          const wantKey = periodPreset === 'TOMORROW' ? pktKey(nowMs + 86400_000) : pktNow.pktDateKey;
+          if (evKey !== wantKey) return false;
         }
         if (selectedCurrency !== 'ALL' && ev.currency !== selectedCurrency) return false;
         if (!impactFilters[ev.importance]) return false;
@@ -742,6 +748,19 @@ export const FundamentalCalendar: React.FC = () => {
                     }`}
                   >
                     Today
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="calendar-tomorrow"
+                    onClick={() => {
+                      setPeriodPreset('TOMORROW');
+                      setWeekOffset(0);
+                    }}
+                    className={`px-2 py-0.5 rounded text-[11px] font-bold transition cursor-pointer ${
+                      periodPreset === 'TOMORROW' ? 'bg-cyan-600 text-white shadow' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Tomorrow
                   </button>
                   <button
                     type="button"
