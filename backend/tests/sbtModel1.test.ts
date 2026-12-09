@@ -103,19 +103,20 @@ describe('SBT Model 5 (updated, OB Lvl 1): three multi-candle variations, both d
 });
 
 describe('SBT Model 7 (updated): 7A / 7B views, Variation 2 and Wrong 7B', () => {
-  const ids = ['7-A-BULLISH', '7-A-BEARISH', '7-B-BULLISH', '7-B-BEARISH', '7-B-VAR2', '7-B-WRONG'];
-  it('has the 16 updated rules, shared by every view', () => {
-    expect(SBT_RULES['SBT-07']).toHaveLength(16);
-    expect(SBT_RULES['SBT-07'][8]).toMatch(/IDM B, market creates a support which can be SND\/OB\/Two candle retracement/);
-    expect(SBT_RULES['SBT-07'][15]).toMatch(/First target will be area of 3/);
+  const ids = ['7-A-BULLISH', '7-A-BEARISH', '7-A-WRONG-BULLISH', '7-A-WRONG-BEARISH', '7-A-R1-BULLISH', '7-A-R1-BEARISH', '7-A-R2-BULLISH', '7-A-R2-BEARISH', '7-B-BULLISH', '7-B-BEARISH', '7-B-VAR2', '7-B-WRONG'];
+  it('has the 17 updated rules, shared by every view', () => {
+    expect(SBT_RULES['SBT-07']).toHaveLength(17);
+    expect(SBT_RULES['SBT-07'][8]).toMatch(/first inducement/);
+    expect(SBT_RULES['SBT-07'][9]).toMatch(/IDM B, market creates a support which can be SND\/OB\/Two candle retracement/);
+    expect(SBT_RULES['SBT-07'][16]).toMatch(/First target will be area of 3/);
     expect(SBT_MODELS.find((m) => m.id === 'SBT-07')!.rules).toEqual(SBT_RULES['SBT-07']);
   });
-  it('offers six views, each with its own existing image; the wrong example is labelled', () => {
+  it('offers twelve views, each with its own existing image; the wrong example is labelled', () => {
     const m = AUTHORITATIVE_SBT_MODELS.find((x) => x.id === 'SBT-07')!;
     expect(m.variations!.map((v) => v.id)).toEqual(ids);
     expect(m.variations!.find((v) => v.id === '7-B-WRONG')!.name).toBe('Wrong 7B');
     const paths = ids.map((id) => getSbtAssetPath(7, id));
-    expect(new Set(paths).size).toBe(6);
+    expect(new Set(paths).size).toBe(12);
     for (const p of paths) expect(fs.existsSync(`public${p}`)).toBe(true);
     expect(getSbtAssetPath(7)).toBe(paths[0]);
     expect(SBT_MODELS.find((x) => x.id === 'SBT-07')!.variations.map((v) => v.id)).toEqual(ids);

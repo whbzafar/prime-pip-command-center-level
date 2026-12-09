@@ -888,14 +888,15 @@ export const SBT_MODELS: SbtModel[] = [
       '6. In IDM A, market creates at least one bullish candle below mitigation block.',
       '7. This idm can be formed either before reaching area of 2, or after reaching area of 2.',
       '8. Once idm has been created, we need to see prices going below the idm and testing the area of 2.',
-      '9. In IDM B, market creates a support which can be SND/OB/Two candle retracement, before doing BoS.',
-      '10. In IDM B the idm must not overlap with mitigation block.',
-      '11. If the idm candle is testing the area of 2 we cant use that as our idm.',
-      '12. We must see atleast one bullish candle after the test of area 2.  only and only if we see another snd/ob (that might test area 2 or not), then we can use it as our IDM B.',
-      '13. After the sweep of IDM, we will need to see a test of 2.',
-      '14. Testing candle should not close below area of 2.',
-      '15. We will at the opening of next candle.',
-      '16. First target will be area of 3.',
+      '9. We are looking for a sweep of the first inducement only (only the first IDM is considered).',
+      '10. In IDM B, market creates a support which can be SND/OB/Two candle retracement, before doing BoS.',
+      '11. In IDM B the idm must not overlap with mitigation block.',
+      '12. If the idm candle is testing the area of 2 we cant use that as our idm.',
+      '13. We must see atleast one bullish candle after the test of area 2.  only and only if we see another snd/ob (that might test area 2 or not), then we can use it as our IDM B.',
+      '14. After the sweep of IDM, we will need to see a test of 2.',
+      '15. Testing candle should not close below area of 2.',
+      '16. We will at the opening of next candle.',
+      '17. First target will be area of 3.',
     ],
     entryCondition: 'After the sweep of the IDM, wait for a test of the area of 2 and enter at the opening of the next candle (Buy on the bullish setup, Sell on the bearish one). The testing candle must not close below area 2.',
     targetCondition: 'First target will be area of 3.',
@@ -954,6 +955,258 @@ export const SBT_MODELS: SbtModel[] = [
         id: '7-A-BEARISH',
         name: '7A Bearish',
         subtitle: 'Bearish IDM A setup',
+        candles: [
+          { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
+          { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },
+          { id: 3, open: 52, close: 68, high: 70, low: 50, type: 'BULLISH' }, // Swing High
+          { id: 4, open: 68, close: 52, high: 70, low: 50, type: 'BEARISH' },
+          { id: 5, open: 52, close: 36, high: 53, low: 34, type: 'BEARISH' }, // Area 2 base
+          { id: 6, open: 36, close: 56, high: 58, low: 35, type: 'BULLISH' },
+          { id: 7, open: 56, close: 76, high: 78, low: 55, type: 'BULLISH' }, // BOS
+          { id: 8, open: 76, close: 94, high: 96, low: 75, type: 'BULLISH' }, // Area 3
+          { id: 9, open: 94, close: 78, high: 95, low: 76, type: 'BEARISH' },
+          { id: 10, open: 78, close: 55, high: 80, low: 54, type: 'BEARISH' }, // Retrace toward 2
+          { id: 11, open: 55, close: 64, high: 66, low: 54, type: 'BULLISH' }, // Creates IDM-A support
+          { id: 12, open: 64, close: 55, high: 65, low: 54, type: 'BEARISH' }, // Equal low 1
+          { id: 13, open: 55, close: 63, high: 65, low: 54, type: 'BULLISH' }, // Equal low 2
+          { id: 14, open: 63, close: 38, high: 64, low: 35, type: 'BEARISH' }, // Sweeps IDM-A into Area 2!
+          { id: 15, open: 38, close: 62, high: 65, low: 37, type: 'BULLISH', highlight: true }, // Buy Entry
+        ],
+        zones: [
+          {
+            id: 'z-m7a-area2',
+            name: 'Area 2 Demand Zone',
+            yTop: 52,
+            yBottom: 34,
+            xStart: 4.8,
+            xEnd: 15.5,
+            color: 'rgba(148, 163, 184, 0.3)',
+            borderColor: 'rgba(148, 163, 184, 0.7)',
+            label: 'Area 2',
+            type: 'DEMAND',
+          },
+        ],
+        lines: [
+          { y: 70, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
+          { y: 54, xStart: 10.5, xEnd: 13.5, label: 'IDM-A', color: '#000000', dashed: true },
+        ],
+        entryArrow: { x: 14.8, y: 38, text: 'BUY', dir: 'UP' },
+        notes: 'PDF Page 7: IDM-A represents support area with engineered liquidity. Sweep into Area 2 triggers buy.',
+      },
+      {
+        id: '7-A-WRONG-BULLISH',
+        name: 'Wrong 7A Bullish',
+        subtitle: 'INVALID 7A example (bullish): do not trade this',
+        candles: [
+          { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
+          { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },
+          { id: 3, open: 52, close: 68, high: 70, low: 50, type: 'BULLISH' }, // Swing High
+          { id: 4, open: 68, close: 52, high: 70, low: 50, type: 'BEARISH' },
+          { id: 5, open: 52, close: 36, high: 53, low: 34, type: 'BEARISH' }, // Area 2 base
+          { id: 6, open: 36, close: 56, high: 58, low: 35, type: 'BULLISH' },
+          { id: 7, open: 56, close: 76, high: 78, low: 55, type: 'BULLISH' }, // BOS
+          { id: 8, open: 76, close: 94, high: 96, low: 75, type: 'BULLISH' }, // Area 3
+          { id: 9, open: 94, close: 78, high: 95, low: 76, type: 'BEARISH' },
+          { id: 10, open: 78, close: 55, high: 80, low: 54, type: 'BEARISH' }, // Retrace toward 2
+          { id: 11, open: 55, close: 64, high: 66, low: 54, type: 'BULLISH' }, // Creates IDM-A support
+          { id: 12, open: 64, close: 55, high: 65, low: 54, type: 'BEARISH' }, // Equal low 1
+          { id: 13, open: 55, close: 63, high: 65, low: 54, type: 'BULLISH' }, // Equal low 2
+          { id: 14, open: 63, close: 38, high: 64, low: 35, type: 'BEARISH' }, // Sweeps IDM-A into Area 2!
+          { id: 15, open: 38, close: 62, high: 65, low: 37, type: 'BULLISH', highlight: true }, // Buy Entry
+        ],
+        zones: [
+          {
+            id: 'z-m7a-area2',
+            name: 'Area 2 Demand Zone',
+            yTop: 52,
+            yBottom: 34,
+            xStart: 4.8,
+            xEnd: 15.5,
+            color: 'rgba(148, 163, 184, 0.3)',
+            borderColor: 'rgba(148, 163, 184, 0.7)',
+            label: 'Area 2',
+            type: 'DEMAND',
+          },
+        ],
+        lines: [
+          { y: 70, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
+          { y: 54, xStart: 10.5, xEnd: 13.5, label: 'IDM-A', color: '#000000', dashed: true },
+        ],
+        entryArrow: { x: 14.8, y: 38, text: 'BUY', dir: 'UP' },
+        notes: 'PDF Page 7: IDM-A represents support area with engineered liquidity. Sweep into Area 2 triggers buy.',
+      },
+      {
+        id: '7-A-WRONG-BEARISH',
+        name: 'Wrong 7A Bearish',
+        subtitle: 'INVALID 7A example (bearish, mirror): do not trade this',
+        candles: [
+          { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
+          { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },
+          { id: 3, open: 52, close: 68, high: 70, low: 50, type: 'BULLISH' }, // Swing High
+          { id: 4, open: 68, close: 52, high: 70, low: 50, type: 'BEARISH' },
+          { id: 5, open: 52, close: 36, high: 53, low: 34, type: 'BEARISH' }, // Area 2 base
+          { id: 6, open: 36, close: 56, high: 58, low: 35, type: 'BULLISH' },
+          { id: 7, open: 56, close: 76, high: 78, low: 55, type: 'BULLISH' }, // BOS
+          { id: 8, open: 76, close: 94, high: 96, low: 75, type: 'BULLISH' }, // Area 3
+          { id: 9, open: 94, close: 78, high: 95, low: 76, type: 'BEARISH' },
+          { id: 10, open: 78, close: 55, high: 80, low: 54, type: 'BEARISH' }, // Retrace toward 2
+          { id: 11, open: 55, close: 64, high: 66, low: 54, type: 'BULLISH' }, // Creates IDM-A support
+          { id: 12, open: 64, close: 55, high: 65, low: 54, type: 'BEARISH' }, // Equal low 1
+          { id: 13, open: 55, close: 63, high: 65, low: 54, type: 'BULLISH' }, // Equal low 2
+          { id: 14, open: 63, close: 38, high: 64, low: 35, type: 'BEARISH' }, // Sweeps IDM-A into Area 2!
+          { id: 15, open: 38, close: 62, high: 65, low: 37, type: 'BULLISH', highlight: true }, // Buy Entry
+        ],
+        zones: [
+          {
+            id: 'z-m7a-area2',
+            name: 'Area 2 Demand Zone',
+            yTop: 52,
+            yBottom: 34,
+            xStart: 4.8,
+            xEnd: 15.5,
+            color: 'rgba(148, 163, 184, 0.3)',
+            borderColor: 'rgba(148, 163, 184, 0.7)',
+            label: 'Area 2',
+            type: 'DEMAND',
+          },
+        ],
+        lines: [
+          { y: 70, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
+          { y: 54, xStart: 10.5, xEnd: 13.5, label: 'IDM-A', color: '#000000', dashed: true },
+        ],
+        entryArrow: { x: 14.8, y: 38, text: 'BUY', dir: 'UP' },
+        notes: 'PDF Page 7: IDM-A represents support area with engineered liquidity. Sweep into Area 2 triggers buy.',
+      },
+      {
+        id: '7-A-R1-BULLISH',
+        name: 'Right 7A (1) Bullish',
+        subtitle: 'Valid IDM A setup, right example 1 (bullish)',
+        candles: [
+          { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
+          { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },
+          { id: 3, open: 52, close: 68, high: 70, low: 50, type: 'BULLISH' }, // Swing High
+          { id: 4, open: 68, close: 52, high: 70, low: 50, type: 'BEARISH' },
+          { id: 5, open: 52, close: 36, high: 53, low: 34, type: 'BEARISH' }, // Area 2 base
+          { id: 6, open: 36, close: 56, high: 58, low: 35, type: 'BULLISH' },
+          { id: 7, open: 56, close: 76, high: 78, low: 55, type: 'BULLISH' }, // BOS
+          { id: 8, open: 76, close: 94, high: 96, low: 75, type: 'BULLISH' }, // Area 3
+          { id: 9, open: 94, close: 78, high: 95, low: 76, type: 'BEARISH' },
+          { id: 10, open: 78, close: 55, high: 80, low: 54, type: 'BEARISH' }, // Retrace toward 2
+          { id: 11, open: 55, close: 64, high: 66, low: 54, type: 'BULLISH' }, // Creates IDM-A support
+          { id: 12, open: 64, close: 55, high: 65, low: 54, type: 'BEARISH' }, // Equal low 1
+          { id: 13, open: 55, close: 63, high: 65, low: 54, type: 'BULLISH' }, // Equal low 2
+          { id: 14, open: 63, close: 38, high: 64, low: 35, type: 'BEARISH' }, // Sweeps IDM-A into Area 2!
+          { id: 15, open: 38, close: 62, high: 65, low: 37, type: 'BULLISH', highlight: true }, // Buy Entry
+        ],
+        zones: [
+          {
+            id: 'z-m7a-area2',
+            name: 'Area 2 Demand Zone',
+            yTop: 52,
+            yBottom: 34,
+            xStart: 4.8,
+            xEnd: 15.5,
+            color: 'rgba(148, 163, 184, 0.3)',
+            borderColor: 'rgba(148, 163, 184, 0.7)',
+            label: 'Area 2',
+            type: 'DEMAND',
+          },
+        ],
+        lines: [
+          { y: 70, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
+          { y: 54, xStart: 10.5, xEnd: 13.5, label: 'IDM-A', color: '#000000', dashed: true },
+        ],
+        entryArrow: { x: 14.8, y: 38, text: 'BUY', dir: 'UP' },
+        notes: 'PDF Page 7: IDM-A represents support area with engineered liquidity. Sweep into Area 2 triggers buy.',
+      },
+      {
+        id: '7-A-R1-BEARISH',
+        name: 'Right 7A (1) Bearish',
+        subtitle: 'Valid IDM A setup, right example 1 (bearish, mirror)',
+        candles: [
+          { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
+          { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },
+          { id: 3, open: 52, close: 68, high: 70, low: 50, type: 'BULLISH' }, // Swing High
+          { id: 4, open: 68, close: 52, high: 70, low: 50, type: 'BEARISH' },
+          { id: 5, open: 52, close: 36, high: 53, low: 34, type: 'BEARISH' }, // Area 2 base
+          { id: 6, open: 36, close: 56, high: 58, low: 35, type: 'BULLISH' },
+          { id: 7, open: 56, close: 76, high: 78, low: 55, type: 'BULLISH' }, // BOS
+          { id: 8, open: 76, close: 94, high: 96, low: 75, type: 'BULLISH' }, // Area 3
+          { id: 9, open: 94, close: 78, high: 95, low: 76, type: 'BEARISH' },
+          { id: 10, open: 78, close: 55, high: 80, low: 54, type: 'BEARISH' }, // Retrace toward 2
+          { id: 11, open: 55, close: 64, high: 66, low: 54, type: 'BULLISH' }, // Creates IDM-A support
+          { id: 12, open: 64, close: 55, high: 65, low: 54, type: 'BEARISH' }, // Equal low 1
+          { id: 13, open: 55, close: 63, high: 65, low: 54, type: 'BULLISH' }, // Equal low 2
+          { id: 14, open: 63, close: 38, high: 64, low: 35, type: 'BEARISH' }, // Sweeps IDM-A into Area 2!
+          { id: 15, open: 38, close: 62, high: 65, low: 37, type: 'BULLISH', highlight: true }, // Buy Entry
+        ],
+        zones: [
+          {
+            id: 'z-m7a-area2',
+            name: 'Area 2 Demand Zone',
+            yTop: 52,
+            yBottom: 34,
+            xStart: 4.8,
+            xEnd: 15.5,
+            color: 'rgba(148, 163, 184, 0.3)',
+            borderColor: 'rgba(148, 163, 184, 0.7)',
+            label: 'Area 2',
+            type: 'DEMAND',
+          },
+        ],
+        lines: [
+          { y: 70, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
+          { y: 54, xStart: 10.5, xEnd: 13.5, label: 'IDM-A', color: '#000000', dashed: true },
+        ],
+        entryArrow: { x: 14.8, y: 38, text: 'BUY', dir: 'UP' },
+        notes: 'PDF Page 7: IDM-A represents support area with engineered liquidity. Sweep into Area 2 triggers buy.',
+      },
+      {
+        id: '7-A-R2-BULLISH',
+        name: 'Right 7A (2) Bullish',
+        subtitle: 'Valid IDM A setup, right example 2 (bullish)',
+        candles: [
+          { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
+          { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },
+          { id: 3, open: 52, close: 68, high: 70, low: 50, type: 'BULLISH' }, // Swing High
+          { id: 4, open: 68, close: 52, high: 70, low: 50, type: 'BEARISH' },
+          { id: 5, open: 52, close: 36, high: 53, low: 34, type: 'BEARISH' }, // Area 2 base
+          { id: 6, open: 36, close: 56, high: 58, low: 35, type: 'BULLISH' },
+          { id: 7, open: 56, close: 76, high: 78, low: 55, type: 'BULLISH' }, // BOS
+          { id: 8, open: 76, close: 94, high: 96, low: 75, type: 'BULLISH' }, // Area 3
+          { id: 9, open: 94, close: 78, high: 95, low: 76, type: 'BEARISH' },
+          { id: 10, open: 78, close: 55, high: 80, low: 54, type: 'BEARISH' }, // Retrace toward 2
+          { id: 11, open: 55, close: 64, high: 66, low: 54, type: 'BULLISH' }, // Creates IDM-A support
+          { id: 12, open: 64, close: 55, high: 65, low: 54, type: 'BEARISH' }, // Equal low 1
+          { id: 13, open: 55, close: 63, high: 65, low: 54, type: 'BULLISH' }, // Equal low 2
+          { id: 14, open: 63, close: 38, high: 64, low: 35, type: 'BEARISH' }, // Sweeps IDM-A into Area 2!
+          { id: 15, open: 38, close: 62, high: 65, low: 37, type: 'BULLISH', highlight: true }, // Buy Entry
+        ],
+        zones: [
+          {
+            id: 'z-m7a-area2',
+            name: 'Area 2 Demand Zone',
+            yTop: 52,
+            yBottom: 34,
+            xStart: 4.8,
+            xEnd: 15.5,
+            color: 'rgba(148, 163, 184, 0.3)',
+            borderColor: 'rgba(148, 163, 184, 0.7)',
+            label: 'Area 2',
+            type: 'DEMAND',
+          },
+        ],
+        lines: [
+          { y: 70, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
+          { y: 54, xStart: 10.5, xEnd: 13.5, label: 'IDM-A', color: '#000000', dashed: true },
+        ],
+        entryArrow: { x: 14.8, y: 38, text: 'BUY', dir: 'UP' },
+        notes: 'PDF Page 7: IDM-A represents support area with engineered liquidity. Sweep into Area 2 triggers buy.',
+      },
+      {
+        id: '7-A-R2-BEARISH',
+        name: 'Right 7A (2) Bearish',
+        subtitle: 'Valid IDM A setup, right example 2 (bearish, mirror)',
         candles: [
           { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
           { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },

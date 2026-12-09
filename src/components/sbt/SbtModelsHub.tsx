@@ -65,7 +65,7 @@ export const getSbtAssetPath = (modelNumber: number, variationId?: string): stri
     case 7: {
       const f7: Record<string, string> = {
         '7-A-BULLISH': '7a-bullish', '7-A-BEARISH': '7a-bearish', '7-B-BULLISH': '7b-bullish',
-        '7-B-BEARISH': '7b-bearish', '7-B-VAR2': '7b-variation-2', '7-B-WRONG': '7b-wrong',
+        '7-B-BEARISH': '7b-bearish', '7-A-WRONG-BULLISH': '7a-wrong-bullish', '7-A-WRONG-BEARISH': '7a-wrong-bearish', '7-A-R1-BULLISH': '7a-right-1-bullish', '7-A-R1-BEARISH': '7a-right-1-bearish', '7-A-R2-BULLISH': '7a-right-2-bullish', '7-A-R2-BEARISH': '7a-right-2-bearish', '7-B-VAR2': '7b-variation-2', '7-B-WRONG': '7b-wrong',
       };
       return `/SBT/model-07/${f7[variationId || ''] || '7a-bullish'}.png`;
     }
