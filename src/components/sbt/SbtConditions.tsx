@@ -4,7 +4,8 @@ import { SBT_CONDITIONS, SBT_CONDITIONS_TOTAL } from '../../data/sbtConditions';
 /** "Conditions" section: the conditions that trigger the use of Models 7-10, each with a Bullish and a Bearish picture. */
 export const SbtConditions: React.FC = () => {
   const [dir, setDir] = useState<Record<string, 'BULLISH' | 'BEARISH'>>({});
-  const pending = Array.from({ length: SBT_CONDITIONS_TOTAL - SBT_CONDITIONS.length }, (_, i) => SBT_CONDITIONS.length + i + 1);
+  const [variant, setVariant] = useState<Record<string, number>>({});
+  const pending = Array.from({ length: Math.max(0, SBT_CONDITIONS_TOTAL - SBT_CONDITIONS.length) }, (_, i) => SBT_CONDITIONS.length + i + 1);
 
   return (
     <div className="space-y-4" data-testid="sbt-conditions">
@@ -17,7 +18,9 @@ export const SbtConditions: React.FC = () => {
 
       {SBT_CONDITIONS.map((c) => {
         const d = dir[c.id] || 'BULLISH';
-        const img = d === 'BULLISH' ? c.bullishImage : c.bearishImage;
+        const vi = Math.min(variant[c.id] || 0, c.variations.length - 1);
+        const cv = c.variations[vi];
+        const img = d === 'BULLISH' ? cv.bullishImage : cv.bearishImage;
         return (
           <div key={c.id} className="bg-slate-950/90 border border-slate-800 rounded-2xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -49,8 +52,27 @@ export const SbtConditions: React.FC = () => {
                 })}
               </div>
             </div>
+            {c.variations.length > 1 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-mono-code text-slate-400 font-semibold">Variation:</span>
+                {c.variations.map((v, i) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    data-testid={`sbt-condition-variation-${v.id}`}
+                    aria-pressed={vi === i}
+                    onClick={() => setVariant((p) => ({ ...p, [c.id]: i }))}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-mono-code font-extrabold transition cursor-pointer border ${
+                      vi === i ? 'bg-teal-500/20 text-teal-300 border-teal-500/40' : 'bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700'
+                    }`}
+                  >
+                    {v.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="rounded-xl bg-white p-2 flex justify-center">
-              <img src={img} alt={`${c.title} (${d.toLowerCase()})`} className="block h-auto max-h-[70vh] w-auto max-w-full object-contain" draggable={false} />
+              <img src={img} alt={`${c.title}, ${cv.label} (${d.toLowerCase()})`} className="block h-auto max-h-[70vh] w-auto max-w-full object-contain" draggable={false} />
             </div>
           </div>
         );
