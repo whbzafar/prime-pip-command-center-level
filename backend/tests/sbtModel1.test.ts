@@ -204,3 +204,15 @@ describe('SBT Model 6 (updated): single and multi-candle OB, bullish and bearish
     expect(SBT_MODELS.find((x) => x.id === 'SBT-06')!.variations.map((v) => v.id)).toEqual(ids);
   });
 });
+
+import { SBT_USE_CASES, SBT_USE_CASES_OVERVIEW_IMAGE } from '../../src/data/sbtUseCases';
+describe('SBT Use Cases section', () => {
+  it('has the overview image and Finding Targets with bullish and bearish images and rules', () => {
+    expect(fs.existsSync(`public${SBT_USE_CASES_OVERVIEW_IMAGE}`)).toBe(true);
+    const t = SBT_USE_CASES.find((u) => u.id === 'UC-1-TARGETS')!;
+    expect(t.title).toBe('Finding Targets');
+    for (const d of [t.bullish!, t.bearish!]) { expect(fs.existsSync(`public${d.image}`)).toBe(true); expect(d.rules.join(' ')).toMatch(/141-161/); expect(d.rules.join(' ')).toMatch(/200/); }
+    expect(t.bullish!.image).not.toBe(t.bearish!.image);
+    expect(SBT_USE_CASES.find((u) => u.id === 'UC-2-RETRACEMENTS')!.subItems).toHaveLength(4);
+  });
+});

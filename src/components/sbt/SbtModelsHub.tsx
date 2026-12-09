@@ -6,6 +6,7 @@ import {
 } from '../../data/sbtModelsSourceData';
 import { SbtDeterministicChart } from './SbtDeterministicChart';
 import { SbtConditions } from './SbtConditions';
+import { SbtUseCases } from './SbtUseCases';
 import { SbtQuizEngine } from './SbtQuizEngine';
 import { FullscreenViewer } from '../common/FullscreenViewer';
 import {
@@ -159,6 +160,7 @@ export type SbtHubView =
   | 'SBT-09'
   | 'SBT-10'
   | 'SBT_CONDITIONS'
+  | 'SBT_USE_CASES'
   | 'SBT_QA'
   | 'SBT_PROGRESS';
 
@@ -221,6 +223,28 @@ export const SbtModelsHub: React.FC = () => {
               <h1 className="text-xl sm:text-2xl font-military font-bold text-slate-100 tracking-wider">
                 SBT MODELS
               </h1>
+              <button
+                type="button"
+                data-testid="sbt-header-conditions"
+                aria-pressed={activeView === 'SBT_CONDITIONS'}
+                onClick={() => setActiveView(activeView === 'SBT_CONDITIONS' ? 'ALL_MODELS' : 'SBT_CONDITIONS')}
+                className={`px-3 py-1 rounded-full text-[11px] font-mono-code font-bold border transition cursor-pointer ${
+                  activeView === 'SBT_CONDITIONS' ? 'bg-teal-500 text-slate-950 border-teal-300' : 'bg-teal-500/10 text-teal-300 border-teal-500/40 hover:bg-teal-500/20'
+                }`}
+              >
+                Conditions
+              </button>
+              <button
+                type="button"
+                data-testid="sbt-header-use-cases"
+                aria-pressed={activeView === 'SBT_USE_CASES'}
+                onClick={() => setActiveView(activeView === 'SBT_USE_CASES' ? 'ALL_MODELS' : 'SBT_USE_CASES')}
+                className={`px-3 py-1 rounded-full text-[11px] font-mono-code font-bold border transition cursor-pointer ${
+                  activeView === 'SBT_USE_CASES' ? 'bg-amber-400 text-slate-950 border-amber-200' : 'bg-amber-500/10 text-amber-300 border-amber-500/40 hover:bg-amber-500/20'
+                }`}
+              >
+                Use Cases
+              </button>
   
           </div>
         </div>
@@ -310,20 +334,6 @@ export const SbtModelsHub: React.FC = () => {
         })}
 
         <div className="w-px h-5 bg-slate-800 mx-1 shrink-0" />
-
-        <button
-          type="button"
-          data-testid="sbt-tab-conditions"
-          onClick={() => setActiveView('SBT_CONDITIONS')}
-          className={`px-3.5 py-2 rounded-lg font-bold transition shrink-0 cursor-pointer flex items-center gap-1.5 ${
-            activeView === 'SBT_CONDITIONS'
-              ? 'bg-teal-500/20 text-teal-300 border border-teal-500/40'
-              : 'text-teal-400/80 hover:text-teal-300 hover:bg-slate-800/60'
-          }`}
-        >
-          <Layers className="w-3.5 h-3.5" />
-          <span>Conditions</span>
-        </button>
 
         <button
           type="button"
@@ -662,6 +672,8 @@ export const SbtModelsHub: React.FC = () => {
 
       {/* VIEW 3: SBT Q&A / KNOWLEDGE ENGINE */}
       {activeView === 'SBT_CONDITIONS' && <SbtConditions />}
+
+      {activeView === 'SBT_USE_CASES' && <SbtUseCases />}
 
       {activeView === 'SBT_QA' && (
         <div className="space-y-4">
