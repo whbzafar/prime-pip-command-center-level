@@ -11,7 +11,7 @@ export interface SbtUseCase {
   /** Retracement levels: which fib zone is expected for which kind of move. */
   levels?: { context: string; text: string; zone: string; kind: string }[];
   /** Written walk-through of a scenario (definition, question, rules). */
-  frameworks?: { title: string; heading: string; definition: string; question: string; rules: string[] }[];
+  frameworks?: { title: string; heading: string; definition: string; question: string; rules: string[]; groups: { label: string; from: number; to: number }[] }[];
   bullish?: SbtUseCaseDirection;
   bearish?: SbtUseCaseDirection;
 }
@@ -56,6 +56,12 @@ export const SBT_USE_CASES: SbtUseCase[] = [
           'If there is no PD Array at fib zone, then we will need either a IDM/SWEEP.',
           'Ideally we will look for a SBT Model at M30, M15 at this fib zone. If not then we can use m5 structure to find a SBT model.',
           'First target will be area of 3.',
+        ],
+        // Only groups the supplied rules in order; the rule wording itself is unchanged.
+        groups: [
+          { label: 'Setup conditions', from: 0, to: 3 },
+          { label: 'Entry timeframe', from: 3, to: 4 },
+          { label: 'Target', from: 4, to: 5 },
         ],
       },
     ],

@@ -17,10 +17,10 @@ export interface CategorySummary {
 export const ALLOWED_DEMO_CATEGORIES: string[] = [
   'DASHBOARD',
   'JOURNAL',
-  'SBT_MODELS',
   'LOT_SIZE',
   'RISK',
   'PRE_TRADE_PLAN',
+  'SBT_MODELS',
   'COMPOUNDING',
   'PERFORMANCE',
   'REPORTS',

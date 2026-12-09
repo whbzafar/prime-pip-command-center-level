@@ -752,7 +752,7 @@ export const SbtModelsHub: React.FC = () => {
           isOpen={isFullscreenModelOpen}
           onClose={() => setIsFullscreenModelOpen(false)}
           title={`SBT MODEL ${String(activeModel.modelNumber).padStart(2, '0')}${SBT_KEY_CONCEPTS[activeModel.modelNumber] && activeModel.modelNumber !== 6 ? ` · ${SBT_KEY_CONCEPTS[activeModel.modelNumber]}` : ''}: ${activeModel.title}`}
-          categoryBadge="03. SBT MODELS"
+          categoryBadge="06. SBT MODELS"
           subtitle={`${activeModel.subtitle} • Source Diagram Page ${activeModel.sourcePage}`}
         >
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
