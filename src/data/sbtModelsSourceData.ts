@@ -819,4 +819,36 @@ export const AUTHORITATIVE_SBT_MODELS: SbtModelSourceRecord[] = [
       { id: '10-B2-BEARISH', name: '10B Variation Bearish', sourcePage: 12, sourceDiagramVersion: 'SBT-10-v2-10b2-bearish', subtitle: 'Bearish 10B variation', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
     ],
   },
+  // --------------------------------------------------------------------------
+  // MODEL 11 - Deeper Model (Level 1 / Level 2 with 8A / 8B)
+  // --------------------------------------------------------------------------
+  {
+    id: 'SBT-11',
+    modelNumber: 11,
+    sourcePage: 13,
+    sourceDiagramVersion: 'SBT-11-v1',
+    title: 'S B T Model (11) Deeper Model',
+    subtitle: 'Deeper Model: model at Level 1 needs an 8A; with only a condition 8A or 8B; overlapping Level 1 / Level 2 can use the Level 1 IDM. Bullish and bearish views.',
+    category: 'LIQUIDITY_ENGINEERING',
+    rules: SBT_RULES['SBT-11'],
+    entryCondition: 'Trade the 8A formation (or the 8B formation when only a condition is met); the IDM can also be taken.',
+    invalidationCondition: 'A model formed at Level 1 followed by an 8B formation only: we need the 8A.',
+    targetCondition: 'See the rules of the models used (8A / 8B).',
+    viewBox: '0 0 460 330',
+    candles: [],
+    zones: [],
+    lines: [],
+    brackets: [],
+    arrows: [],
+    variations: [
+      { id: '11-A-BULLISH', name: '11A Bullish', sourcePage: 13, sourceDiagramVersion: 'SBT-11-v1-11a-bullish', subtitle: 'Model formed at Level 1: we need 8A, not 8B (bullish)', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '11-A-BEARISH', name: '11A Bearish', sourcePage: 13, sourceDiagramVersion: 'SBT-11-v1-11a-bearish', subtitle: 'Model formed at Level 1: we need 8A, not 8B (bearish), mirror of the bullish drawing', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '11-B-BULLISH', name: '11B Bullish', sourcePage: 13, sourceDiagramVersion: 'SBT-11-v1-11b-bullish', subtitle: 'Condition met, no model at Level 1: 8A or 8B (bullish)', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '11-B-BEARISH', name: '11B Bearish', sourcePage: 13, sourceDiagramVersion: 'SBT-11-v1-11b-bearish', subtitle: 'Condition met, no model at Level 1: 8A or 8B (bearish), mirror of the bullish drawing', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '11-C-BULLISH', name: '11C Bullish', sourcePage: 13, sourceDiagramVersion: 'SBT-11-v1-11c-bullish', subtitle: 'Level 1 and Level 2 overlap: the Level 1 IDM is a valid setup at Level 2 (bullish)', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '11-C-BEARISH', name: '11C Bearish', sourcePage: 13, sourceDiagramVersion: 'SBT-11-v1-11c-bearish', subtitle: 'Level 1 and Level 2 overlap: the Level 1 IDM is a valid setup at Level 2 (bearish), mirror of the bullish drawing', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '11-C2-BULLISH', name: '11C Variation Bullish', sourcePage: 13, sourceDiagramVersion: 'SBT-11-v1-11c2-bullish', subtitle: 'Level 1 / Level 2 overlap, second example (bullish)', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '11-C2-BEARISH', name: '11C Variation Bearish', sourcePage: 13, sourceDiagramVersion: 'SBT-11-v1-11c2-bearish', subtitle: 'Level 1 / Level 2 overlap, second example (bearish), mirror of the bullish drawing', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+    ],
+  },
 ];

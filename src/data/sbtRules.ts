@@ -128,6 +128,12 @@ export const SBT_RULES: Record<string, string[]> = {
   ],
 
   // Page 12 - S B T Model (10)
+  'SBT-11': [
+    '1. If a model is formed at Level 1 (for example SBT 3), then based on the market trade setup an 8B formation is NOT the one we want; we specifically need an 8A formation.',
+    '2. If a model is not formed at Level 1 but the condition is met, either an 8B or an 8A formation is acceptable.',
+    '3. In that case we can also take the inducement (IDM).',
+    '4. If Level 1 and Level 2 overlap in the market, the inducement (IDM) of Level 1 can serve as a valid trade setup at Level 2.',
+  ],
   'SBT-10': [
     '1. There must be a Bos.',
     '2. We have a condition on area of MB.',

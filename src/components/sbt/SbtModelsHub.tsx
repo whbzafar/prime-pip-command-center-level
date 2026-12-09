@@ -47,6 +47,7 @@ const SBT_KEY_CONCEPTS: Record<number, string> = {
   8: 'BOS Level Inducement · Lvl 1',
   9: 'Turtle Soup · Lvl 2',
   10: 'Sweep below MB · Lvl 1',
+  11: 'Deeper Model',
 };
 
 export const getSbtAssetPath = (modelNumber: number, variationId?: string): string => {
@@ -82,6 +83,13 @@ export const getSbtAssetPath = (modelNumber: number, variationId?: string): stri
       const m9 = /^9-([12])-(BULLISH|BEARISH)$/.exec(variationId || '');
       return m9 ? `/SBT/model-09/9-${m9[1]}-${m9[2].toLowerCase()}.webp` : '/SBT/model-09/9-1-bullish.webp';
     }
+    case 11: {
+      const f11: Record<string, string> = {
+        '11-A-BULLISH': '11a-bullish', '11-A-BEARISH': '11a-bearish', '11-B-BULLISH': '11b-bullish', '11-B-BEARISH': '11b-bearish',
+        '11-C-BULLISH': '11c-bullish', '11-C-BEARISH': '11c-bearish', '11-C2-BULLISH': '11c2-bullish', '11-C2-BEARISH': '11c2-bearish',
+      };
+      return `/SBT/model-11/${f11[variationId || ''] || '11a-bullish'}.webp`;
+    }
     case 10: {
       const f10: Record<string, string> = {
         '10-A-BULLISH': '10a-bullish', '10-A-BEARISH': '10a-bearish', '10-B-BULLISH': '10b-bullish',
@@ -106,6 +114,7 @@ export const getSbtDownloadName = (modelNumber: number, variationId?: string): s
 
 const SBT_MIRROR_NOTE: Record<number, string> = {
   6: 'Single-candle and multi-candle order blocks each have a Bullish and a Bearish view; the rules are the same for all four. For the bearish setup, mirror every rule: the unmitigated OB is above price and the MSS on H1 breaks downward.',
+  11: 'The Deeper Model has four examples (11A, 11B, 11C and a second 11C), each with a Bullish and a Bearish view; the rules are the same for all of them. For a bearish setup, mirror every rule: the BOS breaks downward and the models, conditions and inducement work in the opposite direction.',
   10: 'Models 10A and 10B each have a Bullish and a Bearish view (plus a 10B variation); the rules are the same for all of them. For a bearish setup, mirror every rule: the BOS breaks downward, the market sweeps above MB, and you Sell at the next open.',
   5: 'Each direction has three multi-candle OB variations (Bullish 1-3 and Bearish 1-3); the rules are the same for all six.',
   4: 'For a bearish setup, mirror them: the BoS breaks downward, the CISD/OB at area 2 is the opposite-colour block (marked from open to high), the testing candle must not close above it, and you Sell at the opening of the next candle.',
@@ -164,6 +173,7 @@ export type SbtHubView =
   | 'SBT-08'
   | 'SBT-09'
   | 'SBT-10'
+  | 'SBT-11'
   | 'SBT_CONDITIONS'
   | 'SBT_USE_CASES'
   | 'SBT_QA'
@@ -359,7 +369,7 @@ export const SbtModelsHub: React.FC = () => {
       {['ALL_MODELS', 'SBT_CONDITIONS', 'SBT_USE_CASES'].includes(activeView) && (
         <div className="grid gap-4 md:grid-cols-3" data-testid="sbt-entry-cards">
           {([
-            { view: 'ALL_MODELS', testId: 'sbt-card-models', title: 'SBT Models', sub: 'The 10 models with bullish and bearish rules', Icon: Layers, tone: 'from-emerald-500/15 to-slate-950/60 border-emerald-500/40', icon: 'from-emerald-400 to-teal-500', arrow: 'text-emerald-300' },
+            { view: 'ALL_MODELS', testId: 'sbt-card-models', title: 'SBT Models', sub: 'The 11 models with bullish and bearish rules', Icon: Layers, tone: 'from-emerald-500/15 to-slate-950/60 border-emerald-500/40', icon: 'from-emerald-400 to-teal-500', arrow: 'text-emerald-300' },
             { view: 'SBT_CONDITIONS', testId: 'sbt-header-conditions', title: 'SBT Model Conditions', sub: 'The 5 conditions, bullish and bearish', Icon: ListChecks, tone: 'from-sky-500/15 to-slate-950/60 border-sky-500/40', icon: 'from-sky-400 to-blue-500', arrow: 'text-sky-300' },
             { view: 'SBT_USE_CASES', testId: 'sbt-header-use-cases', title: 'Fibonacci', sub: 'Finding targets and retracements (use cases)', Icon: Target, tone: 'from-fuchsia-500/15 to-slate-950/60 border-fuchsia-500/40', icon: 'from-fuchsia-400 to-violet-500', arrow: 'text-fuchsia-300' },
           ] as const).map(({ view, testId, title, sub, Icon, tone, icon, arrow }) => {

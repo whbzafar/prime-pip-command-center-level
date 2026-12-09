@@ -2353,4 +2353,35 @@ export const SBT_MODELS: SbtModel[] = [
       },
     ],
   },
+  // =========================================================================
+  // MODEL 11 - Deeper Model (images only; rules from SBT_RULES)
+  // =========================================================================
+  {
+    id: 'SBT-11',
+    number: 11,
+    name: 'SBT Model (11) · Deeper Model',
+    title: 'Deeper Model (Level 1 / Level 2, 8A and 8B)',
+    subtitle: 'Deeper Model: model at Level 1 needs an 8A; with only a condition 8A or 8B; overlapping Level 1 / Level 2 can use the Level 1 IDM. Bullish and bearish views.',
+    category: 'LIQUIDITY_ENGINEERING',
+    rules: ['1. If a model is formed at Level 1 (for example SBT 3), then based on the market trade setup an 8B formation is NOT the one we want; we specifically need an 8A formation.', '2. If a model is not formed at Level 1 but the condition is met, either an 8B or an 8A formation is acceptable.', '3. In that case we can also take the inducement (IDM).', '4. If Level 1 and Level 2 overlap in the market, the inducement (IDM) of Level 1 can serve as a valid trade setup at Level 2.'],
+    entryCondition: 'Trade the 8A formation (or the 8B formation when only a condition is met); the IDM can also be taken.',
+    targetCondition: 'See the rules of the models used (8A / 8B).',
+    invalidationCondition: 'A model formed at Level 1 followed by an 8B formation only: we need the 8A.',
+    numberedMarkers: [
+      { marker: 1, title: 'Model formed at Level 1', description: 'Rule 1: if a model is formed at Level 1 (for example SBT 3), the 8B formation is not wanted; we need the 8A formation.' },
+      { marker: 2, title: 'Condition met, no model at Level 1', description: 'Rule 2: either an 8B or an 8A formation is acceptable.' },
+      { marker: 3, title: 'Inducement', description: 'Rule 3: we can also take the inducement (IDM).' },
+      { marker: 4, title: 'Level 1 and Level 2 overlap', description: 'Rule 4: the IDM of Level 1 can serve as a valid trade setup at Level 2.' },
+    ],
+    variations: [
+      { id: '11-A-BULLISH', name: '11A Bullish', subtitle: 'Model formed at Level 1: we need 8A, not 8B (bullish)', candles: [], zones: [], lines: [], notes: 'Model formed at Level 1: we need 8A, not 8B (bullish)' },
+      { id: '11-A-BEARISH', name: '11A Bearish', subtitle: 'Model formed at Level 1: we need 8A, not 8B (bearish), mirror of the bullish drawing', candles: [], zones: [], lines: [], notes: 'Model formed at Level 1: we need 8A, not 8B (bearish), mirror of the bullish drawing' },
+      { id: '11-B-BULLISH', name: '11B Bullish', subtitle: 'Condition met, no model at Level 1: 8A or 8B (bullish)', candles: [], zones: [], lines: [], notes: 'Condition met, no model at Level 1: 8A or 8B (bullish)' },
+      { id: '11-B-BEARISH', name: '11B Bearish', subtitle: 'Condition met, no model at Level 1: 8A or 8B (bearish), mirror of the bullish drawing', candles: [], zones: [], lines: [], notes: 'Condition met, no model at Level 1: 8A or 8B (bearish), mirror of the bullish drawing' },
+      { id: '11-C-BULLISH', name: '11C Bullish', subtitle: 'Level 1 and Level 2 overlap: the Level 1 IDM is a valid setup at Level 2 (bullish)', candles: [], zones: [], lines: [], notes: 'Level 1 and Level 2 overlap: the Level 1 IDM is a valid setup at Level 2 (bullish)' },
+      { id: '11-C-BEARISH', name: '11C Bearish', subtitle: 'Level 1 and Level 2 overlap: the Level 1 IDM is a valid setup at Level 2 (bearish), mirror of the bullish drawing', candles: [], zones: [], lines: [], notes: 'Level 1 and Level 2 overlap: the Level 1 IDM is a valid setup at Level 2 (bearish), mirror of the bullish drawing' },
+      { id: '11-C2-BULLISH', name: '11C Variation Bullish', subtitle: 'Level 1 / Level 2 overlap, second example (bullish)', candles: [], zones: [], lines: [], notes: 'Level 1 / Level 2 overlap, second example (bullish)' },
+      { id: '11-C2-BEARISH', name: '11C Variation Bearish', subtitle: 'Level 1 / Level 2 overlap, second example (bearish), mirror of the bullish drawing', candles: [], zones: [], lines: [], notes: 'Level 1 / Level 2 overlap, second example (bearish), mirror of the bullish drawing' },
+    ],
+  },
 ];

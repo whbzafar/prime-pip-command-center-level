@@ -171,6 +171,25 @@ describe('SBT Model 10 (updated images): 10A / 10B / 10B variation, bullish and 
   });
 });
 
+describe('SBT Model 11 (Deeper Model): 11A / 11B / 11C / 11C second, bullish and bearish', () => {
+  const ids = ['11-A-BULLISH', '11-A-BEARISH', '11-B-BULLISH', '11-B-BEARISH', '11-C-BULLISH', '11-C-BEARISH', '11-C2-BULLISH', '11-C2-BEARISH'];
+  it('has the 4 rules and eight views with their own existing images', () => {
+    expect(SBT_RULES['SBT-11']).toHaveLength(4);
+    expect(SBT_RULES['SBT-11'][0]).toMatch(/8B.*NOT.*8A/);
+    expect(SBT_RULES['SBT-11'][1]).toMatch(/either an 8B or an 8A/);
+    expect(SBT_RULES['SBT-11'][3]).toMatch(/Level 1 and Level 2 overlap/);
+    expect(SBT_MODELS.find((x) => x.id === 'SBT-11')!.rules).toEqual(SBT_RULES['SBT-11']);
+    const m = AUTHORITATIVE_SBT_MODELS.find((x) => x.id === 'SBT-11')!;
+    expect(m.variations!.map((v) => v.id)).toEqual(ids);
+    const paths = ids.map((id) => getSbtAssetPath(11, id));
+    expect(new Set(paths).size).toBe(8);
+    for (const p of paths) { expect(fs.existsSync(`public${p}`)).toBe(true); expect(fs.existsSync(`public${p.replace('.webp', '.thumb.webp')}`)).toBe(true); }
+    expect(SBT_MODELS.find((x) => x.id === 'SBT-11')!.variations.map((v) => v.id)).toEqual(ids);
+    expect(withSbtLabel('SBT Model 11')).toBe('SBT Model 11 · Deeper Model');
+    expect(withSbtLabel('SBT Model 1')).toBe('SBT Model 1 · D&S Lvl 2');
+  });
+});
+
 import { SBT_CONDITIONS, SBT_CONDITIONS_TOTAL } from '../../src/data/sbtConditions';
 describe('SBT Conditions section', () => {
   it('lists conditions 1-4 with bullish and bearish images that exist; all five are listed', () => {
