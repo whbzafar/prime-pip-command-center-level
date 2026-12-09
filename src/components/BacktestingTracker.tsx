@@ -28,7 +28,7 @@ import { getKarachiDate, getKarachiTime, getKarachiTime12 } from '../utils/time'
 import { formatCurrency } from '../utils/currencyFormatter';
 import { SBT_MODELS, SbtModel } from '../data/sbtModelsData';
 import { SbtModelDetailModal } from './sbt/SbtModelDetailModal';
-import { getSbtAssetPath } from './sbt/SbtModelsHub';
+import { getSbtThumbPath } from './sbt/SbtModelsHub';
 
 interface BacktestingTrackerProps {
   account: AccountSettings | null;
@@ -688,10 +688,11 @@ export const BacktestingTracker: React.FC<BacktestingTrackerProps> = ({
                   {/* Thumbnail of official PDF model diagram */}
                   <div className="w-full h-14 bg-white rounded my-1.5 overflow-hidden flex items-center justify-center p-0.5 border border-slate-700/60 group-hover:border-cyan-500/50 transition">
                     <img
-                      src={getSbtAssetPath(item.number)}
+                      src={getSbtThumbPath(item.number)}
+                      loading="lazy"
+                      decoding="async"
                       alt={`SBT Model ${item.number} PDF graphic`}
                       className="max-h-full max-w-full object-contain select-none pointer-events-none"
-                      loading="lazy"
                     />
                   </div>
 

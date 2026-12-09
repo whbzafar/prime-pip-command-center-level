@@ -72,7 +72,7 @@ export const SbtConditions: React.FC = () => {
               </div>
             )}
             <div className="rounded-xl bg-white p-2 flex justify-center">
-              <img src={img} alt={`${c.title}, ${cv.label} (${d.toLowerCase()})`} className="block h-auto max-h-[70vh] w-auto max-w-full object-contain" draggable={false} />
+              <img src={img} alt={`${c.title}, ${cv.label} (${d.toLowerCase()})`} className="block h-auto max-h-[70vh] w-auto max-w-full object-contain" draggable={false} loading="lazy" decoding="async" />
             </div>
           </div>
         );

@@ -7621,6 +7621,7 @@ async function startServer() {
     app.use(express.static(distPath, {
       setHeaders: (res, file) => {
         if (/[\\/]assets[\\/].+\.(js|css|woff2?|png|jpe?g|svg|webp|mjs)$/i.test(file)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        else if (/[\\/]SBT[\\/].+\.(webp|png|jpe?g)$/i.test(file)) res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800'); // SBT pictures: kept a day by the browser, refreshed quietly after
         else if (/(index\.html|sw\.js|manifest\.json|registerSW\.js|version\.json)$/i.test(file)) res.setHeader('Cache-Control', 'no-cache');
       },
     }));

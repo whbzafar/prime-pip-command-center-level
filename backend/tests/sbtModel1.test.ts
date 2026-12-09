@@ -76,9 +76,9 @@ describe('SBT Model 4 (updated, OB Lvl 2)', () => {
     expect(SBT_MODELS.find((m) => m.id === 'SBT-04')!.rules).toEqual(SBT_RULES['SBT-04']);
     const m4 = AUTHORITATIVE_SBT_MODELS.find((x) => x.id === 'SBT-04')!;
     expect(m4.variations!.map((v) => v.id)).toEqual(['4-BULLISH', '4-BEARISH']);
-    expect(getSbtAssetPath(4)).toBe('/SBT/model-04/bullish.png');
-    expect(getSbtAssetPath(4, '4-BEARISH')).toBe('/SBT/model-04/bearish.png');
-    for (const f of ['bullish', 'bearish']) expect(fs.existsSync(`public/SBT/model-04/${f}.png`)).toBe(true);
+    expect(getSbtAssetPath(4)).toBe('/SBT/model-04/bullish.webp');
+    expect(getSbtAssetPath(4, '4-BEARISH')).toBe('/SBT/model-04/bearish.webp');
+    for (const f of ['bullish', 'bearish']) expect(fs.existsSync(`public/SBT/model-04/${f}.webp`)).toBe(true);
     expect(SBT_MODELS.find((x) => x.id === 'SBT-04')!.variations.map((v) => v.id)).toEqual(['4-BULLISH', '4-BEARISH']);
   });
 });
@@ -213,6 +213,12 @@ describe('SBT Use Cases section', () => {
     expect(t.title).toBe('Finding Targets');
     for (const d of [t.bullish!, t.bearish!]) { expect(fs.existsSync(`public${d.image}`)).toBe(true); expect(d.rules.join(' ')).toMatch(/141-161/); expect(d.rules.join(' ')).toMatch(/200/); }
     expect(t.bullish!.image).not.toBe(t.bearish!.image);
-    expect(SBT_USE_CASES.find((u) => u.id === 'UC-2-RETRACEMENTS')!.subItems).toHaveLength(4);
+    const r = SBT_USE_CASES.find((u) => u.id === 'UC-2-RETRACEMENTS')!;
+    expect(r.levels!.map((l) => l.kind)).toEqual(['Shallow retracement', 'Deep retracement']);
+    expect(r.levels![0].text).toContain('23-38%');
+    expect(r.levels![1].text).toContain('50-61.8%');
+    expect(r.frameworks![0].rules).toHaveLength(5);
+    expect(r.frameworks![0].question).toBe('How are we going to trade?');
+    expect(r.subItems).toEqual(['Anticipating reversals', 'Finding major correction']);
   });
 });

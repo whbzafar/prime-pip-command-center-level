@@ -88,6 +88,7 @@ export const SbtDeterministicChart: React.FC<SbtDeterministicChartProps> = ({
             alt={`SBT Model ${modelNumber} authoritative PDF source diagram`}
             className="block h-auto max-h-full w-auto max-w-full object-contain select-none"
             draggable={false}
+            decoding="async"
           />
         </div>
       </div>

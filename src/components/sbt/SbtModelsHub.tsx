@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   AUTHORITATIVE_SBT_MODELS,
   SbtModelSourceRecord,
@@ -51,51 +51,55 @@ const SBT_KEY_CONCEPTS: Record<number, string> = {
 export const getSbtAssetPath = (modelNumber: number, variationId?: string): string => {
   switch (modelNumber) {
     case 1:
-      return variationId === '1-BEARISH' ? '/SBT/model-01/bearish.png' : '/SBT/model-01/bullish.png';
+      return variationId === '1-BEARISH' ? '/SBT/model-01/bearish.webp' : '/SBT/model-01/bullish.webp';
     case 2:
-      return variationId === '2-BEARISH' ? '/SBT/model-02/bearish.png' : '/SBT/model-02/bullish.png';
+      return variationId === '2-BEARISH' ? '/SBT/model-02/bearish.webp' : '/SBT/model-02/bullish.webp';
     case 3:
-      return variationId === '3-BEARISH' ? '/SBT/model-03/bearish.png' : '/SBT/model-03/bullish.png';
+      return variationId === '3-BEARISH' ? '/SBT/model-03/bearish.webp' : '/SBT/model-03/bullish.webp';
     case 4:
-      return variationId === '4-BEARISH' ? '/SBT/model-04/bearish.png' : '/SBT/model-04/bullish.png';
+      return variationId === '4-BEARISH' ? '/SBT/model-04/bearish.webp' : '/SBT/model-04/bullish.webp';
     case 5: {
       const m5 = /^5-([123])-(BULLISH|BEARISH)$/.exec(variationId || '');
-      return m5 ? `/SBT/model-05/${m5[2].toLowerCase()}-${m5[1]}.png` : '/SBT/model-05/bullish-1.png';
+      return m5 ? `/SBT/model-05/${m5[2].toLowerCase()}-${m5[1]}.webp` : '/SBT/model-05/bullish-1.webp';
     }
     case 6: {
       const f6: Record<string, string> = { '6-SINGLE-BULLISH': 'single-bullish', '6-SINGLE-BEARISH': 'single-bearish', '6-MULTI-BULLISH': 'multi-bullish', '6-MULTI-BEARISH': 'multi-bearish' };
-      return `/SBT/model-06/${f6[variationId || ''] || 'single-bullish'}.png`;
+      return `/SBT/model-06/${f6[variationId || ''] || 'single-bullish'}.webp`;
     }
     case 7: {
       const f7: Record<string, string> = {
         '7-A-BULLISH': '7a-bullish', '7-A-BEARISH': '7a-bearish', '7-B-BULLISH': '7b-bullish',
         '7-B-BEARISH': '7b-bearish', '7-A-WRONG-BULLISH': '7a-wrong-bullish', '7-A-WRONG-BEARISH': '7a-wrong-bearish', '7-A-R1-BULLISH': '7a-right-1-bullish', '7-A-R1-BEARISH': '7a-right-1-bearish', '7-A-R2-BULLISH': '7a-right-2-bullish', '7-A-R2-BEARISH': '7a-right-2-bearish', '7-B-VAR2': '7b-variation-2', '7-B-WRONG': '7b-wrong',
       };
-      return `/SBT/model-07/${f7[variationId || ''] || '7a-bullish'}.png`;
+      return `/SBT/model-07/${f7[variationId || ''] || '7a-bullish'}.webp`;
     }
     case 8: {
       const f8: Record<string, string> = { '8-A-BULLISH': '8a-bullish', '8-A-BEARISH': '8a-bearish', '8-B-BULLISH': '8b-bullish', '8-B-BEARISH': '8b-bearish', '8-B-FVG-BULLISH': '8b-fvg-bullish', '8-B-FVG-BEARISH': '8b-fvg-bearish' };
-      return `/SBT/model-08/${f8[variationId || ''] || '8a-bullish'}.png`;
+      return `/SBT/model-08/${f8[variationId || ''] || '8a-bullish'}.webp`;
     }
     case 9: {
       const m9 = /^9-([12])-(BULLISH|BEARISH)$/.exec(variationId || '');
-      return m9 ? `/SBT/model-09/9-${m9[1]}-${m9[2].toLowerCase()}.png` : '/SBT/model-09/9-1-bullish.png';
+      return m9 ? `/SBT/model-09/9-${m9[1]}-${m9[2].toLowerCase()}.webp` : '/SBT/model-09/9-1-bullish.webp';
     }
     case 10: {
       const f10: Record<string, string> = {
         '10-A-BULLISH': '10a-bullish', '10-A-BEARISH': '10a-bearish', '10-B-BULLISH': '10b-bullish',
         '10-B-BEARISH': '10b-bearish', '10-B2-BULLISH': '10b2-bullish', '10-B2-BEARISH': '10b2-bearish',
       };
-      return `/SBT/model-10/${f10[variationId || ''] || '10a-bullish'}.png`;
+      return `/SBT/model-10/${f10[variationId || ''] || '10a-bullish'}.webp`;
     }
     default:
       return `/SBT/pdf-exact/model-${String(modelNumber).padStart(2, '0')}.png`;
   }
 };
 
+/** Small preview (about 560px wide) of the same picture: used for catalog cards so the page does not load every full-size image. */
+export const getSbtThumbPath = (modelNumber: number, variationId?: string): string =>
+  getSbtAssetPath(modelNumber, variationId).replace(/\.webp$/, '.thumb.webp');
+
 export const getSbtDownloadName = (modelNumber: number, variationId?: string): string => {
   const suffix = variationId ? `-${variationId.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : '';
-  return `SBT-Model-${modelNumber}${suffix}.png`;
+  return `SBT-Model-${modelNumber}${suffix}.webp`;
 };
 
 
@@ -193,6 +197,15 @@ export const SbtModelsHub: React.FC = () => {
 
   // Resolve current active model if an individual model is selected
   const activeModel = AUTHORITATIVE_SBT_MODELS.find((m) => m.id === activeView);
+
+  // Speed: when a model is opened, quietly fetch the pictures of its other views so Bullish / Bearish / variation switches are instant.
+  useEffect(() => {
+    if (!activeModel?.variations?.length) return;
+    const urls = activeModel.variations.map((v) => getSbtAssetPath(activeModel.modelNumber, v.id));
+    const run = () => urls.forEach((u) => { const i = new Image(); i.decoding = 'async'; i.src = u; });
+    const w = window as unknown as { requestIdleCallback?: (cb: () => void) => number };
+    if (w.requestIdleCallback) w.requestIdleCallback(run); else setTimeout(run, 400);
+  }, [activeModel]);
 
   // Filtered models for "ALL_MODELS" grid view
   const filteredModels = AUTHORITATIVE_SBT_MODELS.filter((m) => {
@@ -445,8 +458,10 @@ export const SbtModelsHub: React.FC = () => {
                     {/* PDF-exact model artwork thumbnail */}
                     <div className="w-full h-36 rounded-lg border border-slate-800 bg-[#070B14] overflow-hidden flex items-center justify-center p-2 relative group-hover:border-teal-500/40 transition-colors">
                       <img
-                        src={getSbtAssetPath(m.modelNumber)}
+                        src={getSbtThumbPath(m.modelNumber)}
                         alt={`${m.title} PDF source diagram`}
+                        loading="lazy"
+                        decoding="async"
                         className="block h-full w-full object-contain pointer-events-none"
                         draggable={false}
                       />

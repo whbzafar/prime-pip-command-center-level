@@ -12,7 +12,7 @@ export const SbtUseCases: React.FC = () => {
         <h2 className="text-xl font-military font-bold text-slate-100 tracking-wider">USE CASES</h2>
         <p className="text-xs font-mono-code text-slate-400">Click the picture to see all the use cases in full size.</p>
         <button type="button" data-testid="sbt-use-cases-overview" onClick={() => setZoom(true)} className="block rounded-xl bg-white p-2 cursor-zoom-in">
-          <img src={SBT_USE_CASES_OVERVIEW_IMAGE} alt="SBT use cases overview" className="block h-auto max-h-[45vh] w-auto max-w-full object-contain" draggable={false} />
+          <img src={SBT_USE_CASES_OVERVIEW_IMAGE} alt="SBT use cases overview" className="block h-auto max-h-[45vh] w-auto max-w-full object-contain" draggable={false} loading="lazy" decoding="async" />
         </button>
       </div>
 
@@ -55,7 +55,7 @@ export const SbtUseCases: React.FC = () => {
             {cur && (
               <div className="grid gap-4 md:grid-cols-2 items-start">
                 <div className="rounded-xl bg-white p-2 flex justify-center">
-                  <img src={cur.image} alt={`${u.title} (${d.toLowerCase()})`} className="block h-auto max-h-[60vh] w-auto max-w-full object-contain" draggable={false} />
+                  <img src={cur.image} alt={`${u.title} (${d.toLowerCase()})`} className="block h-auto max-h-[60vh] w-auto max-w-full object-contain" draggable={false} loading="lazy" decoding="async" />
                 </div>
                 <div className="space-y-2">
                   <div className={`text-xs font-mono-code font-bold ${d === 'BULLISH' ? 'text-emerald-300' : 'text-rose-300'}`}>{d === 'BULLISH' ? 'Bullish case' : 'Bearish case'}</div>
@@ -65,6 +65,31 @@ export const SbtUseCases: React.FC = () => {
                 </div>
               </div>
             )}
+
+            {u.levels && (
+              <div className="grid gap-3 md:grid-cols-2" data-testid="sbt-retracement-levels">
+                {u.levels.map((l) => (
+                  <div key={l.context} className="rounded-xl border border-slate-700 bg-slate-900/60 p-4 space-y-1.5">
+                    <div className="text-xs font-mono-code font-bold text-teal-300">{l.context}</div>
+                    <div className="text-sm text-slate-200">{l.text}</div>
+                    <div className="text-sm font-bold text-amber-300">{'\u2192'} {l.kind} <span className="text-slate-400 font-mono-code text-xs">({l.zone})</span></div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {u.frameworks?.map((f) => (
+              <div key={f.title} className="rounded-xl border border-slate-700 bg-slate-900/60 p-4 space-y-3" data-testid="sbt-retracement-framework">
+                <div className="text-xs font-mono-code font-bold text-teal-300">{f.title}</div>
+                <div className="text-sm font-bold text-slate-100">{f.heading}</div>
+                <p className="text-sm text-slate-200">{f.definition}</p>
+                <div className="text-sm text-amber-300 font-semibold">Question: {f.question}</div>
+                <div className="text-xs font-mono-code font-bold text-slate-400">Rules</div>
+                <ol className="space-y-1.5 text-sm text-slate-200 list-decimal list-inside">
+                  {f.rules.map((r) => <li key={r}>{r}</li>)}
+                </ol>
+              </div>
+            ))}
 
             {u.subItems && (
               <ul className="space-y-1.5 text-sm text-slate-300 list-disc list-inside">
