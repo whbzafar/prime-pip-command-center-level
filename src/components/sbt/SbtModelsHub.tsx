@@ -5,6 +5,7 @@ import {
   SBT_SOURCE_COLORS,
 } from '../../data/sbtModelsSourceData';
 import { SbtDeterministicChart } from './SbtDeterministicChart';
+import { SbtConditions } from './SbtConditions';
 import { SbtQuizEngine } from './SbtQuizEngine';
 import { FullscreenViewer } from '../common/FullscreenViewer';
 import {
@@ -154,6 +155,7 @@ export type SbtHubView =
   | 'SBT-08'
   | 'SBT-09'
   | 'SBT-10'
+  | 'SBT_CONDITIONS'
   | 'SBT_QA'
   | 'SBT_PROGRESS';
 
@@ -305,6 +307,20 @@ export const SbtModelsHub: React.FC = () => {
         })}
 
         <div className="w-px h-5 bg-slate-800 mx-1 shrink-0" />
+
+        <button
+          type="button"
+          data-testid="sbt-tab-conditions"
+          onClick={() => setActiveView('SBT_CONDITIONS')}
+          className={`px-3.5 py-2 rounded-lg font-bold transition shrink-0 cursor-pointer flex items-center gap-1.5 ${
+            activeView === 'SBT_CONDITIONS'
+              ? 'bg-teal-500/20 text-teal-300 border border-teal-500/40'
+              : 'text-teal-400/80 hover:text-teal-300 hover:bg-slate-800/60'
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5" />
+          <span>Conditions</span>
+        </button>
 
         <button
           type="button"
@@ -642,6 +658,8 @@ export const SbtModelsHub: React.FC = () => {
       )}
 
       {/* VIEW 3: SBT Q&A / KNOWLEDGE ENGINE */}
+      {activeView === 'SBT_CONDITIONS' && <SbtConditions />}
+
       {activeView === 'SBT_QA' && (
         <div className="space-y-4">
           <SbtQuizEngine />

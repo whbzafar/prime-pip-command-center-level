@@ -170,3 +170,14 @@ describe('SBT Model 10 (updated images): 10A / 10B / 10B variation, bullish and 
     expect(SBT_MODELS.find((x) => x.id === 'SBT-10')!.variations.map((v) => v.id)).toEqual(ids);
   });
 });
+
+import { SBT_CONDITIONS, SBT_CONDITIONS_TOTAL } from '../../src/data/sbtConditions';
+describe('SBT Conditions section', () => {
+  it('lists condition 1 (PD Array already Mitigated) with bullish and bearish images that exist', () => {
+    expect(SBT_CONDITIONS_TOTAL).toBe(5);
+    expect(SBT_CONDITIONS[0].title).toMatch(/PD Array is already Mitigated/);
+    expect(SBT_CONDITIONS[0].appliesTo).toMatch(/7 to 10/);
+    expect(SBT_CONDITIONS[0].bullishImage).not.toBe(SBT_CONDITIONS[0].bearishImage);
+    for (const c of SBT_CONDITIONS) { expect(fs.existsSync(`public${c.bullishImage}`)).toBe(true); expect(fs.existsSync(`public${c.bearishImage}`)).toBe(true); }
+  });
+});
