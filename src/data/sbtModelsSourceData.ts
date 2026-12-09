@@ -734,6 +734,8 @@ export const AUTHORITATIVE_SBT_MODELS: SbtModelSourceRecord[] = [
       { id: '8-A-BEARISH', name: '8A Bearish', sourcePage: 9, sourceDiagramVersion: 'SBT-08-v2-8-a-bearish', subtitle: 'Bearish IDM-A setup (8A)', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
       { id: '8-B-BULLISH', name: '8B Bullish', sourcePage: 9, sourceDiagramVersion: 'SBT-08-v2-8-b-bullish', subtitle: 'Bullish IDM-B setup (8B): FVG, SnD, OB', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
       { id: '8-B-BEARISH', name: '8B Bearish', sourcePage: 9, sourceDiagramVersion: 'SBT-08-v2-8-b-bearish', subtitle: 'Bearish IDM-B setup (8B): FVG, SnD, OB', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '8-B-FVG-BULLISH', name: '8B FVG Bullish', sourcePage: 9, sourceDiagramVersion: 'SBT-08-v3-8b-fvg-bullish', subtitle: 'Bullish 8B FVG setup', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
+      { id: '8-B-FVG-BEARISH', name: '8B FVG Bearish', sourcePage: 9, sourceDiagramVersion: 'SBT-08-v3-8b-fvg-bearish', subtitle: 'Bearish 8B FVG setup (mirror of 8B FVG Bullish)', candles: [], zones: [], lines: [], brackets: [], arrows: [] },
     ],
   },
 

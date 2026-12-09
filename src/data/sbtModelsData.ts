@@ -1597,6 +1597,86 @@ export const SBT_MODELS: SbtModel[] = [
         entryArrow: { x: 12.8, y: 70, text: 'BUY', dir: 'UP' },
         notes: 'PDF Page 9 (Right): Model 8B. IDM-B swept straight into the BOS level.',
       },
+      {
+        id: '8-B-FVG-BULLISH',
+        name: '8B FVG Bullish',
+        subtitle: 'Bullish 8B FVG setup',
+        candles: [
+          { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
+          { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },
+          { id: 3, open: 52, close: 68, high: 70, low: 50, type: 'BULLISH' },
+          { id: 4, open: 68, close: 52, high: 70, low: 50, type: 'BEARISH' },
+          { id: 5, open: 52, close: 36, high: 53, low: 34, type: 'BEARISH' },
+          { id: 6, open: 36, close: 56, high: 58, low: 35, type: 'BULLISH' },
+          { id: 7, open: 56, close: 76, high: 78, low: 55, type: 'BULLISH' }, // BOS break
+          { id: 8, open: 76, close: 98, high: 100, low: 75, type: 'BULLISH' }, // High
+          { id: 9, open: 98, close: 82, high: 99, low: 80, type: 'BEARISH' },
+          { id: 10, open: 82, close: 78, high: 84, low: 76, type: 'BEARISH' }, // IDM-B
+          { id: 11, open: 78, close: 84, high: 86, low: 77, type: 'BULLISH' }, // IDM-B
+          { id: 12, open: 84, close: 70, high: 85, low: 68, type: 'BEARISH' }, // Sweeps IDM-B to BOS
+          { id: 13, open: 70, close: 90, high: 92, low: 69, type: 'BULLISH', highlight: true }, // Buy
+        ],
+        zones: [
+          {
+            id: 'z-m8b-bos',
+            name: 'BOS Mitigation Level',
+            yTop: 72,
+            yBottom: 68,
+            xStart: 2.8,
+            xEnd: 13.5,
+            color: 'rgba(148, 163, 184, 0.3)',
+            borderColor: 'rgba(148, 163, 184, 0.7)',
+            label: 'BOS Retest Area',
+            type: 'MB',
+          },
+        ],
+        lines: [
+          { y: 70, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
+          { y: 77, xStart: 9.8, xEnd: 11.5, label: 'IDM-B', color: '#000000', dashed: true },
+        ],
+        entryArrow: { x: 12.8, y: 70, text: 'BUY', dir: 'UP' },
+        notes: 'PDF Page 9 (Right): Model 8B. IDM-B swept straight into the BOS level.',
+      },
+      {
+        id: '8-B-FVG-BEARISH',
+        name: '8B FVG Bearish',
+        subtitle: 'Bearish 8B FVG setup (mirror of 8B FVG Bullish)',
+        candles: [
+          { id: 1, open: 20, close: 35, high: 38, low: 18, type: 'BULLISH' },
+          { id: 2, open: 35, close: 52, high: 54, low: 34, type: 'BULLISH' },
+          { id: 3, open: 52, close: 68, high: 70, low: 50, type: 'BULLISH' },
+          { id: 4, open: 68, close: 52, high: 70, low: 50, type: 'BEARISH' },
+          { id: 5, open: 52, close: 36, high: 53, low: 34, type: 'BEARISH' },
+          { id: 6, open: 36, close: 56, high: 58, low: 35, type: 'BULLISH' },
+          { id: 7, open: 56, close: 76, high: 78, low: 55, type: 'BULLISH' }, // BOS break
+          { id: 8, open: 76, close: 98, high: 100, low: 75, type: 'BULLISH' }, // High
+          { id: 9, open: 98, close: 82, high: 99, low: 80, type: 'BEARISH' },
+          { id: 10, open: 82, close: 78, high: 84, low: 76, type: 'BEARISH' }, // IDM-B
+          { id: 11, open: 78, close: 84, high: 86, low: 77, type: 'BULLISH' }, // IDM-B
+          { id: 12, open: 84, close: 70, high: 85, low: 68, type: 'BEARISH' }, // Sweeps IDM-B to BOS
+          { id: 13, open: 70, close: 90, high: 92, low: 69, type: 'BULLISH', highlight: true }, // Buy
+        ],
+        zones: [
+          {
+            id: 'z-m8b-bos',
+            name: 'BOS Mitigation Level',
+            yTop: 72,
+            yBottom: 68,
+            xStart: 2.8,
+            xEnd: 13.5,
+            color: 'rgba(148, 163, 184, 0.3)',
+            borderColor: 'rgba(148, 163, 184, 0.7)',
+            label: 'BOS Retest Area',
+            type: 'MB',
+          },
+        ],
+        lines: [
+          { y: 70, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
+          { y: 77, xStart: 9.8, xEnd: 11.5, label: 'IDM-B', color: '#000000', dashed: true },
+        ],
+        entryArrow: { x: 12.8, y: 70, text: 'BUY', dir: 'UP' },
+        notes: 'PDF Page 9 (Right): Model 8B. IDM-B swept straight into the BOS level.',
+      },
     ],
   },
 

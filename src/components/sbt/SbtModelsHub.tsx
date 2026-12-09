@@ -70,7 +70,7 @@ export const getSbtAssetPath = (modelNumber: number, variationId?: string): stri
       return `/SBT/model-07/${f7[variationId || ''] || '7a-bullish'}.png`;
     }
     case 8: {
-      const f8: Record<string, string> = { '8-A-BULLISH': '8a-bullish', '8-A-BEARISH': '8a-bearish', '8-B-BULLISH': '8b-bullish', '8-B-BEARISH': '8b-bearish' };
+      const f8: Record<string, string> = { '8-A-BULLISH': '8a-bullish', '8-A-BEARISH': '8a-bearish', '8-B-BULLISH': '8b-bullish', '8-B-BEARISH': '8b-bearish', '8-B-FVG-BULLISH': '8b-fvg-bullish', '8-B-FVG-BEARISH': '8b-fvg-bearish' };
       return `/SBT/model-08/${f8[variationId || ''] || '8a-bullish'}.png`;
     }
     case 9: {
