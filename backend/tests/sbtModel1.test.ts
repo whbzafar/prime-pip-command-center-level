@@ -56,7 +56,11 @@ describe('SBT display labels', () => {
     expect(withSbtLabel('SBT Model 1')).toBe('SBT Model 1 · D&S Lvl 2');
     expect(withSbtLabel('SBT Model (2)')).toBe('SBT Model (2) · D&S Lvl 1');
     expect(withSbtLabel('SBT Model 3 - Fair Value Gap')).toBe('SBT Model 3 · FVG Lvl 1 - Fair Value Gap');
-    expect(withSbtLabel('SBT Model 10')).toBe('SBT Model 10');
+    expect(withSbtLabel('SBT Model 10')).toBe('SBT Model 10 · Lvl 1');
+    expect(withSbtLabel('SBT Model 7')).toBe('SBT Model 7 · Lvl 2');
+    expect(withSbtLabel('SBT Model (8)')).toBe('SBT Model (8) · Lvl 1');
+    expect(withSbtLabel('SBT Model 9')).toBe('SBT Model 9 · Lvl 2');
+    expect(withSbtLabel(withSbtLabel('SBT Model 10'))).toBe('SBT Model 10 · Lvl 1');
     expect(withSbtLabel('SBT Model 4')).toBe('SBT Model 4 · OB Lvl 2');
     expect(withSbtLabel('SBT Model 5')).toBe('SBT Model 5 · OB Lvl 1');
     expect(withSbtLabel('SBT Model 6')).toBe('SBT Model 6');
@@ -146,5 +150,22 @@ describe('SBT Model 9 (updated images): two variations, bullish and bearish', ()
     for (const p of paths) expect(fs.existsSync(`public${p}`)).toBe(true);
     expect(getSbtAssetPath(9)).toBe(paths[0]);
     expect(SBT_MODELS.find((x) => x.id === 'SBT-09')!.variations.map((v) => v.id)).toEqual(ids);
+  });
+});
+
+describe('SBT Model 10 (updated images): 10A / 10B / 10B variation, bullish and bearish', () => {
+  const ids = ['10-A-BULLISH', '10-A-BEARISH', '10-B-BULLISH', '10-B-BEARISH', '10-B2-BULLISH', '10-B2-BEARISH'];
+  it('has the 7 updated rules and six views with their own existing images', () => {
+    expect(SBT_RULES['SBT-10']).toHaveLength(7);
+    expect(SBT_RULES['SBT-10'][2]).toMatch(/dont have any idm/);
+    expect(SBT_RULES['SBT-10'][4]).toMatch(/close back above MB/);
+    expect(SBT_MODELS.find((x) => x.id === 'SBT-10')!.rules).toEqual(SBT_RULES['SBT-10']);
+    const m = AUTHORITATIVE_SBT_MODELS.find((x) => x.id === 'SBT-10')!;
+    expect(m.variations!.map((v) => v.id)).toEqual(ids);
+    const paths = ids.map((id) => getSbtAssetPath(10, id));
+    expect(new Set(paths).size).toBe(6);
+    for (const p of paths) expect(fs.existsSync(`public${p}`)).toBe(true);
+    expect(getSbtAssetPath(10)).toBe(paths[0]);
+    expect(SBT_MODELS.find((x) => x.id === 'SBT-10')!.variations.map((v) => v.id)).toEqual(ids);
   });
 });

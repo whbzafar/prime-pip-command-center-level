@@ -24,10 +24,10 @@ export const SBT_MODEL_LIST: string[] = [
   'Model 4 · Order Block (OB) Lvl 2: BOS, then the CISD/OB at area 2 is tested',
   'Model 5 · Order Block (OB) Lvl 1: an OB before the BOS overlaps the MB (multi-candle variations)',
   'Model 6: Reversal, Unmitigated Daily/Weekly OB to H1 MSS',
-  'Model 7: Engineered Liquidity (IDM-A & IDM-B) Sweep into Area 2',
-  'Model 8: Inducement (IDM-A & IDM-B) Sweep Direct to BOS Mitigation',
-  'Model 9: No-Inducement Turtle Soup (Single Wick & Two-Candle)',
-  'Model 10: Unmitigated PD Array Sweep & Close Back Area',
+  'Model 7 · Lvl 2: Engineered Liquidity (IDM-A & IDM-B) Sweep into Area 2',
+  'Model 8 · Lvl 1: Inducement (IDM-A & IDM-B) Sweep Direct to BOS Mitigation',
+  'Model 9 · Lvl 2: No-Inducement Turtle Soup',
+  'Model 10 · Lvl 1: No-Inducement Sweep below MB into the next unmitigated PD Array',
   'Model 11: taught in the Advanced level of the course',
 ];
 export const GUIDE_BENEFITS: Benefit[] = [
@@ -37,7 +37,7 @@ export const GUIDE_BENEFITS: Benefit[] = [
   { icon: '🎯',
     en: { t: 'All 11 SBT models: learn them and keep access', d: 'You are taught every model step by step and keep the full playbook inside the terminal, with entry checklists, targets and invalidation rules:', list: SBT_MODEL_LIST },
     ur: { t: 'تمام 11 SBT ماڈلز: سیکھیں اور ہمیشہ رسائی رکھیں', d: 'آپ کو ہر ماڈل قدم بہ قدم سکھایا جاتا ہے اور مکمل پلے بک ٹرمینل کے اندر ہمیشہ آپ کے پاس رہتی ہے، انٹری چیک لسٹ، اہداف اور انولیڈیشن رولز کے ساتھ:', list: [
-      'ماڈل 1 · Demand & Supply (D&S) Lvl 2: BOS کے بعد سب سے نچلے بیئرش آرڈر بلاک کا ری ٹیسٹ', 'ماڈل 2 · D&S Lvl 1: مٹیگیشن بلاک (MB) اور ڈیمانڈ زون کا اوورلیپ', 'ماڈل 3 · FVG Lvl 1: فیئر ویلیو گیپ (FVG) ری ٹیسٹ', 'ماڈل 4 · Order Block (OB) Lvl 2: BOS کے بعد ایریا 2 کے CISD/OB کا ٹیسٹ', 'ماڈل 5 · Order Block (OB) Lvl 1: BOS سے پہلے کا OB، MB سے اوورلیپ (ملٹی کینڈل ویریشنز)', 'ماڈل 6: ریورسل، ڈیلی/ویکلی OB سے H1 MSS تک', 'ماڈل 7: انجینئرڈ لیکویڈیٹی (IDM-A اور IDM-B) سویپ ایریا 2 میں', 'ماڈل 8: انڈیوسمنٹ سویپ سے سیدھا BOS مٹیگیشن تک', 'ماڈل 9: بغیر انڈیوسمنٹ ٹرٹل سوپ (سنگل وِک اور ٹو کینڈل)', 'ماڈل 10: ان مٹیگیٹڈ PD ارے سویپ اور کلوز بیک ایریا', 'ماڈل 11: کورس کے ایڈوانسڈ لیول میں سکھایا جاتا ہے'] } },
+      'ماڈل 1 · Demand & Supply (D&S) Lvl 2: BOS کے بعد سب سے نچلے بیئرش آرڈر بلاک کا ری ٹیسٹ', 'ماڈل 2 · D&S Lvl 1: مٹیگیشن بلاک (MB) اور ڈیمانڈ زون کا اوورلیپ', 'ماڈل 3 · FVG Lvl 1: فیئر ویلیو گیپ (FVG) ری ٹیسٹ', 'ماڈل 4 · Order Block (OB) Lvl 2: BOS کے بعد ایریا 2 کے CISD/OB کا ٹیسٹ', 'ماڈل 5 · Order Block (OB) Lvl 1: BOS سے پہلے کا OB، MB سے اوورلیپ (ملٹی کینڈل ویریشنز)', 'ماڈل 6: ریورسل، ڈیلی/ویکلی OB سے H1 MSS تک', 'ماڈل 7 · Lvl 2: انجینئرڈ لیکویڈیٹی (IDM-A اور IDM-B) سویپ ایریا 2 میں', 'ماڈل 8 · Lvl 1: انڈیوسمنٹ سویپ سے سیدھا BOS مٹیگیشن تک', 'ماڈل 9 · Lvl 2: بغیر انڈیوسمنٹ ٹرٹل سوپ', 'ماڈل 10 · Lvl 1: بغیر انڈیوسمنٹ MB کے نیچے سویپ، اگلے ان مٹیگیٹڈ PD ارے تک', 'ماڈل 11: کورس کے ایڈوانسڈ لیول میں سکھایا جاتا ہے'] } },
   { icon: '🧠',
     en: { t: 'Trading Psychology: the skill that decides who survives', d: 'Most losses come from emotion, not analysis. Learn to control fear, greed and revenge trading with the Psychological Center, tilt warnings, CBT thought records, breathing tools and a daily discipline routine.' },
     ur: { t: 'ٹریڈنگ سائیکالوجی: وہ ہنر جو بقا کا فیصلہ کرتا ہے', d: 'زیادہ تر نقصان جذبات سے ہوتا ہے، تجزیے سے نہیں۔ سائیکالوجیکل سینٹر، ٹِلٹ وارننگ، CBT خیالات کے ریکارڈ، سانس کے ٹولز اور روزانہ نظم و ضبط کے معمول سے خوف، لالچ اور بدلے کی ٹریڈنگ پر قابو پانا سیکھیں۔' } },

@@ -43,10 +43,10 @@ export const SBT_MODEL_CONCEPTS = [
   { number: 4, name: 'SBT Model 4 · OB Lvl 2 (Order Block)', concept: 'Order Block', category: 'CONTINUATION' },
   { number: 5, name: 'SBT Model 5 · OB Lvl 1 (Order Block)', concept: 'Order Block at Level 1', category: 'CONTINUATION' },
   { number: 6, name: 'SBT Model 6 (Reversal Model)', concept: 'Reversal Model', category: 'REVERSAL' },
-  { number: 7, name: 'SBT Model 7 (Engineered Liquidity / IDM)', concept: 'Engineered Liquidity / IDM', category: 'LIQUIDITY_ENGINEERING' },
-  { number: 8, name: 'SBT Model 8 (IDM Sweep to BOS)', concept: 'IDM Sweep to BOS', category: 'LIQUIDITY_ENGINEERING' },
-  { number: 9, name: 'SBT Model 9 (Turtle Soup - No IDM)', concept: 'Turtle Soup - No IDM', category: 'TURTLE_SOUP' },
-  { number: 10, name: 'SBT Model 10 (PD Array Sweep & Close Back)', concept: 'PD Array Sweep & Close Back', category: 'TURTLE_SOUP' },
+  { number: 7, name: 'SBT Model 7 · Lvl 2 (Engineered Liquidity / IDM)', concept: 'Engineered Liquidity / IDM', category: 'LIQUIDITY_ENGINEERING' },
+  { number: 8, name: 'SBT Model 8 · Lvl 1 (IDM Sweep to BOS)', concept: 'IDM Sweep to BOS', category: 'LIQUIDITY_ENGINEERING' },
+  { number: 9, name: 'SBT Model 9 · Lvl 2 (Turtle Soup - No IDM)', concept: 'Turtle Soup - No IDM', category: 'TURTLE_SOUP' },
+  { number: 10, name: 'SBT Model 10 · Lvl 1 (Sweep below MB)', concept: 'Sweep below MB', category: 'TURTLE_SOUP' },
 ];
 
 export const SPT_MODEL_CONCEPTS = SBT_MODEL_CONCEPTS;

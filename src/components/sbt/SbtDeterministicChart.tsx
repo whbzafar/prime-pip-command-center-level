@@ -20,7 +20,7 @@ interface SbtDeterministicChartProps {
  * shown for Models 1-10 match the supplied reference artwork.
  */
 // Models whose charts were replaced by the updated Bullish / Bearish artwork
-const UPDATED_MODELS = new Set([1, 2, 3, 4, 5, 7, 8, 9]);
+const UPDATED_MODELS = new Set([1, 2, 3, 4, 5, 7, 8, 9, 10]);
 
 export const SbtDeterministicChart: React.FC<SbtDeterministicChartProps> = ({
   model,

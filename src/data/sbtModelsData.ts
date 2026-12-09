@@ -875,7 +875,7 @@ export const SBT_MODELS: SbtModel[] = [
   {
     id: 'SBT-07',
     number: 7,
-    name: 'SBT Model (7)',
+    name: 'SBT Model (7) · Lvl 2',
     title: 'Engineered Liquidity (IDM-A & IDM-B) Sweep into Area 2',
     subtitle: 'Price forms support liquidity pool (IDM); sweeps through IDM into Area 2 demand without closing below',
     category: 'LIQUIDITY_ENGINEERING',
@@ -1161,7 +1161,7 @@ export const SBT_MODELS: SbtModel[] = [
   {
     id: 'SBT-08',
     number: 8,
-    name: 'SBT Model (8)',
+    name: 'SBT Model (8) · Lvl 1',
     title: 'Inducement (IDM-A & IDM-B) Sweep Direct to BOS Mitigation',
     subtitle: 'Engineered inducement swept directly down into the previous BOS level acting as support',
     category: 'LIQUIDITY_ENGINEERING',
@@ -1353,7 +1353,7 @@ export const SBT_MODELS: SbtModel[] = [
   {
     id: 'SBT-09',
     number: 9,
-    name: 'SBT Model (9)',
+    name: 'SBT Model (9) · Lvl 2',
     title: 'No-Inducement Sweep (Turtle Soup) Model',
     subtitle: 'No inducement at area 2; wait for the sweep below area 2 into the next unmitigated SND/OB/FVG',
     category: 'TURTLE_SOUP',
@@ -1596,33 +1596,34 @@ export const SBT_MODELS: SbtModel[] = [
   {
     id: 'SBT-10',
     number: 10,
-    name: 'SBT Model (10)',
-    title: 'Unmitigated PD Array Sweep & Close Back Area (1)',
-    subtitle: 'Price sweeps into unmitigated PD array below Area 1; enter buy upon confirmed Close Back Area (1)',
+    name: 'SBT Model (10) · Lvl 1',
+    title: 'No-Inducement Sweep below MB (Model 10A & 10B)',
+    subtitle: 'No inducement at area MB; wait for the sweep below MB into the next unmitigated PD array (FVG/OB/SND)',
     category: 'TURTLE_SOUP',
     rules: [
-      '1. Bullish BOS confirmed.',
-      '2. Below the structure sits a clean PD array unmitigated OB/SnD/FVG.',
-      '3. Price retraces and sweeps into the unmitigated PD array below structure Area 1.',
-      '4. Price must close back above Area (1).',
-      '5. Enter Buy upon verified close back above Area (1).',
-      '6. Invalidation: Candle body closing below the unmitigated PD array.',
+      '1. There must be a Bos.',
+      '2. We have a condition on area of MB.',
+      '3. We dont have any idm.',
+      '4. When the market reaches area of MB, we will wait for market to sweep below MB, till the next unmitigated PD Array( FVG,OB,SND).',
+      '5. The sweeping candle should not close below MB, if it does close below MB, we will wait for the market to close back above MB.',
+      '6. We will buy at the opening of next candle.',
+      '7. First target will be area of 3.',
     ],
-    entryCondition: 'Enter Buy upon confirmed close back above Area 1 (either via single-candle wick sweep with close back, or 2nd candle closing back above).',
-    targetCondition: 'Target recent highs or next opposing liquidity pool.',
-    invalidationCondition: 'Candle closes below the unmitigated PD array.',
+    entryCondition: 'Buy at the opening of the next candle once the sweeping candle has closed without closing below MB (or, if it did, once the market closes back above MB).',
+    targetCondition: 'First target will be area of 3.',
+    invalidationCondition: 'The sweeping candle closes below MB and the market does not close back above MB.',
     numberedMarkers: [
-      { marker: 1, title: 'Break of Structure (BOS)', description: 'Bullish BOS confirmed.' },
-      { marker: 2, title: 'Structure Area (1)', description: 'Structure level Area 1.' },
-      { marker: 3, title: 'PD Array Unmitigated', description: 'Unmitigated OB/SnD/FVG sitting below Area 1.' },
-      { marker: 4, title: 'Liquidity Sweep', description: 'Market sweeps down into the unmitigated PD array.' },
-      { marker: 5, title: 'Close Back Area (1)', description: 'Price closes back above Area 1, triggering Buy.' },
+      { marker: 1, title: 'Break of Structure (BOS)', description: 'Rule 1: there must be a Bos.' },
+      { marker: 2, title: 'Condition on area of MB', description: 'Rule 2: we have a condition on area of MB.' },
+      { marker: 3, title: 'No inducement', description: 'Rule 3: we dont have any idm.' },
+      { marker: 4, title: 'Sweep below MB', description: 'Rule 4: when the market reaches MB, wait for the sweep below MB, till the next unmitigated PD array (FVG, OB, SND).' },
+      { marker: 5, title: 'Close back above MB', description: 'Rules 5-6: the sweeping candle should not close below MB; if it does, wait for the market to close back above MB, then buy at the opening of the next candle.' },
     ],
     variations: [
       {
-        id: '10A-WICK',
-        name: 'Model 10 — Single Wick Sweep & Close Back',
-        subtitle: 'Single wick sweeps into unmitigated PD array and closes back above Area 1',
+        id: '10-A-BULLISH',
+        name: '10A Bullish',
+        subtitle: 'Bullish setup (10A)',
         candles: [
           { id: 1, open: 15, close: 28, high: 30, low: 14, type: 'BULLISH' }, // PD array origin
           { id: 2, open: 28, close: 46, high: 48, low: 26, type: 'BULLISH' },
@@ -1666,46 +1667,45 @@ export const SBT_MODELS: SbtModel[] = [
           { y: 68, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
         ],
         entryArrow: { x: 10.8, y: 54, text: 'BUY', dir: 'UP' },
-        notes: 'PDF Page 12 (Left diagram): Single wick sweeps PD array, candle closes back above Area 1.',
+        notes: 'SBT Model 10: see the chart image for this view.',
       },
       {
-        id: '10B-TWOCANDLE',
-        name: 'Model 10 — Two-Candle Sweep & Close Back',
-        subtitle: 'Two candles sweep into unmitigated PD array with 2nd candle closing back above Area 1',
+        id: '10-A-BEARISH',
+        name: '10A Bearish',
+        subtitle: 'Bearish setup (10A), mirror of 10A Bullish',
         candles: [
-          { id: 1, open: 15, close: 28, high: 30, low: 14, type: 'BULLISH' },
+          { id: 1, open: 15, close: 28, high: 30, low: 14, type: 'BULLISH' }, // PD array origin
           { id: 2, open: 28, close: 46, high: 48, low: 26, type: 'BULLISH' },
-          { id: 3, open: 46, close: 66, high: 68, low: 44, type: 'BULLISH' },
+          { id: 3, open: 46, close: 66, high: 68, low: 44, type: 'BULLISH' }, // Swing High
           { id: 4, open: 66, close: 52, high: 68, low: 50, type: 'BEARISH' },
           { id: 5, open: 52, close: 38, high: 53, low: 36, type: 'BEARISH' }, // Area 1
           { id: 6, open: 38, close: 58, high: 60, low: 37, type: 'BULLISH' },
           { id: 7, open: 58, close: 78, high: 80, low: 57, type: 'BULLISH' }, // BOS break
-          { id: 8, open: 78, close: 96, high: 98, low: 76, type: 'BULLISH' },
+          { id: 8, open: 78, close: 96, high: 98, low: 76, type: 'BULLISH' }, // High
           { id: 9, open: 96, close: 80, high: 97, low: 78, type: 'BEARISH' },
-          { id: 10, open: 80, close: 32, high: 82, low: 24, type: 'BEARISH' }, // Candle 1 enters PD array
-          { id: 11, open: 32, close: 56, high: 58, low: 30, type: 'BULLISH' }, // Candle 2 closes back above Area 1!
-          { id: 12, open: 56, close: 76, high: 78, low: 55, type: 'BULLISH', highlight: true }, // Buy Entry
+          { id: 10, open: 80, close: 54, high: 82, low: 22, type: 'BEARISH' }, // WICK sweeps to PD array, body closes back above Area 1!
+          { id: 11, open: 54, close: 74, high: 76, low: 53, type: 'BULLISH', highlight: true }, // Buy Entry
         ],
         zones: [
           {
-            id: 'z-m10b-area1',
+            id: 'z-m10a-area1',
             name: 'Structure Area (1)',
             yTop: 52,
             yBottom: 48,
             xStart: 4.8,
-            xEnd: 12.5,
+            xEnd: 11.5,
             color: 'rgba(148, 163, 184, 0.25)',
             borderColor: 'rgba(148, 163, 184, 0.6)',
             label: 'Close Back area (1)',
             type: 'DEMAND',
           },
           {
-            id: 'z-m10b-pd',
+            id: 'z-m10a-pd',
             name: 'PD array Unmitigated OB/SnD/FVG',
             yTop: 30,
             yBottom: 14,
             xStart: 0.8,
-            xEnd: 12.5,
+            xEnd: 11.5,
             color: 'rgba(148, 163, 184, 0.35)',
             borderColor: 'rgba(148, 163, 184, 0.75)',
             label: 'PD array Unmitigated OB/SnD/FVG',
@@ -1715,8 +1715,204 @@ export const SBT_MODELS: SbtModel[] = [
         lines: [
           { y: 68, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
         ],
-        entryArrow: { x: 11.8, y: 56, text: 'BUY', dir: 'UP' },
-        notes: 'PDF Page 12 (Right diagram): Two candles sweep PD array, 2nd candle closes back above Area 1.',
+        entryArrow: { x: 10.8, y: 54, text: 'BUY', dir: 'UP' },
+        notes: 'SBT Model 10: see the chart image for this view.',
+      },
+      {
+        id: '10-B-BULLISH',
+        name: '10B Bullish',
+        subtitle: 'Bullish setup (10B)',
+        candles: [
+          { id: 1, open: 15, close: 28, high: 30, low: 14, type: 'BULLISH' }, // PD array origin
+          { id: 2, open: 28, close: 46, high: 48, low: 26, type: 'BULLISH' },
+          { id: 3, open: 46, close: 66, high: 68, low: 44, type: 'BULLISH' }, // Swing High
+          { id: 4, open: 66, close: 52, high: 68, low: 50, type: 'BEARISH' },
+          { id: 5, open: 52, close: 38, high: 53, low: 36, type: 'BEARISH' }, // Area 1
+          { id: 6, open: 38, close: 58, high: 60, low: 37, type: 'BULLISH' },
+          { id: 7, open: 58, close: 78, high: 80, low: 57, type: 'BULLISH' }, // BOS break
+          { id: 8, open: 78, close: 96, high: 98, low: 76, type: 'BULLISH' }, // High
+          { id: 9, open: 96, close: 80, high: 97, low: 78, type: 'BEARISH' },
+          { id: 10, open: 80, close: 54, high: 82, low: 22, type: 'BEARISH' }, // WICK sweeps to PD array, body closes back above Area 1!
+          { id: 11, open: 54, close: 74, high: 76, low: 53, type: 'BULLISH', highlight: true }, // Buy Entry
+        ],
+        zones: [
+          {
+            id: 'z-m10a-area1',
+            name: 'Structure Area (1)',
+            yTop: 52,
+            yBottom: 48,
+            xStart: 4.8,
+            xEnd: 11.5,
+            color: 'rgba(148, 163, 184, 0.25)',
+            borderColor: 'rgba(148, 163, 184, 0.6)',
+            label: 'Close Back area (1)',
+            type: 'DEMAND',
+          },
+          {
+            id: 'z-m10a-pd',
+            name: 'PD array Unmitigated OB/SnD/FVG',
+            yTop: 30,
+            yBottom: 14,
+            xStart: 0.8,
+            xEnd: 11.5,
+            color: 'rgba(148, 163, 184, 0.35)',
+            borderColor: 'rgba(148, 163, 184, 0.75)',
+            label: 'PD array Unmitigated OB/SnD/FVG',
+            type: 'PD_ARRAY',
+          },
+        ],
+        lines: [
+          { y: 68, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
+        ],
+        entryArrow: { x: 10.8, y: 54, text: 'BUY', dir: 'UP' },
+        notes: 'SBT Model 10: see the chart image for this view.',
+      },
+      {
+        id: '10-B-BEARISH',
+        name: '10B Bearish',
+        subtitle: 'Bearish setup (10B), mirror of 10B Bullish',
+        candles: [
+          { id: 1, open: 15, close: 28, high: 30, low: 14, type: 'BULLISH' }, // PD array origin
+          { id: 2, open: 28, close: 46, high: 48, low: 26, type: 'BULLISH' },
+          { id: 3, open: 46, close: 66, high: 68, low: 44, type: 'BULLISH' }, // Swing High
+          { id: 4, open: 66, close: 52, high: 68, low: 50, type: 'BEARISH' },
+          { id: 5, open: 52, close: 38, high: 53, low: 36, type: 'BEARISH' }, // Area 1
+          { id: 6, open: 38, close: 58, high: 60, low: 37, type: 'BULLISH' },
+          { id: 7, open: 58, close: 78, high: 80, low: 57, type: 'BULLISH' }, // BOS break
+          { id: 8, open: 78, close: 96, high: 98, low: 76, type: 'BULLISH' }, // High
+          { id: 9, open: 96, close: 80, high: 97, low: 78, type: 'BEARISH' },
+          { id: 10, open: 80, close: 54, high: 82, low: 22, type: 'BEARISH' }, // WICK sweeps to PD array, body closes back above Area 1!
+          { id: 11, open: 54, close: 74, high: 76, low: 53, type: 'BULLISH', highlight: true }, // Buy Entry
+        ],
+        zones: [
+          {
+            id: 'z-m10a-area1',
+            name: 'Structure Area (1)',
+            yTop: 52,
+            yBottom: 48,
+            xStart: 4.8,
+            xEnd: 11.5,
+            color: 'rgba(148, 163, 184, 0.25)',
+            borderColor: 'rgba(148, 163, 184, 0.6)',
+            label: 'Close Back area (1)',
+            type: 'DEMAND',
+          },
+          {
+            id: 'z-m10a-pd',
+            name: 'PD array Unmitigated OB/SnD/FVG',
+            yTop: 30,
+            yBottom: 14,
+            xStart: 0.8,
+            xEnd: 11.5,
+            color: 'rgba(148, 163, 184, 0.35)',
+            borderColor: 'rgba(148, 163, 184, 0.75)',
+            label: 'PD array Unmitigated OB/SnD/FVG',
+            type: 'PD_ARRAY',
+          },
+        ],
+        lines: [
+          { y: 68, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
+        ],
+        entryArrow: { x: 10.8, y: 54, text: 'BUY', dir: 'UP' },
+        notes: 'SBT Model 10: see the chart image for this view.',
+      },
+      {
+        id: '10-B2-BULLISH',
+        name: '10B Variation Bullish',
+        subtitle: 'Bullish 10B variation, mirror of the bearish drawing',
+        candles: [
+          { id: 1, open: 15, close: 28, high: 30, low: 14, type: 'BULLISH' }, // PD array origin
+          { id: 2, open: 28, close: 46, high: 48, low: 26, type: 'BULLISH' },
+          { id: 3, open: 46, close: 66, high: 68, low: 44, type: 'BULLISH' }, // Swing High
+          { id: 4, open: 66, close: 52, high: 68, low: 50, type: 'BEARISH' },
+          { id: 5, open: 52, close: 38, high: 53, low: 36, type: 'BEARISH' }, // Area 1
+          { id: 6, open: 38, close: 58, high: 60, low: 37, type: 'BULLISH' },
+          { id: 7, open: 58, close: 78, high: 80, low: 57, type: 'BULLISH' }, // BOS break
+          { id: 8, open: 78, close: 96, high: 98, low: 76, type: 'BULLISH' }, // High
+          { id: 9, open: 96, close: 80, high: 97, low: 78, type: 'BEARISH' },
+          { id: 10, open: 80, close: 54, high: 82, low: 22, type: 'BEARISH' }, // WICK sweeps to PD array, body closes back above Area 1!
+          { id: 11, open: 54, close: 74, high: 76, low: 53, type: 'BULLISH', highlight: true }, // Buy Entry
+        ],
+        zones: [
+          {
+            id: 'z-m10a-area1',
+            name: 'Structure Area (1)',
+            yTop: 52,
+            yBottom: 48,
+            xStart: 4.8,
+            xEnd: 11.5,
+            color: 'rgba(148, 163, 184, 0.25)',
+            borderColor: 'rgba(148, 163, 184, 0.6)',
+            label: 'Close Back area (1)',
+            type: 'DEMAND',
+          },
+          {
+            id: 'z-m10a-pd',
+            name: 'PD array Unmitigated OB/SnD/FVG',
+            yTop: 30,
+            yBottom: 14,
+            xStart: 0.8,
+            xEnd: 11.5,
+            color: 'rgba(148, 163, 184, 0.35)',
+            borderColor: 'rgba(148, 163, 184, 0.75)',
+            label: 'PD array Unmitigated OB/SnD/FVG',
+            type: 'PD_ARRAY',
+          },
+        ],
+        lines: [
+          { y: 68, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
+        ],
+        entryArrow: { x: 10.8, y: 54, text: 'BUY', dir: 'UP' },
+        notes: 'SBT Model 10: see the chart image for this view.',
+      },
+      {
+        id: '10-B2-BEARISH',
+        name: '10B Variation Bearish',
+        subtitle: 'Bearish 10B variation',
+        candles: [
+          { id: 1, open: 15, close: 28, high: 30, low: 14, type: 'BULLISH' }, // PD array origin
+          { id: 2, open: 28, close: 46, high: 48, low: 26, type: 'BULLISH' },
+          { id: 3, open: 46, close: 66, high: 68, low: 44, type: 'BULLISH' }, // Swing High
+          { id: 4, open: 66, close: 52, high: 68, low: 50, type: 'BEARISH' },
+          { id: 5, open: 52, close: 38, high: 53, low: 36, type: 'BEARISH' }, // Area 1
+          { id: 6, open: 38, close: 58, high: 60, low: 37, type: 'BULLISH' },
+          { id: 7, open: 58, close: 78, high: 80, low: 57, type: 'BULLISH' }, // BOS break
+          { id: 8, open: 78, close: 96, high: 98, low: 76, type: 'BULLISH' }, // High
+          { id: 9, open: 96, close: 80, high: 97, low: 78, type: 'BEARISH' },
+          { id: 10, open: 80, close: 54, high: 82, low: 22, type: 'BEARISH' }, // WICK sweeps to PD array, body closes back above Area 1!
+          { id: 11, open: 54, close: 74, high: 76, low: 53, type: 'BULLISH', highlight: true }, // Buy Entry
+        ],
+        zones: [
+          {
+            id: 'z-m10a-area1',
+            name: 'Structure Area (1)',
+            yTop: 52,
+            yBottom: 48,
+            xStart: 4.8,
+            xEnd: 11.5,
+            color: 'rgba(148, 163, 184, 0.25)',
+            borderColor: 'rgba(148, 163, 184, 0.6)',
+            label: 'Close Back area (1)',
+            type: 'DEMAND',
+          },
+          {
+            id: 'z-m10a-pd',
+            name: 'PD array Unmitigated OB/SnD/FVG',
+            yTop: 30,
+            yBottom: 14,
+            xStart: 0.8,
+            xEnd: 11.5,
+            color: 'rgba(148, 163, 184, 0.35)',
+            borderColor: 'rgba(148, 163, 184, 0.75)',
+            label: 'PD array Unmitigated OB/SnD/FVG',
+            type: 'PD_ARRAY',
+          },
+        ],
+        lines: [
+          { y: 68, xStart: 2.8, xEnd: 7.5, label: 'Bos', color: '#000000' },
+        ],
+        entryArrow: { x: 10.8, y: 54, text: 'BUY', dir: 'UP' },
+        notes: 'SBT Model 10: see the chart image for this view.',
       },
     ],
   },

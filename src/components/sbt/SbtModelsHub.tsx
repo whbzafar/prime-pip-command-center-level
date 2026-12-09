@@ -15,7 +15,6 @@ import {
   Search,
   CheckCircle2,
   ChevronRight,
-  ShieldCheck,
   Target,
   AlertTriangle,
   Flame,
@@ -28,11 +27,7 @@ import {
   Image as ImageIcon,
   Cpu,
   X,
-  ExternalLink,
-  QrCode,
-  Bot,
 } from 'lucide-react';
-import { SbtBotShowcaseModal } from './SbtBotShowcaseModal';
 
 const SBT_SOURCE_TIMEFRAMES: Record<number, string> = {
   6: 'Daily / Weekly HTF → H1 execution',
@@ -45,10 +40,10 @@ const SBT_KEY_CONCEPTS: Record<number, string> = {
   4: 'Order Block (OB) · Lvl 2',
   5: 'Order Block (OB) · Lvl 1',
   6: 'Reversal Model',
-  7: 'Liquidity Engineering',
-  8: 'BOS Level Inducement',
-  9: 'Turtle Soup',
-  10: 'Close Back',
+  7: 'Liquidity Engineering · Lvl 2',
+  8: 'BOS Level Inducement · Lvl 1',
+  9: 'Turtle Soup · Lvl 2',
+  10: 'Sweep below MB · Lvl 1',
 };
 
 export const getSbtAssetPath = (modelNumber: number, variationId?: string): string => {
@@ -82,10 +77,13 @@ export const getSbtAssetPath = (modelNumber: number, variationId?: string): stri
       const m9 = /^9-([12])-(BULLISH|BEARISH)$/.exec(variationId || '');
       return m9 ? `/SBT/model-09/9-${m9[1]}-${m9[2].toLowerCase()}.png` : '/SBT/model-09/9-1-bullish.png';
     }
-    case 10:
-      return variationId === '10-VAR2' || variationId === '10-2' || variationId === '10-B'
-        ? '/SBT/pdf-exact/model-10-var2.png'
-        : '/SBT/pdf-exact/model-10-var1.png';
+    case 10: {
+      const f10: Record<string, string> = {
+        '10-A-BULLISH': '10a-bullish', '10-A-BEARISH': '10a-bearish', '10-B-BULLISH': '10b-bullish',
+        '10-B-BEARISH': '10b-bearish', '10-B2-BULLISH': '10b2-bullish', '10-B2-BEARISH': '10b2-bearish',
+      };
+      return `/SBT/model-10/${f10[variationId || ''] || '10a-bullish'}.png`;
+    }
     default:
       return `/SBT/pdf-exact/model-${String(modelNumber).padStart(2, '0')}.png`;
   }
@@ -98,6 +96,7 @@ export const getSbtDownloadName = (modelNumber: number, variationId?: string): s
 
 
 const SBT_MIRROR_NOTE: Record<number, string> = {
+  10: 'Models 10A and 10B each have a Bullish and a Bearish view (plus a 10B variation); the rules are the same for all of them. For a bearish setup, mirror every rule: the BOS breaks downward, the market sweeps above MB, and you Sell at the next open.',
   5: 'Each direction has three multi-candle OB variations (Bullish 1-3 and Bearish 1-3); the rules are the same for all six.',
   4: 'For a bearish setup, mirror them: the BoS breaks downward, the CISD/OB at area 2 is the opposite-colour block (marked from open to high), the testing candle must not close above it, and you Sell at the opening of the next candle.',
   3: 'For a bearish setup, mirror them: the BoS breaks downward, a Fair Value Gap overlapping the Mitigation Block forms, the market tests the MB from below and must not close above it, and you Sell at the opening of the next candle.',
@@ -166,7 +165,6 @@ export const SbtModelsHub: React.FC = () => {
   const [displayMode, setDisplayMode] = useState<'SOURCE_ASSET' | 'VECTOR_STUDIO'>('SOURCE_ASSET');
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [isFullscreenModelOpen, setIsFullscreenModelOpen] = useState(false);
-  const [isSbtBotModalOpen, setIsSbtBotModalOpen] = useState(false);
 
   // Persisted studied models tracking
   const [studiedModels, setStudiedModels] = useState<string[]>(() => {
@@ -218,40 +216,18 @@ export const SbtModelsHub: React.FC = () => {
               <h1 className="text-xl sm:text-2xl font-military font-bold text-slate-100 tracking-wider">
                 SBT MODELS
               </h1>
-              <span className="text-[10px] font-mono-code px-2 py-0.5 rounded-full bg-teal-500/15 text-teal-300 border border-teal-500/30 font-bold flex items-center gap-1">
-                <ShieldCheck className="w-3 h-3 text-teal-400" />
-                SOURCE VERIFIED (PDF PAGES 1-12)
-              </span>
   
           </div>
         </div>
         <div className="flex flex-col sm:flex-row items-center gap-3">
-          <button className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[11px] font-mono-code font-bold transition">
-            <QrCode className="w-4 h-4 text-cyan-400" />
-            <span>SCAN QR</span>
-          </button>
             <p className="text-xs font-mono-code text-slate-400">
               Deterministic Vector Models & Verbatim Execution Rules Transcribed Directly from Official Source
             </p>
           </div>
         </div>
 
-        {/* Action Controls & PDF Link */}
+        {/* Action Controls */}
         <div className="flex flex-wrap items-center gap-3">
-          {/* OFFICIAL SBT PDF LINK */}
-          <a
-            href="https://drive.google.com/file/d/1Ub2OI3PT572qsLaDyYu98uLA2PiYH7I4/view?usp=sharing"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-teal-500 via-emerald-400 to-teal-500 text-slate-950 font-bold text-xs font-mono-code hover:brightness-110 shadow-lg shadow-teal-500/25 transition cursor-pointer border border-teal-300/40"
-            title="Open the official SBT PDF on Google Drive"
-          >
-            <FileText className="w-4 h-4 text-slate-950" />
-            <span>Open Official SBT PDF</span>
-            <span className="sr-only">Official SBT PDF hosted on Google Drive</span>
-            <ExternalLink className="w-3.5 h-3.5 text-slate-950" />
-          </a>
-
           {/* Fullscreen / Minimize Toggle */}
           <button
             type="button"
@@ -284,17 +260,6 @@ export const SbtModelsHub: React.FC = () => {
               {masteryPercent}%
             </div>
           </div>
-        </div>
-      </div>
-
-      {/* MANDATORY SBT REFERENCE DISCLAIMER */}
-      <div className="p-4 rounded-xl bg-blue-500/10 border border-blue-500/30 text-cyan-200 text-xs leading-relaxed flex items-start gap-3 shadow-md">
-        <AlertTriangle className="w-5 h-5 text-cyan-400 shrink-0 mt-0.5" />
-        <div className="space-y-1">
-          <p className="font-mono-code text-[11px] leading-relaxed">
-            <strong className="text-amber-300 font-bold">SBT Reference Disclaimer: </strong>
-            The graphical representation provided in the Command Center is for convenient reference. If there is any issue, difference, missing information, or display problem with the graphical representation, please click the official SBT PDF link above to open the complete reference material on Google Drive.
-          </p>
         </div>
       </div>
 
@@ -367,58 +332,11 @@ export const SbtModelsHub: React.FC = () => {
           <span>SBT Progress</span>
         </button>
 
-        <div className="w-px h-5 bg-slate-800 mx-1 shrink-0" />
-
-        <button
-          type="button"
-          onClick={() => setIsSbtBotModalOpen(true)}
-          className="px-3.5 py-2 rounded-lg font-bold transition shrink-0 cursor-pointer flex items-center gap-1.5 bg-gradient-to-r from-amber-500/20 via-yellow-500/15 to-amber-500/20 text-amber-300 border border-amber-500/40 hover:border-amber-400 hover:text-white shadow-sm shadow-amber-500/20"
-        >
-          <Bot className="w-3.5 h-3.5 animate-pulse text-amber-400" />
-          <span>SBT Bot 2027</span>
-          <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black">NEW YEAR</span>
-        </button>
       </div>
 
       {/* VIEW 1: ALL MODELS (Catalog Overview) */}
       {activeView === 'ALL_MODELS' && (
         <div className="space-y-6">
-          {/* Official New Year 2027 SBT Bot Launch Banner */}
-          <div
-            onClick={() => setIsSbtBotModalOpen(true)}
-            className="p-[1.5px] rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-cyan-400 shadow-xl shadow-amber-500/15 hover:shadow-amber-500/30 transition-all cursor-pointer group"
-          >
-            <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 border border-amber-500/30 flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-3.5 min-w-0">
-                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-500/20 via-yellow-500/10 to-cyan-500/20 border border-amber-400/50 flex items-center justify-center shrink-0 text-amber-300 shadow-md shadow-amber-500/20 group-hover:scale-105 transition">
-                  <Bot className="w-6 h-6 animate-pulse" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap mb-1">
-                    <span className="text-[9px] font-mono-code font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-gradient-to-r from-amber-400 to-yellow-400 text-slate-950 shadow-xs">
-                      SBT BOT COMING SOON
-                    </span>
-                    <span className="text-[10px] font-mono-code text-amber-300 font-bold uppercase tracking-wide">
-                      LAUNCHING FOR NEW YEAR 2027 • WORLD'S #1
-                    </span>
-                  </div>
-                  <h3 className="text-sm sm:text-base font-military font-bold text-white uppercase tracking-wider group-hover:text-amber-200 transition">
-                    Autonomous Institutional SBT Execution Engine — All 10 Models Automated
-                  </h3>
-                  <p className="text-xs text-slate-400 font-mono-code mt-0.5 hidden sm:block">
-                    Zero emotion • Sub-14ms latency • Prop firm drawdown armor • Pre-register for exclusive VIP beta.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 font-military font-bold text-xs uppercase shadow-md shadow-amber-500/25 group-hover:from-amber-400 group-hover:to-yellow-300 transition flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>PREVIEW SHOWCASE ❯</span>
-                </span>
-              </div>
-            </div>
-          </div>
           {/* Filter and Search Bar */}
           <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3 text-xs font-mono-code">
             <div className="relative flex-1 min-w-[240px]">
@@ -427,7 +345,7 @@ export const SbtModelsHub: React.FC = () => {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search models by name, rule, or mechanism (e.g., FVG, Turtle Soup, IDM)..."
+                placeholder="Search models by name, rule, or mechanism (e.g., FVG, Order Block, IDM)..."
                 className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:border-teal-500 text-xs"
               />
             </div>
@@ -443,7 +361,6 @@ export const SbtModelsHub: React.FC = () => {
                 <option value="CONTINUATION">Continuation Models</option>
                 <option value="REVERSAL">Reversal Models</option>
                 <option value="LIQUIDITY_ENGINEERING">Liquidity Engineering</option>
-                <option value="TURTLE_SOUP">Turtle Soup</option>
               </select>
             </div>
           </div>
@@ -786,7 +703,7 @@ export const SbtModelsHub: React.FC = () => {
         <FullscreenViewer
           isOpen={isFullscreenModelOpen}
           onClose={() => setIsFullscreenModelOpen(false)}
-          title={`SBT MODEL 0${activeModel.modelNumber}${SBT_KEY_CONCEPTS[activeModel.modelNumber] && activeModel.modelNumber <= 5 ? ` · ${SBT_KEY_CONCEPTS[activeModel.modelNumber]}` : ''}: ${activeModel.title}`}
+          title={`SBT MODEL ${String(activeModel.modelNumber).padStart(2, '0')}${SBT_KEY_CONCEPTS[activeModel.modelNumber] && activeModel.modelNumber !== 6 ? ` · ${SBT_KEY_CONCEPTS[activeModel.modelNumber]}` : ''}: ${activeModel.title}`}
           categoryBadge="03. SBT MODELS"
           subtitle={`${activeModel.subtitle} • Source Diagram Page ${activeModel.sourcePage}`}
         >
@@ -909,11 +826,6 @@ export const SbtModelsHub: React.FC = () => {
         </div>
       )}
 
-      {/* SBT Bot New Year 2027 Worldwide Launch Showcase Modal */}
-      <SbtBotShowcaseModal
-        isOpen={isSbtBotModalOpen}
-        onClose={() => setIsSbtBotModalOpen(false)}
-      />
     </div>
   );
 };

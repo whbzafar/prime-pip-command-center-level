@@ -129,10 +129,12 @@ export const SBT_RULES: Record<string, string[]> = {
 
   // Page 12 - S B T Model (10)
   'SBT-10': [
-    '1. We have a Bos establishing structural direction.',
-    '2. Market retraces below Bos into an Unmitigated PD Array (OB/SnD/FVG).',
-    '3. Price tests the unmitigated PD array and creates a Close Back above Area (1).',
-    '4. Enter Buy at the opening of next candle upon successful Close Back above Area (1).',
-    '5. Target swing highs / Area 3.',
+    '1. There must be a Bos.',
+    '2. We have a condition on area of MB.',
+    '3. We dont have any idm.',
+    '4. When the market reaches area of MB, we will wait for market to sweep below MB, till the next unmitigated PD Array( FVG,OB,SND).',
+    '5. The sweeping candle should not close below MB, if it does close below MB, we will wait for the market to close back above MB.',
+    '6. We will buy at the opening of next candle.',
+    '7. First target will be area of 3.',
   ],
 };
