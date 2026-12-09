@@ -47,7 +47,7 @@ const SBT_KEY_CONCEPTS: Record<number, string> = {
   8: 'BOS Level Inducement · Lvl 1',
   9: 'Turtle Soup · Lvl 2',
   10: 'Sweep below MB · Lvl 1',
-  11: 'Deeper Model',
+  11: 'Levels 1 & 2 · 8A / 8B',
 };
 
 export const getSbtAssetPath = (modelNumber: number, variationId?: string): string => {
@@ -108,7 +108,7 @@ export const getSbtThumbPath = (modelNumber: number, variationId?: string): stri
 
 export const getSbtDownloadName = (modelNumber: number, variationId?: string): string => {
   const suffix = variationId ? `-${variationId.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : '';
-  return `SBT-Model-${modelNumber}${suffix}.webp`;
+  return `${modelNumber === 11 ? 'SBT-Deeper-Model' : `SBT-Model-${modelNumber}`}${suffix}.webp`;
 };
 
 
@@ -329,7 +329,7 @@ export const SbtModelsHub: React.FC = () => {
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
               }`}
             >
-              <span>Model {m.modelNumber}</span>
+              <span>{m.modelNumber === 11 ? 'Deeper Model' : `Model ${m.modelNumber}`}</span>
               {isStudied && <span className="w-1.5 h-1.5 rounded-full bg-teal-400" />}
             </button>
           );
@@ -597,7 +597,7 @@ export const SbtModelsHub: React.FC = () => {
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="px-2 py-0.5 rounded bg-teal-500/15 text-teal-300 border border-teal-500/30 text-[10px] font-mono-code font-bold">
-                      MODEL {activeModel.modelNumber}
+                      {activeModel.modelNumber === 11 ? 'DEEPER MODEL' : `MODEL ${activeModel.modelNumber}`}
                     </span>
                     <span className="text-slate-400 font-mono-code text-[11px]">
                       PDF Page {activeModel.sourcePage}
@@ -749,7 +749,7 @@ export const SbtModelsHub: React.FC = () => {
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-xs font-bold">Model {m.modelNumber}</span>
+                    <span className="font-mono text-xs font-bold">{m.modelNumber === 11 ? 'Deeper Model' : `Model ${m.modelNumber}`}</span>
                     {isStudied ? (
                       <CheckCircle2 className="w-4 h-4 text-teal-400" />
                     ) : (
@@ -772,7 +772,7 @@ export const SbtModelsHub: React.FC = () => {
         <FullscreenViewer
           isOpen={isFullscreenModelOpen}
           onClose={() => setIsFullscreenModelOpen(false)}
-          title={`SBT MODEL ${String(activeModel.modelNumber).padStart(2, '0')}${SBT_KEY_CONCEPTS[activeModel.modelNumber] && activeModel.modelNumber !== 6 ? ` · ${SBT_KEY_CONCEPTS[activeModel.modelNumber]}` : ''}: ${activeModel.title}`}
+          title={`${activeModel.modelNumber === 11 ? 'DEEPER MODEL' : `SBT MODEL ${String(activeModel.modelNumber).padStart(2, '0')}`}${SBT_KEY_CONCEPTS[activeModel.modelNumber] && activeModel.modelNumber !== 6 ? ` · ${SBT_KEY_CONCEPTS[activeModel.modelNumber]}` : ''}: ${activeModel.title}`}
           categoryBadge="06. SBT MODELS"
           subtitle={`${activeModel.subtitle} • Source Diagram Page ${activeModel.sourcePage}`}
         >
@@ -849,7 +849,7 @@ export const SbtModelsHub: React.FC = () => {
           <div className="w-full max-w-5xl flex items-center justify-between pb-3 text-slate-200 border-b border-slate-800">
             <div className="flex items-center gap-2">
               <span className="px-2 py-0.5 rounded bg-teal-500/20 text-teal-300 font-mono-code text-xs font-bold border border-teal-500/30">
-                MODEL {activeModel.modelNumber}
+                {activeModel.modelNumber === 11 ? 'DEEPER MODEL' : `MODEL ${activeModel.modelNumber}`}
               </span>
               <h3 className="font-military font-bold text-base sm:text-lg text-slate-100">
                 {activeModel.title}

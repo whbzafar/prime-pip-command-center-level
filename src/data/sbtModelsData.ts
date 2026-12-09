@@ -2359,7 +2359,7 @@ export const SBT_MODELS: SbtModel[] = [
   {
     id: 'SBT-11',
     number: 11,
-    name: 'SBT Model (11) · Deeper Model',
+    name: 'Deeper Model',
     title: 'Deeper Model (Level 1 / Level 2, 8A and 8B)',
     subtitle: 'Deeper Model: model at Level 1 needs an 8A; with only a condition 8A or 8B; overlapping Level 1 / Level 2 can use the Level 1 IDM. Bullish and bearish views.',
     category: 'LIQUIDITY_ENGINEERING',

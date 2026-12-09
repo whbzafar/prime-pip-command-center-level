@@ -827,7 +827,7 @@ export const AUTHORITATIVE_SBT_MODELS: SbtModelSourceRecord[] = [
     modelNumber: 11,
     sourcePage: 13,
     sourceDiagramVersion: 'SBT-11-v1',
-    title: 'S B T Model (11) Deeper Model',
+    title: 'Deeper Model',
     subtitle: 'Deeper Model: model at Level 1 needs an 8A; with only a condition 8A or 8B; overlapping Level 1 / Level 2 can use the Level 1 IDM. Bullish and bearish views.',
     category: 'LIQUIDITY_ENGINEERING',
     rules: SBT_RULES['SBT-11'],

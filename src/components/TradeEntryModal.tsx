@@ -96,7 +96,7 @@ export const SBT_STRATEGY_MODELS: SBTStrategyModel[] = [
   'SBT Model 8',
   'SBT Model 9',
   'SBT Model 10',
-  'SBT Model 11',
+  'Deeper Model',
 ];
 
 export const MARKET_OPTIONS = [

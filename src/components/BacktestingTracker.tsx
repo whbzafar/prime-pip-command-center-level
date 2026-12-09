@@ -47,7 +47,7 @@ export const SBT_MODEL_CONCEPTS = [
   { number: 8, name: 'SBT Model 8 · Lvl 1 (IDM Sweep to BOS)', concept: 'IDM Sweep to BOS', category: 'LIQUIDITY_ENGINEERING' },
   { number: 9, name: 'SBT Model 9 · Lvl 2 (Turtle Soup - No IDM)', concept: 'Turtle Soup - No IDM', category: 'TURTLE_SOUP' },
   { number: 10, name: 'SBT Model 10 · Lvl 1 (Sweep below MB)', concept: 'Sweep below MB', category: 'TURTLE_SOUP' },
-  { number: 11, name: 'SBT Model 11 · Deeper Model', concept: 'Deeper Model (Level 1 / Level 2, 8A / 8B)', category: 'LIQUIDITY_ENGINEERING' },
+  { number: 11, name: 'Deeper Model', concept: 'Deeper Model (Level 1 / Level 2, 8A / 8B)', category: 'LIQUIDITY_ENGINEERING' },
 ];
 
 export const SPT_MODEL_CONCEPTS = SBT_MODEL_CONCEPTS;

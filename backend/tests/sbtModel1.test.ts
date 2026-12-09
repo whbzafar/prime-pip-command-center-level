@@ -185,7 +185,7 @@ describe('SBT Model 11 (Deeper Model): 11A / 11B / 11C / 11C second, bullish and
     expect(new Set(paths).size).toBe(8);
     for (const p of paths) { expect(fs.existsSync(`public${p}`)).toBe(true); expect(fs.existsSync(`public${p.replace('.webp', '.thumb.webp')}`)).toBe(true); }
     expect(SBT_MODELS.find((x) => x.id === 'SBT-11')!.variations.map((v) => v.id)).toEqual(ids);
-    expect(withSbtLabel('SBT Model 11')).toBe('SBT Model 11 · Deeper Model');
+    expect(withSbtLabel('Deeper Model')).toBe('Deeper Model');
     expect(withSbtLabel('SBT Model 1')).toBe('SBT Model 1 · D&S Lvl 2');
   });
 });

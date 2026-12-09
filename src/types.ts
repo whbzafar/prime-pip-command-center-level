@@ -18,7 +18,7 @@ export type SBTStrategyModel =
   | 'SBT Model 8'
   | 'SBT Model 9'
   | 'SBT Model 10'
-  | 'SBT Model 11';
+  | 'Deeper Model';
 
 export type StrategyType = SBTStrategyModel | string;
 
