@@ -140,41 +140,86 @@ export function isUserAdmin(user?: UserAccount | null): boolean {
 
 export const isAdminUser = isUserAdmin;
 
+type LoginReply = { status: number; data: any };
+
+function loginViaFetch(url: string, body: string): Promise<LoginReply> {
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), 25_000) : null;
+  return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body, signal: ctl?.signal })
+    .then(async (res) => ({ status: res.status, data: await res.json().catch(() => null) }))
+    .finally(() => { if (timer) clearTimeout(timer); });
+}
+
+/** Same request through XMLHttpRequest: some security software and extensions only break fetch(). */
+function loginViaXhr(url: string, body: string): Promise<LoginReply> {
+  return new Promise((resolve, reject) => {
+    try {
+      const x = new XMLHttpRequest();
+      x.open('POST', url, true);
+      x.withCredentials = true;
+      x.timeout = 25_000;
+      x.setRequestHeader('Content-Type', 'application/json');
+      x.onload = () => { let d: any = null; try { d = JSON.parse(x.responseText); } catch { /* not JSON */ } resolve({ status: x.status, data: d }); };
+      x.onerror = () => reject(new Error('xhr network error'));
+      x.ontimeout = () => reject(new Error('xhr timeout'));
+      x.send(body);
+    } catch (e) { reject(e); }
+  });
+}
+
+/** Works out WHY the sign-in request could not get through, so the student (and we) know what to fix. */
+async function explainLoginNetworkFailure(): Promise<string> {
+  const base = 'Could not reach the server.';
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return `${base} This device is offline: connect to Wi-Fi or mobile data and try again.`;
+  }
+  try {
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), 12_000) : null;
+    const res = await fetch('/api/health?ts=' + Date.now(), { cache: 'no-store', signal: ctl?.signal });
+    if (timer) clearTimeout(timer);
+    const dateHeader = res.headers.get('date');
+    if (dateHeader) {
+      const skew = Math.abs(Date.now() - new Date(dateHeader).getTime());
+      if (skew > 10 * 60 * 1000) {
+        return `${base} The date or time on this computer is wrong, which makes secure sign-in fail. Set the date and time to automatic (Windows: Settings > Time & language) and try again.`;
+      }
+    }
+    return `${base} The site opens, but something on this computer (antivirus web shield, firewall or a browser extension) is blocking the sign-in request. Try a private/incognito window, turn off ad-blocker extensions for this site, or use another browser.`;
+  } catch {
+    return `${base} This network or computer is blocking our site. Try another Wi-Fi or your phone hotspot, turn off VPN or antivirus web protection for a minute, or open the site in another browser (Chrome or Edge).`;
+  }
+}
+
 export async function apiLogin(
   username: string,
   password: string,
   rememberMe = true,
 ): Promise<{ ok: boolean; user?: UserAccount; token?: string; error?: string }> {
-  const cleanUsername = username.trim();
-  const cleanPassword = password.trim();
+  const body = JSON.stringify({ username: username.trim(), password: password.trim(), rememberMe });
 
-  try {
-    const res = await fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({
-        username: cleanUsername,
-        password: cleanPassword,
-        rememberMe,
-      }),
-    });
-
-    const data = await res.json().catch(() => null);
-    if (res.ok && data?.ok && data.user) {
-      setStoredUser(data.user);
-      if (data.token) setStoredToken(data.token);
-      return { ok: true, user: data.user, token: data.token };
-    }
-
-    // The server (with its permanent account database) is the only authority. The old in-browser
-    // fallback accepted passwords written in the public code and produced sessions the server
-    // rejected ("401 UNAUTHORIZED" everywhere), so it is gone.
-    return { ok: false, error: data?.error || 'Invalid username or password.' };
-  } catch (err) {
-    console.warn('[AUTH CLIENT] Server login request failed:', err);
-    return { ok: false, error: 'Could not reach the server. Please check your internet connection and try again.' };
+  // Try the normal way first. If the request cannot get through at all (no answer from the server),
+  // try the same sign-in by other routes before giving up: a second transport (XHR) and a second address.
+  const attempts: Array<() => Promise<LoginReply>> = [
+    () => loginViaFetch('/api/auth/login', body),
+    () => loginViaXhr('/api/auth/login', body),
+    () => loginViaFetch('/api/session/enter', body),
+    () => loginViaXhr('/api/session/enter', body),
+  ];
+  let reply: LoginReply | null = null;
+  for (const attempt of attempts) {
+    try { reply = await attempt(); break; } catch (err) { console.warn('[AUTH CLIENT] Sign-in attempt could not reach the server:', err); }
   }
+  if (!reply) return { ok: false, error: await explainLoginNetworkFailure() };
+
+  const data = reply.data;
+  if (reply.status >= 200 && reply.status < 300 && data?.ok && data.user) {
+    setStoredUser(data.user);
+    if (data.token) setStoredToken(data.token);
+    return { ok: true, user: data.user, token: data.token };
+  }
+  // The server (with its permanent account database) is the only authority.
+  return { ok: false, error: data?.error || 'Invalid username or password.' };
 }
 
 /** Create a new account with just a username and password (signs in straight away). */
