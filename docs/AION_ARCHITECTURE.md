@@ -118,10 +118,11 @@ Implemented in `server/agent/core/discoverySources.ts`, `netDiagnose.ts`, `disco
 Two sources of evidence, kept separate.
 
 1. **Agent sandbox** (`docs/research/live-report-sandbox-2026-12-11.json`): GitHub and Agent Skills **VERIFIED live** (HTTP 200, 8/8 results valid). Hugging Face, arXiv, OpenAlex, Semantic Scholar, Crossref, OpenReview, Zenodo, MCP Registry, ModelScope, Software Heritage: **BLOCKED by the sandbox egress policy** (proxy answered 403 `connect_rejected`; this is not a DNS failure, a rate limit or a fault in the adapters). Libraries.io: **needs a free API key** (`LIBRARIES_IO_API_KEY`).
-2. **Authorized runner**: the workflow `.github/workflows/research-live.yml` (manual or weekly) runs `scripts/research-live-report.ts` from a GitHub-hosted runner and publishes a per-source report (endpoint, HTTP status, validation result, latency, timestamp, result count, auth requirement, remaining restrictions) plus `npm audit` to the branch `research-live`. **NOT YET RUN**; until it runs, those ten sources are not verified anywhere.
+2. **Authorized runner** (GitHub Actions, `docs/research/live-report-ci-2026-12-11.json`, workflow `research-live.yml`): **12 of 13 sources VERIFIED live** with valid, validated results: GitHub, Agent Skills, Hugging Face, arXiv, OpenAlex, Semantic Scholar, Crossref, OpenReview, Zenodo, MCP Registry, ModelScope, Software Heritage. **Libraries.io: BLOCKED pending a free API key** (the adapter stops before any request and says so). The first CI run found two real faults, both recorded honestly: OpenReview answered HTTP 400 (my adapter used the wrong query parameters; fixed and re-verified) and Semantic Scholar answered HTTP 429 (shared anonymous pool; it passed on the next run, but it is intermittent without an `S2_API_KEY`). Per-source endpoint, HTTP status, validation, latency, timestamp, result count, auth requirement and remaining restrictions are in the report.
 
 ### D. Remaining restrictions and what is needed from the owner
-- Allow the research hosts under claude.ai Settings > Capabilities (or run the workflow) to verify the ten blocked sources.
+- The ten hosts blocked in the agent sandbox are not a product problem; they are verified from CI. To also verify them from the sandbox, allow them under claude.ai Settings > Capabilities.
+- Add `S2_API_KEY` (free) as a repository secret to stop intermittent Semantic Scholar 429s, and `LIBRARIES_IO_API_KEY` (free) to enable Libraries.io.
 - Optional free keys: `LIBRARIES_IO_API_KEY` (required for that source), `S2_API_KEY`, `OPENALEX_MAILTO`, a GitHub token for higher limits.
 - Deploy, then run `npm run smoke:pdf` and `npm run smoke:media` against production.
 - No purchases, subscriptions or paid resources are required by anything above.
