@@ -17,8 +17,10 @@ import { redisCmd, durableEnabled } from './durableStore.js';
 import { readUsers, syncUsersFromDurable, isActiveCommunityMember } from './authService.js';
 import { getSessionConfig } from './commandCenterService.js';
 import { getDataDir } from './dataPath.js';
-import { renderSetupImage, candlesFor, pktStamp } from './setupChart.js';
-import { renderSetupShot, shotAvailable } from './setupShot.js';
+import { candlesFor, pktStamp } from './setupChart.js';
+import { renderLiveChatShot, renderSetupShot, shotAvailable } from './setupShot.js';
+import { sbtFeed } from '../src/utils/sbtMarket';
+import { createHash } from 'node:crypto';
 import { fmtP, type LevelEvent } from './sbt/levelEvents.js';
 
 const dyn: (m: string) => Promise<any> = new Function('m', 'return import(m)') as any;
@@ -39,12 +41,10 @@ const mask = (n: string) => (n.length > 6 ? `${n.slice(0, 3)}${'•'.repeat(n.le
 
 export interface Recipient { number: string; name: string; kind: 'owner' | 'member' }
 export function collectRecipients(): Recipient[] {
-  try { syncUsersFromDurable(); } catch { /* local list is used */ }
   const out = new Map<string, Recipient>();
-  const includeExpired = process.env.WA_INCLUDE_EXPIRED === '1';
   for (const u of readUsers()) {
     const n = normalizePhone((u as any).whatsapp, (u as any).country); if (!n) continue;
-    if (!includeExpired && !isActiveCommunityMember(u as any)) continue;
+    if (!isActiveCommunityMember(u)) continue;
     out.set(n, { number: n, name: String((u as any).name || (u as any).username || ''), kind: (u as any).role === 'ADMIN' || (u as any).role === 'DEVELOPER' || (u as any).isDeveloper ? 'owner' : 'member' });
   }
   const owners = [process.env.WHATSAPP_ADMIN_NUMBERS || '', (() => { try { return getSessionConfig().ownerWhatsApp; } catch { return ''; } })(), '923406671495'].join(',').split(',');
@@ -111,7 +111,7 @@ function keepLease() {
 }
 process.once('SIGTERM', () => { void releaseLease(); });
 
-export function waStatus() { return { state, qr: state === 'qr' ? qrData : '', me: me ? mask(me) : '', queue: queue.length, ...stats, lastError, storage: durableEnabled ? 'private store' : 'local disk' }; }
+export function waStatus() { return { state, qr: state === 'qr' ? qrData : '', me: me ? mask(me) : '', queue: queue.length, ...stats, lastError, captureAvailable: shotAvailable(), storage: durableEnabled ? 'private store' : 'local disk' }; }
 
 async function startSocket(): Promise<void> {
   if (starting) return starting;
@@ -148,7 +148,7 @@ async function startSocket(): Promise<void> {
 export async function initWhatsApp() { try { if (await hasSession()) { void startSocket(); } } catch { /* optional feature */ } }
 
 // ───────── queue
-interface Job { number: string; text: string; image?: Buffer; tries: number; claim?: string; label: string; at?: number }
+interface Job { number: string; text: string; image: Buffer; chat: Buffer; chatSent?: boolean; chartSent?: boolean; tries: number; claim?: string; label: string; at?: number }
 const queue: Job[] = []; let pumping = false; const exists = new Map<string, boolean>();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function logLine(line: Record<string, unknown>) { try { await redisCmd(['LPUSH', K_LOG, JSON.stringify({ at: Date.now(), ...line })]); await redisCmd(['LTRIM', K_LOG, 0, 99]); } catch { /* optional */ } }
@@ -159,23 +159,36 @@ async function pump() {
   try {
     while (queue.length) {
       if (state !== 'open' || !sock) break;
-      const j = queue[0]; if (j.at && Date.now() - j.at > MAX_AGE_MS) { queue.shift(); if (j.claim) void redisCmd(['SREM', j.claim, j.number]).catch(() => null); continue; }
+      const j = queue[0];
+      if (j.at && Date.now() - j.at > MAX_AGE_MS) { queue.shift(); await finishClaim(j, false); continue; }
       const jid = `${j.number}@s.whatsapp.net`;
       try {
         if (!exists.has(j.number)) { const r = await sock.onWhatsApp(jid).catch(() => null); exists.set(j.number, Array.isArray(r) ? !!r[0]?.exists : true); }
-        if (exists.get(j.number) === false) { queue.shift(); stats.skipped++; await logLine({ to: mask(j.number), what: j.label, ok: false, note: 'not on WhatsApp' }); continue; }
-        await sock.sendMessage(jid, j.image ? { image: j.image, caption: j.text } : { text: j.text });
+        if (exists.get(j.number) === false) {
+          await finishClaim(j, true);
+          queue.shift(); stats.skipped++; await logLine({ to: mask(j.number), what: j.label, ok: false, note: 'not on WhatsApp' }); continue;
+        }
+        const messageId = (part: string) => j.claim ? createHash('sha256').update(`${j.claim}|${j.number}|${part}`).digest('hex').slice(0, 30).toUpperCase() : undefined;
+        if (!j.chartSent) {
+          await sock.sendMessage(jid, { image: j.image, caption: j.text }, { messageId: messageId('chart') });
+          j.chartSent = true;
+        }
+        if (!j.chatSent) {
+          await sock.sendMessage(jid, { image: j.chat, caption: 'PrimePipFX Live Chat · published trade alert' }, { messageId: messageId('chat') });
+          j.chatSent = true;
+        }
+        await finishClaim(j, true);
         queue.shift(); stats.sent++; stats.lastSentAt = Date.now(); await logLine({ to: mask(j.number), what: j.label, ok: true });
       } catch (e: any) {
         j.tries++; lastError = String(e?.message || e).slice(0, 160);
-        if (j.tries >= 3) { queue.shift(); stats.failed++; await logLine({ to: mask(j.number), what: j.label, ok: false, note: lastError }); if (j.claim) void redisCmd(['SREM', j.claim, j.number]).catch(() => null); }
+        if (j.tries >= 3) { queue.shift(); stats.failed++; await logLine({ to: mask(j.number), what: j.label, ok: false, note: lastError }); await finishClaim(j, false); }
         else { await sleep(3000 * j.tries); }
       }
       await sleep(700 + Math.random() * 900);
     }
   } finally { pumping = false; }
 }
-function enqueue(j: Job) { if (queue.length > 3000) return; j.at = j.at || Date.now(); queue.push(j); void pump(); }
+function enqueue(j: Job) { j.at = j.at || Date.now(); queue.push(j); void pump(); }
 
 // ───────── setup messages
 export function setupCaption(ev: LevelEvent): string {
@@ -188,52 +201,113 @@ export function setupCaption(ev: LevelEvent): string {
     L.push(`📍 Zone: ${fmtP(ev.zoneBottom, pip)} – ${fmtP(ev.zoneTop, pip)}`);
     L.push(`▶️ Entry: next H1 open (~${fmtP(ev.price, pip)})`, `🛑 Stop loss: ${fmtP(ev.stop, pip)}`, `🎯 Take profit (1:2): ${fmtP(ev.target, pip)}`);
   } else {
-    L.push(`🟡 *${ev.display}* · Level ${ev.level} model ready (${side.toLowerCase()})`);
+    L.push(`🟡 *${ev.display}* · Level ${ev.level} ${ev.kind === 'TOUCHED' ? 'reached during the open H1 candle' : ev.kind === 'APPROACHING' ? 'approaching' : 'model ready'} (${side.toLowerCase()})`);
     L.push(`📍 Zone: ${fmtP(ev.zoneBottom, pip)} – ${fmtP(ev.zoneTop, pip)}`, 'The setup activates when an H1 candle tests this zone.');
+    if (m) L.push(`📐 Model: *${m}*`);
+    L.push('Stop loss and take profit are confirmed with the H1 setup.');
   }
+  L.push(`Chart: ${(ev.feed || sbtFeed(ev.symbol)).replace('FOREXCOM:', 'FOREX.com · ').replace('BINANCE:', 'Binance · ')} · H1`);
   L.push(`⏰ ${pktStamp(ev.time)}`, '', '_Prime Pip SBT Indicator · primepipfx.site_', '_Educational only, not financial advice. Trading carries risk._');
   return L.join('\n');
 }
 export async function setupImageFor(ev: LevelEvent): Promise<Buffer | null> {
   try {
-    const bars = await candlesFor(ev.symbol, ev.time - 1).catch(() => []);
-    const input = { symbol: ev.symbol, display: ev.display, side: ev.side === 0 ? 1 : ev.side, level: ev.level, kind: (ev.kind === 'READY' ? 'READY' : 'ACTIVATED') as 'READY' | 'ACTIVATED', models: ev.models, price: ev.price, stop: ev.stop, target: ev.target, zoneTop: ev.zoneTop, zoneBottom: ev.zoneBottom, asOf: ev.time, pip: undefined };
-    if (shotAvailable() && bars.length >= 20) {
-      const shot = await renderSetupShot(input, bars, pktStamp(ev.time), (n) => (n === undefined ? '' : fmtP(n))).catch((e) => { console.warn('[WhatsApp] pro-chart shot failed, using plain drawing:', (e as Error)?.message); return null; });
-      if (shot) return shot;
-    }
-    return await renderSetupImage(input, bars);
+    const bars = await candlesFor(ev.symbol, ev.time - 1);
+    if (ev.liveBar) bars.push(ev.liveBar);
+    if (bars.length < 20) return null;
+    const kind = ev.kind === 'APPROACHING' || ev.kind === 'TOUCHED' || ev.kind === 'READY' ? ev.kind : 'ACTIVATED';
+    return await renderSetupShot({
+      symbol: ev.symbol, display: ev.display, side: ev.side === 0 ? 1 : ev.side, level: ev.level, kind, feed: ev.feed || sbtFeed(ev.symbol),
+      models: ev.models, price: ev.price, stop: ev.stop, target: ev.target, zoneTop: ev.zoneTop, zoneBottom: ev.zoneBottom, asOf: ev.time,
+    }, bars, pktStamp(ev.time), fmtP);
   } catch (e) { console.warn('[WhatsApp] chart image failed:', (e as Error)?.message); return null; }
 }
 
-const memSent = new Map<string, Set<string>>();
-async function claim(key: string, number: string): Promise<boolean> {
-  if (durableEnabled) { const r = await redisCmd(['SADD', key, number]).catch(() => null); if (r !== null) { void redisCmd(['EXPIRE', key, 3 * 86400]).catch(() => null); return Number(r) === 1; } }
-  const s = memSent.get(key) || new Set(); memSent.set(key, s); if (s.has(number)) return false; s.add(number); return true;
+const memSent = new Set<string>();
+const pendingRecipients = new Set<string>();
+const sendingEvents = new Set<string>();
+const recipientKey = (key: string, number: string) => `${key}:${number}`;
+async function claim(key: string, number: string) {
+  const lock = recipientKey(key, number);
+  if (memSent.has(lock) || pendingRecipients.has(lock) || queue.length >= 3000) return false;
+  pendingRecipients.add(lock);
+  if (!durableEnabled) return true;
+  try {
+    if (Number(await redisCmd(['SISMEMBER', key, number])) === 0 &&
+      await redisCmd(['SET', `${lock}:pending`, INSTANCE, 'NX', 'EX', 180]) === 'OK') return true;
+  } catch { /* retry on the next delivery pass */ }
+  pendingRecipients.delete(lock);
+  return false;
 }
+async function finishClaim(job: Job, sent: boolean) {
+  if (!job.claim) return;
+  const lock = recipientKey(job.claim, job.number);
+  if (sent) {
+    memSent.add(lock);
+    if (memSent.size > 12_000) memSent.delete(memSent.values().next().value!);
+    await redisCmd(['SADD', job.claim, job.number]);
+    void redisCmd(['EXPIRE', job.claim, 3 * 86_400]).catch(() => null);
+  }
+  pendingRecipients.delete(lock);
+  void redisCmd(['DEL', `${lock}:pending`]).catch(() => null);
+}
+
+const captured = new Map<string, { image: Buffer; chat: Buffer }>();
+const sendsSetup = (ev: LevelEvent) => ['APPROACHING', 'TOUCHED', 'ACTIVATED', 'READY'].includes(ev.kind);
 
 /** Sends one setup to everyone who should have it. Safe to call many times for the same event. */
 export async function broadcastSetups(events: LevelEvent[], now = Date.now()): Promise<{ events: number; queued: number }> {
-  const todo = events.filter((e) => (e.kind === 'ACTIVATED' || e.kind === 'READY') && now - e.time < MAX_AGE_MS && e.time - now < 2 * 3_600_000);
+  const todo = events.filter(e => sendsSetup(e) && now - e.time < MAX_AGE_MS && e.time <= now);
   if (!todo.length) return { events: 0, queued: 0 };
   if (state === 'off' && (await hasSession())) void startSocket();
   for (let i = 0; i < 25 && state !== 'open' && (state === 'connecting' || state === 'off') && (await hasSession()); i++) await sleep(1000);
   if (state !== 'open') return { events: todo.length, queued: 0 }; // not linked: nothing is claimed, the watcher retries while the setup is still fresh
+  await syncUsersFromDurable().catch(() => null);
   const people = collectRecipients(); let queued = 0;
   for (const ev of todo) {
-    const key = `ppfx:wa:sent:${ev.id}`; const fresh: Recipient[] = [];
-    for (const p of people) if (await claim(key, p.number)) fresh.push(p);
-    if (!fresh.length) continue;
-    fresh.sort((x, y) => (x.kind === 'owner' ? 0 : 1) - (y.kind === 'owner' ? 0 : 1)); // the owner's copy goes first, then every member
-    const image = await setupImageFor(ev); const caption = setupCaption(ev);
-    for (const p of fresh) { enqueue({ number: p.number, text: caption, image: image || undefined, tries: 0, claim: key, label: `${ev.kind} ${ev.display} L${ev.level}` }); queued++; }
+    if (sendingEvents.has(ev.id)) continue;
+    sendingEvents.add(ev.id);
+    const key = `ppfx:wa:sent:${ev.id}`;
+    const fresh: Recipient[] = [];
+    try {
+      for (const p of people) if (await claim(key, p.number)) fresh.push(p);
+      if (!fresh.length) continue;
+      let images = captured.get(ev.id);
+      if (!images) {
+        const image = await setupImageFor(ev);
+        const chat = image && await renderLiveChatShot(ev);
+        if (!image || !chat) {
+          lastError = 'Live chart or Live Chat capture is pending. Retrying the alert.';
+          continue;
+        }
+        images = { image, chat };
+        captured.set(ev.id, images);
+        if (captured.size > 16) captured.delete(captured.keys().next().value!);
+      }
+      fresh.sort((x, y) => Number(y.kind === 'owner') - Number(x.kind === 'owner'));
+      const caption = setupCaption(ev);
+      for (const p of fresh.splice(0)) {
+        enqueue({ number: p.number, text: caption, ...images, tries: 0, claim: key, label: `${ev.kind} ${ev.display} L${ev.level}` });
+        queued++;
+      }
+    } finally {
+      for (const p of fresh) {
+        pendingRecipients.delete(recipientKey(key, p.number));
+        void redisCmd(['DEL', `${recipientKey(key, p.number)}:pending`]).catch(() => null);
+      }
+      sendingEvents.delete(ev.id);
+    }
   }
   return { events: todo.length, queued };
 }
 
 /** Test for the owner: the latest real setup (or a model-ready one) is sent to the given number with the real picture. */
 export async function sendSample(number: string, ev: LevelEvent): Promise<boolean> {
-  const image = await setupImageFor(ev); enqueue({ number, text: `🧪 *Test* — this is how every setup alert looks.\n\n${setupCaption(ev)}`, image: image || undefined, tries: 0, label: `TEST ${ev.display}` }); return true;
+  const image = await setupImageFor(ev);
+  const chat = image && await renderLiveChatShot(ev);
+  if (!image || !chat) return false;
+  enqueue({ number, text: `Test alert\n\n${setupCaption(ev)}`, image, chat, tries: 0, label: `TEST ${ev.display}` });
+  return true;
 }
 
 // ───────── routes
@@ -252,7 +326,8 @@ export function registerWhatsAppRoutes(app: Express, requireDeveloper: RequestHa
     const n = normalizePhone(req.body?.number || '923406671495', 'pakistan'); if (!n) return res.status(400).json({ ok: false, error: 'Enter a valid WhatsApp number.' });
     if (state !== 'open') return res.status(409).json({ ok: false, error: 'WhatsApp is not linked yet. Scan the QR code first.' });
     const lv = await latestEvents(); const ev = pickSample(lv); if (!ev) return res.status(503).json({ ok: false, error: 'No setup data is available yet.' });
-    await sendSample(n, ev); res.json({ ok: true, to: mask(n), sample: `${ev.kind} ${ev.display} L${ev.level}` });
+    if (!await sendSample(n, ev)) return res.status(503).json({ ok: false, error: 'Both live captures are required. Verify Chromium and broker connectivity.' });
+    res.json({ ok: true, to: mask(n), sample: `${ev.kind} ${ev.display} L${ev.level}` });
   });
   app.get('/api/admin/whatsapp/preview.png', requireDeveloper, async (_req, res) => {
     const lv = await latestEvents(); const ev = pickSample(lv); if (!ev) return res.status(503).send('No setup data yet');
@@ -260,7 +335,7 @@ export function registerWhatsAppRoutes(app: Express, requireDeveloper: RequestHa
   });
 }
 export function pickSample(lv: { events: LevelEvent[]; pairs: any[] } | null): LevelEvent | null {
-  const evs = [...(lv?.events || [])].filter((e) => e.kind === 'ACTIVATED' || e.kind === 'READY').sort((a, b) => b.time - a.time);
+  const evs = [...(lv?.events || [])].filter(sendsSetup).sort((a, b) => b.time - a.time);
   return evs.find((e) => e.kind === 'ACTIVATED') || evs[0] || null;
 }
 

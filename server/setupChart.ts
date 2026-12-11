@@ -5,16 +5,15 @@
  * used, so no browser, no screenshot service and no cost are involved.
  */
 import { createCanvas, GlobalFonts } from '@napi-rs/canvas';
-import { CATALOG } from '../src/components/chartAnalysis/fullHistoryDatafeed';
-import { loadBars } from './sbt/sbtScanner.js';
+import { loadSbtBars } from './sbt/sbtScanner.js';
 import { fmtP } from './sbt/levelEvents.js';
 import { FONT_BOLD_B64, FONT_REG_B64 } from './setupFont.js';
 
 export interface SetupImageInput {
-  symbol: string; display: string; side: 1 | -1; level?: 1 | 2; kind: 'ACTIVATED' | 'READY';
+  symbol: string; display: string; side: 1 | -1; level?: 1 | 2; kind: 'ACTIVATED' | 'READY' | 'APPROACHING' | 'TOUCHED';
   models?: string[]; price?: number; stop?: number; target?: number; zoneTop?: number; zoneBottom?: number;
   /** Close time of the newest candle (ms). */
-  asOf: number; pip?: number;
+  asOf: number; pip?: number; feed?: string;
 }
 type Bar = { time: number; open: number; high: number; low: number; close: number };
 
@@ -28,8 +27,7 @@ const PKT = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', day: '2
 export const pktStamp = (t: number) => `${PKT.format(new Date(t)).replace(',', '')} PKT`;
 
 export async function candlesFor(symbol: string, asOf: number, count = 72): Promise<Bar[]> {
-  const e = CATALOG.find((c) => c.ticker === symbol); if (!e) return [];
-  const bars = await loadBars(e, 'h1', asOf + 1, count + 4);
+  const bars = await loadSbtBars(symbol, 'h1', asOf + 1, count + 4);
   return bars.filter((b) => b.time + H1 <= asOf + 1).slice(-count);
 }
 

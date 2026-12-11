@@ -20,6 +20,7 @@ const state: {
   loaded: boolean;
   error: string | null;
   backend: string;
+  sbtTrialDeadline: number | null;
   shown: string[];
   draft: { source: string; name: string } | null;
 } = {
@@ -28,6 +29,7 @@ const state: {
   loaded: false,
   error: null,
   backend: '',
+  sbtTrialDeadline: null,
   shown: (() => { try { const v = JSON.parse(localStorage.getItem(SHOWN_KEY) || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x !== DRAFT_ID) : []; } catch { return []; } })(),
   draft: null,
 };
@@ -47,6 +49,21 @@ export function authInit(init: RequestInit = {}): RequestInit {
 let inflight: Promise<void> | null = null;
 let request: AbortController | null = null;
 let viewer = getStoredUser()?.id ?? null;
+let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+
+function applySbtTrial(expiry: number | null, serverTime: number) {
+  clearTimeout(expiryTimer);
+  const remaining = expiry && Number.isFinite(serverTime) ? Math.max(0, expiry - serverTime) : 0;
+  state.sbtTrialDeadline = remaining ? Date.now() + remaining : null;
+  if (!remaining) return;
+  expiryTimer = setTimeout(() => {
+    const expired = new Set(state.scripts.filter(s => /\bSBT\b/i.test(s.name)).map(s => s.id));
+    state.sbtTrialDeadline = null;
+    state.scripts = state.scripts.filter(s => !expired.has(s.id));
+    setShownList(state.shown.filter(id => !expired.has(id)));
+    void loadLibrary(true);
+  }, remaining);
+}
 
 export function loadLibrary(force = false): Promise<void> {
   const nextViewer = getStoredUser()?.id ?? null;
@@ -56,6 +73,7 @@ export function loadLibrary(force = false): Promise<void> {
   const controller = new AbortController();
   request = controller;
   if (viewerChanged) {
+    applySbtTrial(null, 0);
     viewer = nextViewer;
     state.scripts = [];
     state.draft = null;
@@ -81,10 +99,19 @@ export function loadLibrary(force = false): Promise<void> {
       state.isAdmin = Boolean(j.isAdmin);
       if (!state.isAdmin) state.draft = null;
       state.backend = String(j.backend || '');
+      const firstTrialLoad = Boolean(j.sbtTrialEndsAt) && !state.sbtTrialDeadline;
+      applySbtTrial(j.sbtTrialEndsAt, j.serverTime);
       state.error = null;
       // Drop indicators that were unpublished or deleted.
       const ids = new Set(state.scripts.map((s) => s.id));
       const kept = state.shown.filter((id) => ids.has(id) || (id === DRAFT_ID && state.isAdmin && state.draft));
+      if (firstTrialLoad) {
+        const sbt = state.scripts.filter(s => /\bSBT\b/i.test(s.name)).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+        let applied = false;
+        const key = `ppfx_sbt_trial_opened:${nextViewer}`;
+        try { applied = localStorage.getItem(key) === '1'; if (sbt && !applied) localStorage.setItem(key, '1'); } catch { /* optional preferences */ }
+        if (sbt && !applied && !kept.includes(sbt.id)) kept.push(sbt.id);
+      }
       if (kept.length !== state.shown.length) setShownList(kept, false);
     } catch (err: any) {
       if (!controller.signal.aborted) state.error = String(err?.message || err);

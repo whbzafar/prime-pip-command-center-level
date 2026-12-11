@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diffEvents, marketEvents, toState } from './levelEvents';
+import { diffEvents, liveLevelEvent, marketEvents, toState } from './levelEvents';
 const meta = { symbol: 'GBPCAD', display: 'GBP/CAD', market: 'forex', side: 1 as const, score: 20 };
 const H = 3_600_000, T = Date.UTC(2026, 10, 16, 9);
 const scan = (o: any) => ({ ok: true, lastCandle: T, lastClose: 1.88, pip: 0.0001, stale: false, dir: 1, level1: { top: 1.885, bottom: 1.884, modelReady: false }, level2: null, inTrade: false, signals: [], ...o });
@@ -29,5 +29,14 @@ describe('H1 level events', () => {
     expect(marketEvents(true, Date.UTC(2026, 10, 20, 21, 30)).events[0].kind).toBe('MARKET_CLOSED');
     expect(marketEvents(false, Date.UTC(2026, 10, 22, 22, 30)).events[0].kind).toBe('MARKET_OPEN');
     expect(marketEvents(undefined, Date.UTC(2026, 10, 22, 22, 30)).events).toEqual([]);
+  });
+  it('treats an open-candle touch as upcoming and invalidates the zone after a close beyond its boundary', () => {
+    const previous = toState(meta, scan({ lastCandle: T - H }));
+    const openBar = { time: T, open: 1.889, high: 1.892, low: 1.883, close: 1.8845 };
+    const event = liveLevelEvent(previous, 1, previous.level1!, openBar, T + 180_000);
+    expect(event?.kind).toBe('TOUCHED');
+    expect(event?.stop).toBeUndefined();
+    const closed = toState(meta, scan({ lastHigh: openBar.high, lastLow: openBar.low, lastClose: 1.883 }));
+    expect(diffEvents({ GBPCAD: previous }, [closed]).map(event => event.kind)).toEqual(['DEACTIVATED']);
   });
 });

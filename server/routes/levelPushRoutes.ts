@@ -15,6 +15,8 @@ import { redisCmd } from '../durableStore.js';
 import { rawStrategySource } from '../sbt/sbtScanner.js';
 import { verifyGithubOidc } from '../sbt/githubOidc.js';
 import { broadcastSetups } from '../whatsapp.js';
+import { getLiveLevels, onLiveLevels } from '../sbt/liveLevels.js';
+import type { LevelEvent } from '../sbt/levelEvents.js';
 
 export const levelPushRouter = Router();
 const REPO = 'whbzafar/prime-pip-command-center-level';
@@ -24,6 +26,8 @@ const K_LEVELS = 'ppfx:sbt:levels:v2', K_SUBS = 'ppfx:push:subs', K_SENT = 'ppfx
 // ───────── levels
 let mem: { at: number; body: any } | null = null;
 export async function loadLevels(force = false): Promise<any | null> {
+  const live = getLiveLevels();
+  if (live) return live;
   if (!force && mem && Date.now() - mem.at < 60_000) return mem.body;
   let body: any = null;
   if (!force) { const r = await redisCmd(['GET', K_LEVELS]).catch(() => null); if (r) body = JSON.parse(r); }
@@ -37,8 +41,24 @@ export async function loadLevels(force = false): Promise<any | null> {
 levelPushRouter.get('/sbt/levels', async (_req: Request, res: Response) => {
   const b = await loadLevels();
   if (!b) return res.status(503).json({ ok: false, error: 'The hourly level scan has not published a result yet.' });
-  res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+  res.setHeader('Cache-Control', 'no-store');
   res.json({ ok: true, ...b, ageMin: Math.round((Date.now() - Date.parse(b.generatedAt)) / 60_000) });
+});
+
+levelPushRouter.get('/sbt/levels/live', (_req, res) => {
+  res.set({
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    'X-Accel-Buffering': 'no',
+  });
+  res.flushHeaders();
+  const send = (value: ReturnType<typeof getLiveLevels>) => {
+    if (value && !res.writableEnded && res.writableLength < 256 * 1024) res.write(`data: ${JSON.stringify({ ok: true, ...value })}\n\n`);
+  };
+  send(getLiveLevels());
+  const unsubscribe = onLiveLevels(send);
+  const heartbeat = setInterval(() => { if (res.writableLength < 256 * 1024) res.write(': keepalive\n\n'); }, 20_000);
+  res.on('close', () => { unsubscribe(); clearInterval(heartbeat); });
 });
 
 // ───────── Web Push
@@ -100,6 +120,11 @@ async function pushEvents(events: any[]) {
   }
   await redisCmd(['EXPIRE', K_SENT, 14 * 86400]).catch(() => null);
   return { sent, devices: Object.keys(all).length };
+}
+
+export function deliverLiveLevelEvents(events: LevelEvent[]) {
+  void pushEvents(events).catch(error => console.warn('[SBT] push delivery:', (error as Error).message));
+  void broadcastSetups(events).catch(error => console.warn('[SBT] WhatsApp delivery:', (error as Error).message));
 }
 
 levelPushRouter.post('/sbt/ingest', async (_req: Request, res: Response) => {

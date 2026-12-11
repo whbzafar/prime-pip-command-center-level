@@ -146,6 +146,7 @@ export function makeProvider(source: 'dukascopy' | 'binance' = 'dukascopy'): Dat
  * so the chart can show any broker's prices while every marking is kept by the app's own drawing layer.
  */
 const brokerBarsCache = new Map<string, { at: number; bars: OHLCV[] }>();
+const brokerPreviews = new Map<string, Promise<OHLCV[]>>();
 type BarsRange = { limit?: number; from?: number; to?: number };
 type BrokerFeedStatus = (symbol: string, timeframe: string, error: string | null) => void;
 
@@ -172,7 +173,16 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
     const hit = brokerBarsCache.get(key);
     let bars = hit && Date.now() - hit.at < 60_000 ? hit.bars : null;
     if (!bars) {
-      bars = await get(symbol, timeframe, count, signal);
+      if (count === 800) {
+        let pending = brokerPreviews.get(key);
+        if (!pending) {
+          pending = get(symbol, timeframe, count).finally(() => brokerPreviews.delete(key));
+          brokerPreviews.set(key, pending);
+        }
+        bars = await pending;
+      } else {
+        bars = await get(symbol, timeframe, count, signal);
+      }
       signal?.throwIfAborted();
       brokerBarsCache.delete(key);
       brokerBarsCache.set(key, { at: Date.now(), bars });
@@ -251,4 +261,21 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
       return () => { controller.abort(); window.clearInterval(id); };
     },
   } as DataProvider;
+}
+
+/** Prefetch only likely selections after the initial chart has painted. */
+export function prewarmBrokerTimeframes(symbol: string, current: string) {
+  if (document.hidden || (navigator as any).connection?.saveData) return () => {};
+  const provider = makeTvProvider(() => symbol);
+  const next = ['60', '15', '240', 'D'].filter(tf => tf !== current);
+  let canceled = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const loadNext = async () => {
+    const timeframe = next.shift();
+    if (canceled || !timeframe || document.hidden) return;
+    await provider.getBars(symbol, timeframe, { limit: 800 }).catch(() => []);
+    if (!canceled) timer = setTimeout(loadNext, 900);
+  };
+  timer = setTimeout(loadNext, 700);
+  return () => { canceled = true; clearTimeout(timer); };
 }

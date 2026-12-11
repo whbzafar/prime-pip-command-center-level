@@ -13,10 +13,14 @@ export function chartSymbolFor(engineSymbol: string): string {
 }
 
 /** Ask the app to open a symbol in Premium TradingView (works from any section). */
-export function openChart(engineSymbol: string) {
+export function openChart(engineSymbol: string, interval?: '60') {
   const sym = chartSymbolFor(engineSymbol);
-  try { sessionStorage.setItem('ppfx_pending_chart', sym); } catch { /* storage blocked */ }
-  window.dispatchEvent(new CustomEvent('ppfx:open-chart', { detail: { symbol: sym } }));
+  try {
+    sessionStorage.setItem('ppfx_pending_chart', sym);
+    if (interval) sessionStorage.setItem('ppfx_pending_chart_interval', interval);
+    else sessionStorage.removeItem('ppfx_pending_chart_interval');
+  } catch { /* storage blocked */ }
+  window.dispatchEvent(new CustomEvent('ppfx:open-chart', { detail: { symbol: sym, interval } }));
 }
 
 let cache: { at: number; data: Rankings } | null = null;

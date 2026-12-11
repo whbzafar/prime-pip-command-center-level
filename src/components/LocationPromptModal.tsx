@@ -30,7 +30,7 @@ export const LocationPromptModal: React.FC<{ user: UserAccount; onSaved: (u: Use
     <div className="fixed inset-0 z-[400] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="loc-title" data-testid="location-prompt">
       <form onSubmit={submit} className="w-full max-w-md space-y-3 rounded-2xl border border-amber-400/40 bg-slate-900 p-5 shadow-2xl">
         <div className="flex items-center gap-2"><MapPin className="h-6 w-6 text-amber-300" /><h2 id="loc-title" className="text-lg font-black text-white">Where are you trading from?</h2></div>
-        <p className="text-[13px] leading-relaxed text-slate-300">To keep every student account safe and protect our community from scams, please confirm your location. This is seen only by the PrimePipFX owner.</p>
+        <p className="text-[13px] leading-relaxed text-slate-300">Please confirm your city and province. Add a WhatsApp number if you want to receive trade alerts with an active subscription. These details are visible to the PrimePipFX owner.</p>
         <label className="block text-[12px] font-semibold text-slate-300">Province / State <span className="text-rose-300">*</span>
           <input list="ppfx-provinces" value={province} onChange={(e) => setProvince(e.target.value)} className={`${input} mt-1`} placeholder="e.g. Punjab" autoComplete="address-level1" required />
           <datalist id="ppfx-provinces">{PROVINCES.map((p) => <option key={p} value={p} />)}</datalist>

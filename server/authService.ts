@@ -21,6 +21,8 @@ export type PaymentStatus = 'UNPAID' | 'PENDING' | 'VERIFIED' | 'REJECTED';
 export interface StoredUser {
   /** Self sign-ups get one 30-minute full-access trial; set once at registration, never renewed. */
   trialEndsAt?: string;
+  /** Assigned when an account activates a full subscription. */
+  sbtFullActivatedAt?: string;
   /** Set when a sign-up got no trial because its network or device already had one. */
   trialDenied?: string;
   id: string;
@@ -637,6 +639,7 @@ export function updateCustomer(
   }
 
   const user = users[index];
+  const hadFullSubscription = isActiveCommunityMember(user);
 
   // Strictly prevent any customer from becoming ADMIN or DEVELOPER
   if (!user.isDeveloper && (updates.role === 'ADMIN' || updates.role === 'DEVELOPER' || updates.isDeveloper)) {
@@ -673,6 +676,7 @@ export function updateCustomer(
   if (updates.adminData !== undefined) user.adminData = updates.adminData;
 
   user.updatedAt = new Date().toISOString();
+  if (!hadFullSubscription && isActiveCommunityMember(user)) user.sbtFullActivatedAt = user.updatedAt;
   users[index] = user;
   writeUsers(users);
 
@@ -936,10 +940,14 @@ export function updateUserLocation(userId: string, input: LocationInput): { ok: 
 }
 
 export function isActiveCommunityMember(user: StoredUser | null | undefined): boolean {
-  if (!user) return false;
+  if (!user || user.subscriptionStatus === 'SUSPENDED') return false;
   if (user.isDeveloper || user.role === 'ADMIN' || user.role === 'DEVELOPER' || user.isLifetime) return true;
   if (user.subscriptionStatus !== 'ACTIVE' && user.subscriptionStatus !== 'LIFETIME') return false;
   return !user.expiryDate || new Date(user.expiryDate).getTime() >= Date.now();
+}
+
+export function hasTerminalAccess(user: StoredUser | null | undefined): boolean {
+  return isActiveCommunityMember(user) || Boolean(user && user.subscriptionStatus !== 'SUSPENDED' && Date.parse(user.trialEndsAt || '') > Date.now());
 }
 
 // ─────────────────────────────── durable sync, self sign-up, login tracking
@@ -968,7 +976,7 @@ export function recordLogin(userId: string, meta: { ip?: string; device?: string
 
 export const TRIAL_MINUTES = 30;
 /** Anyone can create their own account with a username and password. */
-export function registerSelf(input: { username: string; password: string; name?: string; trial?: boolean }): { ok: boolean; user?: StoredUser; error?: string } {
+export function registerSelf(input: { username: string; password: string; name?: string }): { ok: boolean; user?: StoredUser; error?: string } {
   const username = String(input.username || '').trim().toLowerCase();
   const password = String(input.password || '');
   if (!/^[a-z0-9][a-z0-9._-]{2,23}$/.test(username)) return { ok: false, error: 'Username: 3–24 characters — letters, numbers, dot, dash or underscore.' };
@@ -990,8 +998,7 @@ export function registerSelf(input: { username: string; password: string; name?:
   if (!res.success || !res.user) return { ok: false, error: res.error === 'Username already exists' ? 'That username is taken — please choose another.' : res.error || 'Could not create the account.' };
   const users = readUsers();
   const i = users.findIndex((u) => u.id === res.user!.id);
-  // trial=false: this network/device already used its free trial — the account is created without one.
-  const trialEndsAt = input.trial === false ? undefined : new Date(Date.now() + TRIAL_MINUTES * 60_000).toISOString();
-  if (i >= 0) { users[i] = { ...users[i], signupSource: 'self', mustChangePassword: false, ...(trialEndsAt ? { trialEndsAt } : {}), trialDenied: input.trial === false ? 'already-used-on-this-network-or-device' : undefined, updatedAt: new Date().toISOString() } as StoredUser; writeUsers(users); return { ok: true, user: users[i] }; }
+  const trialEndsAt = new Date(Date.now() + TRIAL_MINUTES * 60_000).toISOString();
+  if (i >= 0) { users[i] = { ...users[i], signupSource: 'self', mustChangePassword: false, trialEndsAt, updatedAt: new Date().toISOString() }; writeUsers(users); return { ok: true, user: users[i] }; }
   return { ok: true, user: res.user };
 }

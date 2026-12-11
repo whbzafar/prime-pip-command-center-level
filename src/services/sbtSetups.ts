@@ -203,7 +203,8 @@ async function verifyAlert(a: LevelAlert, sig: LevelSignal | null): Promise<Leve
 }
 
 /** One event from the hourly engine (see server/sbt/levelEvents.ts). */
-export interface LevelEvent { id: string; kind: 'ACTIVATED' | 'READY' | 'DEACTIVATED' | 'TRADE_CLOSED' | 'MARKET_OPEN' | 'MARKET_CLOSED'; symbol: string; display: string; side: 1 | -1 | 0; level?: 1 | 2; time: number; title: string; text: string; speech: string }
+export type { LevelEvent } from '../../server/sbt/levelEvents';
+import type { LevelEvent } from '../../server/sbt/levelEvents';
 
 /** Map one hourly-engine pair into the shape the screens use. Only what is active NOW is shown as active. */
 function toPairFromHourly(h: any): PairScan {
@@ -228,31 +229,21 @@ function speakEvents(list: LevelEvent[]) {
   if (cfg.voice && list.length) setTimeout(() => speak(list.slice(0, 4).map((e) => e.speech).join(' ')), cfg.sound ? 1800 : 0);
 }
 
-async function cycle() {
-  if (busy) return;
-  busy = true;
-  try {
-    if (state.status === 'idle') set({ status: 'loading' });
-    const r = await fetch('/api/sbt/levels', { cache: 'no-store' });
-    const j = await r.json().catch(() => null);
+let latestSnapshot = 0;
+let hasLiveFeed = false;
+function applyLevels(j: any) {
     if (!j?.ok) { set({ status: 'waiting', pairs: [], updatedAt: Date.now() }); return; }
+    const generated = Date.parse(j.generatedAt || '') || Date.now();
+    if (generated < latestSnapshot) return;
+    latestSnapshot = generated;
+    hasLiveFeed = j.source === 'live-h1';
     const pairs: PairScan[] = (j.pairs || []).map(toPairFromHourly);
     const events: LevelEvent[] = Array.isArray(j.events) ? j.events : [];
     const seenRaw = localStorage.getItem(K_EVSEEN);
     const seen = new Set(read<string[]>(K_EVSEEN, []));
     const first = seenRaw === null;
-    const memRaw = read<Record<string, number>>('ppfx_level_ev_mem_v1', {});
     const nowT = Date.now();
-    for (const k of Object.keys(memRaw)) if (nowT - memRaw[k] > 24 * 3_600_000) delete memRaw[k];
-    // The same setup (pair + level + kind) is announced once per 24h even if its zone numbers shift from hour to hour.
-    const fresh = events.filter((e) => {
-      if (seen.has(e.id) || first || nowT - e.time >= EVENT_RING_MS) return false;
-      if (e.kind === 'ACTIVATED') return true;
-      const k = `${e.kind}:${e.symbol}:${e.level ?? 0}:${e.side}`;
-      if (memRaw[k]) return false;
-      memRaw[k] = nowT; return true;
-    });
-    write('ppfx_level_ev_mem_v1', memRaw);
+    const fresh = events.filter(e => !seen.has(e.id) && !first && nowT - e.time < EVENT_RING_MS);
     for (const e of events) seen.add(e.id);
     write(K_EVSEEN, [...seen].slice(-600));
     // The alert list shows setups that are active now (activation events), never an old log.
@@ -263,9 +254,19 @@ async function cycle() {
     if (fresh.length) {
       speakEvents(fresh);
       for (const e of fresh) notify(e.title, e.text);
-      try { window.dispatchEvent(new CustomEvent('ppfx:level-alert', { detail: fresh })); } catch { /* ignore */ }
+      const popups = fresh.map(e => ({ ...e, heads: e.kind === 'APPROACHING' || e.kind === 'TOUCHED', now: e.kind === 'TOUCHED' }));
+      window.dispatchEvent(new CustomEvent('ppfx:level-alert', { detail: popups }));
     }
     set({ status: 'ready', pairs, alerts, events, marketOpen: j.marketOpen !== false, updatedAt: Date.now(), unseen: state.unseen + fresh.filter((e) => e.kind === 'ACTIVATED').length });
+}
+
+async function cycle() {
+  if (busy) return;
+  busy = true;
+  try {
+    if (state.status === 'idle') set({ status: 'loading' });
+    const r = await fetch('/api/sbt/levels', { cache: 'no-store' });
+    applyLevels(await r.json().catch(() => null));
   } catch { /* offline: keep what we have and retry */ }
   finally { busy = false; }
 }
@@ -306,7 +307,7 @@ export function distanceToZone(price: number, zone: { top: number; bottom: numbe
 const HEADS_MEMORY_MS = 24 * 3_600_000;
 const lastDist = new Map<string, number>(); // this visit only: where price was relative to each zone on the previous check
 async function headsUpCycle() {
-  if (headsBusy || state.status !== 'ready' || !state.marketOpen) return;
+  if (hasLiveFeed || headsBusy || state.status !== 'ready' || !state.marketOpen) return;
   const now = Date.now();
   const minLeft = 60 - new Date(now).getUTCMinutes();
   const done = read<Record<string, number>>(K_HEADS, {});
@@ -364,7 +365,13 @@ export function startLevelAlerts() {
   if (started || typeof window === 'undefined') return;
   started = true;
   try { localStorage.removeItem(K_LOG); localStorage.removeItem(K_SEEN); } catch { /* storage blocked */ }
-  setTimeout(() => { cycle().then(schedule); }, 1500);
+  if ('EventSource' in window) {
+    const stream = new EventSource('/api/sbt/levels/live');
+    stream.onmessage = ({ data }) => {
+      try { applyLevels(JSON.parse(data)); } catch { /* reconnect or poll if a frame is incomplete */ }
+    };
+  }
+  setTimeout(() => { cycle().then(schedule); }, 300);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - state.updatedAt > 90_000) cycle(); });
   setInterval(() => { if (document.visibilityState !== 'hidden') void headsUpCycle(); }, 10_000);
 }

@@ -10,8 +10,7 @@ import { authInit, pineLib, setIndicatorStatus } from './pineLibrary';
 import { getStoredUser } from '../../utils/authClient';
 import { executeSbt } from './sbtPreview';
 
-/** The SBT indicator's own right-hand "models" table is not shown on the chart (everything else it draws stays). */
-const hidesTables = (id: string) => /\bSBT\b/i.test(pineLib.get().scripts.find((s) => s.id === id)?.name || '');
+const isSbtIndicator = (id: string) => /\bSBT\b/i.test(pineLib.get().scripts.find((s) => s.id === id)?.name || '');
 /** Statistics panels (SBT model table, win-rate / trade-statistics box) are never shown on the chart; the small status box stays. */
 const STATS_TABLE = /WIN RATE|Total R\b|Avg R\b|\bSkipped\b|Zone R\b|TP\/Hurdle|\bTrades\b|\bBull\b[\s\S]*\bBear\b/i;
 const tableText = (t: any) => { try { return (t?.cells || []).flat().map((c: any) => String(c?.text ?? '')).join(' | '); } catch { return ''; } };
@@ -29,7 +28,27 @@ export const leanModel = (m: any) => {
   if ('trades' in m) o.trades = [];
   return o;
 };
-export const withoutStatsPanels = (handlers: any) => ({ ...handlers, onModel: (m: any) => handlers.onModel(leanModel(m)) });
+/** Retain the indicator's exact coordinates and make its markings legible on the chart. */
+export const sbtChartModel = (model: any) => {
+  if (!model) return model;
+  const larger = (size: string | number) => typeof size === 'number' ? Math.max(12, size) :
+    ['auto', 'tiny', 'small'].includes(size) || !size ? 'normal' : size;
+  return {
+    ...model,
+    labels: model.labels?.map((label: any) => label.text
+      ? { ...label, size: larger(label.size), bold: true, ...(label.style === 'none' ? { style: 'text_outline' } : {}) }
+      : label),
+    boxes: model.boxes?.map((box: any) => ({
+      ...box, ...(box.text ? { textSize: larger(box.textSize), bold: true } : {}),
+      borderWidth: box.borderColor && box.borderWidth > 0 ? Math.max(2, box.borderWidth) : box.borderWidth,
+    })),
+    lines: model.lines?.map((line: any) => line.invisible ? line : { ...line, width: Math.max(2, line.width || 1) }),
+    tables: dropStatsTables(model.tables),
+  };
+};
+export const withoutStatsPanels = (handlers: any, sbt = false) => ({
+  ...handlers, onModel: (m: any) => handlers.onModel(sbt ? sbtChartModel(m) : leanModel(m)),
+});
 
 let warmed = false;
 /** Compile every strategy on the server in the background (once per visit), so clicking one later skips the compile wait. */
@@ -167,7 +186,7 @@ export class RemotePineEngine {
           }
           for (const w of j.warnings || []) handlers.onWarning?.({ message: w });
           for (const a of j.alerts || []) handlers.onAlert?.(a);
-          const out = { ...leanModel(j.model), ...(hidesTables(id) ? { tables: [] } : {}), id: instanceId };
+          const out = { ...(isSbtIndicator(id) ? sbtChartModel(j.model) : leanModel(j.model)), id: instanceId };
           handlers.onModel(out);
           if (pineLib.get().shown.includes(id)) setIndicatorStatus(id, { kind: 'ok', text: 'Indicator is on the chart' });
           handlers.onDone?.();

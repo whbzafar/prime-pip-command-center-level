@@ -24,6 +24,8 @@ import { dukaBefore, yahooAny, yahooBefore, type Candle, type Tf } from '../hist
 import { readScripts } from '../pine/pineStore.js';
 import { runScript, seriesKey } from '../pine/pineRunner.js';
 import { guardLoops } from '../../src/utils/pineCompat';
+import { sbtFeed, sbtTicker } from '../../src/utils/sbtMarket';
+import { cachedTvBars } from '../tvFeed.js';
 
 export const H1 = 3_600_000;
 const H1_BARS = Number(process.env.PPFX_SBT_BARS || 1200);
@@ -174,6 +176,17 @@ export async function loadBars(e: CatalogEntry, tf: Tf, before: number, count: n
 }
 
 const PINE_TF: Record<string, Tf> = { W: 'w1', '1W': 'w1', D: 'd1', '1D': 'd1', M: 'mn1', '1M': 'mn1', '240': 'h4', '60': 'h1' };
+const BROKER_TF: Partial<Record<Tf, string>> = { h1: '60', h4: '240', d1: 'D', w1: 'W', mn1: 'M' };
+
+export async function loadSbtBars(symbol: string, tf: Tf, before: number, count: number): Promise<Bar[]> {
+  const interval = BROKER_TF[tf];
+  if (!interval) return [];
+  const feed = sbtFeed(symbol);
+  const bars = feed.startsWith('BINANCE:')
+    ? await binanceBars(feed.slice(8), tf, before, count)
+    : await cachedTvBars(feed, interval, Math.min(5000, count + 12), tf === 'h1' ? (Date.now() - before < 30_000 ? 0 : 15_000) : 120_000);
+  return bars.filter(bar => bar.time < before).slice(-count);
+}
 
 // ───────────────────────────── broker-session candles (FOREX.com / FXCM on TradingView)
 // Forex, metals, energy and index CFDs at FOREX.com / FXCM close the trading day at 17:00 New York
@@ -292,7 +305,7 @@ const running = new Map<string, Promise<SbtScan | SbtFail>>();
 export const currentBar = (now = Date.now()) => Math.floor(now / H1) * H1;
 
 export function scanSymbol(symbolIn: string, barIn?: number): Promise<SbtScan | SbtFail> {
-  const symbol = String(symbolIn || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const symbol = sbtTicker(String(symbolIn || ''));
   const now = currentBar();
   const bar = barIn === now - H1 ? now - H1 : now; // only the current or the previous hour is ever scanned
   const key = `${symbol}|${bar}`;
@@ -310,7 +323,8 @@ export function scanSymbol(symbolIn: string, barIn?: number): Promise<SbtScan | 
 
 async function doScan(symbol: string, bar: number): Promise<SbtScan | SbtFail> {
   const t0 = Date.now();
-  const e = CATALOG.find((c) => c.ticker === symbol);
+  const e = CATALOG.find((c) => c.ticker === symbol) ??
+    (symbol === 'XPTUSD' || symbol === 'XPDUSD' ? { ticker: symbol, market: 'metals', name: symbol, pricePrecision: 2 } : undefined);
   if (!e) return { ok: false, symbol, error: 'This pair is not available on the chart feed.', code: 'unknown_symbol' };
   const script = await loadScript();
   if (!script) return { ok: false, symbol, error: 'The strategy is not loaded on the server yet.', code: 'not_configured' };
@@ -318,10 +332,10 @@ async function doScan(symbol: string, bar: number): Promise<SbtScan | SbtFail> {
   try {
     const session = BROKER_SESSION.has(String(e.market));
     [h1, d1, w1, mn] = await Promise.all([
-      loadBars(e, 'h1', bar, session ? Math.max(H1_BARS, SESSION_H1) : H1_BARS),
-      loadBars(e, 'd1', bar, 600).catch(() => [] as Bar[]),
-      loadBars(e, 'w1', bar, 300).catch(() => [] as Bar[]),
-      loadBars(e, 'mn1', bar, 120).catch(() => [] as Bar[]),
+      loadSbtBars(symbol, 'h1', bar, session ? Math.max(H1_BARS, SESSION_H1) : H1_BARS),
+      loadSbtBars(symbol, 'd1', bar, 600).catch(() => [] as Bar[]),
+      loadSbtBars(symbol, 'w1', bar, 300).catch(() => [] as Bar[]),
+      loadSbtBars(symbol, 'mn1', bar, 120).catch(() => [] as Bar[]),
     ]);
   } catch (err: any) { return { ok: false, symbol, error: `No price data: ${err?.message || err}`, code: 'no_data' }; }
   console.log(`[SBT] ${symbol} data ready in ${Date.now() - t0} ms · h1 ${h1.length} d1 ${d1.length} w1 ${w1.length} mn ${mn.length}`);
@@ -361,11 +375,8 @@ async function doScan(symbol: string, bar: number): Promise<SbtScan | SbtFail> {
   const label = [...(out.model.labels || [])].reverse().find((l: any) => typeof l?.text === 'string' && l.text.startsWith('PPFXOUT#'));
   if (!label) return { ok: false, symbol, error: 'The strategy produced no result on this pair.', code: 'run_failed' };
   const parsed = parseOut(label.text, symbol);
-  // Forex / metals / indices pause from Friday 21:00 to Sunday 23:00 UTC (and for a daily break); crypto never does.
   const gap = bar - H1 - parsed.lastCandle;
-  const dt = new Date(bar); const dow = dt.getUTCDay(); const hr = dt.getUTCHours();
-  const weekend = e.market !== 'crypto' && (dow === 6 || (dow === 5 && hr >= 21) || (dow === 0) || (dow === 1 && hr < 2));
-  const stale = !weekend && gap > 3 * H1;
+  const stale = gap > 0;
   const lastBar = h1[h1.length - 1];
   const byTime = new Map(h1.map((b) => [b.time, b]));
   // pip: 0.0001 for 5-digit pairs, 0.01 for JPY pairs, 0.1 for gold / oil (2 digits), 1 for indices

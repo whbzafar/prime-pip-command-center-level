@@ -150,7 +150,7 @@ export const LevelAlertBanner: React.FC<{ onOpen: (engineSymbol: string) => void
       const evs = ((e as CustomEvent).detail as any[]).filter((d) => d?.test || !getLevelSettings().muted); // muted: no trade pop-ups (a test alert the person asked for still shows)
       if (!evs.length) return;
       const add = evs.map((d) => {
-        const ctx = !d.test && d.display && d.side ? alertContext(d.symbol, d.side, d.display) : null;
+        const ctx = !d.kind && !d.test && d.display && d.side ? alertContext(d.symbol, d.side, d.display) : null;
         return ctx ? { ...d, kind: 'TEST_EMPTY', title: ctx.title, text: ctx.text, models: [], shownAt: now } : { ...d, models: d.models || [], shownAt: now };
       });
       setItems((cur) => [...add, ...cur].slice(0, 4));
@@ -178,6 +178,9 @@ export const LevelAlertBanner: React.FC<{ onOpen: (engineSymbol: string) => void
   return (
     <div className={`${shell} w-[min(520px,calc(100vw-1rem))] space-y-2`} data-testid="level-alert-banner" role="alert" aria-live="assertive">
       <div className="flex justify-end gap-2">
+        <button type="button" onClick={() => { setLevelSettings({ sound: !getLevelSettings().sound }); setItems(current => [...current]); }} className="px-2.5 py-1 rounded-full border border-slate-500 bg-slate-900 text-[11px] font-semibold text-slate-200 cursor-pointer">
+          {getLevelSettings().sound ? 'Mute sound' : 'Unmute sound'}
+        </button>
         <button type="button" data-testid="level-alert-mute" onClick={muteNow} className="px-2.5 py-1 rounded-full border border-rose-400/70 bg-slate-900 text-[11px] font-semibold text-rose-200 hover:text-white cursor-pointer">Mute trade pop-ups</button>
         <button type="button" data-testid="level-alert-minimize" onClick={() => setMin(true)} className="px-2.5 py-1 rounded-full border border-slate-500 bg-slate-900 text-[11px] font-semibold text-slate-200 hover:text-white cursor-pointer">Minimize</button>
       </div>
@@ -199,13 +202,14 @@ export const LevelAlertBanner: React.FC<{ onOpen: (engineSymbol: string) => void
           <div key={a.id} className={`relative rounded-2xl border-2 shadow-2xl p-3 pr-9 ${up ? 'border-emerald-400 bg-emerald-950 shadow-emerald-500/30' : 'border-rose-400 bg-rose-950 shadow-rose-500/30'}`}>
             <button type="button" onClick={() => setItems((c) => c.filter((x) => x.id !== a.id))} aria-label="Dismiss" className="absolute top-2 right-2 p-1 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer"><XIcon className="w-4 h-4" /></button>
             <button type="button" onClick={() => { onOpen(a.symbol); setItems((c) => c.filter((x) => x.id !== a.id)); }} className="w-full text-left cursor-pointer">
-              <div className="text-[10px] font-mono-code uppercase tracking-[0.18em] text-amber-200 font-bold">{a.test ? 'TEST · most recent real setup' : 'Fundamental setup · key level reached · H1'}{a.time ? ` · ${levelTime(a.time)} PKT` : ''}</div>
+              <div className="text-[10px] font-mono-code uppercase tracking-[0.18em] text-amber-200 font-bold">{a.test ? 'Test alert' : a.kind === 'DEACTIVATED' ? 'Level deactivated · H1' : a.kind === 'READY' ? 'Model ready · awaiting H1 confirmation' : a.kind === 'TRADE_CLOSED' ? 'Strategy trade closed · H1' : 'H1 setup confirmed'}{a.time ? ` · ${levelTime(a.time)} PKT` : ''}</div>
               <div className="mt-1 flex items-center gap-2 flex-wrap">
                 <span className={`px-2.5 py-0.5 rounded-lg text-[15px] font-black ${up ? 'bg-emerald-400 text-emerald-950' : 'bg-rose-400 text-rose-950'}`}>{up ? 'BUY' : 'SELL'}</span>
                 <span className="text-[22px] font-black text-white tracking-wide">{a.display}</span>
                 {a.level ? <span className="text-[12px] font-bold text-amber-100">Level {a.level}</span> : null}
               </div>
               {Number.isFinite(a.price) && <div className="mt-1 text-[11.5px] text-slate-200">H1 close {fmtPrice(a.price)}{Number.isFinite(a.zoneBottom) ? ` · zone ${fmtPrice(a.zoneBottom)} – ${fmtPrice(a.zoneTop)}` : ''}{a.models.length ? ` · ${a.models.join(' + ')}` : ''}</div>}
+              {!Number.isFinite(a.price) && a.text && <p className="text-[11.5px] text-slate-200">{a.text}</p>}
               {typeof a.depthPips === 'number' && <div className={`text-[11px] font-semibold ${a.depthPips < EDGE_PIPS ? 'text-amber-200' : 'text-slate-300'}`}>{a.depthPips < EDGE_PIPS ? `⚠ Edge touch (${a.depthPips} pips) — check it on your broker's chart` : `Wick ${a.depthPips} pips into the zone`}</div>}
               {Number.isFinite(a.stop) && Number.isFinite(a.target) && <div className="text-[11.5px] text-slate-100 font-semibold">Entry next H1 open · stop {fmtPrice(a.stop as number)} · take profit 1:2 {fmtPrice(a.target as number)}</div>}
               {Number.isFinite(a.score) && <div className="text-[11px] text-slate-300">Fundamental: long-term {up ? 'bullish' : 'bearish'} pair (score {a.score > 0 ? '+' : ''}{a.score.toFixed(0)}){a.crowd ? ` · ${a.crowd}` : ''}</div>}

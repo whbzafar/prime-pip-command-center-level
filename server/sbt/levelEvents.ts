@@ -12,7 +12,7 @@ export interface Zone { top: number; bottom: number; modelReady: boolean }
 export interface Sig { time: number; dir: 1 | -1; level: 1 | 2; price: number; stop: number; target: number; zoneTop: number; zoneBottom: number; models: string[] }
 export interface PairState {
   symbol: string; display: string; market: string; side: 1 | -1; score: number;
-  ok: boolean; error?: string; lastCandle?: number; lastClose?: number; pip?: number; stale?: boolean;
+  ok: boolean; error?: string; lastCandle?: number; lastClose?: number; lastHigh?: number; lastLow?: number; pip?: number; stale?: boolean;
   dir?: -1 | 0 | 1; level1?: Zone | null; level2?: Zone | null; level1Done?: boolean; inTrade?: boolean;
   signals?: Sig[];
   /** Entry on the candle that has just closed, on the fundamentals' side. */
@@ -20,8 +20,8 @@ export interface PairState {
   /** The level the open trade came from (latest same-side signal) when the strategy is in a trade. */
   tradeFrom?: Sig | null;
 }
-export type EventKind = 'ACTIVATED' | 'READY' | 'DEACTIVATED' | 'TRADE_CLOSED' | 'MARKET_OPEN' | 'MARKET_CLOSED';
-export interface LevelEvent { id: string; kind: EventKind; symbol: string; display: string; side: 1 | -1 | 0; level?: 1 | 2; time: number; title: string; text: string; speech: string; price?: number; stop?: number; target?: number; zoneTop?: number; zoneBottom?: number; models?: string[]; score?: number }
+export type EventKind = 'APPROACHING' | 'TOUCHED' | 'ACTIVATED' | 'READY' | 'DEACTIVATED' | 'TRADE_CLOSED' | 'MARKET_OPEN' | 'MARKET_CLOSED';
+export interface LevelEvent { id: string; kind: EventKind; symbol: string; display: string; side: 1 | -1 | 0; level?: 1 | 2; time: number; title: string; text: string; speech: string; price?: number; stop?: number; target?: number; zoneTop?: number; zoneBottom?: number; models?: string[]; score?: number; liveBar?: { time: number; open: number; high: number; low: number; close: number; volume?: number }; feed?: string }
 
 const H1 = 3_600_000;
 const sideWord = (s: number) => (s > 0 ? 'buy' : 'sell');
@@ -34,13 +34,33 @@ export function fmtP(x: number | undefined, pip?: number) {
   return x.toFixed(Math.min(6, d));
 }
 
+/** Only approach from the valid side of the zone, and distinguish a tradeable H1 close from an intrabar touch. */
+export function liveLevelEvent(pair: PairState, level: 1 | 2, zone: Zone, bar: NonNullable<LevelEvent['liveBar']>, now: number): LevelEvent | null {
+  const { top, bottom } = zone;
+  if (!pair.ok || pair.stale || pair.inTrade || pair.dir !== pair.side || !Number.isFinite(bar.close)) return null;
+  const distance = pair.side > 0 ? bar.close - top : bottom - bar.close;
+  const filled = bar.close >= bottom && bar.close <= top;
+  if (!filled && (distance < 0 || distance > Math.max(top - bottom, (pair.pip || 0) * 30))) return null;
+  const kind = filled ? 'TOUCHED' : 'APPROACHING';
+  const direction = sideWord(pair.side);
+  const title = `${pair.display} ${filled ? 'reached' : 'approaching'} H1 Level ${level}`;
+  return {
+    id: `${pair.symbol}-${kind}-${pair.side}-${level}-${bottom}-${top}-${bar.time}`,
+    kind, symbol: pair.symbol, display: pair.display, side: pair.side, level, time: now, title,
+    text: `The live price is ${fmtP(bar.close, pair.pip)}. The Level ${level} ${direction} zone is ${fmtP(bottom, pair.pip)}–${fmtP(top, pair.pip)}. The H1 candle is open. The model and trade levels will be confirmed at the close.`,
+    speech: title, price: bar.close, zoneTop: top, zoneBottom: bottom, score: pair.score, liveBar: bar,
+  };
+}
+
 /** Pair state from one scan result. */
 export function toState(meta: { symbol: string; display: string; market: string; side: 1 | -1; score: number }, scan: any): PairState {
   if (!scan?.ok) return { ...meta, ok: false, error: scan?.error || 'scan failed' };
   const signals: Sig[] = (scan.signals || []).map((s: any) => ({ time: s.time, dir: s.dir, level: s.level, price: s.price, stop: s.stop, target: s.target, zoneTop: s.zoneTop, zoneBottom: s.zoneBottom, models: s.models || [] }));
-  const hit = !scan.stale ? signals.find((s) => s.time === scan.lastCandle && s.dir === meta.side) || null : null;
+  const hit = !scan.stale ? signals.find(s => s.time === scan.lastCandle && s.dir === meta.side &&
+    s.price >= s.zoneBottom && s.price <= s.zoneTop &&
+    [s.stop, s.target].every(Number.isFinite) && (s.price - s.stop) * s.dir > 0 && (s.target - s.price) * s.dir > 0) || null : null;
   const tradeFrom = scan.inTrade ? [...signals].reverse().find((s) => s.dir === meta.side) || null : null;
-  return { ...meta, ok: true, lastCandle: scan.lastCandle, lastClose: scan.lastClose, pip: scan.pip, stale: !!scan.stale, dir: scan.dir, level1: scan.level1, level2: scan.level2, level1Done: !!scan.level1Done, inTrade: !!scan.inTrade, signals: signals.slice(-6), hit, tradeFrom };
+  return { ...meta, ok: true, lastCandle: scan.lastCandle, lastClose: scan.lastClose, lastHigh: scan.lastHigh, lastLow: scan.lastLow, pip: scan.pip, stale: !!scan.stale, dir: scan.dir, level1: scan.level1, level2: scan.level2, level1Done: !!scan.level1Done, inTrade: !!scan.inTrade, signals: signals.slice(-6), hit, tradeFrom };
 }
 
 export function diffEvents(prev: Record<string, PairState>, cur: PairState[], now = Date.now()): LevelEvent[] {
@@ -65,14 +85,16 @@ export function diffEvents(prev: Record<string, PairState>, cur: PairState[], no
     for (const n of [1, 2] as const) {
       const pz = pSame ? (n === 1 ? p.level1 : p.level2) : null;
       const cz = cSame ? (n === 1 ? c.level1 : c.level2) : null;
-      if (cz && pz && sameZone(pz, cz) && !pz.modelReady && cz.modelReady && !(c.hit && c.hit.level === n)) {
+      const invalidClose = pz && c.lastHigh !== undefined && c.lastLow !== undefined && c.lastClose !== undefined &&
+        c.lastHigh >= pz.bottom && c.lastLow <= pz.top && (p.side > 0 ? c.lastClose < pz.bottom : c.lastClose > pz.top);
+      if (!invalidClose && cz && pz && sameZone(pz, cz) && !pz.modelReady && cz.modelReady && !(c.hit && c.hit.level === n)) {
         ev.push({ id: `${tag}-RDY-${n}-${cz.top}-${cz.bottom}`, kind: 'READY', symbol: c.symbol, display: c.display, side: c.side, level: n, time: (c.lastCandle || now) + H1,
           title: `${c.display} — Level ${n} ready (${sw})`, text: `The model at Level ${n} (${fmtP(cz.bottom, c.pip)} – ${fmtP(cz.top, c.pip)}) is complete. The setup activates when an H1 candle tests the zone.`,
           speech: `${sp}. Level ${n} is ready. Model complete, waiting for price to test the ${sw} zone.`, zoneTop: cz.top, zoneBottom: cz.bottom, score: c.score });
       }
       const usedByEntry = (c.hit && c.hit.level === n) || (c.inTrade && !p.inTrade);
-      if (pz && !usedByEntry && (!cz || !sameZone(pz, cz))) {
-        ev.push({ id: `${tag}-DEA-${n}-${pz.top}-${pz.bottom}`, kind: 'DEACTIVATED', symbol: c.symbol, display: c.display, side: c.side, level: n, time: (c.lastCandle || now) + H1,
+      if (pz && !usedByEntry && (invalidClose || !cz || !sameZone(pz, cz))) {
+        ev.push({ id: `${tag}-DEA-${n}-${pz.top}-${pz.bottom}`, kind: 'DEACTIVATED', symbol: c.symbol, display: c.display, side: p.side, level: n, time: (c.lastCandle || now) + H1,
           title: `${c.display} — Level ${n} deactivated`, text: `The ${sw} Level ${n} zone ${fmtP(pz.bottom, c.pip)} – ${fmtP(pz.top, c.pip)} is no longer valid${cz ? ` — a new Level ${n} formed at ${fmtP(cz.bottom, c.pip)} – ${fmtP(cz.top, c.pip)}` : !cSame ? ' (the H1 structure turned against the fundamentals)' : ''}. No trade from the old zone.`,
           speech: `${sp}. Level ${n} deactivated. Do not trade the old ${sw} zone.`, zoneTop: pz.top, zoneBottom: pz.bottom, score: c.score });
       }

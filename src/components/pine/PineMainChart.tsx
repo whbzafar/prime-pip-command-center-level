@@ -25,7 +25,7 @@ import { VelaWorkspace } from '@luxalgo/vela/workspace';
 import { TvLeftToolbar } from './TvLeftToolbar';
 import { registerIcon, registerRendererLayer, registerWidgetAction } from '@luxalgo/vela/plugin';
 import { PineWorkerEngine } from '@luxalgo/vela-pinets';
-import { chartCatalogFor, makeProvider, makeTvProvider, normTf, prewarmPopular, velaTf, venueSymbol as dataVenueSymbol } from './pineData';
+import { chartCatalogFor, makeProvider, makeTvProvider, normTf, prewarmBrokerTimeframes, prewarmPopular, velaTf, venueSymbol as dataVenueSymbol } from './pineData';
 import { takePrimeChartAction } from '../../utils/primeChartAction';
 import { DRAFT_ID, hideIndicator, indicatorStatus, loadLibrary, pineLib, setIndicatorStatus, showIndicator, type LibraryScript } from './pineLibrary';
 import { RemotePineEngine, REMOTE_LANG, remoteRef, withoutStatsPanels } from './remoteEngine';
@@ -328,9 +328,10 @@ export const PineMainChart: React.FC<{
           const engine = new PineWorkerEngine();
           const execute = engine.execute.bind(engine);
           engine.execute = (req, handlers) => {
-            const rendered = withoutStatsPanels(handlers);
             const instanceId = (req.prepared.token as { instanceId?: string }).instanceId;
             const script = pineLib.get().scripts.find(row => `ind_${row.id}` === instanceId);
+            const sbt = Boolean(script && /\bSBT\b/i.test(script.name));
+            const rendered = withoutStatsPanels(handlers, sbt);
             if (instanceId && script && /\bSBT\b/i.test(script.name)) {
               const scope = JSON.stringify(['local', broker, script.id, script.updatedAt]);
               return executeSbt(execute, req, rendered, { scope, instanceId, currentMarket, startWorkerEarly: true });
@@ -438,29 +439,36 @@ export const PineMainChart: React.FC<{
     if (!ready || !entry || tvFeed) return;
     return prewarmPopular(entry.ticker, tf, HISTORY_BARS);
   }, [ready, entry?.ticker, tf, tvFeed]);
+  useEffect(() => {
+    if (ready && brokerSymbol && lib.shown.some(id => /\bSBT\b/i.test(lib.scripts.find(script => script.id === id)?.name || ''))) {
+      return prewarmBrokerTimeframes(brokerSymbol, tf);
+    }
+  }, [ready, brokerSymbol, tf, lib.shown, lib.scripts]);
 
   // ── follow the terminal's pair and timeframe
   useEffect(() => {
     const chart: any = ws.current?.chart;
     if (!chart || !entry || !ready) return;
-    if (tickerRef.current !== entry.ticker) {
-      saveDrawings();
+    const pairChanged = tickerRef.current !== entry.ticker;
+    const timeframeChanged = normTf(String(chart.market?.timeframe || '')) !== tf;
+    if (!pairChanged && !timeframeChanged) return;
+    saveDrawings();
+    if (pairChanged) {
       markOnScreen(tickerRef.current, false);
       tickerRef.current = entry.ticker;
       markOnScreen(entry.ticker, true);
-      chart.setMarket({ symbol: venueSymbol(entry.ticker), bars: HISTORY_BARS }).catch?.(() => {});
+    }
+    const switched = chart.setMarket({
+      ...(pairChanged ? { symbol: venueSymbol(entry.ticker) } : {}),
+      timeframe: tf,
+      bars: HISTORY_BARS,
+    });
+    void Promise.resolve(switched).catch(() => {}).finally(() => window.setTimeout(ensureDrawings, 0));
+    if (pairChanged) {
       loadDrawings(entry.ticker);
       void loadEdgeMarks(chart, entry.ticker);
     }
-  }, [entry, ready, saveDrawings, loadDrawings]);
-  useEffect(() => {
-    const chart: any = ws.current?.chart;
-    if (!chart || !ready) return;
-    if (normTf(String(chart.market?.timeframe || '')) !== tf) {
-      saveDrawings();
-      Promise.resolve(chart.setMarket({ timeframe: tf, bars: HISTORY_BARS })).catch?.(() => {}).finally?.(() => window.setTimeout(ensureDrawings, 0));
-    }
-  }, [tf, ready, saveDrawings, ensureDrawings]);
+  }, [entry, tf, ready, saveDrawings, loadDrawings, ensureDrawings]);
 
   useEffect(() => {
     if (!ready || !entry) return;
