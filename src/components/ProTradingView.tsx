@@ -33,6 +33,7 @@ class ProChartGuard extends React.Component<{ children: React.ReactNode; onFallb
   }
 }
 import { DRAFT_ID, pineLib, loadLibrary as loadPineLibrary, hideAll as hideAllPine } from './pine/pineLibrary';
+import { sbtFeed } from '../utils/sbtMarket';
 import { chooseChartSurface } from './pine/chartSurface';
 import { chartCatalogFor } from './pine/pineData';
 import { hasPrimeChartAction } from '../utils/primeChartAction';
@@ -1637,7 +1638,13 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   const pineOnChart = surface === 'pro' || surface === 'broker';
   const widgetOnChart = surface === 'widget';
   const brokerOnChart = pineOnChart && chartBroker ? chartBroker : undefined;
-  const tradingViewFeed = useCallback((ticker: string) => resolveTradingViewSymbol(ticker, chartBroker), [chartBroker]);
+  const tradingViewFeed = useCallback((ticker: string) => {
+    if (chartBroker === 'FOREXCOM' || chartBroker === 'BINANCE') {
+      const feed = sbtFeed(ticker);
+      if (feed.startsWith(`${chartBroker}:`) && (chartBroker === 'BINANCE' || feed.slice(9) !== ticker)) return feed;
+    }
+    return resolveTradingViewSymbol(ticker, chartBroker);
+  }, [chartBroker]);
   const chooseTradingView = () => { setOriginalWidget(false); setChartEngine('tv'); };
   // TradingView feed: volume on/off is remembered for every pair (TradingView itself forgets it on each load).
   // Keep drawings on the TradingView chart: its own timeframe bar switches timeframe INSIDE the chart (drawings stay);
@@ -2853,16 +2860,28 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   };
 
   // Open a pair chosen elsewhere in the app (Fundamentals, rankings, sentiment) — see openChart().
-  const selectRef = useRef<(s: string) => void>(() => {});
+  const selectRef = useRef<(s: string, broker?: string) => void>(() => {});
   useEffect(() => {
-    const take = (sym?: string | null) => {
+    const take = (sym?: string | null, interval?: string | null) => {
       if (!sym) return;
       if (hasPrimeChartAction()) setChartEngine('pro');
-      selectRef.current(sym);
-      try { sessionStorage.removeItem('ppfx_pending_chart'); } catch { /* storage disabled */ }
+      const broker = interval === '60' ? sbtFeed(sym).split(':')[0] : undefined;
+      if (broker) {
+        setChartEngine('pro');
+        setSelectedInterval('60');
+        setProFeed(broker);
+      }
+      selectRef.current(sym, broker);
+      try {
+        sessionStorage.removeItem('ppfx_pending_chart');
+        sessionStorage.removeItem('ppfx_pending_chart_interval');
+      } catch { /* storage disabled */ }
     };
-    try { take(sessionStorage.getItem('ppfx_pending_chart')); } catch { /* ignore */ }
-    const on = (e: Event) => take((e as CustomEvent).detail?.symbol);
+    try { take(sessionStorage.getItem('ppfx_pending_chart'), sessionStorage.getItem('ppfx_pending_chart_interval')); } catch { /* ignore */ }
+    const on = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      take(detail?.symbol, detail?.interval);
+    };
     window.addEventListener('ppfx:open-chart', on);
     return () => window.removeEventListener('ppfx:open-chart', on);
   }, []);
@@ -5215,6 +5234,6 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
 
   // Full screen keeps the chart in the same place in the page (CSS fixed positioning) instead of moving
   // it into <body>: moving it remounted everything and reloaded both charts on every full-screen toggle.
-  selectRef.current = (sym: string) => handleSelectSymbol(sym);
+  selectRef.current = handleSelectSymbol;
   return workspaceElement;
 };

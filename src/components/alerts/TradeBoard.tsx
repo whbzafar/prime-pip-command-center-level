@@ -11,10 +11,11 @@ import { ArrowDownRight, ArrowUpRight, BellOff, BellRing, Clock, Crosshair, XCir
 import { useLevelAlerts, getLevelSettings, setLevelSettings, fmtPrice, levelTime, type PairScan, type LevelEvent, type LevelAlert } from '../../services/sbtSetups';
 import { LevelAlertsPanel } from '../sbt/LevelAlerts';
 
-type Sub = 'UPCOMING' | 'READY' | 'DEACTIVATED' | 'LOG';
+type Sub = 'UPCOMING' | 'READY' | 'DEACTIVATED' | 'LOCKED' | 'LOG';
 const ago = (t: number) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`; };
 const KIND: Record<string, { label: string; cls: string }> = {
-  ACTIVATED: { label: 'REACHED', cls: 'bg-amber-400 text-amber-950' }, READY: { label: 'READY', cls: 'bg-cyan-400 text-cyan-950' },
+  APPROACHING: { label: 'APPROACHING', cls: 'bg-cyan-400 text-cyan-950' }, TOUCHED: { label: 'AT LEVEL', cls: 'bg-amber-400 text-amber-950' },
+  ACTIVATED: { label: 'H1 CONFIRMED', cls: 'bg-emerald-400 text-emerald-950' }, READY: { label: 'MODEL READY', cls: 'bg-cyan-400 text-cyan-950' },
   DEACTIVATED: { label: 'DEACTIVATED', cls: 'bg-slate-500 text-white' }, TRADE_CLOSED: { label: 'CLOSED', cls: 'bg-slate-600 text-slate-100' },
   MARKET_OPEN: { label: 'MARKET', cls: 'bg-emerald-500 text-emerald-950' }, MARKET_CLOSED: { label: 'MARKET', cls: 'bg-slate-700 text-slate-200' },
 };
@@ -59,7 +60,7 @@ const UpcomingRow: React.FC<{ p: PairScan; onOpen: (s: string) => void }> = ({ p
 export const TradeBoard: React.FC<{ onOpen: (s: string) => void }> = ({ onOpen }) => {
   const st = useLevelAlerts();
   const [sub, setSub] = useState<Sub>('UPCOMING');
-  const muted = getLevelSettings().muted;
+  const muted = !getLevelSettings().sound;
   const upcoming = useMemo(() => st.pairs.filter((p) => p.state === 'ok' && p.watching && !p.hit && (p.level1 || p.level2) && !p.inTrade).sort((a, b) => {
     const d = (p: PairScan) => { const zs = [p.level1, p.level2].filter(Boolean) as Array<{ top: number; bottom: number }>; if (p.lastClose == null || !zs.length) return 1e9; return Math.min(...zs.map((z) => (p.lastClose! >= z.bottom && p.lastClose! <= z.top ? 0 : Math.min(Math.abs(p.lastClose! - z.top), Math.abs(p.lastClose! - z.bottom))))) / (p.pip || 1); };
     return d(a) - d(b);
@@ -67,7 +68,14 @@ export const TradeBoard: React.FC<{ onOpen: (s: string) => void }> = ({ onOpen }
   // The published hourly feed carries confirmed activations as events; a subsequent scan can
   // already clear `pair.hit`, so derive Ready from the event-backed alert list as well.
   const ready = useMemo(() => {
-    const confirmed = new Map(st.alerts.map((alert) => [alert.id, alert]));
+    const active = new Map(st.pairs.map(pair => [pair.symbol, pair]));
+    const closed = st.events.filter(e => e.kind === 'DEACTIVATED' || e.kind === 'TRADE_CLOSED');
+    const confirmed = new Map(st.alerts.filter(alert => {
+      const pair = active.get(alert.symbol);
+      return pair?.state === 'ok' && pair.side === alert.side &&
+        (pair.inTrade || alert.time === (pair.lastCandle ?? 0) + 3_600_000) &&
+        !closed.some(e => e.symbol === alert.symbol && (!e.level || e.level === alert.level) && e.time > alert.time);
+    }).map(alert => [alert.id, alert]));
     for (const pair of st.pairs) {
       const hit = pair.hit;
       if (!hit) continue;
@@ -77,21 +85,26 @@ export const TradeBoard: React.FC<{ onOpen: (s: string) => void }> = ({ onOpen }
       });
     }
     return [...confirmed.values()].sort((a, b) => b.time - a.time);
-  }, [st.alerts, st.pairs]);
+  }, [st.alerts, st.pairs, st.events]);
   const events = useMemo(() => [...st.events].sort((a, b) => b.time - a.time), [st.events]);
   const deact = events.filter((e) => e.kind === 'DEACTIVATED' || e.kind === 'TRADE_CLOSED');
-  const shownReady = new Set(ready.map((alert) => alert.id));
-  const readyEv = events.filter((e) => (e.kind === 'READY' || e.kind === 'ACTIVATED') && !shownReady.has(e.id));
+  const locked = st.pairs.filter(p => p.state !== 'ok' || (!p.watching && !p.hit) || (p.inTrade && !p.hit));
+  const upcomingEvents = events.filter(e => {
+    if (!['APPROACHING', 'TOUCHED', 'READY'].includes(e.kind) || Date.now() - e.time >= 3_600_000) return false;
+    const pair = upcoming.find(p => p.symbol === e.symbol && p.side === e.side);
+    const zone = e.level === 1 ? pair?.level1 : pair?.level2;
+    return zone?.top === e.zoneTop && zone?.bottom === e.zoneBottom;
+  });
   if (st.status === 'not_configured') return <LevelAlertsPanel dense onOpen={onOpen} />;
-  const SUBS: [Sub, string, number][] = [['UPCOMING', 'Upcoming', upcoming.length], ['READY', 'Ready', ready.length], ['DEACTIVATED', 'Deactivated', deact.length], ['LOG', 'Log', events.length]];
+  const SUBS: [Sub, string, number][] = [['UPCOMING', 'Upcoming', upcoming.length], ['READY', 'Ready', ready.length], ['DEACTIVATED', 'Deactivated', deact.length], ['LOCKED', 'Locked', locked.length], ['LOG', 'Log', events.length]];
   return (
     <div className="space-y-2.5" data-testid="trade-board">
       <div className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 ${muted ? 'border-rose-500/40 bg-rose-500/[0.07]' : 'border-emerald-500/30 bg-emerald-500/[0.05]'}`}>
         <Crosshair className="w-4 h-4 text-amber-300 shrink-0" />
         <div className="min-w-0 text-[11px] text-slate-300"><b className="text-slate-100">Trade setups</b> · long-term bullish pairs at their buy level, bearish pairs at their sell level (H1){st.updatedAt ? ` · checked ${levelTime(st.updatedAt)} PKT` : ''}</div>
-        <button type="button" data-testid="trade-mute" onClick={() => setLevelSettings({ muted: !muted })} title={muted ? 'Trade alerts are muted — tap to turn them on' : 'Tap to mute all trade-setup alerts'}
+        <button type="button" data-testid="trade-mute" aria-pressed={muted} onClick={() => setLevelSettings({ sound: muted })} title={muted ? 'Unmute sound' : 'Mute sound'}
           className={`ml-auto shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10.5px] font-bold cursor-pointer ${muted ? 'border-rose-400/60 text-rose-100 bg-rose-500/15' : 'border-emerald-400/50 text-emerald-100 bg-emerald-500/10'}`}>
-          {muted ? <><BellOff className="w-3 h-3" />Muted</> : <><BellRing className="w-3 h-3" />Alerts on</>}
+          {muted ? <><BellOff className="w-3 h-3" />Unmute sound</> : <><BellRing className="w-3 h-3" />Mute sound</>}
         </button>
       </div>
       <div className="flex gap-1 overflow-x-auto" role="tablist">
@@ -102,20 +115,27 @@ export const TradeBoard: React.FC<{ onOpen: (s: string) => void }> = ({ onOpen }
       </div>
       {st.marketOpen === false && <div className="text-[11px] text-slate-300 rounded-lg border border-slate-700 bg-slate-900/70 px-2.5 py-1.5">Forex and metals are closed for the weekend — levels resume when the market opens.</div>}
       {sub === 'UPCOMING' && (<>
-        <div className="text-[10.5px] text-slate-500 flex items-center gap-1"><Clock className="w-3 h-3" />Being tracked now — price has not reached the zone yet. Closest first. You are alerted when price gets near and when it enters.</div>
+        <div className="text-[10.5px] text-slate-400 flex items-center gap-1"><Clock className="w-3 h-3" />Active zones awaiting H1 confirmation.</div>
+        {upcomingEvents.slice(0, 8).map(e => <EventRow key={e.id} e={e} onOpen={onOpen} />)}
         {upcoming.map((p) => <UpcomingRow key={p.symbol} p={p} onOpen={onOpen} />)}
         {!upcoming.length && <div className="text-[12px] text-slate-500 py-4 text-center">{st.status === 'ready' ? 'No upcoming setup right now.' : 'Checking the top pairs…'}</div>}
       </>)}
       {sub === 'READY' && (<>
         <div className="text-[10.5px] text-slate-500">Price has reached the Level 1 / Level 2 zone — ready for execution (entry on the next H1 open).</div>
         <LevelAlertsPanelHits onOpen={onOpen} ready={ready} />
-        {readyEv.slice(0, 10).map((e) => <EventRow key={e.id} e={e} onOpen={onOpen} />)}
-        {!ready.length && !readyEv.length && <div className="text-[12px] text-slate-500 py-4 text-center">No setup is at its level right now. You will be alerted the moment one gets there.</div>}
+        {!ready.length && <div className="text-[12px] text-slate-500 py-4 text-center">No H1-confirmed setup is active right now.</div>}
       </>)}
       {sub === 'DEACTIVATED' && (<>
         <div className="text-[10.5px] text-slate-500 flex items-center gap-1"><XCircle className="w-3 h-3" />Setups that were cancelled or invalidated, and trades that have closed.</div>
         {deact.slice(0, 30).map((e) => <EventRow key={e.id} e={e} onOpen={onOpen} />)}
         {!deact.length && <div className="text-[12px] text-slate-500 py-4 text-center">Nothing deactivated yet.</div>}
+      </>)}
+      {sub === 'LOCKED' && (<>
+        {locked.map(p => <div key={p.symbol} className="rounded-xl border border-slate-800 p-2.5 text-[12px] text-slate-300">
+          <strong className="mr-2 text-white">{p.display}</strong>
+          {p.state !== 'ok' ? 'Waiting for valid H1 data' : p.inTrade ? 'Existing strategy trade is active' : 'Waiting for a level aligned with fundamentals'}
+        </div>)}
+        {!locked.length && <div className="py-4 text-center text-xs text-slate-500">No locked markets.</div>}
       </>)}
       {sub === 'LOG' && (<>
         {events.slice(0, 40).map((e) => <EventRow key={e.id} e={e} onOpen={onOpen} />)}

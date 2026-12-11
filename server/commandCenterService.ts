@@ -75,6 +75,7 @@ export interface CommunityMessage {
   category?: string;
   reactions?: Record<string, number>;
   tradeSetup?: any;
+  tradeAlert?: import('./sbt/levelEvents.js').LevelEvent;
   timestamp: number;
   timePkt: string;
   datePkt: string;

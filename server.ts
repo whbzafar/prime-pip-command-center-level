@@ -62,7 +62,8 @@ import {
   recordUserHeartbeat,
   isUserOnline,
   getAllRegisteredTraders,
-  isActiveCommunityMember,
+  hasTerminalAccess,
+  readUsers,
   updatePresencePrivacy,
   updateUserLocation,
   registerSelf,
@@ -251,7 +252,9 @@ import { historyRouter } from "./server/routes/historyRoutes.js";
 import { createPineRouter } from "./server/routes/pineRoutes.js";
 import { sbtGrants } from "./server/pine/sbtGrants.js";
 import { sbtRouter, uploadStrategy } from "./server/routes/sbtRoutes.js";
-import { levelPushRouter, loadLevels } from "./server/routes/levelPushRoutes.js";
+import { deliverLiveLevelEvents, levelPushRouter, loadLevels } from "./server/routes/levelPushRoutes.js";
+import { getLiveLevels, onLiveLevels, startLiveLevels } from "./server/sbt/liveLevels.js";
+import { liveChatTradeKind } from "./src/components/alerts/TradeChatCard.js";
 import { registerWhatsAppRoutes, startWhatsAppWatcher } from "./server/whatsapp.js";
 import { createHubRouter } from "./server/routes/hubRoutes.js";
 import { breakingNewsRouter } from "./server/routes/breakingNewsRoutes.js";
@@ -877,7 +880,7 @@ app.post("/api/journal/save-screenshot-trade", async (req, res) => {
     ) {
       return res.status(403).json({
         ok: false,
-        error: "Active subscription required to persist journal records to cloud storage.",
+        error: "Active subscription or trial required to persist journal records to cloud storage.",
       });
     }
 
@@ -3735,6 +3738,8 @@ async function getCommunityUser(req: express.Request): Promise<StoredUser | null
   const candidates = [...new Set([cookieToken, bearer].filter(Boolean))] as string[];
 
   if (!candidates.length) return null;
+  const local = resolveRequestUser(req);
+  if (local) return local;
 
   // For the Community only, validate the durable Supabase session first.
   // If an old cookie is stale but localStorage still has the current bearer,
@@ -3743,7 +3748,11 @@ async function getCommunityUser(req: express.Request): Promise<StoredUser | null
     for (const token of candidates) {
       try {
         const durableUser = await getUserFromSupabaseAccessToken(token);
-        if (durableUser) return durableUser;
+        if (durableUser) {
+          const saved = readUsers().find(user => user.id === durableUser.id);
+          return saved ? { ...durableUser, trialEndsAt: saved.trialEndsAt, sbtFullActivatedAt: saved.sbtFullActivatedAt,
+            country: saved.country, city: saved.city, province: saved.province, whatsapp: saved.whatsapp, locationUpdatedAt: saved.locationUpdatedAt } : durableUser;
+        }
       } catch {}
     }
   }
@@ -3946,10 +3955,7 @@ app.post('/api/auth/register', async (req, res) => {
   const hits = (signupHits.get(ip) || []).filter((t) => now - t < 3600_000);
   if (hits.length >= 8) return res.status(429).json({ ok: false, error: 'Too many new accounts from this network — please try again in an hour.' });
   const { username, password, name } = req.body || {};
-  // One free trial per network (IP) and per browser/device. Shared networks (mobile carriers, offices)
-  // can still create accounts — a second account from the same network simply starts without a trial.
-  const trial = await claimTrialSlot(ip, String(req.body?.device || ''));
-  const r = registerSelf({ username, password, name, trial });
+  const r = registerSelf({ username, password, name });
   if (!r.ok || !r.user) return res.status(400).json({ ok: false, error: r.error });
   hits.push(now); signupHits.set(ip, hits);
   const login = loginUser(r.user.username, String(password), true);
@@ -3960,31 +3966,6 @@ app.post('/api/auth/register', async (req, res) => {
   return res.json({ ok: true, user: sanitizeUser(login.user), token: login.token });
 });
 
-
-const TRIAL_KEY_TTL_S = 90 * 24 * 3600; // a network/device keeps its "trial used" mark for 90 days
-const trialMemory = new Map<string, number>();
-function trialKey(kind: 'ip' | 'dev', value: string) {
-  const secret = process.env.PRIMEPIPFX_SESSION_SECRET || process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || 'ppfx';
-  // Only a keyed hash is stored — never the raw IP address.
-  return `trial:${kind}:${crypto.createHmac('sha256', secret).update(value).digest('hex').slice(0, 32)}`;
-}
-/** true = this sign-up gets the 30-minute trial; false = its network or device already had one. */
-async function claimTrialSlot(ip: string, device: string): Promise<boolean> {
-  const keys = [ip && trialKey('ip', ip), /^[a-z0-9]{8,64}$/i.test(device) && trialKey('dev', device)].filter(Boolean) as string[];
-  if (!keys.length) return true;
-  try {
-    if (durableStatus().mode === 'redis') {
-      const used = await Promise.all(keys.map((k) => redisCmd(['EXISTS', `ppfx:${k}`])));
-      if (used.some((x) => Number(x) > 0)) return false;
-      await Promise.all(keys.map((k) => redisCmd(['SET', `ppfx:${k}`, String(Date.now()), 'EX', TRIAL_KEY_TTL_S])));
-      return true;
-    }
-  } catch { /* fall through to in-memory */ }
-  const now = Date.now();
-  if (keys.some((k) => (trialMemory.get(k) || 0) > now)) return false;
-  for (const k of keys) trialMemory.set(k, now + TRIAL_KEY_TTL_S * 1000);
-  return true;
-}
 
 // Route: members & login activity for the administrator
 
@@ -4583,7 +4564,7 @@ async function requireActiveMember(req: express.Request, res: express.Response, 
     let user: StoredUser | null = resolveRequestUser(req);
     if (!user) { await Promise.allSettled([syncUsersFromDurable(0)]); user = resolveRequestUser(req) || (await getCommunityUser(req)); }
     if (!user) return res.status(401).json({ ok: false, error: 'Invalid or expired session' });
-    if (!isActiveCommunityMember(user)) return res.status(403).json({ ok: false, error: 'An active subscription is required.' });
+    if (!hasTerminalAccess(user)) return res.status(403).json({ ok: false, error: 'An active subscription or trial is required.' });
     (req as any).currentUser = user; next();
   } catch { res.status(401).json({ ok: false, error: 'Invalid or expired session' }); }
 }
@@ -5042,7 +5023,7 @@ app.post('/api/customer/data', (req, res) => {
   if (!user) return res.status(401).json({ error: 'Invalid user' });
 
   if (!user.isDeveloper && user.role !== 'ADMIN' && user.subscriptionStatus !== 'ACTIVE' && user.subscriptionStatus !== 'LIFETIME') {
-    return res.status(403).json({ error: 'Active subscription required to save data' });
+    return res.status(403).json({ error: 'Active subscription or trial required to save data' });
   }
 
   // Merge into the stored record (it also holds psychology / screenshot data) and never let an empty
@@ -5507,8 +5488,8 @@ app.post('/api/user/heartbeat', async (req, res) => {
     if (!token) return res.status(401).json({ ok: false, error: 'Unauthorized' });
     const user = await getCommunityUser(req);
     if (!user) return res.status(401).json({ ok: false, error: 'Invalid user session' });
-    if (!isActiveCommunityMember(user)) {
-      return res.status(403).json({ ok: false, error: 'An active subscription is required for community presence.' });
+    if (!hasTerminalAccess(user)) {
+      return res.status(403).json({ ok: false, error: 'An active subscription or trial is required for community presence.' });
     }
 
     recordUserHeartbeat(user.id);
@@ -5528,7 +5509,7 @@ app.post('/api/user/heartbeat', async (req, res) => {
 
 app.post('/api/user/location', async (req, res) => {
   try {
-    const user = resolveRequestUser(req);
+    const user = resolveRequestUser(req) || await getCommunityUser(req);
     if (!user) return res.status(401).json({ ok: false, error: 'Please log in again.' });
     const r = updateUserLocation(user.id, req.body || {});
     return r.ok ? res.json({ ok: true, user: sanitizeUser(r.user!) }) : res.status(400).json({ ok: false, error: r.error });
@@ -6014,7 +5995,13 @@ function readLiveChatFeed() {
     const messages = isSupabaseCommunityEnabled
       ? await readCommunityMessagesSupabase()
       : readCommunityMessages().slice(-LIVE_CHAT_LIMIT);
-    return { ok: true, messages, backend: isSupabaseCommunityEnabled ? 'supabase' : 'local-fallback' };
+    const alerts = (getLiveLevels()?.events ?? []).filter(event => liveChatTradeKind(event.kind) && Date.now() - event.time < 24 * 3_600_000).slice(0, 40);
+    const cards: typeof messages = alerts.map(event => ({
+      id: `trade-alert-${event.id}`, userId: 'primepipfx-trade-desk', userRole: 'ADMIN', username: 'primepipfx-trade-desk',
+      displayName: 'PrimePipFX Trade Desk', text: event.text, tradeAlert: event, timestamp: event.time, timePkt: '', datePkt: '',
+    }));
+    const feed = [...messages, ...cards].sort((a, b) => a.timestamp - b.timestamp).slice(-LIVE_CHAT_LIMIT);
+    return { ok: true, messages: feed, backend: isSupabaseCommunityEnabled ? 'supabase' : 'local-fallback' };
   }) };
   liveChatFeed = entry;
   void entry.result.then(() => {
@@ -6035,12 +6022,18 @@ function publishLiveChatChange() {
   }
 }
 
+let lastTradeChatEvent = '';
+onLiveLevels(state => {
+  const id = state.events.find(event => liveChatTradeKind(event.kind))?.id || '';
+  if (id !== lastTradeChatEvent) { lastTradeChatEvent = id; publishLiveChatChange(); }
+});
+
 app.get('/api/community/messages', async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   try {
     const user = await getCommunityUser(req);
     if (!user) return res.status(401).json({ ok: false, error: 'Sign in to view Live Chat.' });
-    if (!isActiveCommunityMember(user)) return res.status(403).json({ ok: false, error: 'An active subscription is required for Live Chat.' });
+    if (!hasTerminalAccess(user)) return res.status(403).json({ ok: false, error: 'An active subscription or trial is required for Live Chat.' });
     return res.json(await readLiveChatFeed());
   } catch (error) {
     console.warn('[COMMUNITY GET]', error instanceof Error ? error.message : error);
@@ -6155,7 +6148,7 @@ app.post('/api/community/messages/listened', async (req, res) => {
     const user = await getCommunityUser(req);
     if (!user) return res.status(401).json({ ok: false, error: 'Invalid user' });
     const messageId = String(req.body?.messageId || '');
-    if (!isActiveCommunityMember(user)) return res.status(403).json({ ok: false, error: 'An active subscription is required for Live Chat.' });
+    if (!hasTerminalAccess(user)) return res.status(403).json({ ok: false, error: 'An active subscription or trial is required for Live Chat.' });
     if (!messageId) return res.status(400).json({ ok: false, error: 'messageId is required' });
     const { messages } = await readLiveChatFeed();
     if (!messages.some(message => message.id === messageId && message.userId !== user.id)) return res.json({ ok: true });
@@ -6174,8 +6167,8 @@ app.post('/api/community/messages/seen', async (req, res) => {
     if (!token) return res.status(401).json({ ok: false, error: 'Unauthorized' });
     const user = await getCommunityUser(req);
     if (!user) return res.status(401).json({ ok: false, error: 'Invalid user' });
-    if (!isActiveCommunityMember(user)) {
-      return res.status(403).json({ ok: false, error: 'An active subscription is required for the community.' });
+    if (!hasTerminalAccess(user)) {
+      return res.status(403).json({ ok: false, error: 'An active subscription or trial is required for the community.' });
     }
 
     const { messageIds } = req.body || {};
@@ -6206,8 +6199,8 @@ app.post('/api/community/messages', async (req, res) => {
     if (!token) return res.status(401).json({ ok: false, error: 'Unauthorized. Please login to participate in the community.' });
     const user = await getCommunityUser(req);
     if (!user) return res.status(401).json({ ok: false, error: 'Invalid user session' });
-    if (!isActiveCommunityMember(user)) {
-      return res.status(403).json({ ok: false, error: 'An active subscription is required for the community.' });
+    if (!hasTerminalAccess(user)) {
+      return res.status(403).json({ ok: false, error: 'An active subscription or trial is required for the community.' });
     }
 
     if (user.subscriptionStatus === 'SUSPENDED') {
@@ -6321,8 +6314,8 @@ app.get('/api/friends/list', async (req, res) => {
       console.error('[FRIENDS] community authentication failed:', error?.message || error);
     }
     if (!user) return res.status(401).json({ ok: false, error: 'Invalid or expired community session. Please sign in again.' });
-    if (!isActiveCommunityMember(user)) {
-      return res.status(403).json({ ok: false, error: 'An active subscription is required for friends.' });
+    if (!hasTerminalAccess(user)) {
+      return res.status(403).json({ ok: false, error: 'An active subscription or trial is required for friends.' });
     }
 
     try { recordUserHeartbeat(user.id); } catch {}
@@ -6433,8 +6426,8 @@ app.get('/api/friends/search', async (req, res) => {
     if (!token) return res.status(401).json({ ok: false, error: 'Unauthorized' });
     const currentUser = await getCommunityUser(req);
     if (!currentUser) return res.status(401).json({ ok: false, error: 'Invalid user' });
-    if (!isActiveCommunityMember(currentUser)) {
-      return res.status(403).json({ ok: false, error: 'An active subscription is required for trader search.' });
+    if (!hasTerminalAccess(currentUser)) {
+      return res.status(403).json({ ok: false, error: 'An active subscription or trial is required for trader search.' });
     }
 
     recordUserHeartbeat(currentUser.id);
@@ -6505,7 +6498,7 @@ app.post('/api/friends/request', async (req, res) => {
     if (!token) return res.status(401).json({ ok: false, error: 'Unauthorized' });
     const user = await getCommunityUser(req);
     if (!user) return res.status(401).json({ ok: false, error: 'Invalid user' });
-    if (!isActiveCommunityMember(user)) {
+    if (!hasTerminalAccess(user)) {
       return res.status(403).json({ ok: false, error: 'An active subscription is required to add friends.' });
     }
 
@@ -6585,8 +6578,8 @@ app.get('/api/messages/private/:otherUserId', async (req, res) => {
     if (!token) return res.status(401).json({ ok: false, error: 'Unauthorized' });
     const user = await getCommunityUser(req);
     if (!user) return res.status(401).json({ ok: false, error: 'Invalid user' });
-    if (!isActiveCommunityMember(user)) {
-      return res.status(403).json({ ok: false, error: 'An active subscription is required for private messaging.' });
+    if (!hasTerminalAccess(user)) {
+      return res.status(403).json({ ok: false, error: 'An active subscription or trial is required for private messaging.' });
     }
 
     const otherUserId = req.params.otherUserId;
@@ -6652,8 +6645,8 @@ app.post('/api/messages/private', async (req, res) => {
     if (!token) return res.status(401).json({ ok: false, error: 'Unauthorized' });
     const user = await getCommunityUser(req);
     if (!user) return res.status(401).json({ ok: false, error: 'Invalid user' });
-    if (!isActiveCommunityMember(user)) {
-      return res.status(403).json({ ok: false, error: 'An active subscription is required for private messaging.' });
+    if (!hasTerminalAccess(user)) {
+      return res.status(403).json({ ok: false, error: 'An active subscription or trial is required for private messaging.' });
     }
 
     if (user.subscriptionStatus === 'SUSPENDED') {
@@ -6940,7 +6933,7 @@ app.post('/api/webrtc/call', async (req, res) => {
     if (!token) return res.status(401).json({ ok: false, error: 'Unauthorized' });
     const user = await getCommunityUser(req);
     if (!user) return res.status(401).json({ ok: false, error: 'Invalid user' });
-    if (!isActiveCommunityMember(user)) return res.status(403).json({ ok: false, error: 'An active subscription is required for calls.' });
+    if (!hasTerminalAccess(user)) return res.status(403).json({ ok: false, error: 'An active subscription or trial is required for calls.' });
     const { receiverId, receiverUsername, offer, isScreenSharing, callType = 'video' } = req.body || {};
     if (!receiverId) return res.status(400).json({ ok: false, error: 'Receiver is required.' });
     if (isSupabaseCommunityEnabled) {
@@ -6970,7 +6963,7 @@ app.post('/api/webrtc/call', async (req, res) => {
 app.get('/api/webrtc/status/:callId', async (req, res) => {
   try {
     const token = getAuthToken(req); const user = await getCommunityUser(req);
-    if (!isActiveCommunityMember(user)) return res.status(403).json({ ok: false, error: 'Active subscription required.' });
+    if (!hasTerminalAccess(user)) return res.status(403).json({ ok: false, error: 'Active subscription or trial required.' });
     if (isSupabaseCommunityEnabled) {
       const session = await getCallSupabase(req.params.callId, user.id);
       if (!session) return res.status(404).json({ ok: false, error: 'Call not found' });
@@ -6987,7 +6980,7 @@ app.get('/api/webrtc/active', async (req, res) => {
   try {
     const token = getAuthToken(req); if (!token) return res.status(401).json({ ok: false, error: 'Unauthorized' });
     const user = await getCommunityUser(req); if (!user) return res.status(401).json({ ok: false, error: 'Invalid user' });
-    if (!isActiveCommunityMember(user)) return res.status(403).json({ ok: false, error: 'Active subscription required.' });
+    if (!hasTerminalAccess(user)) return res.status(403).json({ ok: false, error: 'Active subscription or trial required.' });
     if (isSupabaseCommunityEnabled) return res.json({ ok: true, session: await getActiveCallSupabase(user.id), backend: 'supabase' });
     return res.json({ ok: true, session: getActiveCallForUser(user.id), backend: 'local-fallback' });
   } catch (err) { return res.status(500).json({ ok: false, error: err?.message }); }
@@ -6996,7 +6989,7 @@ app.get('/api/webrtc/active', async (req, res) => {
 app.post('/api/webrtc/answer', async (req, res) => {
   try {
     const { callId, answer } = req.body || {}; const token = getAuthToken(req); const user = await getCommunityUser(req);
-    if (!isActiveCommunityMember(user)) return res.status(403).json({ ok: false, error: 'Call authorization failed.' });
+    if (!hasTerminalAccess(user)) return res.status(403).json({ ok: false, error: 'Call authorization failed.' });
     if (isSupabaseCommunityEnabled) {
       const existing = await getCallSupabase(callId, user.id);
       if (!existing || existing.receiverId !== user.id) return res.status(403).json({ ok: false, error: 'Call authorization failed.' });
@@ -7013,7 +7006,7 @@ app.post('/api/webrtc/answer', async (req, res) => {
 app.post('/api/webrtc/candidate', async (req, res) => {
   try {
     const { callId, isCaller, candidate } = req.body || {}; const token = getAuthToken(req); const user = await getCommunityUser(req);
-    if (!isActiveCommunityMember(user)) return res.status(403).json({ ok: false, error: 'Call authorization failed.' });
+    if (!hasTerminalAccess(user)) return res.status(403).json({ ok: false, error: 'Call authorization failed.' });
     if (isSupabaseCommunityEnabled) {
       const existing = await getCallSupabase(callId, user.id);
       if (!existing || (existing.callerId !== user.id && existing.receiverId !== user.id)) return res.status(403).json({ ok: false, error: 'You are not a participant in this call.' });
@@ -7034,7 +7027,7 @@ app.post('/api/webrtc/candidate', async (req, res) => {
 app.post('/api/webrtc/end', async (req, res) => {
   try {
     const { callId } = req.body || {}; const token = getAuthToken(req); const user = await getCommunityUser(req);
-    if (!isActiveCommunityMember(user)) return res.status(403).json({ ok: false, error: 'Call authorization failed.' });
+    if (!hasTerminalAccess(user)) return res.status(403).json({ ok: false, error: 'Call authorization failed.' });
     if (isSupabaseCommunityEnabled) {
       const result = await endCallSupabase(callId, user.id);
       if (!result) return res.status(404).json({ ok: false, error: 'Call not found' });
@@ -7588,7 +7581,7 @@ app.post('/api/sbt/strategy', requireDeveloper, uploadStrategy);
 app.use('/api', levelPushRouter);
 app.use('/api/sbt', sbtRouter);
 app.use('/api', createHubRouter(requireDeveloper));
-app.use('/api/pine', createPineRouter((req) => getCommunityUser(req) as any));
+app.use('/api/pine', createPineRouter(async req => resolveRequestUser(req) || await getCommunityUser(req)));
 
 // Initialize background sentiment polling
 sentimentService.init();
@@ -7664,8 +7657,8 @@ async function startServer() {
         }
       }
       const user = await getCommunityUser(request as express.Request);
-      if (!isActiveCommunityMember(user)) {
-        socket.close(1008, 'Active subscription required');
+      if (!hasTerminalAccess(user)) {
+        socket.close(1008, 'Active subscription or trial required');
         return;
       }
       registerPresenceSocket(socket, user.id);
@@ -7704,8 +7697,21 @@ async function startServer() {
     // hourly bar), so the Trade Copilot opens instantly on XAUUSD instead of waiting ~2 min. One pair only,
     // because the 0.15 CPU host can only afford a single scan at a time.
     // Indicator engine warm-up: load the Vela engine and compile the SBT indicator in every worker before the first student asks.
-    if (process.env.PPFX_PINE_PREWARM !== '0' && (process.env.PPFX_PINE_PREWARM === '1' || (!smallContainer() && require('os').totalmem() > 1.5 * 1024 ** 3))) setTimeout(() => { void (async () => { try { const { readScripts } = await import('./server/pine/pineStore.js'); const { prewarmPine } = await import('./server/pine/pineRunner.js'); const rows = await readScripts(); await prewarmPine(rows.slice(0, 4).map((r: any) => r.source).filter(Boolean)); console.log('[Pine] engine warm'); } catch { /* best effort */ } })(); }, 20_000).unref?.();
-    if (process.env.PPFX_SBT_PREWARM !== '0') {
+    if (process.env.PPFX_PINE_PREWARM !== '0') setTimeout(() => {
+      void (async () => {
+        const memory = containerMemory();
+        if (process.env.PPFX_PINE_PREWARM !== '1' && (smallContainer() || (memory && memory.free < 240))) return;
+        try {
+          const { readScripts } = await import('./server/pine/pineStore.js');
+          const { prewarmPine } = await import('./server/pine/pineRunner.js');
+          const rows = await readScripts();
+          const sbt = rows.filter(row => /\bSBT\b/i.test(row.name)).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+          if (sbt?.source) await prewarmPine([sbt.source], 1);
+        } catch { /* an on-demand run can still start the worker */ }
+      })();
+    }, 8000).unref?.();
+    startLiveLevels(deliverLiveLevelEvents);
+    if (process.env.PPFX_LIVE_SBT === '0' && process.env.PPFX_SBT_PREWARM !== '0') {
       const warm = () => {
         const memory = containerMemory();
         if (memory && memory.limit <= 768 && memory.free < 145) return;

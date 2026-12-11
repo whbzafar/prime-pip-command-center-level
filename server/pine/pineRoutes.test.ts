@@ -6,7 +6,7 @@ import os from 'os';
 import path from 'path';
 
 const SRC = `//@version=5
-indicator("Secret SBT", overlay=true)
+indicator("Secret Indicator", overlay=true)
 mySecretFactor = 0.777
 plot(ta.sma(close, 10) * mySecretFactor / mySecretFactor)`;
 
@@ -18,6 +18,8 @@ const memGrants = {
 };
 let base = '';
 let server: any;
+let signupExpiry = 0;
+let subscriberExpiry = 0;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pine-'));
 
 beforeAll(async () => {
@@ -31,8 +33,10 @@ beforeAll(async () => {
     if (who === 'admin') return { id: 'a1', username: 'boss', role: 'ADMIN' };
     if (who === 'student') return { id: 's1', username: 'kid', role: 'CUSTOMER' };
     if (who === 'student2') return { id: 's2', username: 'kid2', role: 'CUSTOMER' };
+    if (who === 'signup') return { id: 's3', role: 'CUSTOMER', subscriptionStatus: 'PAYMENT_REQUIRED', trialEndsAt: new Date(signupExpiry).toISOString() };
+    if (who === 'subscriber') return { id: 's4', role: 'CUSTOMER', subscriptionStatus: 'ACTIVE' };
     return null;
-  }, memGrants));
+  }, memGrants, async () => subscriberExpiry));
   await new Promise<void>((r) => { server = app.listen(0, () => r()); });
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -55,7 +59,7 @@ describe('private Pine indicators', () => {
   });
   it('students list published scripts without source', async () => {
     const text = await (await call('student', 'GET', '/api/pine/scripts')).text();
-    expect(text).toContain('Secret SBT');
+    expect(text).toContain('Secret Indicator');
     expect(text).not.toContain('mySecretFactor');
     expect(text).not.toContain('ta.sma');
   });
@@ -80,7 +84,7 @@ describe('private Pine indicators', () => {
   });
 
   it('an unpublished SBT indicator reaches only the student the admin switched it on for — never its source', async () => {
-    await call('admin', 'PUT', '/api/pine/scripts', { id, source: SRC.replace('Secret SBT', 'Prime Pip SBT Pro'), published: false });
+    await call('admin', 'PUT', '/api/pine/scripts', { id, source: SRC.replace('Secret Indicator', 'Prime Pip SBT Pro'), published: false });
     const none = await (await call('student', 'GET', '/api/pine/scripts')).json();
     expect(none.scripts.length).toBe(0);
     expect((await call('student', 'PUT', '/api/pine/grants/s1', { granted: true })).status).toBe(403); // students cannot self-activate
@@ -96,5 +100,24 @@ describe('private Pine indicators', () => {
     expect(await run.text()).not.toContain('mySecretFactor');
     await call('admin', 'PUT', '/api/pine/grants/s1', { granted: false });
     expect((await call('student', 'POST', '/api/pine/run', { id, market: { symbol: 'EURUSD', timeframe: '60' }, bars })).status).toBe(404);
+  });
+  it('allows trial-only private use and blocks both preparation and calculation after expiry', async () => {
+    signupExpiry = Date.now() + 30 * 60_000;
+    subscriberExpiry = signupExpiry;
+    for (const who of ['signup', 'subscriber']) {
+      const library = await (await call(who, 'GET', '/api/pine/scripts')).json();
+      expect(library.sbtTrialEndsAt).toBe(signupExpiry);
+      expect(library.scripts).toHaveLength(1);
+      expect(library.scripts[0].source).toBeUndefined();
+      expect((await call(who, 'POST', '/api/pine/prepare', { id })).status).toBe(200);
+      expect((await call(who, 'POST', '/api/pine/run', { id, market: { symbol: 'EURUSD', timeframe: '60' }, bars })).status).toBe(200);
+    }
+    signupExpiry = Date.now() - 1;
+    subscriberExpiry = signupExpiry;
+    for (const who of ['signup', 'subscriber']) {
+      expect((await (await call(who, 'GET', '/api/pine/scripts')).json()).scripts).toHaveLength(0);
+      expect((await call(who, 'POST', '/api/pine/prepare', { id })).status).toBe(404);
+      expect((await call(who, 'POST', '/api/pine/run', { id, market: { symbol: 'EURUSD', timeframe: '60' }, bars })).status).toBe(404);
+    }
   });
 });

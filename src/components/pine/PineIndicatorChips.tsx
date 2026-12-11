@@ -6,6 +6,18 @@ import React, { useEffect, useState } from 'react';
 import { Activity, TriangleAlert, Check, Loader2, Search, X } from 'lucide-react';
 import { hideIndicator, indicatorStatus, loadLibrary, pineLib, showIndicator } from './pineLibrary';
 
+const SbtTrialClock: React.FC<{ deadline: number }> = ({ deadline }) => {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
+  return <span role="timer" className="rounded-md border border-cyan-500/40 px-2 py-1 font-mono text-xs text-cyan-100">
+    SBT trial {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+  </span>;
+};
+
 export const PineIndicatorChips: React.FC<{ paused?: boolean; onApply?: () => void }> = ({ paused, onApply }) => {
   const [s, setS] = useState(() => ({ ...pineLib.get() }));
   useEffect(() => { const off = pineLib.subscribe(() => setS({ ...pineLib.get() })); loadLibrary(); return off; }, []);
@@ -18,6 +30,7 @@ export const PineIndicatorChips: React.FC<{ paused?: boolean; onApply?: () => vo
   return (
     <div className="flex items-center gap-1.5 flex-wrap">
       <span className="text-[10px] uppercase tracking-wider text-slate-500 flex items-center gap-1"><Activity className="w-3 h-3 text-violet-300" />Indicators</span>
+      {s.sbtTrialDeadline && <SbtTrialClock deadline={s.sbtTrialDeadline} />}
       {s.error && (
         <span role="status" className="flex items-center gap-1.5 text-[11px] text-amber-200">
           Could not load indicator access.

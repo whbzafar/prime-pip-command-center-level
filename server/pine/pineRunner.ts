@@ -41,12 +41,9 @@ async function prepareCached(engine: any, source: string) {
 // switching back to a pair/timeframe, or the browser's repeated runs on unchanged bars, then costs nothing.
 /** Statistics panels (SBT model table, win-rate box) are never sent to the browser; the small status box is. */
 const STATS = /WIN RATE|Total R\b|Avg R\b|\bSkipped\b|Zone R\b|TP\/Hurdle|\bTrades\b|\bBull\b[\s\S]*\bBear\b/i;
-const HEAVY = /SBT ?6\b|\bRR ?1:\d|\blot\b|\bTP\b|\bSL\b|\bTP ?\d|Target|\bExit\b|\bBE\b|\b(BUY|SELL) L\d/i;
-const leanArr = (arr: any) => (Array.isArray(arr) ? arr.filter((x) => { const t = x?.text ?? x?.title ?? ''; return !(t && HEAVY.test(String(t))); }) : arr);
 export function stripStatsTables(model: any) {
   if (!model) return model;
   model = { ...model };
-  for (const k of ['labels', 'boxes', 'lines']) if (Array.isArray(model[k])) model[k] = leanArr(model[k]);
   if ('trades' in model) model.trades = [];
   if (!Array.isArray(model.tables)) return model;
   const keep = model.tables.filter((t: any) => { try { return !STATS.test((t?.cells || []).flat().map((c: any) => String(c?.text ?? '')).join(' | ')); } catch { return true; } });
@@ -239,6 +236,8 @@ function slotFor(i: number): Slot | null {
 }
 /** The least busy worker, started on demand. */
 function pickWorker(): Slot | null {
+  const idle = pool.find(slot => slot?.busy === 0);
+  if (idle) return idle;
   let best = -1; let load = Infinity;
   for (let i = 0; i < POOL_SIZE; i++) { const l = pool[i] ? pool[i]!.busy : -1; if (l < load) { load = l; best = i; } }
   const s = slotFor(best); return s || null;
@@ -288,9 +287,9 @@ async function runScriptUncached(input: RunInput): Promise<RunOutput> {
   return out;
 }
 /** At boot: every worker loads the engine and compiles the published indicators, so the first student does not wait for it. */
-export async function prewarmPine(sources: string[]) {
-  const bars = Array.from({ length: 60 }, (_, k) => ({ time: 1_700_000_000 + k * 3600, open: 2000 + k, high: 2003 + k, low: 1997 + k, close: 2001 + k, volume: 100 }));
-  for (let i = 0; i < POOL_SIZE; i++) {
+export async function prewarmPine(sources: string[], workerCount = POOL_SIZE) {
+  const bars = Array.from({ length: 60 }, (_, k) => ({ time: 1_700_000_000_000 + k * 3_600_000, open: 2000 + k, high: 2003 + k, low: 1997 + k, close: 2001 + k, volume: 100 }));
+  for (let i = 0; i < Math.min(workerCount, POOL_SIZE); i++) {
     const slot = slotFor(i); if (!slot) break;
     for (const source of sources) {
       await new Promise<void>((resolve) => { const id = ++seq; slot.busy++; clearTimeout(slot.idle); pending.set(id, { slot, done: (o) => { if (o?.need?.length) recordNeeds(source, 'XAUUSD', o.need); resolve(); } }); slot.w.postMessage({ id, input: { source, market: { symbol: 'XAUUSD', timeframe: '60' }, bars: bars.map((b) => ({ ...b, volume: b.volume + i })) } }); setTimeout(() => { if (pending.delete(id)) { slot.busy = Math.max(0, slot.busy - 1); resolve(); } }, 30_000); });

@@ -1438,7 +1438,14 @@ export default function App() {
       <ModeTransition />
       <CommunicationNotifications currentUser={currentUser} onOpenCommunication={openContacts} />
       {sessionChecked && currentUser && !isUserAdmin(currentUser) && !(currentUser.province && currentUser.city) && !popupSeen(`loc:${currentUser.id}`) && (
-        <LocationPromptModal user={currentUser} onSaved={(u) => { markPopup(`loc:${u.id}`); setCurrentUser(u); }} />
+        <LocationPromptModal user={currentUser} onSaved={(u) => {
+          markPopup(`loc:${u.id}`);
+          setCurrentUser(u);
+          if (isTrialActive(u)) {
+            try { sessionStorage.setItem('ppfx_open_live_chat', u.id); } catch { /* optional storage */ }
+            setActiveTab('COMMUNITY');
+          }
+        }} />
       )}
 
       {/* 4-Side Animated Laser Perimeter Frame */}

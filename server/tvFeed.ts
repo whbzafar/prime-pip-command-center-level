@@ -12,10 +12,41 @@ const TF = new Set(["1", "3", "5", "15", "30", "60", "120", "240", "D", "W", "M"
 
 const HISTORY_TIMEOUT = 8_000;
 const QUOTE_TIMEOUT = 5_000;
+const TV_SOCKET = "wss://data.tradingview.com/socket.io/websocket";
+const TV_HEADERS = { Origin: "https://www.tradingview.com", "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36" };
+
+function readRow(v: unknown): TvBar | null {
+  if (!Array.isArray(v)) return null;
+  const [time, open, high, low, close, volume] = v;
+  if (![time, open, high, low, close].every(Number.isFinite)) return null;
+  return { time: time * 1000, open, high, low, close, volume: Number.isFinite(volume) ? volume : 0 };
+}
+
+function frames(ws: WebSocket, raw: WebSocket.RawData) {
+  const updates: any[] = [];
+  for (const part of String(raw).split(/~m~\d+~m~/)) {
+    if (!part) continue;
+    if (/^~h~\d+$/.test(part)) {
+      if (ws.readyState === WebSocket.OPEN) ws.send(`~m~${part.length}~m~${part}`);
+      continue;
+    }
+    try { updates.push(JSON.parse(part)); } catch { /* ignore incomplete frame */ }
+  }
+  return updates;
+}
+
+function chartSeries(ws: WebSocket, cs: string, symbol: string, tf: string, count: number) {
+  ws.send(frame({ m: 'chart_create_session', p: [cs, ''] }));
+  ws.send(frame({
+    m: 'resolve_symbol',
+    p: [cs, 'sds_sym_1', '=' + JSON.stringify({ symbol, adjustment: 'splits', session: 'extended' })],
+  }));
+  ws.send(frame({ m: 'create_series', p: [cs, 'sds_1', 's1', 'sds_sym_1', tf, count, ''] }));
+}
 
 export function tvBars(symbol: string, tf: string, count: number, timeoutMs = HISTORY_TIMEOUT): Promise<TvBar[]> {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket("wss://data.tradingview.com/socket.io/websocket", { headers: { Origin: "https://www.tradingview.com", "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36" } });
+    const ws = new WebSocket(TV_SOCKET, { headers: TV_HEADERS });
     const cs = `cs_${rnd()}`;
     const candles = new Map<number, TvBar>();
     let done = false;
@@ -29,28 +60,23 @@ export function tvBars(symbol: string, tf: string, count: number, timeoutMs = HI
     };
     const failUnlessPartial = (error: string) => finish(candles.size ? undefined : new Error(error));
     const timer = setTimeout(() => failUnlessPartial("TradingView feed timed out"), timeoutMs);
-    const send = (m: string, p: unknown[]) => ws.send(frame({ m, p }));
     ws.on("open", () => {
-      send("set_auth_token", ["unauthorized_user_token"]);
-      send("chart_create_session", [cs, ""]);
-      send("resolve_symbol", [cs, "sds_sym_1", `={"symbol":"${symbol}","adjustment":"splits","session":"extended"}`]);
-      send("create_series", [cs, "sds_1", "s1", "sds_sym_1", tf, count, ""]);
+      ws.send(frame({ m: 'set_auth_token', p: ['unauthorized_user_token'] }));
+      chartSeries(ws, cs, symbol, tf, count);
     });
     ws.on("error", () => failUnlessPartial("TradingView connection failed"));
     ws.on("close", () => failUnlessPartial("TradingView connection closed before candles arrived"));
     ws.on("message", (raw) => {
-      for (const part of String(raw).split(/~m~\d+~m~/)) {
-        if (done || !part) continue;
-        if (/^~h~\d+$/.test(part)) { ws.send(`~m~${part.length}~m~${part}`); continue; }
-        let j: any; try { j = JSON.parse(part); } catch { continue; }
+      for (const j of frames(ws, raw)) {
+        if (done) break;
         if (j?.m === "symbol_error") finish(new Error("TradingView does not have this symbol"));
         if (j?.m === "series_error" || j?.m === "critical_error") failUnlessPartial("TradingView could not load this feed");
         if (j?.m === "timescale_update" || j?.m === "du") {
           const rows = j.p?.[1]?.sds_1?.s;
           if (!Array.isArray(rows)) continue;
           for (const row of rows) {
-            const [time, open, high, low, close, volume] = Array.isArray(row?.v) ? row.v : [];
-            if ([time, open, high, low, close].every(Number.isFinite)) candles.set(time, { time: time * 1000, open, high, low, close, volume: Number.isFinite(volume) ? volume : 0 });
+            const bar = readRow(row?.v);
+            if (bar) candles.set(bar.time, bar);
           }
         }
         if (j?.m === "series_completed") failUnlessPartial("No candles returned for this broker and timeframe");
@@ -58,26 +84,72 @@ export function tvBars(symbol: string, tf: string, count: number, timeoutMs = HI
     });
   });
 }
+
+/** Multiplex the monitored H1 instruments with reconnects and bounded sockets. */
+export function followTvH1(symbols: string[], onBars: (symbol: string, bars: TvBar[]) => void): () => void {
+  let stopped = false;
+  let socket: WebSocket | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let failures = 0;
+  const connect = () => {
+    const ws = new WebSocket(TV_SOCKET, { headers: TV_HEADERS, handshakeTimeout: 8000 });
+    socket = ws;
+    const sessions = new Map(symbols.map(symbol => [`cs_${rnd()}`, symbol]));
+    ws.on('open', () => {
+      ws.send(frame({ m: 'set_auth_token', p: ['unauthorized_user_token'] }));
+      for (const [session, symbol] of sessions) chartSeries(ws, session, symbol, '60', 3);
+    });
+    ws.on('message', (raw) => {
+      for (const update of frames(ws, raw)) {
+        if (update?.m !== 'timescale_update' && update?.m !== 'du') continue;
+        const symbol = sessions.get(update.p?.[0]);
+        const rows = update.p?.[1]?.sds_1?.s;
+        if (!symbol || !Array.isArray(rows)) continue;
+        const bars = rows.map(row => readRow(row?.v)).filter((bar): bar is TvBar => bar !== null);
+        if (bars.length) {
+          failures = 0;
+          onBars(symbol, bars);
+        }
+      }
+    });
+    ws.on('error', () => ws.terminate());
+    ws.on('close', () => {
+      if (stopped) return;
+      retry = setTimeout(connect, Math.min(60_000, 2000 * 2 ** failures++));
+      retry.unref?.();
+    });
+  };
+  connect();
+  return () => { stopped = true; clearTimeout(retry); socket?.terminate(); };
+}
 const cache = new Map<string, { at: number; bars: TvBar[] }>();
 const inflight = new Map<string, Promise<TvBar[]>>();
+export async function cachedTvBars(symbol: string, tf: string, count: number, ttl = count <= 5 ? 4_000 : 120_000): Promise<TvBar[]> {
+  const key = `${symbol}|${tf}|${count}`;
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < ttl) return hit.bars;
+  if (count > 5 && count < 5000) {
+    const full = cache.get(`${symbol}|${tf}|5000`);
+    if (full && Date.now() - full.at < ttl && full.bars.length >= count) return full.bars.slice(-count);
+  }
+  let pending = inflight.get(key);
+  if (!pending) {
+    pending = tvBars(symbol, tf, count, count <= 5 ? QUOTE_TIMEOUT : HISTORY_TIMEOUT).then(bars => {
+      cache.set(key, { at: Date.now(), bars });
+      if (cache.size > 300) cache.delete(cache.keys().next().value!);
+      return bars;
+    }).finally(() => inflight.delete(key));
+    inflight.set(key, pending);
+  }
+  return pending;
+}
 export function registerTvFeedRoutes(app: Express, requireMember: RequestHandler) {
   app.get("/api/tv/bars", requireMember, async (req, res) => {
     const symbol = String(req.query.symbol || "").toUpperCase(); const tf = String(req.query.tf || "60");
     const count = Math.max(2, Math.min(5000, Math.trunc(Number(req.query.count)) || 1500));
     if (!/^[A-Z0-9_.:!&-]{1,40}$/.test(symbol) || !TF.has(tf)) return res.status(400).json({ ok: false, error: "Bad symbol or timeframe" });
-    const key = `${symbol}|${tf}|${count}`; const ttl = count <= 5 ? 4_000 : 120_000;
-    const hit = cache.get(key);
-    if (hit && Date.now() - hit.at < ttl) return res.json({ ok: true, bars: hit.bars });
-    if (count > 5 && count < 5000) {
-      const full = cache.get(`${symbol}|${tf}|5000`);
-      if (full && Date.now() - full.at < ttl && full.bars.length >= count) return res.json({ ok: true, bars: full.bars.slice(-count) });
-    }
     try {
-      let p = inflight.get(key);
-      if (!p) { p = tvBars(symbol, tf, count, count <= 5 ? QUOTE_TIMEOUT : HISTORY_TIMEOUT).finally(() => inflight.delete(key)); inflight.set(key, p); }
-      const bars = await p; cache.set(key, { at: Date.now(), bars });
-      if (cache.size > 300) cache.delete(cache.keys().next().value as string);
-      res.json({ ok: true, bars });
+      res.json({ ok: true, bars: await cachedTvBars(symbol, tf, count) });
     } catch (e: any) { res.status(503).json({ ok: false, error: String(e?.message || "TradingView feed unavailable") }); }
   });
 }

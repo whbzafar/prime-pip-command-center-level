@@ -20,6 +20,8 @@ import { googleDriveService, DriveBackupFile } from '../services/googleDriveServ
 import { useLiveChatFeed, useVisibleChatReceipts } from './communication/useLiveChatFeed';
 import { useContactsFullscreen } from './communication/useContactsFullscreen';
 import { IntentCard } from './chat/IntentCard';
+import { TradeChatCard } from './alerts/TradeChatCard';
+import type { LevelEvent } from '../../server/sbt/levelEvents';
 
 interface SeenReceipt {
   userId: string;
@@ -65,6 +67,7 @@ export interface ChatMessage {
   intentCard?: any;
   category?: string;
   tradeSetup?: any;
+  tradeAlert?: LevelEvent;
 }
 
 interface CommunityChatProps {
@@ -73,7 +76,13 @@ interface CommunityChatProps {
 }
 
 export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpenLogin }) => {
-  const [commMode, setCommMode] = useState<'HUB' | 'PUBLIC' | 'PRIVATE' | 'FRIENDS'>('HUB');
+  const [commMode, setCommMode] = useState<'HUB' | 'PUBLIC' | 'PRIVATE' | 'FRIENDS'>(() => {
+    try { if (sessionStorage.getItem('ppfx_open_live_chat') === currentUser?.id) return 'PUBLIC'; } catch { /* optional storage */ }
+    return 'HUB';
+  });
+  useEffect(() => {
+    try { if (sessionStorage.getItem('ppfx_open_live_chat') === currentUser?.id) sessionStorage.removeItem('ppfx_open_live_chat'); } catch { /* optional storage */ }
+  }, [currentUser?.id]);
   const [activePrivateContact, setActivePrivateContact] = useState<{
     id: string; username: string; displayName: string;
   } | null>(null);
@@ -905,6 +914,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({ currentUser, onOpe
             ) : (
               <AnimatePresence initial={false}>
                 {messages.map((m) => {
+                    if (m.tradeAlert) return <div key={m.id}><TradeChatCard event={m.tradeAlert} /></div>;
                     const isOwner = m.userRole === 'ADMIN';
                     const isMe = currentUser && m.userId === currentUser.id;
                     return (

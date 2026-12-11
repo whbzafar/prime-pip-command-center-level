@@ -3,6 +3,7 @@ import { buildOutlook, gexOverlay, gexSymbolFor } from '../macro/outlook.js';
 import { gexFor, SYMBOLS as GEX_SYMBOLS } from '../gexService.js';
 import { Router, type Request, type Response } from 'express';
 import { SERVERLESS, ensureStockLoaded, getSnapshot, refreshAndCompute, unmatchedCalendarTitles } from '../macro/macroService.js';
+import { longTermScore } from '../sbt/fundamentalUniverse.js';
 import type { AssetResult, MacroSnapshot } from '../macro/types.js';
 import { COT_CODES, getInstitutional } from '../macro/sources/cot.js';
 import { getSentiment, sentimentFor } from '../macro/sources/sentiment.js';
@@ -269,15 +270,6 @@ macroRouter.get('/sentiment', async (_req: Request, res: Response) => {
     res.json({ ok: true, data });
   } catch (err) { fail(res, err); }
 });
-
-/** Pillars that describe the slow-moving fundamental trend (risk mood, crowd and derivatives positioning excluded). */
-const SHORT_TERM_PILLARS = new Set(['risk', 'sentiment', 'derivatives', 'external']);
-function longTermScore(a: AssetResult | undefined): { score: number | null; pillars: string[] } {
-  if (!a) return { score: null, pillars: [] };
-  const ps = a.pillars.filter((p) => !SHORT_TERM_PILLARS.has(p.id) && p.score !== null && p.weight > 0);
-  const w = ps.reduce((s, p) => s + p.weight, 0);
-  return w ? { score: Math.round((ps.reduce((s, p) => s + (p.score as number) * p.weight, 0) / w) * 10) / 10, pillars: ps.map((p) => p.name) } : { score: null, pillars: [] };
-}
 
 /** GET /api/macro/rankings — strongest long-term and short-term bullish / bearish pairs. */
 macroRouter.get('/rankings', async (_req: Request, res: Response) => {
