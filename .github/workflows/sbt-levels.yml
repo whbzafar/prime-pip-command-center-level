@@ -5,7 +5,12 @@ name: SBT H1 levels (hourly)
 # phone / PC push alerts on the live site. Public repo → Actions minutes are free.
 on:
   schedule:
-    - cron: '1 * * * *'
+    - cron: '5 * * * *'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sbt-levels.yml'
+      - 'scripts/sbt-hourly.ts'
   workflow_dispatch:
 
 permissions:
