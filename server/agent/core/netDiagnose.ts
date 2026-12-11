@@ -8,11 +8,12 @@ import net from 'net';
  * It distinguishes: DNS failure, network-policy restriction, timeout, connection refused/unreachable, TLS failure, 401, 403, 429, server errors,
  * invalid API responses, missing credentials and a verified connection. It never reports a generic "blocked".
  */
-export type DiagKind = 'ok' | 'dns_failure' | 'network_policy' | 'timeout' | 'connection_failed' | 'tls_failure' | 'auth_required' | 'access_denied' | 'rate_limited' | 'server_error' | 'invalid_response' | 'needs_credentials' | 'not_found' | 'unknown';
+export type DiagKind = 'invalid_request' | 'ok' | 'dns_failure' | 'network_policy' | 'timeout' | 'connection_failed' | 'tls_failure' | 'auth_required' | 'access_denied' | 'rate_limited' | 'server_error' | 'invalid_response' | 'needs_credentials' | 'not_found' | 'unknown';
 export interface Diagnosis { kind: DiagKind; stage: 'dns' | 'proxy' | 'tcp' | 'tls' | 'http' | 'parse' | 'config' | 'none'; httpStatus?: number; detail: string; resolution: string; retryable: boolean; retryAfterSec?: number }
 
 const RES: Record<DiagKind, { resolution: string; retryable: boolean }> = {
   ok: { resolution: 'Nothing to fix.', retryable: false },
+  invalid_request: { resolution: 'The service answered but rejected the request parameters (HTTP 400/422). This is an adapter/API-version mismatch, not a network problem; the service message is in the detail.', retryable: false },
   dns_failure: { resolution: 'The host name did not resolve. Check the server\'s DNS resolver and that the host name is spelled correctly. If this server sits behind a corporate resolver, allow this name.', retryable: true },
   network_policy: { resolution: 'An egress policy refused the connection to this host (the proxy or firewall answered, so DNS and routing work). Ask the network/account administrator to allow this host, or run the check from an environment where it is allowed (for example CI).', retryable: false },
   timeout: { resolution: 'The host did not answer in time. Retry later; if it keeps happening, check egress firewall rules and the service status page.', retryable: true },
@@ -49,7 +50,8 @@ export function classifyHttp(status: number, headers: { get(n: string): string |
   if (status === 403) return mk('access_denied', 'http', `HTTP 403 Forbidden${snippet ? `: ${snippet.slice(0, 80)}` : ''}`, { httpStatus: status });
   if (status === 404) return mk('not_found', 'http', 'HTTP 404', { httpStatus: status });
   if (status >= 500) return mk('server_error', 'http', `HTTP ${status}`, { httpStatus: status, retryAfterSec });
-  return mk('unknown', 'http', `HTTP ${status}`, { httpStatus: status });
+  if (status === 400 || status === 422) return mk('invalid_request', 'http', `HTTP ${status}: the service rejected this request${snippet ? ` (${snippet.slice(0, 90)})` : ''}`, { httpStatus: status });
+  return mk('unknown', 'http', `HTTP ${status}${snippet ? `: ${snippet.slice(0, 80)}` : ''}`, { httpStatus: status });
 }
 export const invalidResponse = (detail: string, status?: number) => mk('invalid_response', 'parse', detail, { httpStatus: status });
 export const needsCredentials = (what: string) => mk('needs_credentials', 'config', `${what} needs an API key`);
