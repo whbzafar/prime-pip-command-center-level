@@ -6,6 +6,7 @@ import { LiveAgent } from './agent/LiveAgent';
 import { IndicatorPreview } from './agent/IndicatorPreview';
 import { Mt5BridgePanel } from './agent/Mt5BridgePanel';
 import { TeachingStudio } from './agent/TeachingStudio';
+import { CourseStudio } from './agent/CourseStudio';
 import { pullMemory, queuePush, markDeleted } from '../utils/agentCloud';
 
 /**
@@ -187,6 +188,7 @@ export const PrimeAgent: React.FC = () => {
       )}
       <MarketWatch rules={watchRules} />
       <TeachingStudio />
+      <CourseStudio />
       <AgentStudio />
 
       <div className={tab === 'agent' ? '' : 'hidden'}>

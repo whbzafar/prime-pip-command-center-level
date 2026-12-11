@@ -54,6 +54,8 @@ coreRouter.post('/core/ask', express.json({ limit: '30kb' }), async (req: Reques
   try {
     const a = aion(); await a.ready; const skills = await a.vault.load(id);
     const out = await orchestrate({ skills, kb: a.kb, router: a.router, userId: id }, message, given);
+    const bad = out.steps.find((x) => !x.ok);
+    a.improve.record(id, { task: message, ok: out.status === 'answered', error: out.status === 'answered' ? undefined : (bad?.error || out.gap?.request || out.note || out.status), skills: out.steps.filter((x) => x.ok).map((x) => x.skillId), skillId: bad?.skillId }).catch(() => undefined);
     res.json({ ok: true, ...out });
   } catch (e: any) { res.status(500).json({ ok: false, error: String(e?.message || 'The skill engine failed.').slice(0, 200) }); }
 });
@@ -74,9 +76,38 @@ coreRouter.post('/core/skills/:id/rollback', express.json({ limit: '5kb' }), asy
   catch (e: any) { res.status(400).json({ ok: false, error: String(e?.message || e).slice(0, 160) }); }
 });
 
+/* ── Creation engine and controlled improvement ── */
+const mapBars = (raw: any): any[] => (Array.isArray(raw) ? raw : []).slice(-6000).map((b: any) => ({ timestamp: Number(b?.timestamp ?? b?.time), open: Number(b?.open), high: Number(b?.high), low: Number(b?.low), close: Number(b?.close), volume: Number(b?.volume) || 0 })).filter((b: any) => [b.timestamp, b.open, b.high, b.low, b.close].every(Number.isFinite));
+coreRouter.post('/core/create/from-rule', express.json({ limit: '3mb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`create:${u}`, 10)) return fail(res, 'Too many requests.', 429); try { const b = await aion().creation.fromRule(u, req.body?.rule, mapBars(req.body?.candles)); res.json({ ok: true, bundle: b }); } catch (e) { fail(res, e); } });
+coreRouter.post('/core/create/from-course', express.json({ limit: '2kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { const c = await aion().courses.get(u, String(req.body?.courseId || '')); res.json({ ok: true, bundle: await aion().creation.fromCourse(u, c) }); } catch (e) { fail(res, e); } });
+coreRouter.get('/core/creations', async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: true, items: await aion().creation.list(u) }); });
+coreRouter.get('/core/creation/:id', async (req, res) => { const u = await member(req, res); if (!u) return; try { res.json({ ok: true, bundle: await aion().creation.get(u, String(req.params.id)) }); } catch (e) { fail(res, e, 404); } });
+const scopeOf = async (req: Request, res: Response, u: string): Promise<'g' | `u:${string}` | null> => { if (req.body?.scope === 'global') { if (!(await deps.requireStaff(req, res))) return null; return 'g'; } return userScope(u); };
+coreRouter.get('/core/improve/analysis', async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: true, ...(await aion().improve.analyze(u)) }); });
+coreRouter.post('/core/improve/propose', express.json({ limit: '2kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`improve:${u}`, 6)) return fail(res, 'Too many requests.', 429); try { const sc = await scopeOf(req, res, u); if (!sc) return; res.json({ ok: true, ...(await aion().improve.propose(u, sc, String(req.body?.skillId || ''))) }); } catch (e) { fail(res, e); } });
+coreRouter.post('/core/improve/replay', express.json({ limit: '2kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { const sc = await scopeOf(req, res, u); if (!sc) return; res.json({ ok: true, ...(await aion().improve.replay(u, sc, String(req.body?.skillId || ''))) }); } catch (e) { fail(res, e); } });
+coreRouter.post('/core/improve/distill', express.json({ limit: '1kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: true, ...(await aion().improve.distillWorkflows(u)) }); });
+coreRouter.get('/core/improve/proposals', async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: true, proposals: await aion().improve.proposals(u) }); });
+coreRouter.post('/core/improve/:id/approve', express.json({ limit: '1kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { const p = (await aion().improve.proposals(u)).find((x) => x.id === req.params.id); if (p?.scope === 'g' && !(await deps.requireStaff(req, res))) return; res.json({ ok: true, ...(await aion().improve.approve(u, String(req.params.id), u)) }); } catch (e) { fail(res, e); } });
+coreRouter.post('/core/improve/:id/reject', express.json({ limit: '1kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { await aion().improve.reject(u, String(req.params.id)); res.json({ ok: true }); } catch (e) { fail(res, e); } });
+
 /* ── Teaching Studio: consented screen + voice lessons ── */
 const fail = (res: Response, e: any, code = 400) => res.status(code).json({ ok: false, error: String(e?.message || e).slice(0, 220) });
 const member = async (req: Request, res: Response) => { if (!(await deps.requireMember(req, res))) return ''; const id = uid(req); if (!id) { res.status(401).json({ ok: false, error: 'Sign in first.' }); return ''; } return id; };
+/* ── Course intelligence: material the user supplies (transcript/SRT/VTT/PDF/public page) ── */
+coreRouter.post('/core/course/ingest', express.json({ limit: '14mb' }), async (req, res) => {
+  const u = await member(req, res); if (!u) return; if (limited(`course:${u}`, 6)) return fail(res, 'Too many uploads this minute.', 429);
+  try { const b = req.body || {}; const pdf = b.pdfBase64 ? Buffer.from(String(b.pdfBase64), 'base64') : undefined; if (pdf && pdf.length > 10_000_000) throw new Error('PDF is larger than 10 MB.');
+    const c = await aion().courses.ingest(u, { title: String(b.title || 'Untitled course'), kind: b.kind, text: typeof b.text === 'string' ? b.text.slice(0, 2_000_000) : undefined, pdf, url: b.url ? String(b.url).slice(0, 500) : undefined, name: b.name ? String(b.name).slice(0, 120) : undefined, rightsAck: b.rightsAck === true });
+    res.json({ ok: true, course: { id: c.id, title: c.title, words: c.words, source: c.source, flags: c.flags, usedModel: c.usedModel, concepts: c.concepts.map((k) => ({ id: k.id, term: k.term, definition: k.definition, kind: k.kind, cites: k.cites })), edges: c.edges.slice(0, 60) } });
+  } catch (e) { fail(res, e); }
+});
+coreRouter.get('/core/courses', async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: true, courses: await aion().courses.list(u) }); });
+coreRouter.get('/core/course/:id', async (req, res) => { const u = await member(req, res); if (!u) return; try { const c = await aion().courses.get(u, String(req.params.id)); res.json({ ok: true, course: { ...c, chunks: undefined, chunkCount: c.chunks.length } }); } catch (e) { fail(res, e, 404); } });
+coreRouter.post('/core/course/:id/quiz', express.json({ limit: '2kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { res.json({ ok: true, questions: await aion().courses.quiz(u, String(req.params.id), Math.min(20, Number(req.body?.n) || 8)) }); } catch (e) { fail(res, e); } });
+coreRouter.post('/core/course/:id/grade', express.json({ limit: '20kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { const a: Record<string, number> = {}; for (const [k, v] of Object.entries(req.body?.answers || {})) a[String(k)] = Number(v); res.json({ ok: true, ...(await aion().courses.grade(u, String(req.params.id), a)) }); } catch (e) { fail(res, e); } });
+coreRouter.post('/core/course/:id/draft-skill', express.json({ limit: '2kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { res.json({ ok: true, ...(await aion().courses.toSkillDraft(u, String(req.params.id), String(req.body?.conceptId || ''))) }); } catch (e) { fail(res, e); } });
+coreRouter.delete('/core/course/:id', async (req, res) => { const u = await member(req, res); if (!u) return; try { await aion().courses.remove(u, String(req.params.id)); res.json({ ok: true }); } catch (e) { fail(res, e, 404); } });
 coreRouter.post('/core/teach/start', express.json({ limit: '10kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { const s = await aion().teaching.start(u, String(req.body?.title || ''), req.body?.consent || {}); res.json({ ok: true, id: s.id, consent: s.consent }); } catch (e) { fail(res, e); } });
 coreRouter.post('/core/teach/:id/events', express.json({ limit: '4mb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`teach:${u}`, 240)) return fail(res, 'Too many events, slow down.', 429); try { res.json({ ok: true, ...(await aion().teaching.addEvents(String(req.params.id), u, Array.isArray(req.body?.events) ? req.body.events : [])) }); } catch (e) { fail(res, e); } });
 coreRouter.post('/core/teach/:id/end', express.json({ limit: '5kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { res.json({ ok: true, ...(await aion().teaching.end(String(req.params.id), u)) }); } catch (e) { fail(res, e); } });

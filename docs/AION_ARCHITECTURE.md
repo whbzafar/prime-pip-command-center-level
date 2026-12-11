@@ -34,26 +34,40 @@ Existing behaviour and user data were not changed. New code lives only in `serve
 | `memory.ts` | Eight memory layers, per-user isolation, contradiction detection, deletion |
 | `index.ts` | Capability manifest (the single source of truth for what is real) |
 
-## 3. Capability status
-See `MANIFEST` in `server/agent/core/index.ts` (printed by `aion.ts manifest`). Summary:
-- **Implemented and tested:** tool registry, injection scanner (heuristic), optimiser guard, skill library, model router, task engine, verification.
-- **Implemented, not fully validated:** layered memory (keyword retrieval only), the existing trading chat agent.
-- **Experimental:** cognitive genome. No evidence yet that it beats fixed workflows on unfamiliar tasks; no novelty claim made.
-- **Planned:** live screen/voice learning, course ingestion, model-weight training (LoRA etc.).
+## 3. Capability status (updated after phases 1-6)
+`MANIFEST` in `server/agent/core/index.ts` is the source of truth (`npx tsx scripts/aion.ts manifest`). Summary:
+- **Implemented and tested:** persistent versioned storage (files on the `appdata` volume), hybrid retrieval, orchestrator over validated skills, Teaching Studio backend, course intelligence, creation engine, controlled improvement, tool registry, injection scanner (heuristic), optimiser guard, skill library, model router, task engine, verification.
+- **Implemented, not validated:** Teaching Studio browser UI (screen capture + Web Speech) and Course Studio UI: compiled and wired, never run in a real browser session by me; the existing trading chat agent.
+- **Experimental:** cognitive genome. No evidence it beats fixed workflows on unfamiliar tasks.
+- **Planned:** model-weight training (LoRA etc.).
 - **Blocked:** local model inference (server too small), live trading (disabled by design).
 
-## 4. Limits and rules kept
-- No claim of AGI, superiority over other assistants, or profitability. No benchmark has been run yet (ARC-AGI, SWE-bench, GAIA, WebArena, OSWorld are future work).
-- The injection scanner is pattern-based and can be evaded; tool results must also stay in data-only positions in prompts.
-- The in-memory stores reset on restart; persistent stores are the next step before relying on resume across restarts.
-- Paywalls, DRM and CAPTCHAs are never bypassed; course learning will use user-authorised uploads/transcripts only.
+### Modules (server/agent/core)
+| Phase | Module | What it does |
+|---|---|---|
+| 1 | persist, skillVault, knowledge, jobStore, runtime | Atomic file store, versions + rollback, per-user isolation, hybrid retrieval, resumable jobs |
+| 2 | orchestrator | Plan, reuse workflow, repair, capability-gap report, preserve solution |
+| 3 | vision, teaching | Consent, masking, adaptive keyframes, alignment, extraction, assessment on unseen labelled candles |
+| 4 | course | Transcript/SRT/VTT/PDF/public page to cited concepts, graph, quiz, mastery, skill draft |
+| 5 | creation | Rule to Pine/MQL5/doc with independent checks; study guides |
+| 6 | improvement | Failure analysis, replay, workflow distillation, proposal-only optimiser, human approval, rollback |
 
-## 5. Next phases (each needs its own tests before being marked implemented)
-1. Persist skills, jobs and memory in the existing durable store; wire the router to the Gemini key pool and expose chat actions that call validated skills.
-2. Teaching Studio: consented screen/voice capture with scene-change sampling, OCR, rule extraction with clarification questions.
-3. Course ingestion from uploaded transcripts/PDFs, with citations and mastery tests.
-4. Trading lab: rules to Pine/MQL5 with look-ahead check and walk-forward validation wired into `verify.ts`.
-5. Benchmarks and a fair baseline comparison before any performance claim.
+## 4. Limits and rules kept
+- No claim of AGI, superiority over other assistants, or profitability. No benchmark has been run (ARC-AGI, SWE-bench, GAIA, WebArena, OSWorld are future work).
+- The injection scanner is pattern-based and can be evaded; external text is wrapped as data and never obeyed.
+- Paywalls, DRM and CAPTCHAs are never bypassed. YouTube and paid platforms are not scraped; the user pastes or uploads text they are entitled to use.
+- MQL5 is not compiled here (no MetaEditor). It gets static checks only and is labelled "verified-static-only".
+- Chrome's speech recognition sends audio to Google; the consent form says so. Screenshots are discarded unless the teacher opts in.
+- Course concept extraction is rule-based (a model only filters/compresses when one answers). Its quality on real courses has not been measured.
+- Retrieval vectors are hashed character trigrams, not a neural embedding model.
+- Live trading stays disabled. A skill is "validated" only after a passing evaluation including held-out cases.
+- The optimiser can only propose. It cannot change permissions, test cases, evaluation, budgets or policies; every promotion needs a human call and is reversible.
+
+## 5. Still to do
+1. Run the Teaching and Course Studios in a real browser with the owner and fix what the first real session shows.
+2. Benchmarks and a fair baseline comparison before any performance claim.
+3. A neural embedding option for retrieval (free local model) if the host has the memory.
+4. Optional: weight-level training pipeline with rollback.
 
 ## 6. Rollback
 All changes are additive. To remove: delete `server/agent/core/`, `scripts/aion.ts`, this file, and the two `coreRouter` lines in `server.ts`.

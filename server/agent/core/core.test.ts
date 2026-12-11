@@ -191,7 +191,8 @@ describe('layered memory', () => {
 describe('manifest', () => {
   it('never marks planned/blocked features as operational and has unique ids', () => {
     expect(new Set(MANIFEST.map((c) => c.id)).size).toBe(MANIFEST.length);
-    for (const id of ['live-screen-learning', 'course-ingestion', 'model-weight-training']) expect(MANIFEST.find((c) => c.id === id)!.status).toBe('planned');
+    expect(MANIFEST.find((c) => c.id === 'model-weight-training')!.status).toBe('planned');
+    expect(MANIFEST.find((c) => c.id === 'teaching-studio-browser-ui')!.status).not.toBe('implemented_tested'); // never exercised in a real browser yet
     expect(MANIFEST.find((c) => c.id === 'live-trading')!.status).toBe('blocked');
   });
 });
