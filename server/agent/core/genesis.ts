@@ -6,6 +6,7 @@ import type { SkillPackages } from './skillPackage.js';
 import type { Discovery, TechRecord } from './discovery.js';
 import type { SkillLibrary } from './skillLibrary.js';
 import { untrusted } from './guard.js';
+import { resolveBlocker, hostProfile, type TechRegistry, type Resolution } from './techRegistry.js';
 
 /**
  * UNIVERSAL CAPABILITY GENESIS ENGINE (UCGE). Bounded, auditable pipeline for requests nobody built a feature for.
@@ -20,9 +21,9 @@ export interface GenesisReport {
   matched: { capabilities: Array<{ id: string; status: string }>; skills: string[]; tools: string[]; packages: string[] };
   blockers: Array<{ need: string; reason: string; alternatives: string[] }>;
   candidate?: { name: string; state: string; passed: number; total: number; alternativesCompared: number; reason: string };
-  result?: { value: unknown; note: string }; discovered: Array<{ name: string; url: string; license: string; score: number; flags: string[] }>; note: string;
+  result?: { value: unknown; note: string }; discovered: Array<{ name: string; url: string; license: string; score: number; flags: string[] }>; resolutions?: Resolution[]; note: string;
 }
-export interface GenesisDeps { registry: CapabilityRegistry; factory: ToolFactory; packages: SkillPackages; kb: KnowledgeBase; skills: SkillLibrary; router?: ModelRouter; discovery?: Discovery; userId: string }
+export interface GenesisDeps { registry: CapabilityRegistry; factory: ToolFactory; packages: SkillPackages; kb: KnowledgeBase; skills: SkillLibrary; router?: ModelRouter; discovery?: Discovery; techRegistry?: TechRegistry; userId: string }
 
 const KEYS: Array<[RegExp, string]> = [
   [/\b(song|sing|singing|vocals?|music|melody|instrumental)\b/i, 'singing-and-music'], [/\b(video|film|movie|animation|advert|advertisement|documentary)\b/i, 'video-generation'],
@@ -92,10 +93,13 @@ export async function genesis(d: GenesisDeps, message: string, input?: unknown):
   S(7, 'Research suitable technologies', d.discovery ? 'done' : 'skipped', d.discovery ? 'approved public sources searched' : 'discovery is not configured');
   let found: TechRecord[] = []; const errs: string[] = [];
   if (d.discovery && (blockers.length || !capsMatched.length)) { try { const r = await d.discovery.search(d.userId, (blockers[0]?.need || u.objective).replace(/-/g, ' ')); found = r.results.slice(0, 6); errs.push(...r.errors); } catch (e: any) { errs.push(String(e?.message || e)); } }
+  // Persist what was found and resolve each blocker against the registry for THIS host (nothing is installed).
+  const resolutions: Resolution[] = [];
+  if (d.techRegistry) { try { for (const f of found) await d.techRegistry.upsertFromDiscovery(f, blockers[0]?.need); const all = await d.techRegistry.list(); for (const b of blockers) resolutions.push(resolveBlocker(b.need, all, hostProfile(false))); } catch (e: any) { errs.push(`registry: ${String(e?.message || e).slice(0, 100)}`); } }
   S(8, 'Discover repositories and services', found.length ? 'done' : 'skipped', found.length ? `${found.length} candidates ranked (unreviewed, nothing installed)` : errs.join('; ') || 'nothing found');
   S(9, 'Evaluate licence, security, resources', found.length ? 'done' : 'skipped', found.length ? 'licence, activity and weight-licence flags attached' : '-');
   for (const n of [10, 11, 12, 13, 14, 15, 16]) S(n, 'Construct / test / execute', 'blocked', blockers.length ? 'the required capability cannot run on this host' : 'no matching capability and the request is not a small pure computation');
   S(17, 'Preserve failure information', 'done', 'blocker saved to failure memory');
   const note = blockers.length ? 'I cannot do this on this server. The blockers and feasible alternatives are listed; nothing was simulated.' : 'No catalogued capability matches and this is not a small computation. Teach it in the Teaching Studio, upload material in the Course Studio, or import an Agent Skills package.';
-  return finish({ ...base, status: 'blocked', discovered: found.map((f) => ({ name: f.name, url: f.url, license: f.license, score: f.score, flags: f.flags })), note });
+  return finish({ ...base, status: 'blocked', resolutions, discovered: found.map((f) => ({ name: f.name, url: f.url, license: f.license, score: f.score, flags: f.flags })), note });
 }

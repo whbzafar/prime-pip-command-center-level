@@ -89,5 +89,45 @@ Acceptance tests from the OMNI spec, honestly scored:
 
 Not implemented from the spec: real-time voice conversation, Qwen3-Omni or any local model, ACE-Step/DiffSinger/Wan/Diffusers/ComfyUI, Blender/FreeCAD/OpenSCAD integrations, Lean/Z3/SymPy workers, Playwright computer-use layer, scientific discovery lab, DSPy/GEPA/ShinkaEvolve integrations, software-project builder, docx/pptx/pdf generators, artifact manager with players, model manager and job-centre UIs. These are listed in the registry as unavailable or needing external compute, not hidden.
 
+## 5c. Final acceptance report: multilingual PDF and research connectivity (2026-12-11)
+
+Status words: **VERIFIED** (a real test ran and passed, evidence given), **PARTIALLY VERIFIED** (passed in one environment, not yet in production), **BLOCKED** (external restriction, reason stated), **NOT IMPLEMENTED**.
+
+### A. Urdu / Arabic PDF engine
+| Item | Status | Evidence |
+|---|---|---|
+| Rendering path (Chromium + Playwright, bundled Noto fonts, offline, no external font downloads, CSP, fonts awaited) | **VERIFIED** (sandbox) | 5-page acceptance PDF (`scripts/pdf-acceptance.ts`) rendered to PNG and inspected: joined Nastaliq, correct RTL, mixed Urdu/English, numbers/currency isolated, bilingual tables, Arabic Naskh, header and "Page n / N" footer. Pages 1-2 inspected closely; pages 3-5 not individually viewed. |
+| Fonts embedded | **VERIFIED** (sandbox) | `pdffonts`: NotoNastaliqUrdu Regular/Bold, NotoNaskhArabic Regular/Bold, NotoSans Regular/Bold, all embedded subsets with Unicode maps. |
+| No silent Latin fallback | **VERIFIED** | Arabic-script documents throw `PdfCapabilityError` (codes `no-browser`, `fonts-missing`, `fonts-not-loaded`, `render-failed`) and the exact Unicode text is saved as a companion Markdown file. Unit tests cover it. |
+| Text extraction from the PDF | **PARTIALLY VERIFIED** | Shaped Nastaliq glyphs map back to Unicode lossily (about 70% of letters recovered by pdf-parse). This is reported, not hidden; the companion `.md` is the lossless source. |
+| Production container | **PARTIALLY VERIFIED** | The Dockerfiles run `scripts/verify-pdf-build.cjs`, which fails the image build if fonts are missing, checksums differ, Chromium is below 131, or the Noto subsets are not embedded. The Docker build itself was not run (no Docker here) and primepipfx.site is unreachable from the sandbox, so the **production Chromium version is unknown**. Local Chromium: 158.0.8127.88. To close this: after deploy run `npm run smoke:pdf -- https://primepipfx.site` and open `/api/health/pdf`. |
+
+### B. Independent Research Gateway
+Implemented in `server/agent/core/discoverySources.ts`, `netDiagnose.ts`, `discovery.ts`, `techRegistry.ts`. It does not depend on Claude's sandbox.
+
+| Requirement | Status | Notes |
+|---|---|---|
+| 13 per-source adapters on official APIs | **IMPLEMENTED**; parsing VERIFIED against documented shapes by unit tests | ModelScope and OpenReview response shapes are not yet confirmed live. |
+| Health check, timeout, rate-limit detection, exponential backoff, validation, cache, provenance, structured errors, auth | **VERIFIED** (unit tests, `discoverySources.test.ts`, `researchGateway.test.ts`) | Pagination is limited to one page per probe by design (small queries). |
+| Connectivity diagnostics | **VERIFIED** | `Diagnosis{kind,stage,httpStatus,detail,resolution,retryable}` distinguishes DNS failure, network policy (proxy refusal), timeout, connection failure, TLS failure, 401, 403, 429, 5xx, invalid response, missing credentials, 404. A proxy refusal is no longer reported as a generic "blocked". |
+| Security | **VERIFIED** (unit tests) | HTTPS-only host allow-list; manual redirect handling that re-checks every hop and strips credentials on cross-host redirects; private/loopback/link-local/metadata address refusal (IPv4, IPv6, mapped); 1.5 MB response cap; local hourly quota per source; audit log (host, path, status, latency, outcome; never headers, keys or query text); credential-looking queries are never sent; instruction-like text in third-party descriptions is withheld; nothing discovered is ever downloaded or executed. |
+| Persistent registry | **IMPLEMENTED AND TESTED** | `TechRegistry` (store `techreg`): name, official URL, repository, description, licence, capabilities, dependencies, hardware needs, integration status, last verification date, limitations, supporting research, security review status. 11 curated seed pointers (all `not_yet_verified`, no claims they work here). Ranking: licence 25, maintenance 20, hardware fit 20, security 15, research evidence 10, popularity at most 10. |
+| Blocker resolver | **IMPLEMENTED AND TESTED** | `resolveBlocker` ranks registered technologies by fit to this host (GPU, RAM) and never installs anything. Wired into Genesis: a blocked request now stores discovered technologies and attaches a resolution per blocker. Routes: `GET /api/agent/core/techreg`, `/techreg/resolve?capability=`, `POST /techreg/review` (staff), `GET /discover/audit` (staff). |
+
+### C. Live connectivity results
+Two sources of evidence, kept separate.
+
+1. **Agent sandbox** (`docs/research/live-report-sandbox-2026-12-11.json`): GitHub and Agent Skills **VERIFIED live** (HTTP 200, 8/8 results valid). Hugging Face, arXiv, OpenAlex, Semantic Scholar, Crossref, OpenReview, Zenodo, MCP Registry, ModelScope, Software Heritage: **BLOCKED by the sandbox egress policy** (proxy answered 403 `connect_rejected`; this is not a DNS failure, a rate limit or a fault in the adapters). Libraries.io: **needs a free API key** (`LIBRARIES_IO_API_KEY`).
+2. **Authorized runner**: the workflow `.github/workflows/research-live.yml` (manual or weekly) runs `scripts/research-live-report.ts` from a GitHub-hosted runner and publishes a per-source report (endpoint, HTTP status, validation result, latency, timestamp, result count, auth requirement, remaining restrictions) plus `npm audit` to the branch `research-live`. **NOT YET RUN**; until it runs, those ten sources are not verified anywhere.
+
+### D. Remaining restrictions and what is needed from the owner
+- Allow the research hosts under claude.ai Settings > Capabilities (or run the workflow) to verify the ten blocked sources.
+- Optional free keys: `LIBRARIES_IO_API_KEY` (required for that source), `S2_API_KEY`, `OPENALEX_MAILTO`, a GitHub token for higher limits.
+- Deploy, then run `npm run smoke:pdf` and `npm run smoke:media` against production.
+- No purchases, subscriptions or paid resources are required by anything above.
+
+### E. Not done
+Provider-independent model router, symbolic-math adapters (SymPy/Z3 with JS fallback), P2-P5 items, and re-running the 11 acceptance tests remain NOT IMPLEMENTED. The registry still lists singing, image and video generation as needing a GPU; the resolver now points to CPU candidates, but none has been installed or verified.
+
 ## 6. Rollback
 All changes are additive. To remove: delete `server/agent/core/`, `scripts/aion.ts`, this file, and the two `coreRouter` lines in `server.ts`.

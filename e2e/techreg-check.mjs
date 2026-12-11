@@ -1,0 +1,12 @@
+import { launch, login, check, results, BASE } from './lib.mjs';
+const { browser, page } = await launch({ label: 'techreg', trace: false });
+await login(page);
+const get = async (p) => page.evaluate(async (u) => { const r = await fetch(u, { credentials: 'include' }); return { s: r.status, j: await r.json().catch(() => null) }; }, BASE + p);
+const a = await get('/api/agent/core/techreg'); check('techreg list 200 with seeds', a.s === 200 && a.j?.entries?.length >= 11, `${a.j?.entries?.length}`);
+const b = await get('/api/agent/core/techreg/resolve?capability=image-generation'); check('resolve returns hardware-aware alternatives', b.s === 200 && b.j.resolution.alternatives.length > 0 && b.j.resolution.alternatives[0].fit === 'runs_on_this_host' && b.j.resolution.honest, b.j?.resolution?.recommendation?.slice(0, 80));
+const c = await get('/api/agent/core/techreg/resolve'); check('resolve without capability is 400', c.s === 400);
+const d = await get('/api/agent/core/discover/audit'); check('audit route staff-only 200', d.s === 200 && Array.isArray(d.j.entries));
+const e = await get('/api/agent/core/discover/sources'); check('sources expose auth requirement', e.s === 200 && e.j.sources.every((x) => 'auth' in x), `${e.j?.sources?.length}`);
+const f = await page.evaluate(async (u) => { const r = await fetch(u, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'token=abcdef1234567890zz' }) }); return { s: r.status, j: await r.json().catch(() => null) }; }, BASE + '/api/agent/core/discover');
+check('credential-looking query is refused before any network call', f.s >= 400 && /looks like/.test(JSON.stringify(f.j)), JSON.stringify(f.j).slice(0, 100));
+await browser.close(); process.exit(results.every((r) => r.ok) ? 0 : 1);

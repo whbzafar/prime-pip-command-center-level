@@ -14,11 +14,12 @@ import { CapabilityRegistry } from './registry.js';
 import { ToolFactory } from './toolFactory.js';
 import { SkillPackages } from './skillPackage.js';
 import { Discovery } from './discovery.js';
+import { TechRegistry } from './techRegistry.js';
 import { JobCenter } from './jobCenter.js';
 import { ArtifactStore } from './artifacts.js';
 
 /** Process-wide AION runtime. Data lives under <data dir>/aion (the app's persistent volume). */
-export interface Aion { jobCenter: JobCenter; artifacts: ArtifactStore; vault: SkillVault; kb: KnowledgeBase; jobs: PersistentJobStore; engine: TaskEngine; router: ModelRouter; tools: ToolRegistry; teaching: TeachingService; courses: CourseService; creation: CreationService; improve: ImprovementService; registry: CapabilityRegistry; factory: ToolFactory; packages: SkillPackages; discovery: Discovery; ready: Promise<{ knowledge: number; jobs: number; recovered: string[] }> }
+export interface Aion { jobCenter: JobCenter; artifacts: ArtifactStore; vault: SkillVault; kb: KnowledgeBase; jobs: PersistentJobStore; engine: TaskEngine; router: ModelRouter; tools: ToolRegistry; teaching: TeachingService; courses: CourseService; creation: CreationService; improve: ImprovementService; registry: CapabilityRegistry; factory: ToolFactory; packages: SkillPackages; discovery: Discovery; techRegistry: TechRegistry; ready: Promise<{ knowledge: number; jobs: number; recovered: string[] }> }
 let inst: Aion | null = null;
 
 export function getAion(dataDir: string): Aion {
@@ -27,8 +28,8 @@ export function getAion(dataDir: string): Aion {
   const jobs = new PersistentJobStore(kv); const engine = new TaskEngine(jobs); const kb = new KnowledgeBase(kv);
   const vault = new SkillVault(kv); const router = new ModelRouter();
   const jobCenter = new JobCenter(kv); const artifacts = new ArtifactStore(kv, path.join(dataDir, 'aion-artifacts'));
-  inst = { jobCenter, artifacts, vault, kb, jobs, engine, router, tools: new ToolRegistry(), teaching: new TeachingService(kv, kb, vault, router), courses: new CourseService(kv, kb, router), creation: new CreationService(kv), improve: new ImprovementService(kv, kb, vault), registry: new CapabilityRegistry(dataDir), factory: new ToolFactory(kv), packages: new SkillPackages(kv), discovery: new Discovery(kv, fetch, { GITHUB_TOKEN: process.env.GITHUB_TOKEN, OPENALEX_MAILTO: process.env.OPENALEX_MAILTO, S2_API_KEY: process.env.S2_API_KEY, LIBRARIES_IO_API_KEY: process.env.LIBRARIES_IO_API_KEY }),
-    ready: (async () => { const knowledge = await kb.hydrate(); const n = await jobs.hydrate(); await jobCenter.markInterrupted().catch(() => 0); return { knowledge, jobs: n, recovered: [] as string[] }; })() };
+  inst = { jobCenter, artifacts, vault, kb, jobs, engine, router, tools: new ToolRegistry(), teaching: new TeachingService(kv, kb, vault, router), courses: new CourseService(kv, kb, router), creation: new CreationService(kv), improve: new ImprovementService(kv, kb, vault), registry: new CapabilityRegistry(dataDir), factory: new ToolFactory(kv), packages: new SkillPackages(kv), discovery: new Discovery(kv, fetch, { GITHUB_TOKEN: process.env.GITHUB_TOKEN, OPENALEX_MAILTO: process.env.OPENALEX_MAILTO, S2_API_KEY: process.env.S2_API_KEY, LIBRARIES_IO_API_KEY: process.env.LIBRARIES_IO_API_KEY }), techRegistry: new TechRegistry(kv),
+    ready: (async () => { const knowledge = await kb.hydrate(); await inst!.techRegistry.ensureSeeded().catch(() => undefined); const n = await jobs.hydrate(); await jobCenter.markInterrupted().catch(() => 0); return { knowledge, jobs: n, recovered: [] as string[] }; })() };
   return inst;
 }
 /** Call after step kinds are registered so interrupted jobs resume. */

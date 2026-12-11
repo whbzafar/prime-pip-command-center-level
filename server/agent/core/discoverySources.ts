@@ -6,6 +6,9 @@
  * A source is only reported "live_verified" when a REAL request to it succeeded and returned well-formed results (see Discovery.verifyLive).
  * Parsers are tested offline against sample payloads; that proves parsing, not that the live service still answers in that shape.
  */
+import dns from 'dns/promises';
+import net from 'net';
+import { classifyError, classifyHttp, invalidResponse, needsCredentials, refineDnsFailure, type Diagnosis, type DiagKind, type ProbeDeps } from './netDiagnose.js';
 export type SourceId = 'github' | 'agent-skills' | 'huggingface' | 'arxiv' | 'openalex' | 'semanticscholar' | 'crossref' | 'openreview' | 'zenodo' | 'mcp-registry' | 'modelscope' | 'librariesio' | 'softwareheritage';
 export type Kind = 'code' | 'model' | 'paper' | 'dataset' | 'tool' | 'archive';
 export interface Found { source: SourceId; kind?: Kind; name: string; url: string; description: string; license: string; stars?: number; downloads?: number; updated?: string; archived?: boolean; provenance?: Provenance }
@@ -17,36 +20,77 @@ export const HOSTS: Record<string, { minIntervalMs: number }> = {
   'registry.modelcontextprotocol.io': { minIntervalMs: 300 }, 'www.modelscope.cn': { minIntervalMs: 800 }, 'libraries.io': { minIntervalMs: 1100 }, 'archive.softwareheritage.org': { minIntervalMs: 1000 },
 };
 const MAX_BYTES = 1_500_000;
-export class NetworkUnreachable extends Error { constructor(host: string, cause: string) { super(`Cannot reach ${host} from this server (${cause}).`); this.name = 'NetworkUnreachable'; } }
-export class NeedsCredentials extends Error { constructor(what: string) { super(`${what} needs an API key that is not configured.`); this.name = 'NeedsCredentials'; } }
+/** Per-source request budget per hour (a hard ceiling in addition to the per-host spacing). */
+export const HOURLY_QUOTA: Record<string, number> = { default: 300, 'api.github.com': 120, 'export.arxiv.org': 60, 'api.semanticscholar.org': 100 };
+export class SourceError extends Error { constructor(message: string, public diagnosis: Diagnosis) { super(message); this.name = 'SourceError'; } }
+export class NetworkUnreachable extends SourceError { constructor(host: string, diagnosis: Diagnosis) { super(`Cannot reach ${host}: ${diagnosis.detail}`, diagnosis); this.name = 'NetworkUnreachable'; } }
+export class NeedsCredentials extends SourceError { constructor(what: string) { super(`${what} needs an API key that is not configured.`, needsCredentials(what)); this.name = 'NeedsCredentials'; } }
+export interface AuditEntry { at: string; source: string; host: string; method: string; path: string; status: number; ms: number; cached: boolean; outcome: DiagKind; bytes: number }
 
-export interface FetcherOpts { fetch?: typeof fetch; sleep?: (ms: number) => Promise<void>; now?: () => number; cacheTtlMs?: number; maxRetries?: number; timeoutMs?: number }
+/** Blocks loopback, private, link-local, CGNAT and metadata ranges (IPv4 and IPv6, including IPv4-mapped). */
+export function isPrivateAddress(ip: string): boolean {
+  const a = ip.toLowerCase().replace(/^\[|\]$/g, ''); const m = a.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/); if (m) return isPrivateAddress(m[1]);
+  if (net.isIPv4(a)) { const [x, y] = a.split('.').map(Number); return x === 10 || x === 127 || x === 0 || (x === 169 && y === 254) || (x === 172 && y >= 16 && y <= 31) || (x === 192 && y === 168) || (x === 100 && y >= 64 && y <= 127) || (x === 192 && y === 0) || (x === 198 && (y === 18 || y === 19)) || x >= 224; }
+  if (net.isIPv6(a)) return a === '::1' || a === '::' || /^f[cd]/.test(a) || /^fe[89ab]/.test(a) || /^ff/.test(a);
+  return true; // not an IP at all: refuse
+}
+export interface FetcherOpts { fetch?: typeof fetch; sleep?: (ms: number) => Promise<void>; now?: () => number; cacheTtlMs?: number; maxRetries?: number; timeoutMs?: number; lookup?: (host: string) => Promise<string[]>; audit?: (e: AuditEntry) => void; probeDeps?: ProbeDeps; skipAddressCheck?: boolean }
 export class SourceFetcher {
-  private cache = new Map<string, { at: number; body: string; status: number }>(); private last = new Map<string, number>();
-  private f: typeof fetch; private sleep: (ms: number) => Promise<void>; private now: () => number; private ttl: number; private retries: number; private timeout: number;
-  constructor(o: FetcherOpts = {}) { this.f = o.fetch || fetch; this.sleep = o.sleep || ((ms) => new Promise((r) => setTimeout(r, ms))); this.now = o.now || Date.now; this.ttl = o.cacheTtlMs ?? 600_000; this.retries = o.maxRetries ?? 2; this.timeout = o.timeoutMs ?? 12_000; }
-  async request(source: SourceId, url: string, init: { method?: string; body?: string; headers?: Record<string, string> } = {}): Promise<{ body: string; prov: Provenance }> {
-    const u = new URL(url); if (u.protocol !== 'https:' || !HOSTS[u.hostname]) throw new Error(`Host not on the approved list: ${u.hostname}`);
-    const method = init.method || 'GET'; const key = `${method} ${url} ${init.body || ''}`; const hit = this.cache.get(key);
-    if (hit && this.now() - hit.at < this.ttl) return { body: hit.body, prov: { source, requestUrl: url, fetchedAt: new Date(hit.at).toISOString(), status: hit.status, cached: true, attempts: 0 } };
-    let attempts = 0; let lastErr = ''; let headers = { ...(init.headers || {}) }; let droppedAuth = false;
+  private cache = new Map<string, { at: number; body: string; status: number }>(); private last = new Map<string, number>(); private used = new Map<string, number[]>(); private addr = new Map<string, number>(); private ring: AuditEntry[] = [];
+  private f: typeof fetch; private sleep: (ms: number) => Promise<void>; private now: () => number; private ttl: number; private retries: number; private timeout: number; private lookup: (h: string) => Promise<string[]>; private sink?: (e: AuditEntry) => void; private pd?: ProbeDeps; private skipAddr: boolean;
+  constructor(o: FetcherOpts = {}) {
+    this.f = o.fetch || fetch; this.sleep = o.sleep || ((ms) => new Promise((r) => setTimeout(r, ms))); this.now = o.now || Date.now; this.ttl = o.cacheTtlMs ?? 600_000; this.retries = o.maxRetries ?? 2; this.timeout = o.timeoutMs ?? 12_000;
+    this.lookup = o.lookup || (async (h) => (await dns.lookup(h, { all: true })).map((x) => x.address)); this.sink = o.audit; this.pd = o.probeDeps; this.skipAddr = !!o.skipAddressCheck;
+  }
+  /** The most recent request this fetcher started (used by live tests to record the exact endpoint and status). */
+  lastRequest: { url: string; status: number } = { url: '', status: 0 };
+  auditLog(n = 100) { return this.ring.slice(-n); }
+  private record(e: Omit<AuditEntry, 'at'>) { const x = { at: new Date(this.now()).toISOString(), ...e }; this.ring.push(x); if (this.ring.length > 500) this.ring.shift(); try { this.sink?.(x); } catch { /* audit must never break a request */ } }
+  /** SSRF defence for allow-listed hosts: refuse if the name resolves to a private/loopback/metadata address (checked at most every 5 min per host). */
+  private async checkAddress(host: string) {
+    if (this.skipAddr || this.now() - (this.addr.get(host) || 0) < 300_000) return; let ips: string[] = [];
+    try { ips = await this.lookup(host); } catch { return; } // resolution errors are reported (and classified) by the request itself
+    if (ips.some(isPrivateAddress)) throw new SourceError(`${host} resolves to a private or loopback address; refused.`, { kind: 'network_policy', stage: 'dns', detail: `${host} → ${ips.slice(0, 3).join(', ')}`, resolution: 'The approved host name resolved to an internal address (possible DNS tampering). Request refused.', retryable: false });
+    this.addr.set(host, this.now());
+  }
+  private quota(host: string) { const lim = HOURLY_QUOTA[host] ?? HOURLY_QUOTA.default; const cutoff = this.now() - 3_600_000; const u = (this.used.get(host) || []).filter((t) => t > cutoff); if (u.length >= lim) throw new SourceError(`${host}: hourly request budget (${lim}) used; try later.`, { kind: 'rate_limited', stage: 'config', detail: `local hourly quota ${lim} reached`, resolution: 'This server limits its own request rate to each source. Wait, or raise HOURLY_QUOTA if you hold a higher API tier.', retryable: true }); u.push(this.now()); this.used.set(host, u); }
+  async request(source: SourceId, url: string, init: { method?: string; body?: string; headers?: Record<string, string>; expect?: 'json' | 'xml' } = {}): Promise<{ body: string; prov: Provenance }> {
+    let u = new URL(url); if (u.protocol !== 'https:' || !HOSTS[u.hostname]) throw new Error(`Host not on the approved list: ${u.hostname}`); if (u.username || u.password) throw new Error('Credentials in URLs are not allowed.');
+    const method = init.method || 'GET'; const key = `${method} ${url} ${init.body || ''}`; const hit = this.cache.get(key); const t0 = this.now(); const home = u.hostname; const expect = init.expect || (source === 'arxiv' ? 'xml' : 'json');
+    if (hit && this.now() - hit.at < this.ttl) { this.record({ source, host: home, method, path: u.pathname, status: hit.status, ms: 0, cached: true, outcome: 'ok', bytes: hit.body.length }); return { body: hit.body, prov: { source, requestUrl: url, fetchedAt: new Date(hit.at).toISOString(), status: hit.status, cached: true, attempts: 0 } }; }
+    let attempts = 0; let headers = { ...(init.headers || {}) }; let droppedAuth = false; let hops = 0; let cur = url;
     for (;;) {
-      const wait = (this.last.get(u.hostname) || 0) + HOSTS[u.hostname].minIntervalMs - this.now(); if (wait > 0) await this.sleep(wait);
-      this.last.set(u.hostname, this.now()); attempts++;
+      u = new URL(cur); this.lastRequest = { url: cur, status: 0 }; await this.checkAddress(u.hostname); const wait = (this.last.get(u.hostname) || 0) + HOSTS[u.hostname].minIntervalMs - this.now(); if (wait > 0) await this.sleep(wait);
+      this.last.set(u.hostname, this.now()); attempts++; if (hops === 0) this.quota(u.hostname);
       let r: Response;
-      try { r = await this.f(url, { method, body: init.body, headers: { 'User-Agent': 'PrimePipDiscovery/1.0 (+https://primepipfx.site)', Accept: 'application/json, application/atom+xml', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...headers }, signal: AbortSignal.timeout(this.timeout) }); }
-      catch (e: any) { lastErr = String(e?.cause?.code || e?.cause?.message || e?.message || e).slice(0, 80); if (attempts <= this.retries) { await this.sleep(400 * 2 ** (attempts - 1)); continue; } throw new NetworkUnreachable(u.hostname, lastErr); }
-      // A stale or wrong token must not break a public search: retry once anonymously.
+      try { r = await this.f(cur, { method, body: init.body, redirect: 'manual', headers: { 'User-Agent': 'PrimePipDiscovery/1.0 (+https://primepipfx.site)', Accept: 'application/json, application/atom+xml', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...headers }, signal: AbortSignal.timeout(this.timeout) }); }
+      catch (e: any) {
+        let d = classifyError(e); if (d.kind === 'unknown') d = { ...d, kind: 'connection_failed', stage: 'tcp', resolution: 'The request failed before any HTTP answer arrived (no further detail from the runtime). Run the live check from the production host or CI to see the exact stage.', retryable: true }; if (d.kind === 'dns_failure') { const refined = await refineDnsFailure(u.hostname, this.pd).catch(() => null); if (refined && refined.kind === 'network_policy') d = refined; }
+        if (d.retryable && d.kind !== 'dns_failure' && attempts <= this.retries) { await this.sleep(400 * 2 ** (attempts - 1)); continue; }
+        this.record({ source, host: u.hostname, method, path: u.pathname, status: 0, ms: this.now() - t0, cached: false, outcome: d.kind, bytes: 0 }); throw new NetworkUnreachable(u.hostname, d);
+      }
+      this.lastRequest.status = r.status;
+      // Redirects are followed by hand so every hop is checked against the allow-list; credentials never travel to another host.
+      if ([301, 302, 303, 307, 308].includes(r.status)) {
+        const loc = r.headers.get('location'); if (!loc || ++hops > 3) throw new SourceError(`${home}: too many or empty redirects.`, invalidResponse('redirect loop or missing Location', r.status)); const next = new URL(loc, cur);
+        if (next.protocol !== 'https:' || !HOSTS[next.hostname]) throw new SourceError(`Redirect to a host that is not approved was refused: ${next.hostname}`, { kind: 'network_policy', stage: 'http', httpStatus: r.status, detail: `redirect → ${next.hostname}`, resolution: 'The service redirected outside the approved host list. Refused for safety.', retryable: false });
+        if (next.hostname !== u.hostname) { const { Authorization: _a, 'x-api-key': _k, ...rest } = headers; headers = rest; } cur = next.toString(); continue;
+      }
       if (r.status === 401 && !droppedAuth && (headers.Authorization || headers['x-api-key'])) { const { Authorization: _a, 'x-api-key': _k, ...rest } = headers; headers = rest; droppedAuth = true; continue; }
       if ((r.status === 429 || r.status === 403 || r.status >= 500) && attempts <= this.retries) {
-        const ra = Number(r.headers.get('retry-after')); const reset = Number(r.headers.get('x-ratelimit-reset')); const rem = r.headers.get('x-ratelimit-remaining');
-        const waitMs = Number.isFinite(ra) && ra > 0 ? ra * 1000 : r.status === 403 && rem === '0' && reset ? Math.max(0, reset * 1000 - this.now()) : 500 * 2 ** (attempts - 1);
-        if (waitMs > 20_000) throw new Error(`${u.hostname} rate limit: retry in ${Math.ceil(waitMs / 1000)} s`);
-        await this.sleep(waitMs); continue;
+        const d = classifyHttp(r.status, r.headers); const reset = Number(r.headers.get('x-ratelimit-reset'));
+        const waitMs = d.retryAfterSec ? d.retryAfterSec * 1000 : r.status === 403 && d.kind === 'rate_limited' && reset ? Math.max(0, reset * 1000 - this.now()) : r.status === 403 ? -1 : 500 * 2 ** (attempts - 1);
+        if (waitMs >= 0) { if (waitMs > 20_000) { this.record({ source, host: u.hostname, method, path: u.pathname, status: r.status, ms: this.now() - t0, cached: false, outcome: 'rate_limited', bytes: 0 }); throw new SourceError(`${u.hostname} rate limit: retry in ${Math.ceil(waitMs / 1000)} s`, { ...d, kind: 'rate_limited' }); } await this.sleep(waitMs); continue; }
       }
-      if (!r.ok) throw new Error(`${u.hostname} answered ${r.status}`);
-      const body = await r.text(); if (body.length > MAX_BYTES) throw new Error('Response too large.');
+      const snippet = r.ok ? '' : (await r.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 100);
+      if (!r.ok) { const d = classifyHttp(r.status, r.headers, snippet); this.record({ source, host: u.hostname, method, path: u.pathname, status: r.status, ms: this.now() - t0, cached: false, outcome: d.kind, bytes: 0 }); throw new SourceError(`${u.hostname} answered ${r.status}`, d); }
+      const declared = Number(r.headers.get('content-length')); if (declared > MAX_BYTES) throw new SourceError('Response too large.', invalidResponse(`declared ${declared} bytes exceeds the ${MAX_BYTES} limit`, r.status));
+      const body = await r.text(); if (body.length > MAX_BYTES) throw new SourceError('Response too large.', invalidResponse(`${body.length} bytes exceeds the ${MAX_BYTES} limit`, r.status));
+      const head = body.trimStart().slice(0, 1); const ct = (r.headers.get('content-type') || '').toLowerCase();
+      const bad = expect === 'json' ? !(head === '{' || head === '[') || /text\/html/.test(ct) : head !== '<' || /text\/html/.test(ct) && !/<feed|<\?xml/i.test(body.slice(0, 200));
+      if (bad) { this.record({ source, host: u.hostname, method, path: u.pathname, status: r.status, ms: this.now() - t0, cached: false, outcome: 'invalid_response', bytes: body.length }); throw new SourceError(`${u.hostname} returned a ${/html/.test(ct) ? 'web page' : 'non-' + expect + ' body'} instead of ${expect.toUpperCase()}.`, invalidResponse(`expected ${expect.toUpperCase()}, got ${ct || 'unknown'} starting "${body.trimStart().slice(0, 30).replace(/\s+/g, ' ')}"`, r.status)); }
       this.cache.set(key, { at: this.now(), body, status: r.status }); if (this.cache.size > 200) this.cache.delete(this.cache.keys().next().value as string);
+      this.record({ source, host: u.hostname, method, path: u.pathname, status: r.status, ms: this.now() - t0, cached: false, outcome: 'ok', bytes: body.length });
       return { body, prov: { source, requestUrl: url, fetchedAt: new Date(this.now()).toISOString(), status: r.status, cached: false, attempts } };
     }
   }
@@ -93,4 +137,9 @@ export const ADAPTERS: Adapter[] = [
   { id: 'librariesio', host: 'libraries.io', label: 'Libraries.io packages', kind: 'code', needsKey: 'LIBRARIES_IO_API_KEY', probe: 'sympy', async search(f, q, env) { if (!env.LIBRARIES_IO_API_KEY) throw new NeedsCredentials('Libraries.io'); const r = await f.request('librariesio', `https://libraries.io/api/search?q=${E(q)}&per_page=8&api_key=${E(env.LIBRARIES_IO_API_KEY)}`); return withProv(parse.librariesio(r.body), { ...r.prov, requestUrl: r.prov.requestUrl.replace(/api_key=[^&]+/, 'api_key=***') }); } },
   { id: 'softwareheritage', host: 'archive.softwareheritage.org', label: 'Software Heritage archive', kind: 'archive', probe: 'piper', async search(f, q) { const r = await f.request('softwareheritage', `https://archive.softwareheritage.org/api/1/origin/search/${E(q)}/?limit=8`); return withProv(parse.softwareheritage(r.body), r.prov); } },
 ];
+/** What each source needs, stated plainly (shown in the live-test record). */
+export const AUTH: Record<SourceId, string> = {
+  github: 'optional: GITHUB_TOKEN raises 60/h to 5000/h', 'agent-skills': 'optional: GITHUB_TOKEN raises 60/h to 5000/h', huggingface: 'none for public model search (HF token raises limits)', arxiv: 'none (max 1 request per 3 s)', openalex: 'optional: OPENALEX_MAILTO (polite pool)',
+  semanticscholar: 'optional: S2_API_KEY (shared pool is rate-limited)', crossref: 'optional: OPENALEX_MAILTO (polite pool)', openreview: 'none for public notes', zenodo: 'none for public records (token raises limits)', 'mcp-registry': 'none', modelscope: 'none for public listing', librariesio: 'REQUIRED: LIBRARIES_IO_API_KEY (free key)', softwareheritage: 'none (anonymous rate limit applies)',
+};
 export const adapter = (id: string) => ADAPTERS.find((a) => a.id === id);

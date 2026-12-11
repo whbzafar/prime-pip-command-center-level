@@ -1,0 +1,37 @@
+name: research-live
+# Live-tests every research source (GitHub, Hugging Face, arXiv, OpenAlex, Semantic Scholar, Crossref, OpenReview, Zenodo,
+# ModelScope, MCP Registry, Agent Skills, Software Heritage, Libraries.io) from a GitHub-hosted runner, whose network is not
+# restricted like the agent sandbox. Small probe queries only. The JSON report is published to the `research-live` branch.
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: '17 4 * * 1'
+permissions:
+  contents: write
+concurrency: { group: research-live, cancel-in-progress: false }
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund
+      - name: Live-test every source
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OPENALEX_MAILTO: ${{ secrets.OPENALEX_MAILTO }}
+          S2_API_KEY: ${{ secrets.S2_API_KEY }}
+          LIBRARIES_IO_API_KEY: ${{ secrets.LIBRARIES_IO_API_KEY }}
+        run: npx tsx scripts/research-live-report.ts out/research-live.json
+      - name: Dependency security check (production deps)
+        run: npm audit --omit=dev --json > out/npm-audit.json || true
+      - name: Publish report branch
+        run: |
+          cd out
+          git init -q -b research-live
+          git config user.name "research-bot"; git config user.email "bot@users.noreply.github.com"
+          git add research-live.json npm-audit.json
+          git commit -qm "research live report $(date -u +%FT%TZ)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" research-live
