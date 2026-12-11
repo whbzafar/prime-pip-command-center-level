@@ -18,7 +18,7 @@ export interface CapEntry { id: string; domain: string; description: string; tec
 const run = (cmd: string, args: string[], ms = 4000) => new Promise<{ ok: boolean; out: string }>((res) => { try { execFile(cmd, args, { timeout: ms, maxBuffer: 1 << 20 }, (e, so, se) => res({ ok: !e, out: String(so || se || '').slice(0, 400) })); } catch { res({ ok: false, out: '' }); } });
 const hasBinary = async (b: string) => (await run('which', [b])).ok;
 const hasPy = async (m: string) => (await run('python3', ['-c', `import ${m}`], 8000)).ok;
-const nodeReq = createRequire(import.meta.url);
+const nodeReq = createRequire(path.join(process.cwd(), 'package.json')); // not import.meta.url: undefined in the CJS server bundle
 const hasNodeModule = (m: string) => { try { nodeReq.resolve(m); return true; } catch { try { return fs.existsSync(path.join(process.cwd(), 'node_modules', m)); } catch { return false; } } };
 export const hasGpu = async () => (await hasBinary('nvidia-smi')) && (await run('nvidia-smi', ['-L'])).ok;
 
