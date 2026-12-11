@@ -12,7 +12,8 @@
     "lint": "tsc --noEmit",
     "test": "tsx src/riskEngine.test.ts && tsx src/cotEngine.test.ts && tsx src/cotPairEngine.test.ts && vitest run backend/tests/sentiment.test.ts",
     "smoke:media": "node scripts/smoke-media.mjs",
-    "e2e:studios": "node e2e/agent-studios.e2e.mjs"
+    "e2e:studios": "node e2e/agent-studios.e2e.mjs",
+    "test:live-discovery": "LIVE_DISCOVERY=1 vitest run server/agent/core/discovery.live.test.ts --reporter=verbose"
   },
   "dependencies": {
     "@diffusionstudio/piper-wasm": "^1.0.0",

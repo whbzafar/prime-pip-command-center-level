@@ -1,38 +1,28 @@
 import { VersionedStore, type Kv } from './persist.js';
+import { ADAPTERS, adapter, SourceFetcher, NetworkUnreachable, NeedsCredentials, type Found, type SourceId, type Provenance } from './discoverySources.js';
+export type { Found, SourceId, Provenance } from './discoverySources.js';
 
 /**
  * TECHNOLOGY DISCOVERY — searches approved public sources and RANKS what it finds. It never downloads, installs or runs anything.
  * Every result is untrusted metadata. A human must approve a record before anything is pinned or installed (outside this module).
+ * Source adapters, rate limiting, retry, caching and provenance live in discoverySources.ts.
  */
-const HOSTS = new Set(['api.github.com', 'huggingface.co', 'export.arxiv.org', 'api.openalex.org', 'api.semanticscholar.org']);
 const PERMISSIVE = /^(mit|apache-2\.0|bsd-2-clause|bsd-3-clause|isc|mpl-2\.0|unlicense|cc0-1\.0|openrail\+*|bigscience-openrail-m|cc-by-4\.0)$/i;
 const RESTRICTED = /^(gpl|agpl|lgpl|cc-by-nc|cc-by-sa|other|unknown|noassertion|proprietary)/i;
-export interface Found { source: 'github' | 'huggingface' | 'arxiv' | 'openalex'; name: string; url: string; description: string; license: string; stars?: number; downloads?: number; updated?: string; archived?: boolean }
+const isPaper = (s: string) => ['arxiv', 'openalex', 'semanticscholar', 'crossref', 'openreview'].includes(s);
 export interface Evaluation extends Found { score: number; licenseVerdict: 'permissive' | 'restricted' | 'unknown'; maintenance: 'active' | 'stale' | 'unknown'; flags: string[] }
 export interface TechRecord extends Evaluation { id: string; userId: string; status: 'candidate' | 'approved' | 'rejected'; approvedBy?: string; pinned?: string; foundAt: number; query: string }
+export type SourceStatus = 'live_verified' | 'live_failed' | 'unreachable_from_this_host' | 'needs_credentials' | 'never_tested';
+export interface LiveResult { source: SourceId; ok: boolean; at: number; ms: number; count: number; detail: string; status: SourceStatus }
+const VERIFY_FRESH_MS = 7 * 86_400_000;
 
-async function get(f: typeof fetch, url: string): Promise<string> {
-  const u = new URL(url); if (u.protocol !== 'https:' || !HOSTS.has(u.hostname)) throw new Error(`Host not on the approved list: ${u.hostname}`);
-  const r = await f(url, { headers: { 'User-Agent': 'PrimePipDiscovery/1.0', Accept: 'application/json, application/atom+xml' }, signal: AbortSignal.timeout(12_000) }); if (!r.ok) throw new Error(`${u.hostname} answered ${r.status}`);
-  const t = await r.text(); if (t.length > 1_500_000) throw new Error('Response too large.'); return t;
-}
-export async function searchGitHub(q: string, f: typeof fetch = fetch): Promise<Found[]> {
-  const j = JSON.parse(await get(f, `https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&sort=stars&per_page=8`));
-  return (j.items || []).map((i: any) => ({ source: 'github' as const, name: String(i.full_name), url: String(i.html_url), description: String(i.description || '').slice(0, 240), license: String(i.license?.spdx_id || 'unknown'), stars: Number(i.stargazers_count) || 0, updated: i.pushed_at, archived: !!i.archived }));
-}
-export async function searchHuggingFace(q: string, f: typeof fetch = fetch): Promise<Found[]> {
-  const j = JSON.parse(await get(f, `https://huggingface.co/api/models?search=${encodeURIComponent(q)}&sort=downloads&limit=8`));
-  return (Array.isArray(j) ? j : []).map((m: any) => ({ source: 'huggingface' as const, name: String(m.id), url: `https://huggingface.co/${m.id}`, description: (m.tags || []).slice(0, 8).join(', '), license: String((m.tags || []).find((t: string) => t.startsWith('license:'))?.slice(8) || 'unknown'), downloads: Number(m.downloads) || 0, updated: m.lastModified }));
-}
-export async function searchArxiv(q: string, f: typeof fetch = fetch): Promise<Found[]> {
-  const x = await get(f, `https://export.arxiv.org/api/query?search_query=all:${encodeURIComponent(q)}&max_results=6&sortBy=relevance`); const out: Found[] = [];
-  for (const e of x.split('<entry>').slice(1)) { const t = /<title>([\s\S]*?)<\/title>/.exec(e)?.[1], id = /<id>([\s\S]*?)<\/id>/.exec(e)?.[1], s = /<summary>([\s\S]*?)<\/summary>/.exec(e)?.[1], up = /<updated>([\s\S]*?)<\/updated>/.exec(e)?.[1]; if (t && id) out.push({ source: 'arxiv', name: t.replace(/\s+/g, ' ').trim().slice(0, 160), url: id.trim(), description: (s || '').replace(/\s+/g, ' ').trim().slice(0, 240), license: 'paper (not code)', updated: up }); }
-  return out;
-}
+// Thin single-source helpers kept for callers/tests that pass their own fetch (no rate limiting needed for one call).
+const one = (id: SourceId) => (q: string, f: typeof fetch = fetch) => adapter(id)!.search(new SourceFetcher({ fetch: f, sleep: async () => {}, maxRetries: 0 }), q, {});
+export const searchGitHub = one('github'); export const searchHuggingFace = one('huggingface'); export const searchArxiv = one('arxiv');
 export function evaluate(f: Found, now = Date.now()): Evaluation {
   const flags: string[] = []; const lic = f.license.toLowerCase();
-  const licenseVerdict = f.source === 'arxiv' ? 'unknown' : PERMISSIVE.test(lic) ? 'permissive' : RESTRICTED.test(lic) || lic === '' ? 'restricted' : 'unknown';
-  if (licenseVerdict !== 'permissive' && f.source !== 'arxiv') flags.push(`licence "${f.license}" needs a manual check before use (model weights can have a different licence from the code)`);
+  const licenseVerdict = isPaper(f.source) ? 'unknown' : PERMISSIVE.test(lic) ? 'permissive' : RESTRICTED.test(lic) || lic === '' ? 'restricted' : 'unknown';
+  if (licenseVerdict !== 'permissive' && !isPaper(f.source) && f.source !== 'softwareheritage') flags.push(`licence "${f.license}" needs a manual check before use (model weights can have a different licence from the code)`);
   const ageDays = f.updated ? (now - Date.parse(f.updated)) / 86_400_000 : NaN; const maintenance = Number.isNaN(ageDays) ? 'unknown' : ageDays < 365 ? 'active' : 'stale';
   if (maintenance === 'stale') flags.push('no update in over a year'); if (f.archived) flags.push('repository is archived');
   if (f.source === 'huggingface') flags.push('model weights: check size and hardware needs before any download');
@@ -41,13 +31,40 @@ export function evaluate(f: Found, now = Date.now()): Evaluation {
   return { ...f, score: +score.toFixed(3), licenseVerdict, maintenance, flags };
 }
 export class Discovery {
-  private store: VersionedStore<TechRecord>;
-  constructor(kv: Kv, private f: typeof fetch = fetch) { this.store = new VersionedStore<TechRecord>(kv, 'tech'); }
-  async search(userId: string, query: string, sources: Array<'github' | 'huggingface' | 'arxiv'> = ['github', 'huggingface', 'arxiv']): Promise<{ results: TechRecord[]; errors: string[] }> {
+  private store: VersionedStore<TechRecord>; private live: VersionedStore<LiveResult>; private fetcher: SourceFetcher;
+  constructor(kv: Kv, f: typeof fetch = fetch, private env: Record<string, string | undefined> = {}, fetcher?: SourceFetcher) { this.store = new VersionedStore<TechRecord>(kv, 'tech'); this.live = new VersionedStore<LiveResult>(kv, 'techlive'); this.fetcher = fetcher || new SourceFetcher({ fetch: f }); }
+  async search(userId: string, query: string, sources: SourceId[] = ['github', 'huggingface', 'arxiv']): Promise<{ results: TechRecord[]; errors: string[] }> {
     const q = query.trim().slice(0, 120); if (q.length < 3) throw new Error('Query is too short.'); const errors: string[] = []; const all: Found[] = [];
-    await Promise.all(sources.map(async (s) => { try { all.push(...(await (s === 'github' ? searchGitHub : s === 'huggingface' ? searchHuggingFace : searchArxiv)(q, this.f))); } catch (e: any) { errors.push(`${s}: ${String(e?.message || e).slice(0, 120)}`); } }));
+    const ids = [...new Set(sources)].filter((x) => adapter(x));
+    await Promise.all(ids.map(async (id) => { try { all.push(...(await adapter(id)!.search(this.fetcher, q, this.env))); } catch (e: any) { errors.push(`${id}: ${String(e?.message || e).slice(0, 140)}`); } }));
     const results: TechRecord[] = []; for (const r of all.map((x) => evaluate(x)).sort((a, b) => b.score - a.score)) { const id = `${userId.replace(/[^A-Za-z0-9_-]/g, '_')}:${r.source}:${r.name}`.replace(/[^A-Za-z0-9:_.-]/g, '_').slice(0, 150); const cur = (await this.store.get(id))?.value; const rec: TechRecord = cur ? { ...cur, ...r, status: cur.status, approvedBy: cur.approvedBy, pinned: cur.pinned } : { ...r, id, userId, status: 'candidate', foundAt: Date.now(), query: q }; await this.store.put(id, rec, { by: 'discovery', reason: cur ? 'refreshed' : 'found', source: r.url }); results.push(rec); }
     return { results, errors };
+  }
+  /** Runs a REAL probe query against each source and records the outcome. A source is only "live_verified" after this succeeds with well-formed results. */
+  async verifyLive(only?: SourceId[]): Promise<LiveResult[]> {
+    const out: LiveResult[] = [];
+    for (const a of ADAPTERS.filter((x) => !only || only.includes(x.id))) {
+      const t0 = Date.now(); let r: LiveResult;
+      try {
+        const xs = await a.search(this.fetcher, a.probe, this.env); const wellFormed = xs.length > 0 && xs.every((x) => x.name && /^https?:\/\//.test(x.url) && x.provenance?.status === 200);
+        r = { source: a.id, ok: wellFormed, at: Date.now(), ms: Date.now() - t0, count: xs.length, status: wellFormed ? 'live_verified' : 'live_failed', detail: wellFormed ? `${xs.length} well-formed results, first: ${xs[0].name.slice(0, 60)}` : xs.length ? 'results were missing a name, link or a 200 status' : 'the service answered but returned no results for the probe query (response shape may have changed)' };
+      } catch (e: any) {
+        const unreachable = e instanceof NetworkUnreachable, creds = e instanceof NeedsCredentials;
+        r = { source: a.id, ok: false, at: Date.now(), ms: Date.now() - t0, count: 0, status: creds ? 'needs_credentials' : unreachable ? 'unreachable_from_this_host' : 'live_failed', detail: String(e?.message || e).slice(0, 200) };
+      }
+      await this.live.put(a.id, r, { by: 'verifyLive', reason: r.status }); out.push(r);
+    }
+    return out;
+  }
+  /** Honest status per source: only a recent successful live probe counts as operational. */
+  async sourceStatus(now = Date.now()) {
+    const rows = [];
+    for (const a of ADAPTERS) {
+      const l = (await this.live.get(a.id))?.value; let status: SourceStatus = l ? l.status : a.needsKey && !this.env[a.needsKey] ? 'needs_credentials' : 'never_tested';
+      if (l?.status === 'live_verified' && now - l.at > VERIFY_FRESH_MS) status = 'never_tested';
+      rows.push({ id: a.id, label: a.label, host: a.host, kind: a.kind, status, operational: status === 'live_verified', lastTest: l ? { at: l.at, ok: l.ok, ms: l.ms, count: l.count, detail: l.detail } : null });
+    }
+    return rows;
   }
   async list(userId: string) { return (await this.store.all()).map((x) => x.rec.value).filter((t) => t.userId === userId).sort((a, b) => b.score - a.score); }
   /** Approval records a decision and the exact version the human pinned. It does not install anything. */
