@@ -30,6 +30,13 @@ export interface RunResult { ok: boolean; value?: unknown; error?: string; steps
 
 const refOf = (v: unknown): { kind: 'in' | 'node'; name: string } | null => typeof v === 'string' ? (v.startsWith('$in.') ? { kind: 'in', name: v.slice(4) } : v.startsWith('@') ? { kind: 'node', name: v.slice(1) } : null) : null;
 
+/** All references inside an argument value, including nested objects and arrays. */
+function refsIn(v: unknown): Array<{ kind: 'in' | 'node'; name: string }> {
+  const r = refOf(v); if (r) return [r];
+  if (Array.isArray(v)) return v.flatMap(refsIn);
+  if (v && typeof v === 'object') return Object.values(v).flatMap(refsIn);
+  return [];
+}
 /** Structural checks: known operators, no cycles, references resolve, declared ports present. */
 export function checkGenome(g: Genome): string[] {
   const errs: string[] = []; const ids = new Set<string>();
@@ -37,7 +44,7 @@ export function checkGenome(g: Genome): string[] {
   for (const n of g.nodes) {
     const op = OPERATORS[n.op]; if (!op) continue;
     for (const port of Object.keys(op.inputs)) if (!(port in n.args)) errs.push(`${n.id}: missing input "${port}"`);
-    for (const v of Object.values(n.args)) { const r = refOf(v); if (r?.kind === 'node' && !ids.has(r.name)) errs.push(`${n.id}: unknown reference @${r.name}`); }
+    for (const r of refsIn(n.args)) if (r.kind === 'node' && !ids.has(r.name)) errs.push(`${n.id}: unknown reference @${r.name}`);
   }
   if (!ids.has(g.output)) errs.push(`output node ${g.output} missing`);
   if (!errs.length) { try { order(g); } catch (e: any) { errs.push(e.message); } }
@@ -47,7 +54,7 @@ function order(g: Genome): GenomeNode[] {
   const byId = new Map(g.nodes.map((n) => [n.id, n])); const seen = new Set<string>(), stack = new Set<string>(); const out: GenomeNode[] = [];
   const visit = (id: string) => {
     if (seen.has(id)) return; if (stack.has(id)) throw new Error(`cycle at ${id}`); stack.add(id);
-    const n = byId.get(id)!; for (const v of Object.values(n.args)) { const r = refOf(v); if (r?.kind === 'node') visit(r.name); }
+    const n = byId.get(id)!; for (const r of refsIn(n.args)) if (r.kind === 'node') visit(r.name);
     stack.delete(id); seen.add(id); out.push(n);
   };
   g.nodes.forEach((n) => visit(n.id)); return out;
@@ -61,7 +68,8 @@ export function runGenome(g: Genome, input: Record<string, unknown>, limits = { 
   try {
     for (const n of order(g)) {
       const op = OPERATORS[n.op]; const args: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(n.args)) { const r = refOf(v); args[k] = r ? (r.kind === 'in' ? input[r.name] : vals.get(r.name)) : v; }
+      const resolve = (v: unknown): unknown => { const r = refOf(v); if (r) return r.kind === 'in' ? input[r.name] : vals.get(r.name); if (Array.isArray(v)) return v.map(resolve); if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, resolve(x)])); return v; };
+      for (const [k, v] of Object.entries(n.args)) args[k] = resolve(v);
       for (const [port, t] of Object.entries(op.inputs)) if (!typeOk(t, args[port])) throw new Error(`${n.id}.${port}: expected ${t}`);
       cost += op.cost; if (cost > limits.maxCost) throw new Error('cost budget exceeded');
       if (Date.now() - t0 > limits.maxMs) throw new Error('time budget exceeded');

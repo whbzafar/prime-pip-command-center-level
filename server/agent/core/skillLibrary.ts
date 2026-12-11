@@ -20,6 +20,8 @@ export class SkillLibrary {
     const skill: Skill = { ...s, state: 'discovered', version: 1, history: [{ at: Date.now(), version: 1, change: 'created' }] };
     this.skills.set(s.id, skill); return skill;
   }
+  /** Re-inserts a stored skill exactly as saved (state and evaluation included). */
+  restore(s: Skill) { if (!s?.id || !s.procedure || !Array.isArray(s.tests)) throw new Error('Invalid stored skill'); this.skills.set(s.id, s); }
   get(id: string) { return this.skills.get(id); }
   transition(id: string, to: SkillState): Skill {
     const s = this.skills.get(id); if (!s) throw new Error('Unknown skill');

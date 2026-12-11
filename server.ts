@@ -7546,7 +7546,7 @@ setAgentDeps({ getAi: () => getGeminiClient(), requireStaff, requireMember: memb
 setStudioDeps({ getAi: () => getGeminiClient(), requireStaff, requireMember: memberCheck });
 setAssistDeps({ getAi: () => getGeminiClient(), requireStaff, requireMember: memberCheck });
 app.use('/api/agent', assistRouter);
-setCoreDeps({ requireStaff });
+setCoreDeps({ requireStaff, requireMember: memberCheck, getAi: () => getGeminiClient() });
 app.use('/api/agent', coreRouter);
 app.use('/api/agent', studioRouter);
 app.use('/api/agent', agentRouter);

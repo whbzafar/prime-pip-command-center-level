@@ -58,6 +58,7 @@ const TOOLS = [{ functionDeclarations: [
   { name: 'mt5_account', description: 'Read his MT5 account (balance, equity, open positions) through the MT5 Bridge, if connected.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'open_category', description: `Open a category of the Command Center for him. Categories: ${Object.entries(CATEGORIES).map(([k, v]) => `${k} (${v})`).join(', ')}.`, parameters: { type: 'OBJECT', properties: { category: { type: 'STRING', enum: Object.keys(CATEGORIES) } }, required: ['category'] } },
   { name: 'look_closely', description: 'Take a sharp, full-resolution look at his screen (or the Freehand Canvas) with a labelled grid (columns A-H, rows 1-6) and get a precise description: every drawing (circles, arrows, lines, zones, hand-drawn candles), their colours and grid positions, all text and handwriting, and where his cursor is. ALWAYS call this before answering "what did I draw", "where is the circle", "what is written", "where am I pointing", "what do you see", or any question about details on screen. Pass his exact question.', parameters: { type: 'OBJECT', properties: { question: { type: 'STRING' } }, required: ['question'] } },
+  { name: 'use_skills', description: 'Solve a request with the agent\'s VALIDATED skills (tested procedures). It finds relevant skills, combines several if needed, runs them and returns the result, or says exactly which input is missing, or that no validated skill covers it yet (then offer to learn it from a live lesson, an uploaded course or worked examples). Never guess a result yourself when a skill applies.', parameters: { type: 'OBJECT', properties: { request: { type: 'STRING', description: 'What to compute or do, including the numbers, e.g. "risk amount balance=2000 pct=1.5"' } }, required: ['request'] } },
   { name: 'search_memory', description: 'Search the lessons the teacher taught before.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } }, required: ['query'] } },
   { name: 'build_page', description: 'Build a self-contained HTML page or small tool (inline CSS/JS, under 60KB); it opens in a live preview.', parameters: { type: 'OBJECT', properties: { title: { type: 'STRING' }, html: { type: 'STRING' } }, required: ['title', 'html'] } },
   ...MARKET_TOOL_DECLS,
@@ -461,6 +462,12 @@ class Session {
       if (name === 'look_closely') {
         if (this.lookAhead && Date.now() - this.lookAhead.at < 15_000) { const p = this.lookAhead.p; this.lookAhead = null; return await p; }
         return await this.closeLook(String(args.question || ''));
+      }
+      if (name === 'use_skills') {
+        const r = await fetch('/api/agent/core/ask', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: String(args.request || '') }) }).then((x) => x.json()).catch(() => null);
+        if (!r) return { error: 'The skill engine could not be reached.' };
+        this.add('tool', `🧩 Skills: ${r.status || r.error}`);
+        return r.ok === false ? { error: r.error } : { status: r.status, result: r.result, steps: (r.steps || []).map((s: any) => ({ skill: s.skillId, ok: s.ok, value: s.value, error: s.error })), needs: r.needs, gap: r.gap, note: r.note };
       }
       if (name === 'search_memory') { const r = retrieve(loadNotes(), String(args.query || ''), 6); return { lessons: r.map((n) => ({ title: n.title, text: n.text.slice(0, 800) })) }; }
       if (name === 'build_page') { const p = { title: String(args.title || 'Page').slice(0, 80), html: String(args.html || '').slice(0, 60000) }; if (this.handlers.onPage) this.handlers.onPage(p); else window.dispatchEvent(new CustomEvent('ppfx-agent-page', { detail: p })); this.add('tool', `🌐 Built page: ${p.title}`); return { built: true }; }

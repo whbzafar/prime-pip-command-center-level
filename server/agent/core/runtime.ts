@@ -1,0 +1,33 @@
+import path from 'path';
+import { FileKv } from './persist.js';
+import { SkillVault } from './skillVault.js';
+import { KnowledgeBase } from './knowledge.js';
+import { PersistentJobStore } from './jobStore.js';
+import { TaskEngine } from './taskEngine.js';
+import { ModelRouter, type ModelAdapter } from './modelRouter.js';
+import { ToolRegistry } from './toolRegistry.js';
+
+/** Process-wide AION runtime. Data lives under <data dir>/aion (the app's persistent volume). */
+export interface Aion { vault: SkillVault; kb: KnowledgeBase; jobs: PersistentJobStore; engine: TaskEngine; router: ModelRouter; tools: ToolRegistry; ready: Promise<{ knowledge: number; jobs: number; recovered: string[] }> }
+let inst: Aion | null = null;
+
+export function getAion(dataDir: string): Aion {
+  if (inst) return inst;
+  const kv = new FileKv(path.join(dataDir, 'aion'));
+  const jobs = new PersistentJobStore(kv); const engine = new TaskEngine(jobs); const kb = new KnowledgeBase(kv);
+  inst = { vault: new SkillVault(kv), kb, jobs, engine, router: new ModelRouter(), tools: new ToolRegistry(),
+    ready: (async () => { const knowledge = await kb.hydrate(); const n = await jobs.hydrate(); return { knowledge, jobs: n, recovered: [] as string[] }; })() };
+  return inst;
+}
+/** Call after step kinds are registered so interrupted jobs resume. */
+export async function recoverJobs(a: Aion) { const r = await a.ready; r.recovered = await a.jobs.recover(a.engine); return r; }
+
+/** Gemini through the app's existing free key pool. Registered by the server; never called without a configured client. */
+export function geminiAdapter(getAi: () => any, model: string, tier: 1 | 2 | 3): ModelAdapter {
+  return { id: `gemini:${model}`, provider: 'google', tier, local: false, contextTokens: 100_000, vision: true, json: true, costPer1kUsd: 0,
+    complete: async (req) => {
+      const ai = getAi(); if (!ai) throw new Error('Gemini is not configured');
+      const r = await ai.models.generateContent({ model, contents: req.prompt, config: { temperature: 0.2, ...(req.system ? { systemInstruction: req.system } : {}), ...(req.schema ? { responseMimeType: 'application/json' } : {}) } });
+      return String(r?.text || '');
+    } };
+}
