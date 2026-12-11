@@ -259,6 +259,7 @@ import { startMacroScheduler } from "./server/macro/macroService.js";
 import { sentimentService } from "./server/sentiment/sentimentService.js";
 import { backtestRouter } from "./server/backtestReplayService.js";
 import { agentRouter, setAgentDeps } from "./server/agent/routes.js";
+import { coreRouter, setCoreDeps } from "./server/agent/core/routes.js";
 import { studioRouter, setStudioDeps } from "./server/agent/studio.js";
 import { chartAnalysisRouter } from "./server/chartAnalysisService.js";
 import { dukascopyRouter } from "./server/dukascopyConnectorService.js";
@@ -7545,6 +7546,8 @@ setAgentDeps({ getAi: () => getGeminiClient(), requireStaff, requireMember: memb
 setStudioDeps({ getAi: () => getGeminiClient(), requireStaff, requireMember: memberCheck });
 setAssistDeps({ getAi: () => getGeminiClient(), requireStaff, requireMember: memberCheck });
 app.use('/api/agent', assistRouter);
+setCoreDeps({ requireStaff });
+app.use('/api/agent', coreRouter);
 app.use('/api/agent', studioRouter);
 app.use('/api/agent', agentRouter);
 
