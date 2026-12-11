@@ -15,7 +15,7 @@ import { redisCmd } from '../durableStore.js';
 import { rawStrategySource } from '../sbt/sbtScanner.js';
 import { verifyGithubOidc } from '../sbt/githubOidc.js';
 import { broadcastSetups } from '../whatsapp.js';
-import { getLiveLevels, onLiveLevels } from '../sbt/liveLevels.js';
+import { acceptPublishedLevels, getLiveLevels, onLiveLevels } from '../sbt/liveLevels.js';
 import type { LevelEvent } from '../sbt/levelEvents.js';
 
 export const levelPushRouter = Router();
@@ -26,10 +26,12 @@ const K_LEVELS = 'ppfx:sbt:levels:v2', K_SUBS = 'ppfx:push:subs', K_SENT = 'ppfx
 // ───────── levels
 let mem: { at: number; body: any } | null = null;
 export async function loadLevels(force = false): Promise<any | null> {
-  const live = getLiveLevels();
-  if (live) return live;
+  return getLiveLevels() ?? loadPublishedLevels(force);
+}
+
+export async function loadPublishedLevels(force = false): Promise<any | null> {
   if (!force && mem && Date.now() - mem.at < 60_000) return mem.body;
-  let body: any = null;
+  let body: any = mem?.body ?? null;
   if (!force) { const r = await redisCmd(['GET', K_LEVELS]).catch(() => null); if (r) body = JSON.parse(r); }
   if (!body || force || Date.now() - Date.parse(body.generatedAt) > 75 * 60_000) {
     const fresh = await fetch(LEVELS_URL, { redirect: 'follow', signal: AbortSignal.timeout(10_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
@@ -129,8 +131,9 @@ export function deliverLiveLevelEvents(events: LevelEvent[]) {
 
 levelPushRouter.post('/sbt/ingest', async (_req: Request, res: Response) => {
   try {
-    const b = await loadLevels(true);
+    const b = await loadPublishedLevels(true);
     if (!b) return res.status(503).json({ ok: false, error: 'No published result found.' });
+    if (acceptPublishedLevels(b)) return res.json({ ok: true, generatedAt: b.generatedAt, pairs: b.pairs.length });
     const fresh = (b.events || []).filter((e: any) => (b.fresh || []).includes(e.id) && Date.now() - e.time < 3 * 3_600_000);
     const r = await pushEvents(fresh);
     const wa = await broadcastSetups(fresh).catch((e: any) => ({ events: 0, queued: 0, error: String(e?.message || e) }));

@@ -3,7 +3,7 @@ import { buildOutlook, gexOverlay, gexSymbolFor } from '../macro/outlook.js';
 import { gexFor, SYMBOLS as GEX_SYMBOLS } from '../gexService.js';
 import { Router, type Request, type Response } from 'express';
 import { SERVERLESS, ensureStockLoaded, getSnapshot, refreshAndCompute, unmatchedCalendarTitles } from '../macro/macroService.js';
-import { longTermScore } from '../sbt/fundamentalUniverse.js';
+import { fundamentalUniverse, longTermScore } from '../sbt/fundamentalUniverse.js';
 import type { AssetResult, MacroSnapshot } from '../macro/types.js';
 import { COT_CODES, getInstitutional } from '../macro/sources/cot.js';
 import { getSentiment, sentimentFor } from '../macro/sources/sentiment.js';
@@ -298,6 +298,7 @@ macroRouter.get('/rankings', async (_req: Request, res: Response) => {
       shortTerm: { bullish: top('shortTerm', 1), bearish: top('shortTerm', -1) },
       // Every scored pair (for watchlists: any pair the user adds shows its fundamentals).
       all: rows.filter((r) => r.longTerm !== null || r.shortTerm !== null).map((r) => ({ symbol: r.symbol, display: r.display, longTerm: r.longTerm, shortTerm: r.shortTerm, confidence: r.confidence })),
+      tradeDesk: fundamentalUniverse(s),
       method: 'Long-term = weighted structural pillars only (monetary policy, inflation, labour, growth, real rates, supply/demand, institutional COT positioning); risk mood, crowd sentiment and derivatives excluded. Pair = (base − quote) / 2. Short-term = full live score.',
       generatedAt: s.generatedAt,
     } });
