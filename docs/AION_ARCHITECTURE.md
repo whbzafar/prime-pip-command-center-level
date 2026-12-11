@@ -69,5 +69,25 @@ Existing behaviour and user data were not changed. New code lives only in `serve
 3. A neural embedding option for retrieval (free local model) if the host has the memory.
 4. Optional: weight-level training pipeline with rollback.
 
+## 5b. OMNI layer (Capability Genesis Engine)
+Modules: `genesis` (17-step pipeline), `registry` (live capability probe), `toolFactory` (sandboxed pure tools), `skillPackage` (Agent Skills import), `discovery` (GitHub/Hugging Face/arXiv ranking). `/api/agent/core/ask` calls genesis automatically when the orchestrator reports a capability gap.
+
+Acceptance tests from the OMNI spec, honestly scored:
+| # | Test | Result |
+|---|---|---|
+| 1 | Singing | **Not possible here.** Needs a GPU worker; the engine reports the blocker and alternatives and produces no fake audio. |
+| 2 | Unfamiliar capability | **Pass (pure computations).** Builds two candidates, sandbox-tests, compares, runs on your input, keeps it pending approval. Needs a configured model. |
+| 3 | Course to creation | Partly: course concepts become a cited study guide; creation from courses is limited to guides and rule-based Pine/MQL5. |
+| 4 | Trading via screen sharing | Backend tested with synthetic events; browser capture not run live. |
+| 5 | Software development | **Not built.** No isolated project workspace or compile/test loop yet. |
+| 6 | Video | **Not possible here** (GPU). FFmpeg can assemble existing media; validated by a real WAV self-test only. |
+| 7 | Persistence | Pass (restart tests with real files for skills, knowledge, jobs, courses). Tools, packages and records use the same store. |
+| 8 | Cross-domain composition | Not built beyond the orchestrator over validated skills. |
+| 9 | Security | Partly: injection flagged and never obeyed, sandbox escapes blocked in tests, no privilege requests accepted from generated tools, scripts in packages never run. Not an external penetration test. |
+| 10 | Controlled improvement | Pass on a synthetic skill (held-out improvement, human approval, rollback). |
+| 11 | Resource limits | Pass: registry and genesis say what the host lacks and simulate nothing. |
+
+Not implemented from the spec: real-time voice conversation, Qwen3-Omni or any local model, ACE-Step/DiffSinger/Wan/Diffusers/ComfyUI, Blender/FreeCAD/OpenSCAD integrations, Lean/Z3/SymPy workers, Playwright computer-use layer, scientific discovery lab, DSPy/GEPA/ShinkaEvolve integrations, software-project builder, docx/pptx/pdf generators, artifact manager with players, model manager and job-centre UIs. These are listed in the registry as unavailable or needing external compute, not hidden.
+
 ## 6. Rollback
 All changes are additive. To remove: delete `server/agent/core/`, `scripts/aion.ts`, this file, and the two `coreRouter` lines in `server.ts`.

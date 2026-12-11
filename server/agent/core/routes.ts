@@ -5,6 +5,7 @@ import { scanInjection } from './guard.js';
 import { getAion, recoverJobs, geminiAdapter } from './runtime.js';
 import { orchestrate } from './orchestrator.js';
 import { userScope } from './skillVault.js';
+import { genesis } from './genesis.js';
 import { getDataDir } from '../../dataPath.js';
 
 /** AION core API. Staff-only for administration; members may ask the agent and see skills they are allowed to use. */
@@ -56,7 +57,8 @@ coreRouter.post('/core/ask', express.json({ limit: '30kb' }), async (req: Reques
     const out = await orchestrate({ skills, kb: a.kb, router: a.router, userId: id }, message, given);
     const bad = out.steps.find((x) => !x.ok);
     a.improve.record(id, { task: message, ok: out.status === 'answered', error: out.status === 'answered' ? undefined : (bad?.error || out.gap?.request || out.note || out.status), skills: out.steps.filter((x) => x.ok).map((x) => x.skillId), skillId: bad?.skillId }).catch(() => undefined);
-    res.json({ ok: true, ...out });
+    let gen; if (out.status === 'capability_gap') { try { gen = await genesis({ registry: a.registry, factory: a.factory, packages: a.packages, kb: a.kb, skills, router: a.router, discovery: a.discovery, userId: id }, message, Object.keys(given).length ? given : undefined); } catch { /* genesis is best-effort */ } }
+    res.json({ ok: true, ...out, genesis: gen });
   } catch (e: any) { res.status(500).json({ ok: false, error: String(e?.message || 'The skill engine failed.').slice(0, 200) }); }
 });
 
@@ -90,6 +92,25 @@ coreRouter.post('/core/improve/distill', express.json({ limit: '1kb' }), async (
 coreRouter.get('/core/improve/proposals', async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: true, proposals: await aion().improve.proposals(u) }); });
 coreRouter.post('/core/improve/:id/approve', express.json({ limit: '1kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { const p = (await aion().improve.proposals(u)).find((x) => x.id === req.params.id); if (p?.scope === 'g' && !(await deps.requireStaff(req, res))) return; res.json({ ok: true, ...(await aion().improve.approve(u, String(req.params.id), u)) }); } catch (e) { fail(res, e); } });
 coreRouter.post('/core/improve/:id/reject', express.json({ limit: '1kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { await aion().improve.reject(u, String(req.params.id)); res.json({ ok: true }); } catch (e) { fail(res, e); } });
+
+/* ── OMNI: capability registry, genesis engine, tool factory, skill packages, discovery ── */
+coreRouter.get('/core/registry', async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: true, entries: await aion().registry.inventory(req.query.fresh === '1') }); });
+coreRouter.post('/core/registry/:id/validate', async (req, res) => { if (!(await deps.requireStaff(req, res))) return; try { res.json({ ok: true, entry: await aion().registry.validate(String(req.params.id)) }); } catch (e) { fail(res, e); } });
+coreRouter.post('/core/genesis', express.json({ limit: '30kb' }), async (req, res) => {
+  const u = await member(req, res); if (!u) return; if (limited(`genesis:${u}`, 8)) return fail(res, 'Too many requests. Wait a moment.', 429);
+  try { const a = aion(); await a.ready; const msg = String(req.body?.message || '').slice(0, 2000).trim(); if (!msg) throw new Error('Say what you need.'); const skills = await a.vault.load(u);
+    res.json({ ok: true, report: await genesis({ registry: a.registry, factory: a.factory, packages: a.packages, kb: a.kb, skills, router: a.router, discovery: req.body?.discover === false ? undefined : a.discovery, userId: u }, msg, req.body?.input) }); } catch (e) { fail(res, e); }
+});
+coreRouter.get('/core/gentools', async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: true, tools: await aion().factory.list(u) }); });
+coreRouter.post('/core/gentools/:name/approve', express.json({ limit: '1kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { const t = await aion().factory.approve(u, String(req.params.name), u); res.json({ ok: true, name: t.name, state: t.state }); } catch (e) { fail(res, e); } });
+coreRouter.post('/core/gentools/:name/deprecate', express.json({ limit: '1kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { const t = await aion().factory.deprecate(u, String(req.params.name), u); res.json({ ok: true, name: t.name, state: t.state }); } catch (e) { fail(res, e); } });
+coreRouter.post('/core/gentools/:name/run', express.json({ limit: '50kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`gtrun:${u}`, 30)) return fail(res, 'Too many requests.', 429); try { res.json({ ok: true, value: await aion().factory.run(u, String(req.params.name), req.body?.input) }); } catch (e) { fail(res, e); } });
+coreRouter.post('/core/packages/import', express.json({ limit: '1mb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { const files: Record<string, string> = {}; for (const [k, v] of Object.entries(req.body?.files || {})) files[String(k)] = String(v); const p = await aion().packages.import(u, files, 'upload'); res.json({ ok: true, name: p.name, enabled: p.enabled, trust: p.trust, flags: p.flags }); } catch (e) { fail(res, e); } });
+coreRouter.get('/core/packages', async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: true, packages: await aion().packages.index(u) }); });
+coreRouter.post('/core/packages/:name/:action', express.json({ limit: '1kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { const n = String(req.params.name), a = String(req.params.action); if (a === 'enable' || a === 'disable') { const p = await aion().packages.setEnabled(u, n, a === 'enable', u); return res.json({ ok: true, name: p.name, enabled: p.enabled }); } if (a === 'delete') { await aion().packages.remove(u, n); return res.json({ ok: true }); } if (a === 'load') return res.json({ ok: true, ...(await aion().packages.load(u, n)) }); if (a === 'export') return res.json({ ok: true, ...(await aion().packages.export(u, n)) }); fail(res, 'Unknown action.'); } catch (e) { fail(res, e); } });
+coreRouter.post('/core/discover', express.json({ limit: '2kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`discover:${u}`, 5)) return fail(res, 'Too many searches.', 429); try { const r = await aion().discovery.search(u, String(req.body?.query || '')); res.json({ ok: true, ...r }); } catch (e) { fail(res, e); } });
+coreRouter.get('/core/discover/list', async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: true, records: await aion().discovery.list(u) }); });
+coreRouter.post('/core/discover/decide', express.json({ limit: '2kb' }), async (req, res) => { if (!(await deps.requireStaff(req, res))) return; const u = await member(req, res); if (!u) return; try { res.json({ ok: true, record: await aion().discovery.decide(u, String(req.body?.id || ''), req.body?.approve === true, u, req.body?.pinned ? String(req.body.pinned) : undefined) }); } catch (e) { fail(res, e); } });
 
 /* ── Teaching Studio: consented screen + voice lessons ── */
 const fail = (res: Response, e: any, code = 400) => res.status(code).json({ ok: false, error: String(e?.message || e).slice(0, 220) });

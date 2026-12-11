@@ -10,9 +10,13 @@ import { TeachingService } from './teaching.js';
 import { CourseService } from './course.js';
 import { CreationService } from './creation.js';
 import { ImprovementService } from './improvement.js';
+import { CapabilityRegistry } from './registry.js';
+import { ToolFactory } from './toolFactory.js';
+import { SkillPackages } from './skillPackage.js';
+import { Discovery } from './discovery.js';
 
 /** Process-wide AION runtime. Data lives under <data dir>/aion (the app's persistent volume). */
-export interface Aion { vault: SkillVault; kb: KnowledgeBase; jobs: PersistentJobStore; engine: TaskEngine; router: ModelRouter; tools: ToolRegistry; teaching: TeachingService; courses: CourseService; creation: CreationService; improve: ImprovementService; ready: Promise<{ knowledge: number; jobs: number; recovered: string[] }> }
+export interface Aion { vault: SkillVault; kb: KnowledgeBase; jobs: PersistentJobStore; engine: TaskEngine; router: ModelRouter; tools: ToolRegistry; teaching: TeachingService; courses: CourseService; creation: CreationService; improve: ImprovementService; registry: CapabilityRegistry; factory: ToolFactory; packages: SkillPackages; discovery: Discovery; ready: Promise<{ knowledge: number; jobs: number; recovered: string[] }> }
 let inst: Aion | null = null;
 
 export function getAion(dataDir: string): Aion {
@@ -20,7 +24,7 @@ export function getAion(dataDir: string): Aion {
   const kv = new FileKv(path.join(dataDir, 'aion'));
   const jobs = new PersistentJobStore(kv); const engine = new TaskEngine(jobs); const kb = new KnowledgeBase(kv);
   const vault = new SkillVault(kv); const router = new ModelRouter();
-  inst = { vault, kb, jobs, engine, router, tools: new ToolRegistry(), teaching: new TeachingService(kv, kb, vault, router), courses: new CourseService(kv, kb, router), creation: new CreationService(kv), improve: new ImprovementService(kv, kb, vault),
+  inst = { vault, kb, jobs, engine, router, tools: new ToolRegistry(), teaching: new TeachingService(kv, kb, vault, router), courses: new CourseService(kv, kb, router), creation: new CreationService(kv), improve: new ImprovementService(kv, kb, vault), registry: new CapabilityRegistry(dataDir), factory: new ToolFactory(kv), packages: new SkillPackages(kv), discovery: new Discovery(kv),
     ready: (async () => { const knowledge = await kb.hydrate(); const n = await jobs.hydrate(); return { knowledge, jobs: n, recovered: [] as string[] }; })() };
   return inst;
 }
