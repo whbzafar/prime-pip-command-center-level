@@ -6,7 +6,8 @@ import { getAion, recoverJobs, geminiAdapter } from './runtime.js';
 import { orchestrate } from './orchestrator.js';
 import { userScope } from './skillVault.js';
 import { genesis } from './genesis.js';
-import { generateDocument, specFromMarkdown, DOC_FORMATS } from './documents.js';
+import { generateDocument, specFromMarkdown, DOC_FORMATS, needsUnicodeCompanion, toMarkdown } from './documents.js';
+import { PdfCapabilityError, pdfHealth } from './pdfEngine.js';
 import { getDataDir } from '../../dataPath.js';
 
 /** AION core API. Staff-only for administration; members may ask the agent and see skills they are allowed to use. */
@@ -115,10 +116,12 @@ coreRouter.post('/core/documents', express.json({ limit: '1mb' }), async (req, r
     const { jobId, value } = await a.jobCenter.run(u, 'document', `Create ${format.toUpperCase()}: ${String(spec?.title || b.title || 'document').slice(0, 70)}`, async (jc) => {
       jc.setTotal(3); jc.step(1, 'Build document', 'done'); const g = await generateDocument(spec, format as any);
       g.warnings.forEach((w) => jc.warn(w)); g.checks.forEach((c) => jc.info(`${c.ok ? 'PASS' : 'FAIL'}: ${c.name} (${c.detail})`)); jc.step(2, 'Re-open and check', 'done', `${g.checks.length} checks passed; engine: ${g.engine}`);
-      const meta = await a.artifacts.put(u, { name: g.name, data: g.data, kind: 'document', jobId: jc.id, description: `Generated ${g.format.toUpperCase()}` }); jc.artifact(meta.id, `Saved ${g.name}`); jc.step(3, 'Save file', 'done', `${g.data.length} bytes`);
+      const meta = await a.artifacts.put(u, { name: g.name, data: g.data, kind: 'document', jobId: jc.id, description: `Generated ${g.format.toUpperCase()}` }); jc.artifact(meta.id, `Saved ${g.name}`);
+      if (needsUnicodeCompanion(spec, format)) { const cm = await a.artifacts.put(u, { name: g.name.replace(/\.pdf$/, '') + ' - Unicode text.md', data: Buffer.from(toMarkdown(spec), 'utf8'), kind: 'document', jobId: jc.id, description: 'Exact Unicode source text of the PDF' }); jc.artifact(cm.id, 'Saved the exact Unicode text beside the PDF'); }
+      jc.step(3, 'Save file', 'done', `${g.data.length} bytes`);
       return { id: meta.id, name: g.name, bytes: g.data.length, warnings: g.warnings, checks: g.checks, engine: g.engine };
     });
-    res.json({ ok: true, jobId, ...value }); } catch (e) { fail(res, e); }
+    res.json({ ok: true, jobId, ...value }); } catch (e) { fail(res, e, e instanceof PdfCapabilityError ? 422 : 400); }
 });
 coreRouter.get('/core/gentools', async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: true, tools: await aion().factory.list(u) }); });
 coreRouter.post('/core/gentools/:name/approve', express.json({ limit: '1kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { const t = await aion().factory.approve(u, String(req.params.name), u); res.json({ ok: true, name: t.name, state: t.state }); } catch (e) { fail(res, e); } });

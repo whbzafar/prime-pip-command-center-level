@@ -261,6 +261,7 @@ import { backtestRouter } from "./server/backtestReplayService.js";
 import { agentRouter, setAgentDeps } from "./server/agent/routes.js";
 import { coreRouter, setCoreDeps } from "./server/agent/core/routes.js";
 import { cachedMediaHealth } from "./server/agent/core/mediaHealth.js";
+import { pdfSelfTest } from "./server/agent/core/pdfEngine.js";
 import { studioRouter, setStudioDeps } from "./server/agent/studio.js";
 import { chartAnalysisRouter } from "./server/chartAnalysisService.js";
 import { dukascopyRouter } from "./server/dukascopyConnectorService.js";
@@ -310,6 +311,11 @@ app.get("/api/health", (_req, res) => {
 app.get("/api/health/media", async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try { const h = await cachedMediaHealth(); res.status(h.ok ? 200 : 503).json(h); } catch (e: any) { res.status(503).json({ ok: false, error: 'media health check failed' }); }
+});
+// PDF engine health: renders a real Urdu PDF in this container (Chromium + bundled Noto fonts), cached 10 min. 200 = Urdu/Arabic PDF works here.
+app.get("/api/health/pdf", async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try { const h = await pdfSelfTest(); res.status(h.ok ? 200 : 503).json(h); } catch { res.status(503).json({ ok: false, error: 'pdf health check failed' }); }
 });
 app.set("trust proxy", 1); // one proxy hop (Caddy / Cloudflare / Render): real visitor IPs for rate limits
 // Speed: the front end is compressed once at build time (scripts/precompress.mjs); this serves those ready-made .br/.gz files

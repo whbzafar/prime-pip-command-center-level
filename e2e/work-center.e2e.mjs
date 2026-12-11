@@ -28,11 +28,21 @@ async function run(tag, viewport) {
       await R.getByTestId('doc-result').waitFor({ timeout: 20000 });
       check(`${tag} wc: ${f} created and shown with its checks`, results[f] && /checks passed/.test(await R.getByTestId('doc-result').innerText()), `${resp.status()} ${body.error || body.name || ''}`);
     }
+    // Urdu PDF through the real UI: warning shown, companion Unicode file saved.
+    await R.getByPlaceholder('Document title').fill('E2E اردو رپورٹ');
+    await R.locator('textarea').fill('## خلاصہ\nسونے کی قیمت آج مستحکم رہی۔ XAUUSD $2,650.50\n- ایک نکتہ\n\n## سطحیں\n| سطح | قیمت |\n|---|---|\n| سپورٹ | 2650 |\n');
+    await R.getByLabel('Document format').selectOption('pdf');
+    const [uresp] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/agent/core/documents') && r.request().method() === 'POST', { timeout: 60000 }), create.click()]);
+    const ubody = await uresp.json().catch(() => ({}));
+    check(`${tag} wc: Urdu PDF is created (HTTP 200) with the Noto font embedded`, uresp.status() === 200 && ubody.ok && ubody.checks?.some((c) => /font is embedded/.test(c.name) && c.ok), `${uresp.status()} ${ubody.error || ''}`);
+    await R.getByTestId('doc-result').waitFor({ timeout: 20000 });
+    check(`${tag} wc: Urdu PDF shows the extraction caveat and the engine`, /Unicode text is saved alongside/.test(await R.getByTestId('doc-result').innerText()) && /chromium/i.test(await R.getByTestId('doc-result').innerText()));
     await shot(page, `wc-${tag}-docs`);
     await R.getByRole('button', { name: /^Files/ }).click();
-    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="artifact-row"]').length >= n, base + 8, { timeout: 15000 }).catch(() => {});
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="artifact-row"]').length >= n, base + 10, { timeout: 15000 }).catch(() => {});
     const rows = await R.getByTestId('artifact-row').count();
-    check(`${tag} wc: all 8 files listed under Files`, rows - base >= 8, `${rows - base} new`);
+    check(`${tag} wc: all 8 files plus the Urdu PDF and its Unicode text file are listed`, rows - base >= 10, `${rows - base} new`);
+    check(`${tag} wc: companion Unicode text file exists for the Urdu PDF`, (await R.getByTestId('artifact-row').filter({ hasText: 'Unicode text.md' }).count()) >= 1, (await R.getByTestId('artifact-row').locator('b').allInnerTexts()).slice(0, 12).join(' | '));
     check(`${tag} wc: usage line and download-only note shown`, /download-only/.test(await R.innerText()));
     // Preview a text file.
     const md = R.getByTestId('artifact-row').filter({ hasText: 'E2E Gold Review.md' }).first();
@@ -67,8 +77,8 @@ async function run(tag, viewport) {
     await page.waitForTimeout(1500);
     check(`${tag} wc: files survive a reload`, (await R2.getByTestId('artifact-row').filter({ hasText: 'E2E Gold Review.docx' }).count()) >= 1);
     // Cleanup of this run's files.
-    for (let i = 0; i < 40; i++) { const r = R2.getByTestId('artifact-row').filter({ hasText: 'E2E Gold Review' }).first(); if (!(await r.count())) break; const n = await R2.getByTestId('artifact-row').count(); await r.getByRole('button', { name: 'delete' }).click(); await page.waitForFunction((m) => document.querySelectorAll('[data-testid="artifact-row"]').length < m, n, { timeout: 8000 }).catch(() => {}); }
-    check(`${tag} wc: cleanup removed this run's files`, (await R2.getByTestId('artifact-row').filter({ hasText: 'E2E Gold Review' }).count()) === 0);
+    for (let i = 0; i < 40; i++) { const r = R2.getByTestId('artifact-row').filter({ hasText: 'E2E ' }).first(); if (!(await r.count())) break; const n = await R2.getByTestId('artifact-row').count(); await r.getByRole('button', { name: 'delete' }).click(); await page.waitForFunction((m) => document.querySelectorAll('[data-testid="artifact-row"]').length < m, n, { timeout: 8000 }).catch(() => {}); }
+    check(`${tag} wc: cleanup removed this run's files`, (await R2.getByTestId('artifact-row').filter({ hasText: 'E2E ' }).count()) === 0);
     check(`${tag} layout: no horizontal overflow`, (await overflowX(page)) <= 2, `${await overflowX(page)}px`);
     check(`${tag} runtime: no uncaught page errors`, problems.pageErrors.length === 0, problems.pageErrors.join(' | ').slice(0, 300));
     const core5xx = problems.serverErrors.filter((x) => x.includes('/api/agent/core/')); check(`${tag} runtime: no 5xx from /api/agent/core`, core5xx.length === 0, core5xx.join(', '));

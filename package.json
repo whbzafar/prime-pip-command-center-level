@@ -14,7 +14,9 @@
     "smoke:media": "node scripts/smoke-media.mjs",
     "e2e:studios": "node e2e/agent-studios.e2e.mjs",
     "test:live-discovery": "LIVE_DISCOVERY=1 vitest run server/agent/core/discovery.live.test.ts --reporter=verbose",
-    "e2e:work-center": "node e2e/work-center.e2e.mjs"
+    "e2e:work-center": "node e2e/work-center.e2e.mjs",
+    "smoke:pdf": "node scripts/smoke-pdf.mjs",
+    "verify:pdf-build": "node scripts/verify-pdf-build.cjs"
   },
   "dependencies": {
     "@diffusionstudio/piper-wasm": "^1.0.0",

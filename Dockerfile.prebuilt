@@ -15,6 +15,9 @@ ENV NODE_ENV=production PORT=3000
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 COPY dist ./dist
+COPY verify-pdf-build.cjs ./scripts/verify-pdf-build.cjs
+# Build-time proof that THIS image renders Urdu PDFs (fails the build otherwise).
+RUN node scripts/verify-pdf-build.cjs
 COPY data /app/seed-data
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh && mkdir -p /app/data

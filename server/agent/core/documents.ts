@@ -1,8 +1,5 @@
-import { execFile } from 'child_process';
-import fs from 'fs';
-import os from 'os';
-import path from 'path';
 import JSZip from 'jszip';
+import { renderPdf, docHasArabicScript, hasArabicScript, PdfCapabilityError } from './pdfEngine.js';
 
 /**
  * DOCUMENT GENERATION — deterministic, no AI model needed. One structured spec becomes DOCX, PPTX, PDF, XLSX, CSV, HTML, Markdown or JSON.
@@ -14,7 +11,7 @@ export type DocFormat = 'docx' | 'pptx' | 'pdf' | 'xlsx' | 'csv' | 'html' | 'md'
 export const DOC_FORMATS: DocFormat[] = ['docx', 'pptx', 'pdf', 'xlsx', 'csv', 'html', 'md', 'json'];
 export interface Table { headers: string[]; rows: Array<Array<string | number>> }
 export interface Section { heading: string; paragraphs?: string[]; bullets?: string[]; table?: Table }
-export interface DocSpec { title: string; subtitle?: string; author?: string; sections: Section[] }
+export interface DocSpec { title: string; subtitle?: string; author?: string; sections: Section[]; urduStyle?: 'nastaliq' | 'naskh' }
 export interface Check { name: string; ok: boolean; detail: string }
 export interface Generated { data: Buffer; name: string; format: DocFormat; warnings: string[]; checks: Check[]; engine: string }
 
@@ -38,7 +35,7 @@ export function normalise(raw: any): DocSpec {
     }
     return out;
   });
-  return { title, subtitle: raw.subtitle ? clean(raw.subtitle, 200) : undefined, author: raw.author ? clean(raw.author, 80) : undefined, sections };
+  return { title, subtitle: raw.subtitle ? clean(raw.subtitle, 200) : undefined, author: raw.author ? clean(raw.author, 80) : undefined, sections, urduStyle: raw.urduStyle === 'naskh' ? 'naskh' : undefined };
 }
 
 /** Plain-text/Markdown-ish notes → spec: "# Title", "## Heading", "- bullet", pipe tables, blank-line paragraphs. */
@@ -146,15 +143,6 @@ async function toXlsx(d: DocSpec): Promise<Buffer> {
 }
 
 // ---------------- PDF ----------------
-const CHROME = () => { for (const p of [process.env.CHROME_PATH, '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable']) if (p && fs.existsSync(p)) return p; return ''; };
-async function pdfViaChrome(html: string): Promise<Buffer> {
-  const bin = CHROME(); if (!bin) throw new Error('no chromium'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pdfgen-')); const f = path.join(dir, 'in.html'), out = path.join(dir, 'out.pdf'), prof = path.join(dir, 'profile');
-  try {
-    fs.writeFileSync(f, html);
-    await new Promise<void>((res, rej) => execFile(bin, ['--headless=new', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage', '--no-first-run', `--user-data-dir=${prof}`, '--no-pdf-header-footer', `--print-to-pdf=${out}`, `file://${f}`], { timeout: 45_000 }, (e) => (e && !fs.existsSync(out) ? rej(e) : res())));
-    if (!fs.existsSync(out)) throw new Error('chromium produced no file'); return fs.readFileSync(out);
-  } finally { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* none */ } }
-}
 const WIN: Record<number, number> = { 0x20ac: 128, 0x2018: 145, 0x2019: 146, 0x201c: 147, 0x201d: 148, 0x2022: 149, 0x2013: 150, 0x2014: 151, 0x2026: 133 };
 function pdfBasic(d: DocSpec): { data: Buffer; lossy: boolean } {
   let lossy = false; const enc = (s: string) => { let o = ''; for (const ch of s) { const c = ch.codePointAt(0)!; const b = c < 256 ? c : WIN[c]; if (b === undefined) { lossy = true; o += '?'; continue; } o += b === 0x28 || b === 0x29 || b === 0x5c ? '\\' + String.fromCharCode(b) : b < 32 ? ' ' : b > 126 ? `\\${b.toString(8).padStart(3, '0')}` : String.fromCharCode(b); } return o; };
@@ -195,7 +183,7 @@ export async function validate(format: DocFormat, data: Buffer, d: DocSpec): Pro
       for (const s of d.sections) if (s.table) { const sheet = wb.SheetNames.find((n: string) => wb.Sheets[n]['A1']?.v === s.table!.headers[0]); const rows = sheet ? lib.utils.sheet_to_json(wb.Sheets[sheet], { header: 1 }) as any[][] : []; c.push(need(!!sheet && rows.length === s.table.rows.length + 1 && rows[1]?.[0] === s.table.rows[0]?.[0] || (!!sheet && s.table.rows.length === 0), `table "${s.heading.slice(0, 30)}" round-trips`, `${rows.length - 1}/${s.table.rows.length} rows`)); }
     } else if (format === 'pdf') {
       const head = data.slice(0, 5).toString() === '%PDF-'; const tail = data.slice(-1024).toString('latin1').includes('%%EOF'); c.push(need(head && tail, 'PDF header and trailer', `${data.length} bytes`));
-      const { PDFParse } = await import('pdf-parse'); const p = new PDFParse({ data: new Uint8Array(data) }); const r: any = await p.getText(); const txt = String(r.text || '').replace(/\s+/g, ' '); c.push(need((r.pages || []).length >= 1, 'PDF opens', `${(r.pages || []).length} page(s)`)); const want = d.title.replace(/\s+/g, ' ').slice(0, 30); c.push(need(rtl(d.title) || txt.includes(want), 'title text is extractable', want)); try { await p.destroy?.(); } catch { /* none */ }
+      const { PDFParse } = await import('pdf-parse'); const p = new PDFParse({ data: new Uint8Array(data) }); const r: any = await p.getText(); const txt = String(r.text || '').replace(/\s+/g, ' '); c.push(need((r.pages || []).length >= 1, 'PDF opens', `${(r.pages || []).length} page(s)`)); if (docHasArabicScript(d)) { const src = [d.title, ...d.sections.flatMap((s) => [s.heading, ...(s.paragraphs || [])])].filter(hasArabicScript).join(' '); const srcLetters = (src.match(/[\u0600-\u06FF]/g) || []).length; const outLetters = (txt.match(/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/g) || []).length; c.push(need(outLetters > 0, 'Arabic-script text is present in the PDF text layer (partial: shaped glyphs do not map back one-to-one)', `${Math.min(100, Math.round((outLetters / Math.max(1, srcLetters)) * 100))}% of letters recovered by pdf-parse`)); const raw = data.toString('latin1'); c.push(need(/\/FontFile2|\/FontFile3/.test(raw) && /Noto(Nastaliq|Naskh)/i.test(raw), 'Noto Arabic-script font is embedded in the PDF', 'embedded subset')); } else { const want = d.title.replace(/\s+/g, ' ').slice(0, 30); c.push(need(txt.includes(want), 'title text is extractable', want)); } try { await p.destroy?.(); } catch { /* none */ }
     } else if (format === 'json') { const j = JSON.parse(data.toString('utf8')); c.push(need(j.title === d.title && j.sections.length === d.sections.length, 'JSON parses and matches the spec', `${j.sections.length} sections`)); }
     else if (format === 'csv') { const rows = data.toString('utf8').replace(/^﻿/, '').trim().split('\n'); const t = d.sections.find((s) => s.table)!.table!; c.push(need(rows.length === t.rows.length + 1, 'CSV has a header and every row', `${rows.length} lines`)); }
     else if (format === 'md') c.push(need(data.toString('utf8').startsWith(`# ${d.title}`) && d.sections.every((s) => data.toString('utf8').includes(`## ${s.heading}`)), 'Markdown headings present', `${d.sections.length} sections`));
@@ -204,13 +192,23 @@ export async function validate(format: DocFormat, data: Buffer, d: DocSpec): Pro
   return c;
 }
 
+export const needsUnicodeCompanion = (raw: unknown, format: string) => format === 'pdf' && docHasArabicScript(normalise(raw));
+export const toMarkdown = (raw: unknown) => toMd(normalise(raw));
 export async function generateDocument(raw: unknown, format: DocFormat): Promise<Generated> {
   if (!DOC_FORMATS.includes(format)) throw new Error(`Unknown format. Choose one of: ${DOC_FORMATS.join(', ')}.`); const d = normalise(raw); const warnings: string[] = []; let data: Buffer; let engine = 'built-in';
   switch (format) {
     case 'md': data = Buffer.from(toMd(d), 'utf8'); break; case 'html': data = Buffer.from(toHtml(d), 'utf8'); break; case 'json': data = Buffer.from(JSON.stringify(d, null, 2), 'utf8'); break;
     case 'csv': { const tables = d.sections.filter((s) => s.table); if (!tables.length) throw new Error('CSV needs a table. Add a table to a section, or choose another format.'); if (tables.length > 1) warnings.push(`CSV holds one table; only “${tables[0].heading}” was exported. Use XLSX for several tables.`); const t = tables[0].table!; data = Buffer.from('﻿' + [t.headers, ...t.rows].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n', 'utf8'); break; }
     case 'docx': data = await toDocx(d); break; case 'pptx': data = await toPptx(d); break; case 'xlsx': data = await toXlsx(d); break;
-    case 'pdf': try { data = await pdfViaChrome(toHtml(d)); engine = 'chromium'; } catch { const b = pdfBasic(d); data = b.data; engine = 'built-in (Latin text only)'; warnings.push('Chromium is not available on this host, so a simple built-in PDF was written. Layout is basic.'); if (b.lossy) warnings.push('Some characters outside Western European text (for example Urdu or Arabic) could not be written and were replaced with "?". Use DOCX or HTML for those, or run where Chromium is installed.'); } break;
+    case 'pdf': {
+      const arabic = docHasArabicScript(d);
+      try { const r = await renderPdf(d); data = r.data; engine = `chromium ${r.chromium} + bundled Noto fonts (${r.fontsLoaded.length} faces loaded)`; if (arabic) warnings.push('Copying or searching text inside an Urdu/Arabic PDF can return scrambled letters, because the shaped glyphs do not map back one-to-one. The exact Unicode text is saved alongside as a Markdown file.'); }
+      catch (e: any) {
+        if (arabic) throw e instanceof PdfCapabilityError ? e : new PdfCapabilityError(String(e?.message || e), 'render-failed'); // never a silent Latin-only fallback for Urdu/Arabic
+        const b = pdfBasic(d); data = b.data; engine = 'built-in (Latin text only)'; warnings.push(`${e?.message || 'Chromium is not available'} A simple built-in PDF was written instead; layout is basic.`); if (b.lossy) warnings.push('Some characters could not be written and were replaced with "?".');
+      }
+      break;
+    }
   }
   const checks = await validate(format, data, d); const failed = checks.filter((x) => !x.ok); if (failed.length) throw new Error(`The generated ${format} failed its own checks: ${failed.map((f) => `${f.name} (${f.detail})`).join('; ')}`);
   return { data, name: `${fileStem(d.title)}.${format}`, format, warnings, checks, engine };

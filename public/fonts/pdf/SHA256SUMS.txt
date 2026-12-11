@@ -1,0 +1,7 @@
+9cc2d2e90f7b51904468558b4ed529de8a8206497c8edb5e33122bd077e0158c  noto-naskh-arabic-arabic-400-normal.woff2
+d2d8e6b155248d6706e2e9c6019e88d435873801efe3d5a3ed6f0ab69aa1511e  noto-naskh-arabic-arabic-700-normal.woff2
+fecd45d69436d911d79ff10fc39ca7f7022cbe05214bc07f931820b7c7a7d15c  noto-nastaliq-urdu-arabic-400-normal.woff2
+315f55145f2ce0c92aad3117f970153093486dd52db04c1b45ec26df26bb798f  noto-nastaliq-urdu-arabic-700-normal.woff2
+09aee8065d25508f23a4c3d92cd777ac869c52d93fd868a88f025d888a7937d6  noto-sans-latin-400-normal.woff2
+e77bfe1db912f687b0319b60de158cfada67f89c8ee4f8e2bd6020f970accbfb  noto-sans-latin-700-normal.woff2
+c8e6bf928ae88c948ebc49dbe1df01ea5505d12408904ea3302309b26487fbca  noto-sans-latin-ext-400-normal.woff2

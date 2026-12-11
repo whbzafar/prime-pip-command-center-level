@@ -22,6 +22,9 @@ ENV NODE_ENV=production PORT=3000 NODE_OPTIONS=--max-old-space-size=3072
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/package.json ./package.json
+COPY scripts/verify-pdf-build.cjs ./scripts/verify-pdf-build.cjs
+# Build-time proof that THIS image renders Urdu PDFs: bundled font checksums, Chromium >= 131, fonts load, Noto subsets embedded (fails the build otherwise).
+RUN node scripts/verify-pdf-build.cjs
 COPY --from=build /app/data /app/seed-data
 COPY deploy/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh && mkdir -p /app/data
