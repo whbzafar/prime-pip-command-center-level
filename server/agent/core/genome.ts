@@ -1,4 +1,6 @@
 import { evaluate } from './expr.js';
+import { scanRule } from '../scan.js';
+import { validateRule } from '../rule.js';
 
 /**
  * Dynamic Cognitive Genome (EXPERIMENTAL): a task is solved by a versioned graph of typed operators.
@@ -20,6 +22,8 @@ export const OPERATORS: Record<string, Operator> = {
   sort: { name: 'sort', inputs: { values: 'array' }, output: 'array', cost: 2, run: (a) => [...arr(a.values)].sort((x, y) => x - y) },
   compare: { name: 'compare', inputs: { a: 'number', b: 'number', op: 'string' }, output: 'boolean', cost: 1, run: (x) => ({ '>': x.a > x.b, '<': x.a < x.b, '>=': x.a >= x.b, '<=': x.a <= x.b, '==': x.a === x.b } as Record<string, boolean>)[x.op] ?? (() => { throw new Error('bad op'); })() },
   ifElse: { name: 'ifElse', inputs: { cond: 'boolean', then: 'any', else: 'any' }, output: 'any', cost: 1, run: (a) => (a.cond ? a.then : a.else) },
+  /** Evaluates a taught trading rule on a closed bar (uses only bars up to `index`, so it cannot look ahead). */
+  ruleSignal: { name: 'ruleSignal', inputs: { rule: 'object', bars: 'array', index: 'number' }, output: 'boolean', cost: 5, run: (a) => { const v = validateRule(a.rule); if (!('rule' in v)) throw new Error('invalid rule'); if (!Number.isInteger(a.index) || a.index < 0 || a.index >= a.bars.length) throw new Error('index out of range'); return scanRule(v.rule, a.bars.slice(0, a.index + 1), a.index).ready; } },
   pick: { name: 'pick', inputs: { obj: 'object', key: 'string' }, output: 'any', cost: 1, run: (a) => a.obj?.[a.key] },
 };
 

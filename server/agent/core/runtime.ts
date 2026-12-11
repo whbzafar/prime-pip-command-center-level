@@ -6,16 +6,18 @@ import { PersistentJobStore } from './jobStore.js';
 import { TaskEngine } from './taskEngine.js';
 import { ModelRouter, type ModelAdapter } from './modelRouter.js';
 import { ToolRegistry } from './toolRegistry.js';
+import { TeachingService } from './teaching.js';
 
 /** Process-wide AION runtime. Data lives under <data dir>/aion (the app's persistent volume). */
-export interface Aion { vault: SkillVault; kb: KnowledgeBase; jobs: PersistentJobStore; engine: TaskEngine; router: ModelRouter; tools: ToolRegistry; ready: Promise<{ knowledge: number; jobs: number; recovered: string[] }> }
+export interface Aion { vault: SkillVault; kb: KnowledgeBase; jobs: PersistentJobStore; engine: TaskEngine; router: ModelRouter; tools: ToolRegistry; teaching: TeachingService; ready: Promise<{ knowledge: number; jobs: number; recovered: string[] }> }
 let inst: Aion | null = null;
 
 export function getAion(dataDir: string): Aion {
   if (inst) return inst;
   const kv = new FileKv(path.join(dataDir, 'aion'));
   const jobs = new PersistentJobStore(kv); const engine = new TaskEngine(jobs); const kb = new KnowledgeBase(kv);
-  inst = { vault: new SkillVault(kv), kb, jobs, engine, router: new ModelRouter(), tools: new ToolRegistry(),
+  const vault = new SkillVault(kv); const router = new ModelRouter();
+  inst = { vault, kb, jobs, engine, router, tools: new ToolRegistry(), teaching: new TeachingService(kv, kb, vault, router),
     ready: (async () => { const knowledge = await kb.hydrate(); const n = await jobs.hydrate(); return { knowledge, jobs: n, recovered: [] as string[] }; })() };
   return inst;
 }
@@ -27,7 +29,7 @@ export function geminiAdapter(getAi: () => any, model: string, tier: 1 | 2 | 3):
   return { id: `gemini:${model}`, provider: 'google', tier, local: false, contextTokens: 100_000, vision: true, json: true, costPer1kUsd: 0,
     complete: async (req) => {
       const ai = getAi(); if (!ai) throw new Error('Gemini is not configured');
-      const r = await ai.models.generateContent({ model, contents: req.prompt, config: { temperature: 0.2, ...(req.system ? { systemInstruction: req.system } : {}), ...(req.schema ? { responseMimeType: 'application/json' } : {}) } });
+      const r = await ai.models.generateContent({ model, contents: req.images?.length ? [{ role: 'user', parts: [{ text: req.prompt }, ...req.images.map((d) => ({ inlineData: { mimeType: 'image/jpeg', data: d } }))] }] : req.prompt, config: { temperature: 0.2, ...(req.system ? { systemInstruction: req.system } : {}), ...(req.schema ? { responseMimeType: 'application/json' } : {}) } });
       return String(r?.text || '');
     } };
 }

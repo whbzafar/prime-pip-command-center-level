@@ -1,6 +1,6 @@
 import { validate, type Schema } from './schema.js';
 
-export interface ModelRequest { prompt: string; system?: string; needs?: Array<'vision' | 'json' | 'long'>; difficulty?: 'easy' | 'normal' | 'hard'; schema?: Schema; maxCostUsd?: number }
+export interface ModelRequest { prompt: string; images?: string[]; /* base64 JPEG */ system?: string; needs?: Array<'vision' | 'json' | 'long'>; difficulty?: 'easy' | 'normal' | 'hard'; schema?: Schema; maxCostUsd?: number }
 export interface ModelAdapter {
   id: string; provider: string; tier: 1 | 2 | 3; local: boolean; contextTokens: number;
   vision: boolean; json: boolean; costPer1kUsd: number;
@@ -19,7 +19,7 @@ export class ModelRouter {
   capabilities() { return this.adapters.map(({ complete, ...rest }) => ({ ...rest, stats: this.stats.get(rest.id) || null })); }
 
   candidates(req: ModelRequest): ModelAdapter[] {
-    const need = new Set(req.needs || []); if (req.schema) need.add('json');
+    const need = new Set(req.needs || []); if (req.images?.length) need.add('vision'); if (req.schema) need.add('json');
     const tok = approxTokens(`${req.system || ''}${req.prompt}`);
     const want: 1 | 2 | 3 = req.difficulty === 'hard' ? 3 : req.difficulty === 'easy' ? 1 : 2;
     const now = Date.now();

@@ -20,6 +20,7 @@ function aion() {
     booted = true;
     for (const [m, t] of [['gemini-2.5-flash-lite', 1], ['gemini-2.5-flash', 2]] as const) { try { a.router.register(geminiAdapter(() => deps.getAi(), m, t)); } catch { /* already registered */ } }
     void recoverJobs(a).catch(() => undefined);
+    setInterval(() => { void a.teaching.purgeExpired().catch(() => undefined); }, 3_600_000).unref?.();
   }
   return a;
 }
@@ -72,4 +73,23 @@ coreRouter.post('/core/skills/:id/rollback', express.json({ limit: '5kb' }), asy
   try { const a = aion(); const r = await a.vault.rollback('g', String(req.params.id), Number(req.body?.version), uid(req) || 'staff'); res.json({ ok: true, version: r.version }); }
   catch (e: any) { res.status(400).json({ ok: false, error: String(e?.message || e).slice(0, 160) }); }
 });
+
+/* ── Teaching Studio: consented screen + voice lessons ── */
+const fail = (res: Response, e: any, code = 400) => res.status(code).json({ ok: false, error: String(e?.message || e).slice(0, 220) });
+const member = async (req: Request, res: Response) => { if (!(await deps.requireMember(req, res))) return ''; const id = uid(req); if (!id) { res.status(401).json({ ok: false, error: 'Sign in first.' }); return ''; } return id; };
+coreRouter.post('/core/teach/start', express.json({ limit: '10kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { const s = await aion().teaching.start(u, String(req.body?.title || ''), req.body?.consent || {}); res.json({ ok: true, id: s.id, consent: s.consent }); } catch (e) { fail(res, e); } });
+coreRouter.post('/core/teach/:id/events', express.json({ limit: '4mb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`teach:${u}`, 240)) return fail(res, 'Too many events, slow down.', 429); try { res.json({ ok: true, ...(await aion().teaching.addEvents(String(req.params.id), u, Array.isArray(req.body?.events) ? req.body.events : [])) }); } catch (e) { fail(res, e); } });
+coreRouter.post('/core/teach/:id/end', express.json({ limit: '5kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { res.json({ ok: true, ...(await aion().teaching.end(String(req.params.id), u)) }); } catch (e) { fail(res, e); } });
+coreRouter.post('/core/teach/:id/save-concepts', express.json({ limit: '5kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { res.json({ ok: true, ...(await aion().teaching.saveConcepts(String(req.params.id), u, Array.isArray(req.body?.indexes) ? req.body.indexes.map(Number) : undefined)) }); } catch (e) { fail(res, e); } });
+coreRouter.post('/core/teach/:id/assess', express.json({ limit: '3mb' }), async (req, res) => {
+  const u = await member(req, res); if (!u) return;
+  try {
+    const wantGlobal = req.body?.scope === 'global'; if (wantGlobal && !(await deps.requireStaff(req, res))) return;
+    const candles = (Array.isArray(req.body?.candles) ? req.body.candles : []).slice(-6000).map((b: any) => ({ timestamp: Number(b?.timestamp ?? b?.time), open: Number(b?.open), high: Number(b?.high), low: Number(b?.low), close: Number(b?.close) })).filter((b: any) => [b.timestamp, b.open, b.high, b.low, b.close].every(Number.isFinite) && b.high >= b.low).sort((x: any, y: any) => x.timestamp - y.timestamp);
+    const examples = (Array.isArray(req.body?.examples) ? req.body.examples : []).slice(0, 60).map((e: any) => ({ time: +e.time, expected: !!e.expected, note: e.note ? String(e.note).slice(0, 200) : undefined }));
+    res.json({ ok: true, ...(await aion().teaching.assess(String(req.params.id), u, Number(req.body?.ruleIndex) || 0, candles, examples, { scope: wantGlobal ? 'global' : 'user' })) });
+  } catch (e) { fail(res, e); }
+});
+coreRouter.get('/core/teach/:id', async (req, res) => { const u = await member(req, res); if (!u) return; try { res.json({ ok: true, ...(await aion().teaching.get(String(req.params.id), u)) }); } catch (e) { fail(res, e, 404); } });
+coreRouter.delete('/core/teach/:id', async (req, res) => { const u = await member(req, res); if (!u) return; try { await aion().teaching.delete(String(req.params.id), u); res.json({ ok: true }); } catch (e) { fail(res, e, 404); } });
 export { userScope };
