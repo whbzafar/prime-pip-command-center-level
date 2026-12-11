@@ -109,7 +109,7 @@ coreRouter.post('/core/genesis', express.json({ limit: '30kb' }), async (req, re
 });
 coreRouter.get('/core/documents/formats', async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: true, formats: DOC_FORMATS }); });
 coreRouter.post('/core/documents', express.json({ limit: '1mb' }), async (req, res) => {
-  const u = await member(req, res); if (!u) return; if (limited(`docgen:${u}`, 10)) return fail(res, 'Too many requests. Wait a moment.', 429);
+  const u = await member(req, res); if (!u) return; if (limited(`docgen:${u}`, 40)) return fail(res, 'Too many requests. Wait a moment.', 429);
   try { const a = aion(); await a.ready; const b = req.body || {}; const format = String(b.format || '').toLowerCase();
     const spec = typeof b.markdown === 'string' ? specFromMarkdown(b.markdown.slice(0, 200_000), String(b.title || 'Untitled').slice(0, 120)) : b.spec;
     const { jobId, value } = await a.jobCenter.run(u, 'document', `Create ${format.toUpperCase()}: ${String(spec?.title || b.title || 'document').slice(0, 70)}`, async (jc) => {

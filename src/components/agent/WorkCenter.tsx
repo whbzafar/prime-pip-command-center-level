@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 /** WORK CENTER — what the agent actually did (jobs) and the files it produced. Everything shown is read from saved server records: no estimated progress, no simulated activity. */
-const j = (url: string, method = 'GET') => fetch(url, { method, credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: method === 'POST' ? '{}' : undefined }).then((r) => r.json());
+const j = (url: string, method = 'GET', body?: unknown) => fetch(url, { method, credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined }).then((r) => r.json());
+const FORMATS = ['docx', 'pptx', 'pdf', 'xlsx', 'csv', 'html', 'md', 'json'];
 const card = 'rounded-2xl border border-white/10 bg-white/[0.03] p-4';
 const tone: Record<string, string> = { running: 'bg-sky-500/20 text-sky-300', succeeded: 'bg-emerald-500/20 text-emerald-300', failed: 'bg-rose-500/20 text-rose-300', cancelled: 'bg-slate-500/20 text-slate-300', blocked: 'bg-orange-500/20 text-orange-300' };
 const dur = (ms: number) => (ms < 1000 ? `${ms} ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`);
@@ -12,6 +13,8 @@ export const WorkCenter: React.FC = () => {
   const [open, setOpen] = useState(false); const [tab, setTab] = useState<'jobs' | 'files'>('jobs'); const [jobs, setJobs] = useState<any[] | null>(null); const [files, setFiles] = useState<any[] | null>(null); const [usage, setUsage] = useState<any>(null);
   const [sel, setSel] = useState<any>(null); const [selFiles, setSelFiles] = useState<any[]>([]); const [err, setErr] = useState(''); const [prev, setPrev] = useState<{ id: string; text?: string; meta: any } | null>(null);
   const timer = useRef<any>(null);
+  const [dTitle, setDTitle] = useState(''); const [dText, setDText] = useState(''); const [dFmt, setDFmt] = useState('docx'); const [dBusy, setDBusy] = useState(false); const [dRes, setDRes] = useState<any>(null);
+  const make = async () => { setDBusy(true); setDRes(null); setErr(''); try { const r = await j('/api/agent/core/documents', 'POST', { format: dFmt, title: dTitle.trim() || 'Untitled', markdown: dText }); if (!r.ok) setErr(r.error || 'Could not create the document.'); else { setDRes(r); await load(); } } catch { setErr('Could not reach the server.'); } finally { setDBusy(false); } };
   const load = useCallback(async () => {
     try { const [a, b] = await Promise.all([j('/api/agent/core/jobs'), j('/api/agent/core/artifacts')]); if (a.ok) setJobs(a.jobs); if (b.ok) { setFiles(b.artifacts); setUsage(b.usage); } if (!a.ok) setErr(a.error || 'Could not load jobs.'); else setErr(''); } catch { setErr('Could not reach the server.'); }
   }, []);
@@ -48,7 +51,17 @@ export const WorkCenter: React.FC = () => {
       {open && (
         <div className="mt-3 space-y-3 text-sm">
           <div className="flex gap-2">{(['jobs', 'files'] as const).map((t) => <button key={t} onClick={() => setTab(t)} className={`rounded-full px-3 py-1 ${tab === t ? 'bg-cyan-500 font-semibold text-black' : 'border border-white/20'}`}>{t === 'jobs' ? `Jobs${jobs ? ` (${jobs.length})` : ''}` : `Files${files ? ` (${files.length})` : ''}`}</button>)}<button onClick={load} className="ml-auto text-xs text-cyan-300 underline">refresh</button></div>
-          {err && <div className="rounded-lg bg-rose-500/10 p-2 text-rose-300">{err}</div>}
+          <details className="rounded-lg border border-white/10 p-2" data-testid="doc-maker">
+            <summary className="cursor-pointer font-semibold">Create a document (no AI needed)</summary>
+            <div className="mt-2 space-y-2">
+              <p className="text-xs text-slate-400">Write with # Title, ## Heading, - bullets and | tables |. I build the file, then re-open it to check it before saving it to Files.</p>
+              <input value={dTitle} onChange={(e) => setDTitle(e.target.value)} placeholder="Document title" maxLength={120} className="w-full rounded-lg border border-white/15 bg-black/30 p-2" />
+              <textarea value={dText} onChange={(e) => setDText(e.target.value)} placeholder={'## Summary\nYour text here\n- a point\n\n## Levels\n| Level | Price |\n|---|---|\n| Support | 2650 |'} rows={6} className="w-full rounded-lg border border-white/15 bg-black/30 p-2 font-mono text-xs" />
+              <div className="flex flex-wrap items-center gap-2"><select aria-label="Document format" value={dFmt} onChange={(e) => setDFmt(e.target.value)} className="rounded-lg border border-white/15 bg-black/40 p-2">{FORMATS.map((f) => <option key={f} value={f}>{f.toUpperCase()}</option>)}</select><button disabled={dBusy || !dText.trim()} onClick={make} className="rounded-full bg-cyan-500 px-4 py-1.5 font-semibold text-black disabled:opacity-40">{dBusy ? 'Creating…' : 'Create file'}</button></div>
+              {dRes && <div className="rounded-lg bg-emerald-500/10 p-2 text-xs text-emerald-200" data-testid="doc-result"><b>{dRes.name}</b> saved ({size(dRes.bytes)}) · {dRes.checks.length} checks passed · {dRes.engine}{dRes.warnings?.map((w: string, i: number) => <div key={i} className="text-amber-300">⚠ {w}</div>)}<div><a className="text-cyan-300 underline" href={`/api/agent/core/artifacts/${dRes.id}/file?download=1`} download={dRes.name}>download</a></div></div>}
+            </div>
+          </details>
+          {err && <div className="rounded-lg bg-rose-500/10 p-2 text-rose-300" data-testid="wc-error">{err}</div>}
           {tab === 'jobs' && (
             <div className="space-y-2">
               {jobs && jobs.length === 0 && <div className="text-slate-400">No jobs yet. Jobs appear here when you run a capability check, add a course, analyse a lesson or run a live source check.</div>}
