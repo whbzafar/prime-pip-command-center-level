@@ -9,7 +9,18 @@ export const WhatsAppPanel: React.FC = () => {
   const [st, setSt] = useState<St | null>(null); const [msg, setMsg] = useState(''); const [num, setNum] = useState('03406671495'); const [busy, setBusy] = useState(false); const [img, setImg] = useState('');
   const load = useCallback(async () => { try { const r = await fetch('/api/admin/whatsapp/status', { headers: H(), cache: 'no-store' }); const j = await r.json(); if (j.ok) setSt(j); } catch { /* retry on next tick */ } }, []);
   useEffect(() => { void load(); const t = window.setInterval(load, st?.state === 'qr' || st?.state === 'connecting' ? 2500 : 8000); return () => window.clearInterval(t); }, [load, st?.state]);
-  const post = async (path: string, body?: unknown) => { setBusy(true); setMsg(''); try { const r = await fetch(`/api/admin/whatsapp/${path}`, { method: 'POST', headers: H(), body: JSON.stringify(body || {}) }); const j = await r.json().catch(() => ({})); setMsg(j.ok ? (path === 'test' ? `✅ Test queued for ${j.to} (${j.sample}). It arrives in a few seconds.` : '✅ Done') : `❌ ${j.error || 'Failed'}`); await load(); } finally { setBusy(false); } };
+  const post = async (path: string, body?: unknown) => {
+    setBusy(true); setMsg('');
+    try {
+      const r = await fetch(`/api/admin/whatsapp/${path}`, { method: 'POST', headers: H(), body: JSON.stringify(body || {}) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) setMsg(`❌ ${j.error || 'WhatsApp did not respond. Please try again.'}`);
+      else if (path === 'test') setMsg(`✅ Test queued for ${j.to} (${j.sample}). Check the delivery log for the send result.`);
+      else if (path === 'logout') setMsg('WhatsApp unlinked.');
+      await load();
+    } catch { setMsg('The server could not be reached. Please try again.'); }
+    finally { setBusy(false); }
+  };
   const preview = async () => { setImg(''); try { const r = await fetch('/api/admin/whatsapp/preview.png', { headers: H() }); if (!r.ok) throw new Error(await r.text()); setImg(URL.createObjectURL(await r.blob())); } catch (e: any) { setMsg(`❌ ${String(e?.message || e)}`); } };
   const badge = !st ? '…' : st.state === 'open' ? '🟢 Linked and sending' : st.state === 'qr' ? '📱 Waiting for the QR scan' : st.state === 'connecting' ? '⏳ Connecting…' : '⚪ Not linked';
   return (
@@ -20,7 +31,7 @@ export const WhatsAppPanel: React.FC = () => {
         {st?.state !== 'open' && (
           <div className="space-y-2">
             <p className="text-xs text-amber-200">Step 1: press “Link WhatsApp”. Step 2: on the phone whose number will send the alerts open WhatsApp → Settings → Linked devices → Link a device, and scan the code. This is needed only once. A dedicated number is safest.</p>
-            <button type="button" disabled={busy} onClick={() => void post('connect')} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold hover:bg-emerald-500 disabled:opacity-50" data-testid="wa-connect">Link WhatsApp</button>
+            <button type="button" disabled={busy || st?.state === 'connecting' || st?.state === 'qr'} onClick={() => void post('connect')} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold hover:bg-emerald-500 disabled:opacity-50" data-testid="wa-connect">Link WhatsApp</button>
             {st?.qr && <img src={st.qr} alt="WhatsApp link code" className="h-64 w-64 rounded-lg bg-white p-2" data-testid="wa-qr" />}
           </div>
         )}
