@@ -10,15 +10,14 @@
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { scanSymbol, currentBar } from '../server/sbt/sbtScanner';
+import { BROKER_H1_SOURCE } from '../server/sbt/liveLevels';
+import type { MarketSetup } from '../server/sbt/fundamentalUniverse';
+import { sbtFeed } from '../src/utils/sbtMarket';
 import { diffEvents, marketEvents, toState, type LevelEvent, type PairState } from '../server/sbt/levelEvents';
 
 const SITE = process.env.PPFX_SITE || 'https://primepipfx.site';
 const REPO = process.env.GITHUB_REPOSITORY || 'whbzafar/prime-pip-command-center-level';
 const TAG = 'sbt-levels';
-const MIN_SCORE = 10;
-// Rankings symbol → chart-feed ticker (crypto trades against USDT on the feed; copper has its own name).
-const TICKER: Record<string, string> = { XCUUSD: 'COPPER', BTCUSD: 'BTCUSDT', ETHUSD: 'ETHUSDT', SOLUSD: 'SOLUSDT', XRPUSD: 'XRPUSDT', BNBUSD: 'BNBUSDT', DOGEUSD: 'DOGEUSDT', ADAUSD: 'ADAUSDT' };
-const marketOf = (s: string) => (/USDT$/.test(s) ? 'crypto' : /^X(AU|AG|PT|PD)/.test(s) ? 'metals' : /OIL|GAS|COPPER/.test(s) ? 'energy' : /^(US|GER|UK|JP|FRA|AUS|HK)\d/.test(s) ? 'indices' : 'forex');
 
 async function loadStrategy(attempt = 1): Promise<void> {
   try { await loadStrategyOnce(); } catch (e) {
@@ -42,14 +41,12 @@ async function loadStrategyOnce() {
 async function main() {
   const t0 = Date.now();
   await loadStrategy();
-  const rk = await fetch(`${SITE}/api/macro/rankings`).then((r) => r.json());
-  const all: any[] = rk?.data?.all || [];
-  const universe = all.filter((p) => Math.abs(Number(p.longTerm)) >= MIN_SCORE).map((p) => {
-    const ticker = TICKER[p.symbol] || p.symbol;
-    return { symbol: ticker, display: String(p.display || p.symbol), market: marketOf(ticker), side: (Number(p.longTerm) > 0 ? 1 : -1) as 1 | -1, score: Number(p.longTerm) };
-  });
+  const rk = await fetch(`${SITE}/api/macro/rankings`, { signal: AbortSignal.timeout(30_000) }).then((r) => r.json());
+  const universe: MarketSetup[] = rk?.data?.tradeDesk ?? [];
+  if (!universe.length) throw new Error('The live terminal has not published a trade desk universe.');
   let prev: any = null;
   try { prev = await fetch(`https://github.com/${REPO}/releases/download/${TAG}/levels.json`, { redirect: 'follow' }).then((r) => (r.ok ? r.json() : null)); } catch { /* first run */ }
+  if (prev?.brokerInputs !== BROKER_H1_SOURCE) prev = null;
   const prevMap: Record<string, PairState> = Object.fromEntries((prev?.pairs || []).map((p: PairState) => [p.symbol, p]));
 
   const bar = currentBar();
@@ -59,21 +56,30 @@ async function main() {
     for (let m = queue.shift(); m; m = queue.shift()) {
       const t = Date.now();
       let scan: any;
-      try { scan = await scanSymbol(m.symbol, bar); } catch (e: any) { scan = { ok: false, error: String(e?.message || e) }; }
-      const st = toState(m, scan);
+      try { scan = await scanSymbol(m.symbol, bar); } catch { scan = { ok: false, code: 'run_failed' }; }
+      const st = toState(m, scan.ok || scan.code !== 'run_failed' ? scan : { ...scan, error: 'The strategy could not evaluate this market.' });
       states.push(st);
       console.log(`${m.symbol.padEnd(8)} ${String(Date.now() - t).padStart(6)}ms ${st.ok ? `dir ${st.dir} L1 ${st.level1 ? 'y' : '-'} L2 ${st.level2 ? 'y' : '-'} trade ${st.inTrade ? 'y' : '-'} hit ${st.hit ? `L${st.hit.level}` : '-'}${st.stale ? ' STALE' : ''}` : `ERR ${st.error}`}`);
     }
   }));
   // Keep a pair's last good state when its scan failed this hour (no false "deactivated" from a data gap).
-  const finalStates = states.map((s) => (s.ok ? s : prevMap[s.symbol]?.ok ? { ...prevMap[s.symbol], score: s.score, side: s.side, error: s.error } : s));
+  if (!states.some(s => s.ok && !s.stale)) throw new Error('No market returned the latest closed H1 candle.');
+  const finalStates = states.map((s) => (s.ok ? s : prevMap[s.symbol]?.ok ? { ...prevMap[s.symbol], score: s.score, side: s.side, stale: true, error: s.error } : s));
   const events: LevelEvent[] = diffEvents(prevMap, states);
   const mk = marketEvents(prev?.marketOpen, Date.now());
   events.push(...mk.events);
   const seen = new Set((prev?.events || []).map((e: LevelEvent) => e.id));
-  const fresh = events.filter((e) => !seen.has(e.id));
+  const fresh = events.filter((e) => !seen.has(e.id)).map((e) => ({ ...e, feed: e.level ? sbtFeed(e.symbol) : e.feed }));
+  for (const state of finalStates) {
+    for (const level of [1, 2] as const) {
+      const field = level === 1 ? 'level1' : 'level2';
+      const zone = state[field];
+      if (zone && [...fresh, ...(prev?.events || [])].some((e: LevelEvent) => e.kind === 'DEACTIVATED' && e.symbol === state.symbol &&
+        e.level === level && e.side === state.side && e.zoneTop === zone.top && e.zoneBottom === zone.bottom)) state[field] = null;
+    }
+  }
   const log = [...fresh, ...(prev?.events || [])].filter((e: LevelEvent) => Date.now() - e.time < 7 * 24 * 3_600_000).slice(0, 300);
-  const out = { version: 2, generatedAt: new Date().toISOString(), bar, marketOpen: mk.open, ms: Date.now() - t0, pairs: finalStates.sort((a, b) => Math.abs(b.score) - Math.abs(a.score)), fresh: fresh.map((e) => e.id), events: log };
+  const out = { version: 3, brokerInputs: BROKER_H1_SOURCE, generatedAt: new Date().toISOString(), bar, marketOpen: mk.open, ms: Date.now() - t0, pairs: finalStates.sort((a, b) => Math.abs(b.score) - Math.abs(a.score)), fresh: fresh.map((e) => e.id), events: log };
   fs.writeFileSync('levels.json', JSON.stringify(out));
   console.log(`\n${finalStates.length} pairs · ${fresh.length} new events: ${fresh.map((e) => `${e.kind} ${e.symbol}${e.level ? ` L${e.level}` : ''}`).join(', ') || 'none'} · ${Math.round((Date.now() - t0) / 1000)}s`);
   try { execFileSync('gh', ['release', 'view', TAG, '-R', REPO], { stdio: 'ignore' }); } catch { execFileSync('gh', ['release', 'create', TAG, '-R', REPO, '--title', 'SBT H1 levels (hourly, generated)', '--notes', 'Generated every hour by .github/workflows/sbt-levels.yml. Levels and events only — no strategy code.', '--latest=false'], { stdio: 'inherit' }); }

@@ -252,7 +252,7 @@ import { historyRouter } from "./server/routes/historyRoutes.js";
 import { createPineRouter } from "./server/routes/pineRoutes.js";
 import { sbtGrants } from "./server/pine/sbtGrants.js";
 import { sbtRouter, uploadStrategy } from "./server/routes/sbtRoutes.js";
-import { deliverLiveLevelEvents, levelPushRouter, loadLevels } from "./server/routes/levelPushRoutes.js";
+import { deliverLiveLevelEvents, levelPushRouter, loadLevels, loadPublishedLevels } from "./server/routes/levelPushRoutes.js";
 import { getLiveLevels, onLiveLevels, startLiveLevels } from "./server/sbt/liveLevels.js";
 import { liveChatTradeKind } from "./src/components/alerts/TradeChatCard.js";
 import { registerWhatsAppRoutes, startWhatsAppWatcher } from "./server/whatsapp.js";
@@ -7700,7 +7700,7 @@ async function startServer() {
     if (process.env.PPFX_PINE_PREWARM !== '0') setTimeout(() => {
       void (async () => {
         const memory = containerMemory();
-        if (process.env.PPFX_PINE_PREWARM !== '1' && (smallContainer() || (memory && memory.free < 240))) return;
+        if (process.env.PPFX_PINE_PREWARM !== '1' && (smallContainer() || require('node:os').totalmem() <= 1.5 * 1024 ** 3 || (memory && memory.free < 240))) return;
         try {
           const { readScripts } = await import('./server/pine/pineStore.js');
           const { prewarmPine } = await import('./server/pine/pineRunner.js');
@@ -7710,7 +7710,7 @@ async function startServer() {
         } catch { /* an on-demand run can still start the worker */ }
       })();
     }, 8000).unref?.();
-    startLiveLevels(deliverLiveLevelEvents);
+    startLiveLevels(deliverLiveLevelEvents, () => loadPublishedLevels(true));
     if (process.env.PPFX_LIVE_SBT === '0' && process.env.PPFX_SBT_PREWARM !== '0') {
       const warm = () => {
         const memory = containerMemory();
