@@ -54,7 +54,7 @@ export function collectRecipients(): Recipient[] {
 
 // ───────── session (login kept in the private store)
 async function redisAuth(BufferJSON: any, initAuthCreds: () => any, proto: any) {
-  const read = async (f: string) => { const r = await redisCmd(['HGET', K_AUTH, f]).catch(() => null); return r ? JSON.parse(r, BufferJSON.reviver) : null; };
+  const read = async (f: string) => { const r = await redisCmd(['HGET', K_AUTH, f]); return r ? JSON.parse(r, BufferJSON.reviver) : null; };
   const write = (f: string, v: unknown) => redisCmd(['HSET', K_AUTH, f, JSON.stringify(v, BufferJSON.replacer)]);
   const del = (f: string) => redisCmd(['HDEL', K_AUTH, f]);
   const creds = (await read('creds')) || initAuthCreds();
@@ -81,6 +81,10 @@ async function wipeSession() {
 
 type State = 'off' | 'connecting' | 'qr' | 'open';
 let state: State = 'off'; let qrData = ''; let me = ''; let sock: any = null; let starting: Promise<void> | null = null; let retry = 0; let lastError = '';
+let reconnectTimer: NodeJS.Timeout | undefined;
+let closing = false;
+let reconnectNeedsOperator = false;
+let saveCredentials = Promise.resolve();
 const stats = { sent: 0, failed: 0, skipped: 0, lastSentAt: 0 };
 
 // ───────── single owner: only ONE server process may hold the linked WhatsApp login at a time.
@@ -89,57 +93,161 @@ const stats = { sent: 0, failed: 0, skipped: 0, lastSentAt: 0 };
 // store makes the others wait quietly; WHATSAPP_DISABLED=1 keeps a host (for example a standby) out of it completely.
 const K_LEASE = 'ppfx:wa:owner'; const LEASE_MS = 90_000; const INSTANCE = `${process.env.HOSTNAME || 'host'}-${Math.random().toString(36).slice(2, 8)}`;
 const waDisabled = () => process.env.WHATSAPP_DISABLED === '1';
-async function holdLease(): Promise<boolean> {
-  if (waDisabled()) return false;
-  if (!durableEnabled) return true;
+const HOLD_LEASE = `
+local owner = redis.call('GET', KEYS[1])
+if owner == ARGV[1] or (not owner and ARGV[3] == 'acquire') then
+  redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
+  return 1
+end
+return 0`;
+const RELEASE_LEASE = `
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('DEL', KEYS[1])
+end
+return 0`;
+let leaseExpiresAt = 0;
+async function holdLease(mode: 'acquire' | 'renew'): Promise<'held' | 'busy' | 'unavailable'> {
+  if (!durableEnabled) return 'held';
+  const startedAt = Date.now();
   try {
-    const got = await redisCmd(['SET', K_LEASE, INSTANCE, 'NX', 'PX', LEASE_MS]);
-    if (got) return true;
-    const cur = await redisCmd(['GET', K_LEASE]);
-    if (cur === INSTANCE) { await redisCmd(['PEXPIRE', K_LEASE, LEASE_MS]); return true; }
-    return false;
-  } catch { return !durableEnabled; } // store unreachable: do not start a second login blindly
+    const result = await redisCmd(['EVAL', HOLD_LEASE, 1, K_LEASE, INSTANCE, LEASE_MS, mode]);
+    if (result === 1 || result === '1') {
+      leaseExpiresAt = startedAt + LEASE_MS;
+      return 'held';
+    }
+    return result === 0 || result === '0' ? 'busy' : 'unavailable';
+  } catch { return 'unavailable'; }
 }
-async function releaseLease() { try { if (durableEnabled && (await redisCmd(['GET', K_LEASE])) === INSTANCE) await redisCmd(['DEL', K_LEASE]); } catch { /* expires on its own */ } }
+async function releaseLease() {
+  leaseExpiresAt = 0;
+  if (durableEnabled) await redisCmd(['EVAL', RELEASE_LEASE, 1, K_LEASE, INSTANCE]).catch(() => null);
+}
+function retryConnection(delay: number) {
+  if (closing || reconnectNeedsOperator || reconnectTimer) return;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = undefined;
+    void startSocket();
+  }, delay);
+  reconnectTimer.unref?.();
+}
 let leaseTimer: NodeJS.Timeout | null = null;
 function keepLease() {
-  if (leaseTimer) return;
+  if (leaseTimer || !durableEnabled) return;
   leaseTimer = setInterval(async () => {
-    if (!sock && state === 'off') return;
-    if (!(await holdLease())) { lastError = 'Another server now owns the WhatsApp login.'; try { sock?.end?.(undefined); } catch { /* closed */ } sock = null; state = 'off'; me = ''; }
+    const connection = sock;
+    if (!connection || closing) return;
+    const result = await holdLease('renew');
+    if (sock !== connection || closing || result === 'held') return;
+    // Allow a brief Redis interruption while our last confirmed lease still protects this socket.
+    if (result === 'unavailable' && Date.now() + 35_000 < leaseExpiresAt) return;
+    sock = null;
+    state = 'off';
+    qrData = '';
+    me = '';
+    lastError = result === 'busy' ? 'This server lost ownership of the WhatsApp sender. Rechecking the session.' : 'The WhatsApp session store is temporarily unavailable. Retrying.';
+    try { connection.end?.(undefined); } catch { /* already closed */ }
+    retryConnection(10_000);
   }, 25_000); leaseTimer.unref?.();
 }
-process.once('SIGTERM', () => { void releaseLease(); });
+process.once('SIGTERM', () => {
+  closing = true;
+  state = 'off';
+  clearTimeout(reconnectTimer);
+  const connection = sock; sock = null;
+  try { connection?.end?.(undefined); } catch { /* already closed */ }
+  void saveCredentials.then(releaseLease);
+});
 
 export function waStatus() { return { state, qr: state === 'qr' ? qrData : '', me: me ? mask(me) : '', queue: queue.length, ...stats, lastError, captureAvailable: shotAvailable(), storage: durableEnabled ? 'private store' : 'local disk' }; }
 
 async function startSocket(): Promise<void> {
   if (starting) return starting;
+  if (sock || closing || reconnectNeedsOperator) return;
+  clearTimeout(reconnectTimer);
+  reconnectTimer = undefined;
+  if (waDisabled()) { state = 'off'; lastError = 'WhatsApp sending is disabled on this server.'; return; }
   starting = (async () => {
     try {
-      if (!(await holdLease())) { state = 'off'; lastError = waDisabled() ? 'WhatsApp sending is switched off on this server (standby).' : 'Another server owns the WhatsApp login right now.'; return; }
+      const lease = await holdLease('acquire');
+      if (closing) return;
+      if (lease !== 'held') {
+        state = 'off';
+        lastError = lease === 'busy' ? 'The WhatsApp sender is active on another server. Retrying.' : 'The WhatsApp session store is temporarily unavailable. Retrying.';
+        retryConnection(15_000);
+        return;
+      }
       keepLease();
+      state = 'connecting'; qrData = ''; lastError = '';
       const mod = await dyn('@whiskeysockets/baileys'); const bay = mod.default?.default ? mod.default : mod;
       const makeWASocket = bay.default || bay.makeWASocket; const { DisconnectReason, fetchLatestBaileysVersion, BufferJSON, initAuthCreds, proto, useMultiFileAuthState, Browsers } = bay;
       const auth = durableEnabled ? await redisAuth(BufferJSON, initAuthCreds, proto) : await useMultiFileAuthState(fileDir());
       const { default: pino } = await dyn('pino');
       let version: number[] | undefined; try { version = (await fetchLatestBaileysVersion()).version; } catch { /* built-in version */ }
-      state = 'connecting'; qrData = '';
+      if (closing) return;
+      if (durableEnabled && Date.now() + 35_000 >= leaseExpiresAt && await holdLease('renew') !== 'held') {
+        state = 'off';
+        lastError = 'The WhatsApp sender lease expired during startup. Retrying.';
+        retryConnection(10_000);
+        return;
+      }
       const s = makeWASocket({ auth: auth.state, ...(version ? { version } : {}), logger: pino({ level: 'silent' }), browser: Browsers?.appropriate ? Browsers.appropriate('Chrome') : ['PrimePipFX', 'Chrome', '1.0'], markOnlineOnConnect: false, syncFullHistory: false, generateHighQualityLinkPreview: false, connectTimeoutMs: 60_000 });
       sock = s;
-      s.ev.on('creds.update', () => { void auth.saveCreds(); });
+      let credentialWriteFailed = false;
+      let qrGeneration = 0;
+      s.ev.on('creds.update', () => {
+        if (sock !== s) return;
+        saveCredentials = saveCredentials.then(async () => {
+          await auth.saveCreds();
+          credentialWriteFailed = false;
+        }).catch(() => {
+          credentialWriteFailed = true;
+          if (sock === s) lastError = 'WhatsApp could not save the linked session. Check that the session store is available.';
+        });
+      });
       s.ev.on('connection.update', async (u: any) => {
-        if (u.qr) { state = 'qr'; try { qrData = await QRCode.toDataURL(u.qr, { margin: 1, width: 320 }); } catch { qrData = ''; } }
+        if (sock !== s) return;
+        if (u.qr) {
+          const generation = ++qrGeneration;
+          const nextQr = await QRCode.toDataURL(u.qr, { margin: 1, width: 320 }).catch(() => '');
+          if (sock !== s || state === 'open' || generation !== qrGeneration) return;
+          state = nextQr ? 'qr' : 'connecting'; qrData = nextQr;
+        }
+        if (u.isNewLogin || u.connection === 'open') qrGeneration++;
+        if (u.isNewLogin) { state = 'connecting'; qrData = ''; }
         if (u.connection === 'open') { state = 'open'; qrData = ''; retry = 0; lastError = ''; me = String(s.user?.id || '').split(':')[0].split('@')[0]; void redisCmd(['DEL', K_WANT]).catch(() => null); void pump(); }
         if (u.connection === 'close') {
-          const code = u.lastDisconnect?.error?.output?.statusCode; sock = null; state = 'off'; me = '';
-          if (code === DisconnectReason.loggedOut) { lastError = 'WhatsApp was unlinked on the phone. Link it again in Admin → WhatsApp.'; await wipeSession(); return; }
-          lastError = String(u.lastDisconnect?.error?.message || 'connection closed').slice(0, 160);
-          if (code === DisconnectReason.connectionReplaced) { lastError = 'WhatsApp login was opened somewhere else; this server stepped back.'; void releaseLease(); return; }
-          retry++; setTimeout(() => { starting = null; void startSocket().catch(() => null); }, Math.min(60_000, 2000 * retry));
+          const code = u.lastDisconnect?.error?.output?.statusCode;
+          const restarting = code === DisconnectReason.restartRequired;
+          sock = null; state = 'connecting'; qrData = ''; me = '';
+          // WhatsApp can ask for a new socket immediately after accepting the QR.
+          await saveCredentials;
+          if (closing) return;
+          if (restarting && credentialWriteFailed) {
+            try { await auth.saveCreds(); }
+            catch {
+              lastError = 'WhatsApp could not save the linked session. Link again once the session store is reachable.';
+              await releaseLease(); state = 'off'; return;
+            }
+          }
+          if (code === DisconnectReason.loggedOut) {
+            reconnectNeedsOperator = true;
+            lastError = 'WhatsApp was unlinked on the phone. Link it again in Admin → WhatsApp.';
+            await wipeSession(); await releaseLease(); state = 'off'; return;
+          }
+          if (code === DisconnectReason.connectionReplaced) {
+            reconnectNeedsOperator = true;
+            lastError = 'WhatsApp moved this login to another connection. Link it again to resume sending.';
+            await releaseLease(); state = 'off'; return;
+          }
+          lastError = restarting ? '' : 'WhatsApp closed the connection. Reconnecting.';
+          retryConnection(Math.min(60_000, (restarting ? 1000 : 2000) * ++retry));
         }
       });
-    } catch (e: any) { state = 'off'; lastError = String(e?.message || e).slice(0, 200); }
+    } catch {
+      state = 'off';
+      lastError = 'The WhatsApp sender could not start. Retrying the connection.';
+      retryConnection(Math.min(60_000, 2000 * ++retry));
+    }
     finally { starting = null; }
   })();
   return starting;
@@ -317,10 +425,25 @@ export function registerWhatsAppRoutes(app: Express, requireDeveloper: RequestHa
     const people = collectRecipients(); const hasLogin = await hasSession();
     res.json({ ok: true, ...waStatus(), linked: hasLogin, recipients: people.map((p) => ({ name: p.name, number: mask(p.number), kind: p.kind })), log: await waLog() });
   });
-  app.post('/api/admin/whatsapp/connect', requireDeveloper, async (_req, res) => { if (state === 'off') void startSocket(); res.json({ ok: true, ...waStatus() }); });
+  app.post('/api/admin/whatsapp/connect', requireDeveloper, (_req, res) => {
+    if (waDisabled()) return res.status(409).json({ ok: false, error: 'WhatsApp sending is disabled on this server.' });
+    if (state === 'off') { reconnectNeedsOperator = false; void startSocket(); }
+    return res.status(202).json({ ok: true, ...waStatus() });
+  });
   app.post('/api/admin/whatsapp/logout', requireDeveloper, async (_req, res) => {
-    try { await sock?.logout?.(); } catch { /* already gone */ }
-    sock = null; state = 'off'; me = ''; qrData = ''; await wipeSession(); res.json({ ok: true });
+    closing = true;
+    reconnectNeedsOperator = true;
+    state = 'off';
+    clearTimeout(reconnectTimer); reconnectTimer = undefined;
+    try {
+      await starting;
+      const connection = sock; sock = null;
+      try { await connection?.logout?.(); } catch { /* already gone */ }
+      await saveCredentials;
+      await wipeSession(); await releaseLease();
+      state = 'off'; me = ''; qrData = ''; lastError = ''; retry = 0;
+      res.json({ ok: true });
+    } finally { closing = false; }
   });
   app.post('/api/admin/whatsapp/test', requireDeveloper, async (req, res) => {
     const n = normalizePhone(req.body?.number || '923406671495', 'pakistan'); if (!n) return res.status(400).json({ ok: false, error: 'Enter a valid WhatsApp number.' });
