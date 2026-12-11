@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 
 /** COURSE STUDIO — learn from material YOU supply. No scraping of YouTube or paid platforms; paste or upload what you are entitled to use. */
 const post = (url: string, body: unknown) => fetch(url, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
@@ -9,9 +9,14 @@ export const CourseStudio: React.FC = () => {
   const [open, setOpen] = useState(false); const [title, setTitle] = useState(''); const [text, setText] = useState(''); const [url, setUrl] = useState(''); const [rights, setRights] = useState(false);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [course, setCourse] = useState<any>(null); const [quiz, setQuiz] = useState<any[] | null>(null);
   const [ans, setAns] = useState<Record<string, number>>({}); const [res, setRes] = useState<any>(null); const [note, setNote] = useState('');
+  const [saved, setSaved] = useState<{ id: string; title: string; words: number }[]>([]);
+  const loadSaved = useCallback(async () => { try { const r = await fetch('/api/agent/core/courses', { credentials: 'include' }).then((x) => x.json()); if (r.ok) setSaved(r.courses || []); } catch { /* list is a convenience; the studio still works without it */ } }, []);
+  useEffect(() => { if (open) void loadSaved(); }, [open, loadSaved]);
   const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(''); try { await fn(); } catch (e: any) { setErr(e?.message || 'Failed.'); } setBusy(false); };
-  const ingest = (extra: Record<string, unknown>) => run(async () => { const r = await post('/api/agent/core/course/ingest', { title: title || 'My course', rightsAck: rights, ...extra }); if (!r.ok) throw new Error(r.error); setCourse(r.course); setQuiz(null); setRes(null); setNote(''); });
+  const ingest = (extra: Record<string, unknown>) => run(async () => { const r = await post('/api/agent/core/course/ingest', { title: title || 'My course', rightsAck: rights, ...extra }); if (!r.ok) throw new Error(r.error); setCourse(r.course); setQuiz(null); setRes(null); setNote(''); void loadSaved(); });
   const onFile = async (f?: File) => { if (!f) return; if (/\.pdf$/i.test(f.name)) return ingest({ pdfBase64: await b64(f), name: f.name }); const t = await f.text(); const kind = /\.srt$/i.test(f.name) ? 'srt' : /\.vtt$/i.test(f.name) ? 'vtt' : 'text'; return ingest({ text: t, kind, name: f.name }); };
+  const openSaved = (id: string) => run(async () => { const r = await fetch(`/api/agent/core/course/${id}`, { credentials: 'include' }).then((x) => x.json()); if (!r.ok) throw new Error(r.error); setCourse(r.course); setQuiz(null); setRes(null); setNote(''); });
+  const removeSaved = (id: string) => run(async () => { const r = await fetch(`/api/agent/core/course/${id}`, { method: 'DELETE', credentials: 'include' }).then((x) => x.json()); if (!r.ok) throw new Error(r.error); if (course?.id === id) { setCourse(null); setQuiz(null); setRes(null); } await loadSaved(); });
   const startQuiz = () => run(async () => { const r = await post(`/api/agent/core/course/${course.id}/quiz`, { n: 8 }); if (!r.ok) throw new Error(r.error); setQuiz(r.questions); setAns({}); setRes(null); });
   const grade = () => run(async () => { const r = await post(`/api/agent/core/course/${course.id}/grade`, { answers: ans }); if (!r.ok) throw new Error(r.error); setRes(r); });
   const draft = (id: string) => run(async () => { const r = await post(`/api/agent/core/course/${course.id}/draft-skill`, { conceptId: id }); setNote(r.ok ? `Saved as a DRAFT note (not a validated skill). ${r.note}` : r.error); });
@@ -21,6 +26,10 @@ export const CourseStudio: React.FC = () => {
       {open && (
         <div className="mt-3 space-y-3 text-sm">
           <p className="text-xs text-slate-400">I only use text you give me. I do not scrape YouTube or paid courses, log in for you, or get around paywalls. For a YouTube lesson, open the transcript yourself and paste it here.</p>
+          {saved.length > 0 && (
+            <div className="rounded-lg border border-white/10 p-2" data-testid="saved-courses"><div className="mb-1 text-xs font-semibold text-slate-300">Your saved courses</div>
+              <ul className="space-y-1">{saved.map((c) => (<li key={c.id} className="flex items-center justify-between gap-2"><button onClick={() => openSaved(c.id)} className="truncate text-left text-cyan-300 underline">{c.title}</button><span className="shrink-0 text-xs text-slate-500">{c.words} words</span><button onClick={() => removeSaved(c.id)} aria-label={`Delete course ${c.title}`} className="shrink-0 text-xs text-rose-300 underline">delete</button></li>))}</ul></div>
+          )}
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Course / lesson title" className="w-full rounded bg-slate-900 px-3 py-2" />
           <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste a transcript or notes (timestamps like [05:12] are kept as citations)…" className="min-h-[110px] w-full rounded bg-slate-900 p-2" />
           <div className="flex flex-wrap items-center gap-2"><input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="…or a public web page link" className="min-w-[220px] flex-1 rounded bg-slate-900 px-3 py-2" /><label className="cursor-pointer rounded-full border border-white/20 px-3 py-1.5">Upload PDF / SRT / VTT / TXT<input type="file" accept=".pdf,.srt,.vtt,.txt,.md" className="hidden" disabled={!rights || busy} onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ''; }} /></label></div>

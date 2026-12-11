@@ -12,6 +12,12 @@ RUN npm run build && npm prune --omit=dev
 FROM node:22-bookworm-slim
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg chromium ca-certificates curl fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+# Build-time proof that the media toolchain works in the final image (fails the build if not): encode, probe, count frames.
+RUN ffmpeg -version | head -1 && ffprobe -version | head -1 && chromium --version \
+ && ffmpeg -v error -f lavfi -i testsrc=duration=2:size=320x240:rate=10 -f lavfi -i sine=frequency=440:duration=2 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest /tmp/smoke.mp4 \
+ && test "$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 /tmp/smoke.mp4)" -ge 18 \
+ && test -n "$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 /tmp/smoke.mp4)" \
+ && rm -f /tmp/smoke.mp4
 ENV NODE_ENV=production PORT=3000 NODE_OPTIONS=--max-old-space-size=3072
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist

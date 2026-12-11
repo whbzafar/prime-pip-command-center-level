@@ -11,3 +11,6 @@ data/pine_private_scripts.json
 data/social_agent.json
 public/piper/
 data/calendar_seed.json
+
+# Playwright output
+e2e/out/

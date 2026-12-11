@@ -260,6 +260,7 @@ import { sentimentService } from "./server/sentiment/sentimentService.js";
 import { backtestRouter } from "./server/backtestReplayService.js";
 import { agentRouter, setAgentDeps } from "./server/agent/routes.js";
 import { coreRouter, setCoreDeps } from "./server/agent/core/routes.js";
+import { cachedMediaHealth } from "./server/agent/core/mediaHealth.js";
 import { studioRouter, setStudioDeps } from "./server/agent/studio.js";
 import { chartAnalysisRouter } from "./server/chartAnalysisService.js";
 import { dukascopyRouter } from "./server/dukascopyConnectorService.js";
@@ -304,6 +305,11 @@ app.use('/api', (_req, res, next) => { const send = res.json.bind(res); res.json
 app.get("/api/health", (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json({ status: "ok", timestamp: new Date().toISOString() });
+});
+// Media toolchain health: encodes and re-reads a real MP4 in this container (cached 5 min). 200 = usable, 503 = ffmpeg/ffprobe broken here.
+app.get("/api/health/media", async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try { const h = await cachedMediaHealth(); res.status(h.ok ? 200 : 503).json(h); } catch (e: any) { res.status(503).json({ ok: false, error: 'media health check failed' }); }
 });
 app.set("trust proxy", 1); // one proxy hop (Caddy / Cloudflare / Render): real visitor IPs for rate limits
 // Speed: the front end is compressed once at build time (scripts/precompress.mjs); this serves those ready-made .br/.gz files
