@@ -8,6 +8,7 @@ import { Mt5BridgePanel } from './agent/Mt5BridgePanel';
 import { TeachingStudio } from './agent/TeachingStudio';
 import { CourseStudio } from './agent/CourseStudio';
 import { OmniPanel } from './agent/OmniPanel';
+import { WorkCenter } from './agent/WorkCenter';
 import { pullMemory, queuePush, markDeleted } from '../utils/agentCloud';
 
 /**
@@ -191,6 +192,7 @@ export const PrimeAgent: React.FC = () => {
       <TeachingStudio />
       <CourseStudio />
       <OmniPanel />
+      <WorkCenter />
       <AgentStudio />
 
       <div className={tab === 'agent' ? '' : 'hidden'}>

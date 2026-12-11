@@ -6,6 +6,7 @@ import { getAion, recoverJobs, geminiAdapter } from './runtime.js';
 import { orchestrate } from './orchestrator.js';
 import { userScope } from './skillVault.js';
 import { genesis } from './genesis.js';
+import { generateDocument, specFromMarkdown, DOC_FORMATS } from './documents.js';
 import { getDataDir } from '../../dataPath.js';
 
 /** AION core API. Staff-only for administration; members may ask the agent and see skills they are allowed to use. */
@@ -99,7 +100,25 @@ coreRouter.post('/core/registry/:id/validate', async (req, res) => { if (!(await
 coreRouter.post('/core/genesis', express.json({ limit: '30kb' }), async (req, res) => {
   const u = await member(req, res); if (!u) return; if (limited(`genesis:${u}`, 8)) return fail(res, 'Too many requests. Wait a moment.', 429);
   try { const a = aion(); await a.ready; const msg = String(req.body?.message || '').slice(0, 2000).trim(); if (!msg) throw new Error('Say what you need.'); const skills = await a.vault.load(u);
-    res.json({ ok: true, report: await genesis({ registry: a.registry, factory: a.factory, packages: a.packages, kb: a.kb, skills, router: a.router, discovery: req.body?.discover === false ? undefined : a.discovery, userId: u }, msg, req.body?.input) }); } catch (e) { fail(res, e); }
+    const { jobId, value: report } = await a.jobCenter.run(u, 'genesis', `Capability check: ${msg.slice(0, 70)}`, async (c) => {
+      const r = await genesis({ registry: a.registry, factory: a.factory, packages: a.packages, kb: a.kb, skills, router: a.router, discovery: req.body?.discover === false ? undefined : a.discovery, userId: u }, msg, req.body?.input);
+      c.setTotal(r.steps.length); for (const st of r.steps) c.step(st.n, st.name, st.state === 'done' ? 'done' : st.state === 'blocked' ? 'blocked' : 'skipped', st.detail);
+      return r.status === 'blocked' ? Object.assign(r, { blocked: r.note }) : r;
+    });
+    res.json({ ok: true, jobId, report }); } catch (e) { fail(res, e); }
+});
+coreRouter.get('/core/documents/formats', async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: true, formats: DOC_FORMATS }); });
+coreRouter.post('/core/documents', express.json({ limit: '1mb' }), async (req, res) => {
+  const u = await member(req, res); if (!u) return; if (limited(`docgen:${u}`, 10)) return fail(res, 'Too many requests. Wait a moment.', 429);
+  try { const a = aion(); await a.ready; const b = req.body || {}; const format = String(b.format || '').toLowerCase();
+    const spec = typeof b.markdown === 'string' ? specFromMarkdown(b.markdown.slice(0, 200_000), String(b.title || 'Untitled').slice(0, 120)) : b.spec;
+    const { jobId, value } = await a.jobCenter.run(u, 'document', `Create ${format.toUpperCase()}: ${String(spec?.title || b.title || 'document').slice(0, 70)}`, async (jc) => {
+      jc.setTotal(3); jc.step(1, 'Build document', 'done'); const g = await generateDocument(spec, format as any);
+      g.warnings.forEach((w) => jc.warn(w)); g.checks.forEach((c) => jc.info(`${c.ok ? 'PASS' : 'FAIL'}: ${c.name} (${c.detail})`)); jc.step(2, 'Re-open and check', 'done', `${g.checks.length} checks passed; engine: ${g.engine}`);
+      const meta = await a.artifacts.put(u, { name: g.name, data: g.data, kind: 'document', jobId: jc.id, description: `Generated ${g.format.toUpperCase()}` }); jc.artifact(meta.id, `Saved ${g.name}`); jc.step(3, 'Save file', 'done', `${g.data.length} bytes`);
+      return { id: meta.id, name: g.name, bytes: g.data.length, warnings: g.warnings, checks: g.checks, engine: g.engine };
+    });
+    res.json({ ok: true, jobId, ...value }); } catch (e) { fail(res, e); }
 });
 coreRouter.get('/core/gentools', async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: true, tools: await aion().factory.list(u) }); });
 coreRouter.post('/core/gentools/:name/approve', express.json({ limit: '1kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { const t = await aion().factory.approve(u, String(req.params.name), u); res.json({ ok: true, name: t.name, state: t.state }); } catch (e) { fail(res, e); } });
@@ -109,10 +128,27 @@ coreRouter.post('/core/packages/import', express.json({ limit: '1mb' }), async (
 coreRouter.get('/core/packages', async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: true, packages: await aion().packages.index(u) }); });
 coreRouter.post('/core/packages/:name/:action', express.json({ limit: '1kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { const n = String(req.params.name), a = String(req.params.action); if (a === 'enable' || a === 'disable') { const p = await aion().packages.setEnabled(u, n, a === 'enable', u); return res.json({ ok: true, name: p.name, enabled: p.enabled }); } if (a === 'delete') { await aion().packages.remove(u, n); return res.json({ ok: true }); } if (a === 'load') return res.json({ ok: true, ...(await aion().packages.load(u, n)) }); if (a === 'export') return res.json({ ok: true, ...(await aion().packages.export(u, n)) }); fail(res, 'Unknown action.'); } catch (e) { fail(res, e); } });
 coreRouter.post('/core/discover', express.json({ limit: '2kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`discover:${u}`, 5)) return fail(res, 'Too many searches.', 429); try { const src = Array.isArray(req.body?.sources) ? req.body.sources.map(String).slice(0, 13) : undefined; const r = await aion().discovery.search(u, String(req.body?.query || ''), src as any); res.json({ ok: true, ...r }); } catch (e) { fail(res, e); } });
+/* ── Work Center: persisted jobs and the artifacts they produce ── */
+coreRouter.get('/core/jobs', async (req, res) => { const u = await member(req, res); if (!u) return; const a = aion(); await a.ready; res.json({ ok: true, jobs: await a.jobCenter.list(u) }); });
+coreRouter.get('/core/jobs/:id', async (req, res) => { const u = await member(req, res); if (!u) return; try { const a = aion(); res.json({ ok: true, job: await a.jobCenter.get(u, String(req.params.id)), artifacts: await a.artifacts.list(u, String(req.params.id)) }); } catch (e) { fail(res, e, 404); } });
+coreRouter.post('/core/jobs/:id/cancel', express.json({ limit: '1kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { await aion().jobCenter.requestCancel(u, String(req.params.id)); res.json({ ok: true }); } catch (e) { fail(res, e, 404); } });
+coreRouter.get('/core/artifacts', async (req, res) => { const u = await member(req, res); if (!u) return; const a = aion(); res.json({ ok: true, artifacts: (await a.artifacts.list(u)).map(({ userId: _u, ...m }) => m), usage: await a.artifacts.usage(u) }); });
+const INLINE_OK = new Set(['text', 'image', 'audio', 'video', 'pdf']);
+coreRouter.get('/core/artifacts/:id/file', async (req, res) => {
+  const u = await member(req, res); if (!u) return;
+  try {
+    const { meta, path: p } = await aion().artifacts.open(u, String(req.params.id)); const inline = req.query.download !== '1' && INLINE_OK.has(meta.preview);
+    res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox"); res.setHeader('Cache-Control', 'private, no-store'); res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('Content-Type', inline ? (meta.preview === 'text' ? 'text/plain; charset=utf-8' : meta.mime) : 'application/octet-stream');
+    res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(meta.name)}`);
+    res.sendFile(p, { dotfiles: 'allow', headers: {} }, (err) => { if (err && !res.headersSent) fail(res, err, 404); });
+  } catch (e) { fail(res, e, 404); }
+});
+coreRouter.delete('/core/artifacts/:id', async (req, res) => { const u = await member(req, res); if (!u) return; try { await aion().artifacts.remove(u, String(req.params.id)); res.json({ ok: true }); } catch (e) { fail(res, e, 404); } });
 coreRouter.get('/core/discover/sources', async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: true, sources: await aion().discovery.sourceStatus() }); });
 // Real network probes of every source; staff only, one at a time, because it spends other people's rate limits.
 let verifying = false;
-coreRouter.post('/core/discover/verify', express.json({ limit: '1kb' }), async (req, res) => { if (!(await deps.requireStaff(req, res))) return; if (verifying) return fail(res, 'A verification is already running.', 429); verifying = true; try { const only = Array.isArray(req.body?.sources) ? req.body.sources.map(String) : undefined; const results = await aion().discovery.verifyLive(only as any); res.json({ ok: true, results, sources: await aion().discovery.sourceStatus() }); } catch (e) { fail(res, e); } finally { verifying = false; } });
+coreRouter.post('/core/discover/verify', express.json({ limit: '1kb' }), async (req, res) => { if (!(await deps.requireStaff(req, res))) return; const u2 = await member(req, res); if (!u2) return; if (verifying) return fail(res, 'A verification is already running.', 429); verifying = true; try { const only = Array.isArray(req.body?.sources) ? req.body.sources.map(String) : undefined; const { value: results } = await aion().jobCenter.run(u2, 'discovery-verify', 'Live check of discovery sources', async (jc) => { const rs = await aion().discovery.verifyLive(only as any); rs.forEach((r, i) => jc.step(i + 1, r.source, r.ok ? 'done' : 'failed', `${r.status}: ${r.detail}`)); return rs; }); res.json({ ok: true, results, sources: await aion().discovery.sourceStatus() }); } catch (e) { fail(res, e); } finally { verifying = false; } });
 coreRouter.get('/core/discover/list', async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: true, records: await aion().discovery.list(u) }); });
 coreRouter.post('/core/discover/decide', express.json({ limit: '2kb' }), async (req, res) => { if (!(await deps.requireStaff(req, res))) return; const u = await member(req, res); if (!u) return; try { res.json({ ok: true, record: await aion().discovery.decide(u, String(req.body?.id || ''), req.body?.approve === true, u, req.body?.pinned ? String(req.body.pinned) : undefined) }); } catch (e) { fail(res, e); } });
 
@@ -123,7 +159,7 @@ const member = async (req: Request, res: Response) => { if (!(await deps.require
 coreRouter.post('/core/course/ingest', express.json({ limit: '14mb' }), async (req, res) => {
   const u = await member(req, res); if (!u) return; if (limited(`course:${u}`, 6)) return fail(res, 'Too many uploads this minute.', 429);
   try { const b = req.body || {}; const pdf = b.pdfBase64 ? Buffer.from(String(b.pdfBase64), 'base64') : undefined; if (pdf && pdf.length > 10_000_000) throw new Error('PDF is larger than 10 MB.');
-    const c = await aion().courses.ingest(u, { title: String(b.title || 'Untitled course'), kind: b.kind, text: typeof b.text === 'string' ? b.text.slice(0, 2_000_000) : undefined, pdf, url: b.url ? String(b.url).slice(0, 500) : undefined, name: b.name ? String(b.name).slice(0, 120) : undefined, rightsAck: b.rightsAck === true });
+    const { value: c } = await aion().jobCenter.run(u, 'course-ingest', `Course: ${String(b.title || 'Untitled course').slice(0, 80)}`, async (jc) => { jc.info(`Reading ${pdf ? 'a PDF' : b.url ? 'a public web page' : 'pasted text'}`); const out = await aion().courses.ingest(u, { title: String(b.title || 'Untitled course'), kind: b.kind, text: typeof b.text === 'string' ? b.text.slice(0, 2_000_000) : undefined, pdf, url: b.url ? String(b.url).slice(0, 500) : undefined, name: b.name ? String(b.name).slice(0, 120) : undefined, rightsAck: b.rightsAck === true }); jc.step(1, 'Extract concepts', 'done', `${out.concepts.length} concepts from ${out.words} words${out.usedModel ? '' : ' (rule-based, no AI model)'}`); return out; });
     res.json({ ok: true, course: { id: c.id, title: c.title, words: c.words, source: c.source, flags: c.flags, usedModel: c.usedModel, concepts: c.concepts.map((k) => ({ id: k.id, term: k.term, definition: k.definition, kind: k.kind, cites: k.cites })), edges: c.edges.slice(0, 60) } });
   } catch (e) { fail(res, e); }
 });
@@ -135,7 +171,7 @@ coreRouter.post('/core/course/:id/draft-skill', express.json({ limit: '2kb' }), 
 coreRouter.delete('/core/course/:id', async (req, res) => { const u = await member(req, res); if (!u) return; try { await aion().courses.remove(u, String(req.params.id)); res.json({ ok: true }); } catch (e) { fail(res, e, 404); } });
 coreRouter.post('/core/teach/start', express.json({ limit: '10kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { const s = await aion().teaching.start(u, String(req.body?.title || ''), req.body?.consent || {}); res.json({ ok: true, id: s.id, consent: s.consent }); } catch (e) { fail(res, e); } });
 coreRouter.post('/core/teach/:id/events', express.json({ limit: '4mb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`teach:${u}`, 240)) return fail(res, 'Too many events, slow down.', 429); try { res.json({ ok: true, ...(await aion().teaching.addEvents(String(req.params.id), u, Array.isArray(req.body?.events) ? req.body.events : [])) }); } catch (e) { fail(res, e); } });
-coreRouter.post('/core/teach/:id/end', express.json({ limit: '5kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { res.json({ ok: true, ...(await aion().teaching.end(String(req.params.id), u)) }); } catch (e) { fail(res, e); } });
+coreRouter.post('/core/teach/:id/end', express.json({ limit: '5kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { const { value } = await aion().jobCenter.run(u, 'lesson-analysis', 'Analyse a taught lesson', async (jc) => { const r = await aion().teaching.end(String(req.params.id), u); jc.step(1, 'Analyse lesson', 'done', (r as any).usedModel ? 'AI model answered' : 'no AI model answered; sentences only'); return r; }); res.json({ ok: true, ...value }); } catch (e) { fail(res, e); } });
 coreRouter.post('/core/teach/:id/save-concepts', express.json({ limit: '5kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; try { res.json({ ok: true, ...(await aion().teaching.saveConcepts(String(req.params.id), u, Array.isArray(req.body?.indexes) ? req.body.indexes.map(Number) : undefined)) }); } catch (e) { fail(res, e); } });
 coreRouter.post('/core/teach/:id/assess', express.json({ limit: '3mb' }), async (req, res) => {
   const u = await member(req, res); if (!u) return;
