@@ -1,7 +1,7 @@
 .prime-launcher,.prime-dock{color:#f5f8ff;font-family:inherit;position:fixed;right:max(14px,env(safe-area-inset-right));z-index:9995}
 .prime-launcher{bottom:calc(5.6rem + env(safe-area-inset-bottom));width:46px;height:46px;display:grid;place-items:center;border:3px solid transparent;border-radius:50%;background:radial-gradient(circle at 65% 70%,#102843,#100c25 70%) padding-box,conic-gradient(from 5deg,#8059ff,#08ebfc,#0bdaef,#a640fa,#f347ff,#8059ff) border-box;box-shadow:0 0 13px #7c3aed66;transition:transform .15s}
 .prime-launcher:hover{transform:scale(1.06)}.prime-lock{position:absolute;bottom:-2px;right:-3px;background:#1f1841;border-radius:4px}
-.prime-dock{bottom:max(12px,env(safe-area-inset-bottom));width:min(360px,calc(100vw - 24px));height:min(525px,calc(100dvh - 36px));display:flex;flex-direction:column;overflow:hidden;isolation:isolate;border:1.5px solid transparent;border-radius:18px;background:linear-gradient(153deg,#060a1c,#060817 68%,#0f0a22) padding-box,linear-gradient(136deg,#de53fa,#536dff 30%,#25d8ff 55%,#ad51fb) border-box;box-shadow:0 12px 42px #0009,0 0 12px #4a6dff55;font-size:13px;line-height:1.45}
+.prime-dock{bottom:max(12px,env(safe-area-inset-bottom));width:min(360px,calc(100vw - 24px));height:min(596px,calc(100dvh - 36px));display:flex;flex-direction:column;overflow:hidden;isolation:isolate;border:1.5px solid transparent;border-radius:18px;background:linear-gradient(153deg,#060a1c,#060817 68%,#0f0a22) padding-box,linear-gradient(136deg,#de53fa,#536dff 30%,#25d8ff 55%,#ad51fb) border-box;box-shadow:0 12px 42px #0009,0 0 12px #4a6dff55;font-size:13px;line-height:1.45}
 .prime-head,.prime-heading,.prime-foot,.prime-thread,.prime-history{min-width:0}.prime-head,.prime-controls,.prime-composer,.prime-note,.prime-history-title,.prime-history-row{display:flex;align-items:center}
 .prime-head{gap:2px;padding:12px 9px 12px 13px;background:linear-gradient(110deg,#10122a,#051529);border-bottom:1px solid #646caa24}.prime-heading{display:flex;flex:1;flex-direction:column}.prime-heading strong{font-size:16px;line-height:1.25}.prime-heading small{font-size:10px;color:#bec9df}
 .prime-mark{color:#61c9ff;margin-right:8px;filter:drop-shadow(-3px 1px 2px #cb43f4)}.prime-head button,.prime-controls button,.prime-history button{display:inline-flex;align-items:center;justify-content:center;gap:4px;border-radius:7px;color:#cfdaeb}
@@ -15,3 +15,12 @@
 
 
 .prime-files{display:flex;flex-wrap:wrap;gap:5px;margin:0 4px 5px;font-size:11px}.prime-file{display:inline-flex;align-items:center;gap:4px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#12294a;border:1px solid #2f5b8d;border-radius:12px;padding:2px 4px 2px 8px;color:#bfe6ff}.prime-file button{background:none;border:0;color:#fff;cursor:pointer;font-size:14px;line-height:1}.prime-files em{color:#fda4af;font-style:normal}.prime-attach{background:none;border:0;color:#8da2ff;cursor:pointer;display:grid;place-items:center;padding:2px}.prime-attach:disabled{opacity:.4}
+
+.pa-shelf{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:9px 11px;border-bottom:1px solid #aecaff18;background:#91ceff05}
+.pa-shelf button,.pa-sound{display:inline-flex;align-items:center;gap:5px;font:600 11.5px system-ui;padding:6px 9px;border:1px solid #809fd04d;background:#8fa3fc0a;border-radius:10px;color:#c5d6f0;cursor:pointer}
+.pa-shelf button[aria-expanded=true],.pa-shelf button:hover{color:#76f0ef;border-color:#37dbe494;background:#11839520}
+.pa-sound{margin-left:auto;max-width:126px;padding-right:4px;color:#bfb5ff}
+.pa-sound select{background:transparent;border:0;padding:0;min-width:0;max-width:94px;color:inherit;font:inherit;cursor:pointer}
+.pa-sound option{background:#141c31;color:white}
+.pa-pending{position:fixed;inset:auto 16px 82px auto;z-index:9997;color:white;background:#151a31;border-radius:12px;padding:14px 18px}
+@media(max-width:370px){.pa-shelf{padding:7px;gap:3px}.pa-shelf button,.pa-sound{font-size:11px;padding:6px}.pa-sound{margin-left:0}}

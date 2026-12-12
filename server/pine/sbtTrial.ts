@@ -4,6 +4,15 @@ import { TRIAL_MINUTES } from '../authService.js';
 
 const knownExpiries = new Map<string, number>();
 
+/** Inspect access without consuming a subscriber's one-time trial. */
+export async function readSubscriberSbtTrial(userId: string): Promise<number> {
+  const cached = knownExpiries.get(userId);
+  if (cached !== undefined) return cached;
+  if (durableEnabled) return Number(await redisCmd(['GET', 'ppfx:sbt:trial:' + userId])) || 0;
+  const trials = safeReadJsonFile<Record<string, number>>('sbt_trials.json', {});
+  return Object.hasOwn(trials, userId) ? trials[userId] : 0;
+}
+
 export async function startSubscriberSbtTrial(userId: string, now = Date.now()): Promise<number> {
   const known = knownExpiries.get(userId);
   if (known !== undefined) return known;

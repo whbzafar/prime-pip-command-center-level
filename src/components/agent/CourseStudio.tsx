@@ -5,8 +5,8 @@ const post = (url: string, body: unknown) => fetch(url, { method: 'POST', creden
 const card = 'rounded-2xl border border-white/10 bg-white/[0.03] p-4';
 const b64 = (f: File) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error('Could not read the file.')); r.readAsDataURL(f); });
 
-export const CourseStudio: React.FC = () => {
-  const [open, setOpen] = useState(false); const [title, setTitle] = useState(''); const [text, setText] = useState(''); const [url, setUrl] = useState(''); const [rights, setRights] = useState(false);
+export const CourseStudio: React.FC<{initiallyOpen?:boolean}> = ({initiallyOpen=false}) => {
+  const [open, setOpen] = useState(initiallyOpen); const [title, setTitle] = useState(''); const [text, setText] = useState(''); const [url, setUrl] = useState(''); const [rights, setRights] = useState(false);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [course, setCourse] = useState<any>(null); const [quiz, setQuiz] = useState<any[] | null>(null);
   const [ans, setAns] = useState<Record<string, number>>({}); const [res, setRes] = useState<any>(null); const [note, setNote] = useState('');
   const [saved, setSaved] = useState<{ id: string; title: string; words: number }[]>([]);

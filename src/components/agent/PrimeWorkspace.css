@@ -1,0 +1,35 @@
+.pa-workspace,.pa-pending{position:fixed;z-index:9997;bottom:max(12px,env(safe-area-inset-bottom));right:392px;width:min(612px,calc(100vw - 420px));max-height:calc(100dvh - 56px);display:flex;flex-direction:column;isolation:isolate;border:1px solid #374761;border-radius:19px;color:#ecf3ff;background:radial-gradient(ellipse at 94% -10%,#143855 0%,transparent 48%),linear-gradient(147deg,#10172b,#070f1e 70%);box-shadow:0 24px 75px #0009;font:inherit;font-size:14px;line-height:1.5;overflow:hidden;text-align:left;color-scheme:dark}
+.pa-workspace>header{display:flex;align-items:center;gap:14px;padding:16px 20px;border-bottom:1px solid #a7bcff24;background:linear-gradient(100deg,#8d5af50e,#1cbcd809)}
+.pa-workspace>header>svg,.pa-grid svg{color:#68e8ec}
+.pa-workspace>header h2{font-size:19px;letter-spacing:-.5px;font-weight:650;line-height:1.25;margin:3px 0}
+.pa-workspace>header small{font:600 10px monospace;letter-spacing:.18em;color:#94aece}
+.pa-workspace>header button{padding:7px;border-radius:9px;background:#ffffff09;border:1px solid #98abce30;color:#e2eaff}
+.pa-workspace>header button:last-child{margin-left:auto}
+.pa-workspace>header button svg,.pa-grid svg{width:19px;height:19px}
+.pa-body{padding:18px 20px 22px;overflow:auto;overscroll-behavior:contain;min-height:0;scrollbar-color:#354463 transparent;font-size:14px;overflow-wrap:anywhere}
+.pa-body>p,.pa-motion p,.pa-output p,.prime-motion p{font-size:13px;line-height:1.55;color:#a7bbd5;margin:8px 0 14px}
+.pa-body [role=alert]{color:#ffafbf}
+.pa-body>label,.prime-motion label{display:block;margin:16px 0 10px;font-size:12px;color:#abbfdb;font-weight:600}
+.pa-body>label input,.pa-body>label textarea,.prime-motion input{display:block;color:#ecf4ff;font:inherit;font-weight:400;font-size:14px;line-height:1.45;margin-top:6px;width:100%;border-radius:10px;background:#040d1d;border:1px solid #354460;padding:11px 12px}
+.pa-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.pa-grid button{display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:left;border-radius:13px;background:linear-gradient(120deg,#a6d6ff0b,#b9adff09);border:1px solid #a8cff525;padding:14px;color:#f0f6ff;transition:border-color .15s,background-color .15s}
+.pa-grid svg{margin-bottom:5px}
+.pa-grid button:nth-child(even) svg{color:#b098ff}
+.pa-grid small,.pa-result small{color:#a7bbd5;display:block;font-size:12px;font-weight:400;line-height:1.5}
+.pa-actions{display:flex;flex-wrap:wrap;gap:8px;margin:13px 0}
+.pa-actions button{display:inline-flex;gap:7px;align-items:center;padding:8px 12px;background:#132238;border:1px solid #32435e;border-radius:10px;color:#e9f2ff;font-weight:600;font-size:13px}
+.pa-actions svg{width:15px;height:15px}
+.pa-actions i{height:10px;width:10px;border-radius:50%}
+.pa-actions button[aria-pressed=true],.pa-actions button:only-child{background:#163c49;border-color:#3faeaf;color:#b3ffff}
+.pa-workspace button{cursor:pointer}
+.pa-workspace button:disabled{opacity:.48;cursor:default}
+.pa-grid button:hover,.pa-actions button:enabled:hover,.pa-workspace>header button:hover{background-color:#173653;border-color:#68dee5}
+.pa-workspace :focus-visible,.pa-shelf :focus-visible{outline:2px solid #66e8fb;outline-offset:1px}
+.pa-output{border-top:1px solid #31405c;padding-top:15px;margin-top:16px}
+.pa-output h3,.pa-output h4{font-size:15px;color:#d2eafb;font-weight:650}
+.pa-result{display:flex;gap:10px;align-items:center;justify-content:space-between;border-bottom:1px solid #b1bdf018;padding:10px 0;font-size:13px}
+.pa-result strong{white-space:nowrap;color:#7ee2dc;font:600 13px monospace}
+.pa-held{padding:13px 14px;background:#9ba5f60a;border-left:2px solid #898cef;margin-top:18px}
+.prime-motion canvas{display:block;width:100%;height:auto;border-radius:12px;aspect-ratio:16/9}
+@media(max-width:900px){.pa-workspace,.pa-pending{bottom:max(8px,env(safe-area-inset-bottom));right:8px;width:calc(100vw - 16px);max-height:calc(100dvh - 20px)}.pa-body{padding:14px}.pa-grid button{padding:12px}.pa-workspace>header{padding:12px 14px}}
+@media(max-width:370px){.pa-grid{grid-template-columns:1fr}}

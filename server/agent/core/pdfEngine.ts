@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { pathToFileURL } from 'node:url';
 import { createRequire } from 'module';
 
 /**
@@ -60,7 +61,7 @@ export function toPrintHtml(d: PdfDoc, dir: string, marginBoxes = true): string 
     if (s.table) { const all = [...s.table.headers, ...s.table.rows.flat().map(String)]; const rtlCells = all.filter((x) => scriptOf(x) !== 'en').length; const tdir = rtlCells > all.length / 2 ? 'rtl' : 'ltr'; b += `<table dir="${tdir}"><thead><tr>${s.table.headers.map((h) => `<th${attrs(h)}>${bidiSafe(h)}</th>`).join('')}</tr></thead><tbody>${s.table.rows.map((r) => `<tr>${r.map((c) => `<td${attrs(String(c))}>${bidiSafe(cell(c))}</td>`).join('')}</tr>`).join('')}</tbody></table>`; }
     b += '</section>';
   }
-  const css = `${fontCss(dir, (f) => 'file://' + path.join(dir, f))}
+  const css = `${fontCss(dir, (f) => dir.startsWith('/') ? pathToFileURL(path.posix.join(dir, f), { windows: false }).href : pathToFileURL(path.join(dir, f)).href)}
 html{-webkit-print-color-adjust:exact}body{font-family:'PP Sans','PP Naskh',sans-serif;font-size:11pt;line-height:1.6;color:#111;margin:0;text-rendering:optimizeLegibility;font-kerning:normal}
 .ur{font-family:'PP Nastaliq','PP Sans',serif;line-height:2.35;font-size:12pt}.ar,.naskh-ur .ur{font-family:'PP Naskh','PP Sans',serif;line-height:1.9;font-size:12pt}.naskh-ur h1.ur{line-height:1.6}
 h1{font-size:22pt;margin:0 0 4pt;line-height:1.5}h1.ur{font-size:22pt;line-height:2.2}h2{font-size:15pt;margin:18pt 0 6pt;border-bottom:1px solid #ccc;padding-bottom:3pt;break-after:avoid}h2.ur{font-size:15pt}p{margin:0 0 7pt;orphans:3;widows:3}
@@ -84,7 +85,7 @@ export function renderPdf(d: PdfDoc): Promise<PdfResult> {
       const { chromium } = dyn('playwright-core'); browser = await chromium.launch({ executablePath: bin, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--font-render-hinting=none'], timeout: 30_000 });
       const ctx = await browser.newContext({ javaScriptEnabled: true, offline: true }); const page = await ctx.newPage(); const f = path.join(tmp, 'doc.html'); const major = parseInt(String(browser.version?.() || '0').split('.')[0], 10) || 0; const boxes = major >= 131; fs.writeFileSync(f, toPrintHtml(d, fc.dir, boxes));
       await page.route((u: URL) => u.protocol !== 'file:', (r: any) => r.abort()); // nothing but local files can ever load
-      await page.goto('file://' + f, { waitUntil: 'load', timeout: 30_000 });
+      await page.goto(pathToFileURL(f).href, { waitUntil: 'load', timeout: 30_000 });
       // Wait for every face that the text needs, then confirm — a missing face must never become a silent substitute.
       const need = docHasArabicScript(d); const info = await page.evaluate(async (sample: string) => { await document.fonts.ready; const faces = [...document.fonts].map((x: any) => ({ f: x.family.replace(/['"]/g, ''), w: String(x.weight), s: x.status })); const loaded = faces.filter((x) => x.s === 'loaded').map((x) => `${x.f} ${x.w}`); return { loaded, faces, arabicOk: sample ? document.fonts.check('16px "PP Nastaliq"', sample) || document.fonts.check('16px "PP Naskh"', sample) : true }; }, need ? (d.sections.flatMap((s) => s.paragraphs || []).concat([d.title]).find((t) => ARABIC_RE.test(t)) || [...d.sections.map((s) => s.heading), d.title].find((t) => ARABIC_RE.test(t)) || '').slice(0, 40) : '');
       if (need) { const arabicLoaded = info.loaded.some((x: string) => /^PP (Nastaliq|Naskh)/.test(x)); if (!arabicLoaded || !info.arabicOk) throw new PdfCapabilityError('The Arabic-script font did not load, so the PDF was not produced (a fallback font would draw disconnected letters).', 'fonts-not-loaded'); }

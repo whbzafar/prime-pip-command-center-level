@@ -11,8 +11,8 @@ const post = (url: string, body: unknown) => fetch(url, { method: 'POST', creden
 const card = 'rounded-2xl border border-white/10 bg-white/[0.03] p-4';
 const SR: any = typeof window !== 'undefined' ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : null;
 
-export const TeachingStudio: React.FC = () => {
-  const [open, setOpen] = useState(false);
+export const TeachingStudio: React.FC<{initiallyOpen?:boolean}> = ({initiallyOpen=false}) => {
+  const [open, setOpen] = useState(initiallyOpen);
   const [c, setC] = useState({ screen: true, mic: true, storeRecording: false, maskSensitive: true, retentionDays: 7, ack: false, lang: 'en-US', maskTop: true, maskBottom: true });
   const [sid, setSid] = useState(''); const [live, setLive] = useState(false); const [paused, setPaused] = useState(false);
   const [stat, setStat] = useState({ frames: 0, speech: 0, rejected: 0 }); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);

@@ -1,7 +1,7 @@
 /** Ask Prime driving the terminal screens (Premium TradingView, Backtesting, Freehand Canvas, MT5). Every command is validated first. */
 import { openPrimeTab, applyPrimeChart, drawOnPrimeCanvas } from './primeTerminalActions';
 import { openChart } from '../components/fundamentalAnalysis/LiveBiasStrip';
-import { pineLib, loadLibrary, showIndicator, hideIndicator } from '../components/pine/pineLibrary';
+import { pineLib, loadLibrary, showIndicator } from '../components/pine/pineLibrary';
 
 const TFS: Record<string, string> = { m1: '1m', '1m': '1m', m3: '3m', m5: '5m', '5m': '5m', m15: '15m', '15m': '15m', m30: '30m', '30m': '30m', h1: '1H', '1h': '1H', '1H': '1H', h2: '2H', '2h': '2H', h4: '4H', '4h': '4H', '4H': '4H', d1: 'D', d: 'D', daily: 'D', w1: 'W', w: 'W', weekly: 'W', mn1: 'M', mn: 'M', monthly: 'M' };
 const TV: Record<string, string> = { '1m': '1', '3m': '3', '5m': '5', '15m': '15', '30m': '30', '1H': '60', '2H': '120', '4H': '240', D: 'D', W: 'W', M: 'M' };
@@ -44,23 +44,36 @@ export function matchIndicator(query: string, names: { id: string; name: string 
 
 export async function terminalAction(a: any): Promise<any> {
   const target = String(a.target || '').toUpperCase();
+  if (a.clear || a.hide_indicator || a.delete || a.remove) return { error: 'Prime Agent cannot clear or remove your work.' };
   if (target === 'PRO_TRADING') {
-    if (a.indicator && ['rsi', 'ema', 'sma', 'macd', 'bollinger'].includes(String(a.indicator).toLowerCase())) {
-      const r = await applyPrimeChart(String(a.symbol || 'XAUUSD'), String(a.indicator).toLowerCase(), a.level === undefined ? undefined : Number(a.level));
-      if ('error' in r && r.error) return r;
-    } else if (!openPrimeTab('PRO_TRADING')) return { error: 'Premium TradingView is unavailable on this account.' };
-    const extra: any = {};
-    if (a.indicator_name || a.hide_indicator) {
-      try { await loadLibrary(); } catch { /* use what is loaded */ }
-      const list = pineLib.get().scripts.map((x) => ({ id: x.id, name: x.name }));
-      if (a.indicator_name) { const m = matchIndicator(String(a.indicator_name), list); if (m) { showIndicator(m.id); extra.shown = m.name; } else extra.notFound = String(a.indicator_name); }
-      if (a.hide_indicator) { const m = matchIndicator(String(a.hide_indicator), list); if (m) { hideIndicator(m.id); extra.hidden = m.name; } else extra.notFound = String(a.hide_indicator); }
-      extra.available = list.map((x) => x.name).slice(0, 40);
+    const tfx = a.timeframe ? replayTf(a.timeframe) : null;
+    if (a.timeframe && !tfx) return { error: 'That timeframe is unavailable.' };
+    const indicator = String(a.indicator || '').toLowerCase();
+    if (indicator && !['rsi','ema','sma','macd','bollinger'].includes(indicator)) return { error:'Unsupported indicator. Use an exact library name.' };
+    if (a.level !== undefined && !(Number.isFinite(Number(a.level)) && Number(a.level)>0)) return { error:'Enter a positive price level.' };
+    if ((indicator || a.level !== undefined) && !a.symbol) return {error:'Which market should I mark?'};
+    if (!openPrimeTab('PRO_TRADING')) return { error: 'Premium TradingView is unavailable on this account.' };
+    let shown: string | undefined;
+    if (a.indicator_name) {
+      await loadLibrary();
+      const list = pineLib.get().scripts.map(x => ({id:x.id,name:x.name}));
+      const q = String(a.indicator_name).trim().toLowerCase();
+      const exact = list.find(x=>x.name.toLowerCase()===q);
+      const candidates = list.filter(x=>x.name.toLowerCase().includes(q));
+      const match = exact || (q && candidates.length===1 ? candidates[0] : null);
+      if (!match) return {error:'No unique match in your indicator library.',available:list.map(x=>x.name).slice(0,40)};
+      showIndicator(match.id);
+      shown = match.name;
     }
-    if (a.symbol && !a.indicator) openChart(String(a.symbol).toUpperCase().replace(/[^A-Z0-9]/g, ''));
-    const tfx = a.timeframe ? replayTf(a.timeframe) : null; if (a.timeframe && !tfx) return { error: `Timeframe "${a.timeframe}" is not available.` };
-    if (tfx || a.clear || a.engine) send({ target: 'PRO_TRADING', interval: tfx ? TV[tfx] : undefined, clear: Boolean(a.clear), engine: a.engine });
-    return { done: 'Premium TradingView updated', ...extra, symbol: a.symbol, timeframe: a.timeframe, indicator: a.indicator, cleared: Boolean(a.clear), note: 'Built-in RSI, EMA, SMA, MACD and Bollinger plus any Prime Pip library indicator (by name) can be added or hidden by command. If notFound is set, offer the names in available.' };
+    const symbol = String(a.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g,'');
+    let result = '';
+    if (indicator || a.level !== undefined) {
+      const r = await applyPrimeChart(symbol, indicator || undefined, a.level === undefined ? undefined : Number(a.level));
+      if (r.error) return r;
+      result = r.result || '';
+    } else if (symbol) openChart(symbol);
+    if (tfx || a.engine) send({target:'PRO_TRADING', interval:tfx ? TV[tfx] : undefined, engine:a.engine});
+    return {done: [result || 'Premium TradingView opened',shown && 'Selected ' + shown,tfx && 'Requested ' + tfx].filter(Boolean).join(' · '),symbol,shown};
   }
   if (target === 'BACKTESTING') {
     const { cmd, error } = cleanBacktestCommand(a); if (error) return { error };

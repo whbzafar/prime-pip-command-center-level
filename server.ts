@@ -293,6 +293,7 @@ import { finishVideo } from './server/finish.js';
 import { bufferedMediaBody } from './server/mediaUpload.js';
 import { registerDirectorRoutes } from './server/director/routes.js';
 import { brandScrub } from "./server/util/brand.js";
+import { workspaceRouter } from "./server/agent/primeWorkspace.js";
 import { assistRouter, setAssistDeps } from "./server/agent/assist.js";
 import { registerLabRoutes } from './server/director/lab.js';
 import { registerPublishRoutes } from './server/publish.js';
@@ -7550,6 +7551,7 @@ const memberCheck = (req: any, res: any): Promise<boolean> => new Promise((resol
 setAgentDeps({ getAi: () => getGeminiClient(), requireStaff, requireMember: memberCheck });
 setStudioDeps({ getAi: () => getGeminiClient(), requireStaff, requireMember: memberCheck });
 setAssistDeps({ getAi: () => getGeminiClient(), requireStaff, requireMember: memberCheck });
+app.use('/api/agent', workspaceRouter(memberCheck, requireStaff));
 app.use('/api/agent', assistRouter);
 setCoreDeps({ requireStaff, requireMember: memberCheck, getAi: () => getGeminiClient() });
 app.use('/api/agent', coreRouter);

@@ -401,8 +401,8 @@ studioRouter.post('/bridge/order', express.json({ limit: '4kb' }), async (req, r
   if (b.confirm !== true) return res.status(400).json({ ok: false, error: 'Orders need an explicit confirmation from you.' });
   const side = b.side === 'sell' ? 'sell' : b.side === 'buy' ? 'buy' : ''; const lots = +b.lots; const symbol = String(b.symbol || '').replace(/[^A-Za-z0-9._#-]/g, '').slice(0, 20);
   if (!side || !symbol || !(lots > 0 && lots <= 100)) return res.status(400).json({ ok: false, error: 'Need symbol, buy/sell and lots (0.01–100).' });
-  const sl = +b.sl || 0, tp = +b.tp || 0;
-  if (!(sl > 0)) return res.status(400).json({ ok: false, error: 'A stop loss is required.' });
+  const sl = Number(b.sl), tp = Number(b.tp ?? 0);
+  if (lots < .01 || symbol !== b.symbol || !(sl > 0) || !Number.isFinite(sl) || !Number.isFinite(tp) || tp < 0 || (tp && (side === 'buy' ? tp <= sl : tp >= sl))) return res.status(400).json({ ok: false, error: 'Check the order size, symbol, stop and target prices.' });
   res.json({ ok: true, jobId: addJob(getBridge(bridgeKey(req)), 'place_order', { symbol, side, lots, sl, tp, comment: 'PrimeAgent' }).id });
 });
 studioRouter.post('/bridge/close', express.json({ limit: '2kb' }), async (req, res) => {

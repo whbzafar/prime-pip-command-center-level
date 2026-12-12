@@ -1,4 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { SlidersHorizontal, Music2 } from 'lucide-react';
+import type { StudioRequest } from '../../utils/primeIntent';
+import { soundtrack, tracks } from './primeAudio';
 import { createPortal } from 'react-dom';
 import { AudioLines, ChartNoAxesCombined, ChevronLeft, History, Info, LockKeyhole, Maximize2, Mic, MicOff, Minus, Paperclip, MonitorUp, Newspaper, Pencil, Plus, SendHorizontal, Sparkles, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import './PrimeDock.css';
@@ -64,9 +67,49 @@ const Fmt: React.FC<{ t: string }> = ({ t }) => <>{t.split('\n').map((ln, i) => 
  * account only), a typing box that always works (fast chat, scales to many users), dictation, spoken replies,
  * and a one-tap realtime voice call with screen sharing.
  */
+const PrimeWorkspace = React.lazy(()=>import('./PrimeWorkspace'));
+
+function Soundscape({duck}:{duck:boolean}) {
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const [track,setTrack] = useState(-1);
+  const [error,setError] = useState(false);
+  const stop = () => {
+    const a = audio.current;
+    if(a){a.pause();URL.revokeObjectURL(a.src);audio.current=null;}
+  };
+  useEffect(()=>stop,[]);
+  useEffect(()=>{if(audio.current) audio.current.volume=duck ? .055 : .27;},[duck]);
+  const change = (i:number) => {
+    stop();setTrack(i);setError(false);
+    if(i<0) return;
+    const a=new Audio(URL.createObjectURL(soundtrack(i)));
+    audio.current=a;a.loop=true;a.volume=duck ? .055 : .27;
+    void a.play().catch(()=>{if(audio.current===a){stop();setError(true);setTrack(-1);}});
+  };
+  return <label className="pa-sound" title="Optional ambient music"><Music2 size={13}/><select aria-label="Ambient sound" value={track} onChange={e=>change(Number(e.target.value))}>
+    <option value={-1}>{error?'Audio unavailable':'Sound off'}</option>
+    {tracks.map((t,i)=><option key={t} value={i}>{t}</option>)}
+  </select></label>;
+}
+
 export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: 'owner' | 'student'; userId?: string; userName?: string; locked?: boolean; onLocked?: () => void }> = ({ hidden, onOpen, role, userId, userName, locked, onLocked }) => {
   const s = useLiveSession();
   const [open, setOpen] = useState(false);
+  const [workspace,setWorkspace] = useState<StudioRequest|null>(null);
+  const closeWorkspace = () => setWorkspace(null);
+  useEffect(()=>{
+    setWorkspace(null);setFiles([]);setFileErr('');
+    if(locked || !userId) return;
+    const show = (e:Event) => {
+      const r=(e as CustomEvent<StudioRequest>).detail;
+      if(!r || typeof r.page!=='string' || (r.page==='members' && role!=='owner')) return;
+      setWorkspace(r);setOpen(true);setHistory(false);
+    };
+    const revealBuild=()=>{if(matchMedia('(max-width: 900px)').matches) setOpen(false);};
+    window.addEventListener('ppfx-prime-workspace',show);
+    window.addEventListener('ppfx-build',revealBuild);
+    return ()=>{window.removeEventListener('ppfx-prime-workspace',show);window.removeEventListener('ppfx-build',revealBuild);};
+  },[userId,role,locked]);
   const [typed, setTyped] = useState('');
   const [files, setFiles] = useState<Attachment[]>([]);
   const [fileErr, setFileErr] = useState('');
@@ -123,7 +166,7 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
   useEffect(() => { if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight; }, [s.lines, history, open, s.thinking]);
   function dismiss(end: boolean) {
     if (end && onCall) liveSession.stop();
-    setOpen(false); setHistory(false); setDeleting('');
+    setOpen(false); setHistory(false); setDeleting(''); setWorkspace(null);
     requestAnimationFrame(() => launcher.current?.focus());
   }
   async function manage(action: 'new' | 'open' | 'delete', id?: string) {
@@ -132,7 +175,11 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
       if (action !== 'delete') requestAnimationFrame(() => composer.current?.focus());
     }
   }
-  if (hidden) return null;
+  const studio = !locked && userId && workspace && createPortal(
+    <React.Suspense fallback={<div className="pa-pending" role="status">Opening Prime tools…</div>}>
+      <PrimeWorkspace key={userId+workspace.page} request={workspace} owner={role==='owner'} close={closeWorkspace}/>
+    </React.Suspense>,document.body);
+  if (hidden) return studio || null;
   if (!open || locked) return createPortal(
     <button ref={launcher} type="button" className="prime-launcher" data-testid="agent-launcher" aria-label="Ask Prime Agent" title="Ask Prime Agent" aria-expanded={false}
       onClick={() => {
@@ -141,7 +188,7 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
       }}><Mic size={20} fill="currentColor" />{locked && <LockKeyhole size={12} className="prime-lock" />}</button>, document.body);
   const status = onCall ? (s.state === 'connecting' ? 'Connecting voice…' : s.screen ? 'Sharing your screen' : s.speaking ? 'Speaking' : s.muted ? 'Microphone muted' : 'Listening') : s.thinking ? 'Working…' : 'Your AI Market Assistant';
   const icons = [ChartNoAxesCombined, Pencil, Newspaper, Info];
-  return createPortal(
+  return <>{studio}{createPortal(
     <section className="prime-dock" role="dialog" aria-label="Ask Prime" data-testid="live-dock" onKeyDown={e => { if (e.key === 'Escape') dismiss(false); }}>
       <header className="prime-head">
         <span className="prime-mark"><Sparkles size={27} /></span>
@@ -151,6 +198,11 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
         <button title="Minimize" aria-label="Minimize" onClick={() => dismiss(false)}><Minus /></button>
         <button title={onCall ? 'Close and end call' : 'Close'} aria-label={onCall ? 'Close and end call' : 'Close'} onClick={() => dismiss(true)}><X /></button>
       </header>
+      <div className="pa-shelf">
+        <button aria-expanded={!!workspace} onClick={()=>setWorkspace(workspace?null:{page:'tools'})}><SlidersHorizontal size={14}/>Tools</button>
+        <button onClick={()=>setWorkspace({page:'research'})}><ChartNoAxesCombined size={14}/>Research</button>
+        <Soundscape duck={s.speaking || onCall || dictating || speak}/>
+      </div>
       {(s.err || dictError) && <p role="alert" className="prime-error">{s.err || dictError}</p>}
       {history ? <div className="prime-history">
         <div className="prime-history-title"><h3>Chat history</h3><button onClick={() => setHistory(false)}><ChevronLeft size={15}/> Back</button></div>
@@ -189,6 +241,6 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
           <small className="prime-note"><Info size={11}/>Not financial advice. Trade responsibly.</small>
         </footer>
       </>}
-    </section>, document.body);
+    </section>, document.body)}</>;
 };
 export default LiveAgent;
