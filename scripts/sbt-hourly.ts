@@ -9,11 +9,11 @@
  */
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { scanSymbol, currentBar } from '../server/sbt/sbtScanner';
+import { scanSymbol, currentBar, H1 } from '../server/sbt/sbtScanner';
 import { BROKER_H1_SOURCE } from '../server/sbt/liveLevels';
 import type { MarketSetup } from '../server/sbt/fundamentalUniverse';
 import { sbtFeed } from '../src/utils/sbtMarket';
-import { diffEvents, marketEvents, toState, type LevelEvent, type PairState } from '../server/sbt/levelEvents';
+import { diffEvents, fxOpen, marketEvents, toState, type LevelEvent, type PairState } from '../server/sbt/levelEvents';
 
 const SITE = process.env.PPFX_SITE || 'https://primepipfx.site';
 const REPO = process.env.GITHUB_REPOSITORY || 'whbzafar/prime-pip-command-center-level';
@@ -40,13 +40,25 @@ async function loadStrategyOnce() {
 
 async function main() {
   const t0 = Date.now();
+  let prev: any = null;
+  try {
+    prev = await fetch(`https://github.com/${REPO}/releases/download/${TAG}/levels.json`, {
+      redirect: 'follow', signal: AbortSignal.timeout(15_000),
+    }).then(r => (r.ok ? r.json() : null));
+  } catch { /* first run or the release is unavailable */ }
+  if (prev?.brokerInputs !== BROKER_H1_SOURCE) prev = null;
+  const hour = currentBar(t0);
+  if (process.env.GITHUB_EVENT_NAME === 'schedule' && prev?.bar === hour && Array.isArray(prev.pairs)) {
+    const openPairs = (prev.pairs as PairState[]).filter(pair => pair.market === 'crypto' || fxOpen(t0));
+    if (openPairs.length && openPairs.every(pair => pair.ok && !pair.stale && pair.lastCandle === hour - H1)) {
+      console.log('The current H1 scan has already published fresh levels for the open markets.');
+      return;
+    }
+  }
   await loadStrategy();
   const rk = await fetch(`${SITE}/api/macro/rankings`, { signal: AbortSignal.timeout(30_000) }).then((r) => r.json());
   const universe: MarketSetup[] = rk?.data?.tradeDesk ?? [];
   if (!universe.length) throw new Error('The live terminal has not published a trade desk universe.');
-  let prev: any = null;
-  try { prev = await fetch(`https://github.com/${REPO}/releases/download/${TAG}/levels.json`, { redirect: 'follow' }).then((r) => (r.ok ? r.json() : null)); } catch { /* first run */ }
-  if (prev?.brokerInputs !== BROKER_H1_SOURCE) prev = null;
   const prevMap: Record<string, PairState> = Object.fromEntries((prev?.pairs || []).map((p: PairState) => [p.symbol, p]));
 
   const bar = currentBar();
