@@ -150,7 +150,7 @@ const brokerPreviews = new Map<string, Promise<OHLCV[]>>();
 type BarsRange = { limit?: number; from?: number; to?: number };
 type BrokerFeedStatus = (symbol: string, timeframe: string, error: string | null) => void;
 
-export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: BrokerFeedStatus): DataProvider {
+export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: BrokerFeedStatus, onLoad?: (symbol: string, timeframe: string) => void): DataProvider {
   const base = makeProvider('dukascopy');
   const feedSymbol = (ticker: string) => {
     const symbol = ticker.toUpperCase().replace(/^TRADINGVIEW:/, '');
@@ -169,9 +169,19 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
   const historySize = (range: BarsRange) => Math.max(50, Math.min(5000, range.limit || 1500));
   const load = async (symbol: string, timeframe: string, count: number, range: BarsRange, signal?: AbortSignal) => {
     signal?.throwIfAborted();
-    const key = `${symbol}|${normTf(timeframe)}|${count}`;
+    const market = `${symbol}|${normTf(timeframe)}|`;
+    const key = `${market}${count}`;
     const hit = brokerBarsCache.get(key);
-    let bars = hit && Date.now() - hit.at < 60_000 ? hit.bars : null;
+    const now = Date.now();
+    let bars = hit && now - hit.at < 60_000 ? hit.bars : null;
+    if (!bars && range.from === undefined && range.to === undefined) {
+      let freshest = 0;
+      for (const [candidate, cached] of brokerBarsCache) {
+        if (!candidate.startsWith(market) || now - cached.at >= 60_000 || cached.bars.length < count || cached.at <= freshest) continue;
+        bars = cached.bars.slice(-count);
+        freshest = cached.at;
+      }
+    }
     if (!bars) {
       if (count === 800) {
         let pending = brokerPreviews.get(key);
@@ -220,6 +230,7 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
       const firstSize = range.from === undefined && range.to === undefined ? Math.min(800, size) : size;
       const fullHit = brokerBarsCache.get(`${symbol}|${normTf(timeframe)}|${size}`);
       if (signal?.aborted) return [];
+      if (range.from === undefined && range.to === undefined) onLoad?.(symbol, normTf(timeframe));
       if (fullHit && firstSize < size && Date.now() - fullHit.at < 60_000) {
         onHistory?.(symbol, normTf(timeframe), null);
         if (fullHit.bars.length > firstSize) {

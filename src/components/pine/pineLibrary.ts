@@ -50,6 +50,26 @@ let inflight: Promise<void> | null = null;
 let request: AbortController | null = null;
 let viewer = getStoredUser()?.id ?? null;
 let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+let libraryReadyAt = 0;
+
+async function requestLibrary(signal: AbortSignal) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    signal.throwIfAborted();
+    try {
+      const timeout = AbortSignal.timeout(attempt ? 6000 : 4000);
+      const response = await fetch('/api/pine/scripts', authInit({ signal: AbortSignal.any([signal, timeout]) }));
+      const body = await response.json().catch(() => null);
+      if (response.status >= 500 || (response.ok && (!body?.ok || !Array.isArray(body.scripts)))) {
+        throw new Error('The indicator library is temporarily unavailable.');
+      }
+      return { response, body };
+    } catch (error) {
+      if (signal.aborted || attempt) throw error;
+      await new Promise(resolve => setTimeout(resolve, 350));
+    }
+  }
+  throw new Error('The indicator library is temporarily unavailable.');
+}
 
 function applySbtTrial(expiry: number | null, serverTime: number) {
   clearTimeout(expiryTimer);
@@ -69,6 +89,7 @@ export function loadLibrary(force = false): Promise<void> {
   const nextViewer = getStoredUser()?.id ?? null;
   const viewerChanged = viewer !== nextViewer;
   if (inflight && !force && !viewerChanged) return inflight;
+  if (!force && !viewerChanged && state.loaded && !state.error && Date.now() - libraryReadyAt < 4000) return Promise.resolve();
   request?.abort();
   const controller = new AbortController();
   request = controller;
@@ -81,27 +102,29 @@ export function loadLibrary(force = false): Promise<void> {
     state.loaded = false;
     state.backend = '';
     state.error = null;
+    libraryReadyAt = 0;
     status.clear();
     emit();
   }
   inflight = (async () => {
     try {
-      const r = await fetch('/api/pine/scripts', authInit({ signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) }));
-      const j = await r.json().catch(() => ({}));
+      const { response: r, body: j } = await requestLibrary(controller.signal);
       if (controller.signal.aborted) return;
       if (r.status === 401 || r.status === 403) {
         state.scripts = [];
         state.isAdmin = false;
         state.draft = null;
+        applySbtTrial(null, 0);
       }
-      if (!r.ok || !j.ok) throw new Error(j.error || `HTTP ${r.status}`);
-      state.scripts = j.scripts || [];
+      if (!r.ok || !j?.ok) throw new Error(j?.error || `HTTP ${r.status}`);
+      state.scripts = j.scripts;
       state.isAdmin = Boolean(j.isAdmin);
       if (!state.isAdmin) state.draft = null;
       state.backend = String(j.backend || '');
       const firstTrialLoad = Boolean(j.sbtTrialEndsAt) && !state.sbtTrialDeadline;
       applySbtTrial(j.sbtTrialEndsAt, j.serverTime);
       state.error = null;
+      libraryReadyAt = Date.now();
       // Drop indicators that were unpublished or deleted.
       const ids = new Set(state.scripts.map((s) => s.id));
       const kept = state.shown.filter((id) => ids.has(id) || (id === DRAFT_ID && state.isAdmin && state.draft));
