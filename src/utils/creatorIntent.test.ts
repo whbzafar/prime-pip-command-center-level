@@ -1,3 +1,4 @@
+import {studyLines} from './primeVideo';
 
 import {describe,expect,it} from 'vitest';
 import {primeIntent} from './primeIntent';
@@ -62,6 +63,11 @@ describe('Creative assets',()=>{
     expect(preview.indexOf("form-action 'none'")).toBeGreaterThan(0);
     expect(preview.indexOf("form-action 'none'")).toBeLessThan(preview.indexOf('<form'));
     expect(preview).toContain('e.preventDefault()');
+  });
+  it('prepares only timestamped cards and leaves model headings and exercises out',()=>{
+    const lines=studyLines('### Study cards (Question | Answer)\n1. What event? | An eclipse [00:10 - 00:15]\n**What event?** | Duplicate [00:15]\n| Which team? | Three scientists | 1:10 |\n### Exercise\n- 1:10 Practice it\nNo source? | No timestamp');
+    expect(lines).toEqual(['What event? | An eclipse [00:10 - 00:15]','Which team? | Three scientists 1:10']);
+    expect(primeIntent('Build a study app from https://youtu.be/ABCDEFGHIJK')).toMatchObject({kind:'video'});
   });
   it('blocks networked and incomplete previews',()=>{
     expect(()=>parseApp('<html><body>missing end')).toThrow();
