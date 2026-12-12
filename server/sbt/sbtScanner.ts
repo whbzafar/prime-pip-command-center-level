@@ -182,9 +182,13 @@ export async function loadSbtBars(symbol: string, tf: Tf, before: number, count:
   const interval = BROKER_TF[tf];
   if (!interval) return [];
   const feed = sbtFeed(symbol);
-  const bars = feed.startsWith('BINANCE:')
-    ? await binanceBars(feed.slice(8), tf, before, count)
-    : await cachedTvBars(feed, interval, Math.min(5000, count + 12), tf === 'h1' ? (Date.now() - before < 30_000 ? 0 : 15_000) : 120_000);
+  if (feed.startsWith('BINANCE:')) {
+    try {
+      const bars = await binanceBars(feed.slice(8), tf, before, count);
+      if (bars.length && (tf !== 'h1' || bars.at(-1)?.time === before - H1)) return bars;
+    } catch { /* Use the same Binance exchange and symbol via the chart's data feed. */ }
+  }
+  const bars = await cachedTvBars(feed, interval, Math.min(5000, count + 12), tf === 'h1' ? (Date.now() - before < 30_000 ? 0 : 15_000) : 120_000);
   return bars.filter(bar => bar.time < before).slice(-count);
 }
 

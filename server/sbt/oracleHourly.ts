@@ -1,38 +1,57 @@
 import { fork } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { freemem, setPriority } from 'node:os';
 import path from 'node:path';
 import { containerMemory, isMediaActive } from '../runtimeMemory.js';
 import type { SbtFail, SbtScan } from './sbtScanner.js';
 
 const worker = () => path.join(process.cwd(), 'dist', 'sbt-hour-worker.cjs');
-const freeMiB = () => containerMemory()?.free ?? (process.availableMemory?.() || freemem()) / 2 ** 20;
+function freeMiB() {
+  const limited = containerMemory()?.free ?? Infinity;
+  try {
+    const available = Number(readFileSync('/proc/meminfo', 'utf8').match(/^MemAvailable:\s+(\d+)/m)?.[1]);
+    if (Number.isFinite(available)) return Math.min(limited, available / 1024);
+  } catch { /* Use Node's memory estimate if procfs is unavailable. */ }
+  return Math.min(limited, (process.availableMemory?.() ?? freemem()) / 2 ** 20);
+}
+
+type DeferredScan = 'disabled' | 'worker-unavailable' | 'waiting-for-media' | 'waiting-for-memory';
+type FinishedScan = { result: SbtScan | SbtFail } | { stopped: 'worker-unavailable' | 'paused-for-memory' | 'paused-for-media' | 'timed-out' | 'worker-failed' };
 
 /** A short, low-priority process for one missing candle. Never queues work in the chart engine. */
-export function scanOnOracle(symbol: string, bar: number): Promise<SbtScan | SbtFail | null> | undefined {
-  if (process.platform !== 'linux' || process.env.RENDER || process.env.PPFX_ORACLE_H1 === '0' ||
-      !existsSync(worker()) || isMediaActive() || freeMiB() < 330) return;
+export function scanOnOracle(symbol: string, bar: number): Promise<FinishedScan> | DeferredScan {
+  if (process.platform !== 'linux' || process.env.RENDER === 'true' || process.env.PPFX_ORACLE_H1 === '0') return 'disabled';
+  if (!existsSync(worker())) return 'worker-unavailable';
+  if (isMediaActive()) return 'waiting-for-media';
+  if (freeMiB() < 250) return 'waiting-for-memory';
 
   return new Promise(resolve => {
-    const child = fork(worker(), { execArgv: ['--max-old-space-size=160'], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
-    let result: SbtScan | SbtFail | null = null;
-    const stop = () => { child.kill('SIGKILL'); };
-    const watchdog = setTimeout(stop, 40_000);
-    const memoryWatch = setInterval(() => { if (freeMiB() < 140 || isMediaActive()) stop(); }, 1000);
+    const child = fork(worker(), { execArgv: ['--max-old-space-size=132'], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+    let outcome: FinishedScan = { stopped: 'worker-failed' };
+    const stop = (stopped: Extract<FinishedScan, { stopped: string }>['stopped']) => {
+      outcome = { stopped };
+      child.kill('SIGKILL');
+    };
+    const watchdog = setTimeout(() => stop('timed-out'), 40_000);
+    const memoryWatch = setInterval(() => {
+      if (freeMiB() < 110) stop('paused-for-memory');
+      else if (isMediaActive()) stop('paused-for-media');
+    }, 1000);
     const finish = () => {
       clearTimeout(watchdog);
       clearInterval(memoryWatch);
-      resolve(result);
+      resolve(outcome);
     };
     child.on('error', finish);
     child.once('close', finish);
-    child.once('message', (value: SbtScan | SbtFail) => { result = value; });
+    child.once('message', (result: SbtScan | SbtFail) => { outcome = { result }; });
+    if (child.pid === undefined) return;
     try {
-      if (child.pid === undefined) return;
       setPriority(child.pid, 15);
-      child.send({ symbol, bar }, error => { if (error) stop(); });
     } catch {
-      stop();
+      stop('worker-unavailable');
+      return;
     }
+    child.send({ symbol, bar }, error => { if (error) stop('worker-failed'); });
   });
 }
