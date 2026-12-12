@@ -11,7 +11,7 @@ const post = (url: string, body: unknown) => fetch(url, { method: 'POST', creden
 const card = 'rounded-2xl border border-white/10 bg-white/[0.03] p-4';
 const SR: any = typeof window !== 'undefined' ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : null;
 
-export const TeachingStudio: React.FC<{initiallyOpen?:boolean}> = ({initiallyOpen=false}) => {
+export const TeachingStudio: React.FC<{initiallyOpen?:boolean;onMap?:(text:string)=>void}> = ({initiallyOpen=false,onMap}) => {
   const [open, setOpen] = useState(initiallyOpen);
   const [c, setC] = useState({ screen: true, mic: true, storeRecording: false, maskSensitive: true, retentionDays: 7, ack: false, lang: 'en-US', maskTop: true, maskBottom: true });
   const [sid, setSid] = useState(''); const [live, setLive] = useState(false); const [paused, setPaused] = useState(false);
@@ -137,6 +137,7 @@ export const TeachingStudio: React.FC<{initiallyOpen?:boolean}> = ({initiallyOpe
           {out && (
             <div className="space-y-3">
               {!out.usedModel && <div className="rounded-lg bg-amber-500/10 p-2 text-amber-300">No AI model answered, so this is only a list of your own sentences, not an understanding.</div>}
+              {onMap&&<button type="button" className="text-cyan-300 underline" onClick={()=>onMap([...out.concepts.map(k=>k.title+' — '+k.text),...out.steps,...out.rules.map(x=>JSON.stringify(x))].join('\n'))}>Add to course map for review</button>}
               {out.concepts.length > 0 && <div><div className="mb-1 font-semibold">What I understood</div><ul className="list-disc space-y-1 pl-5">{out.concepts.map((k, i) => <li key={i}><b>{k.title}.</b> {k.text}</li>)}</ul></div>}
               {out.steps.length > 0 && <div><div className="mb-1 font-semibold">Procedure</div><ol className="list-decimal space-y-1 pl-5">{out.steps.map((s, i) => <li key={i}>{s}</li>)}</ol></div>}
               {out.questions.length > 0 && <div className="rounded-lg border border-amber-400/30 p-3"><div className="mb-1 font-semibold text-amber-300">I need you to clarify</div><ul className="list-disc space-y-1 pl-5">{out.questions.map((q, i) => <li key={i}>{q}</li>)}</ul><textarea value={answers} onChange={(e) => setAnswers(e.target.value)} placeholder="Type your answers here…" className="mt-2 min-h-[70px] w-full rounded bg-slate-900 p-2" /><button disabled={busy || !answers.trim()} onClick={answer} className="mt-1 rounded-full bg-cyan-500 px-3 py-1 font-semibold text-black disabled:opacity-40">Send answers & re-check</button></div>}

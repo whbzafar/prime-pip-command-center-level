@@ -1,0 +1,31 @@
+import {describe,it,expect} from 'vitest';
+import {courseInput,courseOutput} from './courseBench';
+import {primeIntent} from '../../src/utils/primeIntent';
+const lessons=[{source:'S',notes:'do not send',approved:false},{source:'T',notes:'plot 20 EMA',approved:true}];
+const pine=courseInput({mode:'pine',question:'overlay',lessons});
+describe('course map',()=>{
+  it('routes recaps, screen lessons and indicator lessons through the map',()=>{
+    for(const q of ['What have you learned so far?','Share my screen','Build a strategy from our lessons','Make an indicator from https://youtu.be/ABCDEFGHIJK'])
+      expect(primeIntent(q)).toMatchObject({kind:'workspace',request:{page:'teach'}});
+    expect(primeIntent('Delete my course map')).toEqual({kind:'blocked'});
+  });
+  it('uses only reviewed rules and original lesson indexes',()=>{
+    expect(JSON.stringify(pine.parts)).not.toContain('do not send');
+    expect(pine.ids).toEqual(['L2']);
+    expect(()=>courseInput({mode:'app',question:'test',lessons:lessons.slice(0,1)})).toThrow();
+    expect(()=>courseInput({mode:'app',question:'test',lessons:[{...lessons[0],approved:'yes'}]})).toThrow();
+  });
+  it('rejects missing citations, wrong code types and incomplete results',()=>{
+    expect(()=>courseOutput(pine,'//@version=6\nindicator("A")\n// [L1]')).toThrow();
+    expect(()=>courseOutput(pine,'//@version=6\nstrategy("A")\n// [L2]')).toThrow();
+    expect(courseOutput(pine,'NEEDS: length?')).toEqual({question:'length?'});
+    expect(courseOutput(pine,'//@version=6\nindicator("A")\n// [L2]\nplot(ta.ema(close,20))').text).toContain('ta.ema');
+  });
+  it('canonicalizes public videos and requires permission',()=>{
+    const video={mode:'study',url:'https://youtu.be/ABCDEFGHIJK?t=5',question:''};
+    expect(()=>courseInput(video)).toThrow();
+    expect(()=>courseInput({...video,url:'https://localhost',rights:true})).toThrow();
+    expect(courseInput({...video,rights:true}).parts[0].fileData.fileUri).toBe('https://www.youtube.com/watch?v=ABCDEFGHIJK');
+    expect(()=>courseInput({...video,rights:true,image:'data:image/jpeg;base64,YQ=='})).toThrow();
+  });
+});

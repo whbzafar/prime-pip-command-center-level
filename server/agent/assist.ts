@@ -1,3 +1,4 @@
+import {courseInput,courseOutput} from './courseBench.js';
 import { youtubeId } from '../../src/utils/primeVideo.js';
 import express, { Router, type Request, type Response } from 'express';
 import { conversations, listChats, changeChat, ConversationError, type PersonalSpace } from './conversations.js';
@@ -225,6 +226,36 @@ async function draftProject(system: string, input: string, clients: any[], backu
   }
   throw Error('No complete draft available');
 }
+// Public, isolated course drafts. No member state or tools. Keep capacity for signed-in chat.
+let courseBusy=0;
+assistRouter.post('/course-bench',express.json({limit:'1600kb'}),async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(courseBusy>=2||inflight>=MAX_INFLIGHT-1||limited('bench:'+req.ip,8)||limited('bench-global',24))
+    return res.status(429).json({error:'Lesson capacity reached. Your notes are safe here. Retry in a minute.'});
+  let input:ReturnType<typeof courseInput>;
+  try{input=courseInput(req.body)}catch(e:any){return res.status(400).json({error:e.message})}
+  const client=pickAi();
+  if(!client?.models)return res.status(503).json({error:'Learning service unavailable.'});
+  courseBusy++;
+  let acquired=false;
+  try{
+    await acquire(1000);acquired=true;
+    const end=Date.now()+(req.body.url?90000:55000);
+    for(const model of ['gemini-flash-lite-latest','gemini-flash-latest','gemini-3.1-flash-lite']){
+      if(res.destroyed||end-Date.now()<2500)break;
+      try{
+        const result=await client.models.generateContent({model,contents:[{role:'user',parts:input.parts}],
+          config:{systemInstruction:input.system,temperature:0.1,maxOutputTokens:input.building?8000:2300,
+          httpOptions:{timeout:Math.min(end-Date.now(),req.body.url?52000:26000)}}});
+        if(result.candidates?.[0]?.finishReason && result.candidates[0].finishReason!=='STOP')continue;
+        return res.json({ok:true,source:input.parts[0]?.fileData?.fileUri,...courseOutput(input,String(result.text||''))});
+      }catch{ /* Try the next configured model without logging private lessons. */ }
+    }
+    return res.status(503).json({error:input.building?'No complete, referenced draft. Check for missing details and retry.':'Could not verify this source. Retry or add a transcript as notes.'});
+  }catch{return res.status(503).json({error:'Lesson service busy. Please retry.'})}
+  finally{courseBusy--;if(acquired)release()}
+});
+
 let guestBusy=false;
 assistRouter.post('/guest-project',express.json({limit:'100kb'}),async(req,res)=>{
   res.set('Cache-Control','no-store');

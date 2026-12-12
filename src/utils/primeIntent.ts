@@ -1,3 +1,4 @@
+import {courseCommand} from './courseMap';
 import {creatorIntent} from './creatorIntent';
 import { youtubeId } from './primeVideo';
 
@@ -20,6 +21,7 @@ export function primeIntent(input: string): PrimeIntent | null {
     return {kind:'blocked'};
   const url = t.match(/https:\/\/[^\s<>"']+/i)?.[0]?.replace(/[.,!?)]+$/, '');
   if (url && youtubeId(url) && /\b(?:flash ?cards?|study cards?|study app)\b/i.test(t) && !/\b(?:don't|do not|never|ignore|admin|remove|delete)\b/i.test(t)) return {kind:'video',url};
+  const course=courseCommand(t); if(course)return {kind:'workspace',request:course};
   const local=creatorIntent(t,url);
   if(local)return local;
   if(url && youtubeId(url) && !/\b(?:don't|do not|ignore)\b/i.test(t))return {kind:'video',url};

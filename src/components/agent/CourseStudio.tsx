@@ -5,7 +5,7 @@ const post = (url: string, body: unknown) => fetch(url, { method: 'POST', creden
 const card = 'rounded-2xl border border-white/10 bg-white/[0.03] p-4';
 const b64 = (f: File) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error('Could not read the file.')); r.readAsDataURL(f); });
 
-export const CourseStudio: React.FC<{initiallyOpen?:boolean}> = ({initiallyOpen=false}) => {
+export const CourseStudio: React.FC<{initiallyOpen?:boolean;onMap?:(text:string)=>void}> = ({initiallyOpen=false,onMap}) => {
   const [open, setOpen] = useState(initiallyOpen); const [title, setTitle] = useState(''); const [text, setText] = useState(''); const [url, setUrl] = useState(''); const [rights, setRights] = useState(false);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [course, setCourse] = useState<any>(null); const [quiz, setQuiz] = useState<any[] | null>(null);
   const [ans, setAns] = useState<Record<string, number>>({}); const [res, setRes] = useState<any>(null); const [note, setNote] = useState('');
@@ -38,6 +38,7 @@ export const CourseStudio: React.FC<{initiallyOpen?:boolean}> = ({initiallyOpen=
           {err && <div className="rounded-lg bg-rose-500/10 p-2 text-rose-300">{err}</div>}
           {course && (
             <div className="space-y-3">
+              {onMap&&<button type="button" className="text-cyan-300 underline" onClick={()=>onMap(course.concepts.map((k:any)=>k.term+' — '+k.definition+' · '+k.cites.map((c:any)=>c.at||c.chunk).join(', ')).join('\n'))}>Add to course map for review</button>}
               <div className="font-semibold">{course.title} <span className="text-xs font-normal text-slate-400">· {course.words} words · {course.concepts.length} concepts{course.usedModel ? ' · AI-cleaned' : ' · rule-based extraction (no AI model used)'}</span></div>
               {course.flags?.map((f: string, i: number) => <div key={i} className="rounded-lg bg-amber-500/10 p-2 text-amber-300">{f}</div>)}
               <ul className="space-y-2">{course.concepts.map((k: any) => (<li key={k.id} className="rounded-lg border border-white/10 p-2"><div className="flex justify-between gap-2"><b>{k.term}</b><button onClick={() => draft(k.id)} className="text-xs text-cyan-300 underline">save as draft skill</button></div><div className="text-slate-300">{k.definition}</div><div className="text-xs text-slate-500">{k.kind === 'defined' ? 'defined in the text' : 'frequent term'} · cited at {k.cites.map((c: any) => c.at || c.chunk).join(', ')}</div></li>))}</ul>
