@@ -1,7 +1,7 @@
 
 import {describe,expect,it} from 'vitest';
 import {primeIntent} from './primeIntent';
-import {checkFile,parseApp,previewDocument} from './projectFiles';
+import {checkFile,parseApp,previewDocument,previewSandbox} from './projectFiles';
 import {chooseFormat,formats,ideas,simpleEdit,template} from './projectTemplates';
 import {composeSong,songs} from './primeMusic';
 import {openPrimeTab} from './primeTerminalActions';
@@ -55,6 +55,13 @@ describe('Creative assets',()=>{
     expect(starter.html).toContain('Orbit Run');
     expect(chooseFormat('a website')).toBe('Website');
     expect(ideas('business ideas for school')).toHaveLength(4);
+  });
+  it('lets local submit handlers run and prevents posting or sharing the terminal origin',()=>{
+    const preview=previewDocument(template('Planner','Build a planner').html);
+    expect(previewSandbox.split(' ')).toEqual(['allow-scripts','allow-forms']);
+    expect(preview.indexOf("form-action 'none'")).toBeGreaterThan(0);
+    expect(preview.indexOf("form-action 'none'")).toBeLessThan(preview.indexOf('<form'));
+    expect(preview).toContain('e.preventDefault()');
   });
   it('blocks networked and incomplete previews',()=>{
     expect(()=>parseApp('<html><body>missing end')).toThrow();

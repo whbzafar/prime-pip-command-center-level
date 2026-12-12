@@ -71,7 +71,22 @@ import { CommunicationNotifications } from './components/CommunicationNotificati
 import { TabErrorBoundary } from './components/common/TabErrorBoundary';
 
 // Heavy modals load only when opened (keeps the first download small).
-function lazyModal<P extends object>(load: () => Promise<any>, name: string): React.FC<P> { const C = React.lazy(() => load().then((m) => ({ default: m[name] }))); return (props: P) => <React.Suspense fallback={null}><C {...(props as any)} /></React.Suspense>; }
+function lazyModal<P extends object>(load: () => Promise<any>, name: string): React.FC<P> {
+  const C = React.lazy(async () => {
+    const module = await load();
+    // Vite can resolve to undefined when an update interrupted a preloaded import.
+    if (!module?.[name]) throw new Error('Failed to fetch dynamically imported module: ' + name);
+    return { default: module[name] };
+  });
+  return function DeferredModal(props: P) {
+    // Load on first open, then keep the component mounted to preserve drafts.
+    const open = (props as {isOpen?:boolean}).isOpen !== false;
+    const [opened, setOpened] = React.useState(open);
+    React.useEffect(() => { if (open) setOpened(true); }, [open]);
+    if (!open && !opened) return null;
+    return <React.Suspense fallback={null}><C {...(props as any)} /></React.Suspense>;
+  };
+}
 const AllCategoriesModal = lazyModal<any>(() => import('./components/AllCategoriesModal'), 'AllCategoriesModal');
 const UserProfileModal = lazyModal<any>(() => import('./components/UserProfileModal'), 'UserProfileModal');
 const TraderExperienceProfileModal = lazyModal<any>(() => import('./components/evolution/TraderExperienceProfileModal'), 'TraderExperienceProfileModal');

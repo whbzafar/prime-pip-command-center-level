@@ -3,7 +3,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {ArrowUpRight,Check,Code2,Download,History,Lightbulb,LoaderCircle,Maximize2,Monitor,Play,Sparkles,Upload} from 'lucide-react';
 import {getStoredUser} from '../../utils/authClient';
 import {chooseFormat,formats,ideas,simpleEdit,template,type Format} from '../../utils/projectTemplates';
-import {checkFile,customProject,historyFor,previewDocument,saveFile,videoNotes,type ProjectFile,type SavedFile} from '../../utils/projectFiles';
+import {checkFile,customProject,historyFor,previewDocument,previewSandbox,saveFile,videoNotes,type ProjectFile,type SavedFile} from '../../utils/projectFiles';
 import type {StudioRequest} from '../../utils/primeIntent';
 import {youtubeId} from '../../utils/primeVideo';
 
@@ -155,7 +155,7 @@ export default function PrimeProjects({request}:{request:StudioRequest}){
          {!versions.length&&<p>No saved work yet. Import HTML or choose a starter.</p>}
          {versions.map(item=><button key={item.id} onClick={()=>{show(item);setRevision(true);tell('Opened a saved version. Edits are saved as new copies.');}}><ArrowUpRight size={17}/><b>{item.title}</b>{new Date(item.at).toLocaleString()}</button>)}</div>:
        mode==='Code'?<textarea aria-label="Project code" className="pc-source" spellCheck={false} disabled={!!busy} value={code} onChange={e=>setCode(e.target.value)}/>:
-       file?<iframe title="Project preview" key={revision} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={previewDocument(file.html)}/>:
+       file?<iframe title="Project preview" key={revision} sandbox={previewSandbox} referrerPolicy="no-referrer" srcDoc={previewDocument(file.html)}/>:
        <div className="pc-blank"><div>✧</div><h3>From an idea to a working preview</h3><p>Describe your project, import a file or try a starter.</p></div>}
        {wide&&error&&<p role="alert">{error}</p>}
     </div>
