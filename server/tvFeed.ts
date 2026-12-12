@@ -85,6 +85,98 @@ export function tvBars(symbol: string, tf: string, count: number, timeoutMs = HI
   });
 }
 
+interface HistoryRequest {
+  symbol: string;
+  timeframe: string;
+  count: number;
+  bars: Map<number, TvBar>;
+  timer: ReturnType<typeof setTimeout>;
+  resolve: (bars: TvBar[]) => void;
+  reject: (error: Error) => void;
+}
+
+const MAX_HISTORY_SESSIONS = 8;
+let historySocket: WebSocket | undefined;
+let historyIdle: ReturnType<typeof setTimeout> | undefined;
+const historyRequests = new Map<string, HistoryRequest>();
+
+/** Keep one broker feed connection open across chart and higher-timeframe requests. */
+function reuseHistorySocket(symbol: string, timeframe: string, count: number, timeoutMs: number): Promise<TvBar[]> {
+  clearTimeout(historyIdle);
+  if (historyRequests.size >= MAX_HISTORY_SESSIONS) return tvBars(symbol, timeframe, count, timeoutMs);
+
+  if (!historySocket) {
+    const socket = new WebSocket(TV_SOCKET, { headers: TV_HEADERS, handshakeTimeout: 4000 });
+    historySocket = socket;
+    const disconnect = () => {
+      if (historySocket !== socket) return;
+      historySocket = undefined;
+      clearTimeout(historyIdle);
+      for (const [id, request] of historyRequests) {
+        settleHistory(id, request.bars.size ? undefined : new Error('TradingView history connection ended'));
+      }
+    };
+    socket.on('open', () => {
+      if (historySocket !== socket) return;
+      socket.send(frame({ m: 'set_auth_token', p: ['unauthorized_user_token'] }));
+      for (const [id, request] of historyRequests) chartSeries(socket, id, request.symbol, request.timeframe, request.count);
+    });
+    socket.on('error', () => { disconnect(); socket.terminate(); });
+    socket.on('close', disconnect);
+    socket.on('message', raw => {
+      if (historySocket !== socket) return;
+      for (const update of frames(socket, raw)) {
+        const id = update.p?.[0];
+        const req = historyRequests.get(id);
+        if (!req) continue;
+        switch (update.m) {
+          case 'timescale_update':
+          case 'du': {
+            const rows = update.p?.[1]?.sds_1?.s;
+            if (!Array.isArray(rows)) break;
+            for (const row of rows) {
+              const bar = readRow(row?.v);
+              if (bar) req.bars.set(bar.time, bar);
+            }
+            break;
+          }
+          case 'symbol_error': settleHistory(id, new Error('TradingView does not have this symbol')); break;
+          case 'series_error':
+          case 'critical_error': settleHistory(id, req.bars.size ? undefined : new Error('TradingView could not load this feed')); break;
+          case 'series_completed': settleHistory(id, req.bars.size ? undefined : new Error('No candles returned for this broker and timeframe')); break;
+        }
+      }
+    });
+  }
+
+  const socket = historySocket;
+  return new Promise((resolve, reject) => {
+    const id = `cs_${rnd()}`;
+    const bars = new Map<number, TvBar>();
+    const timer = setTimeout(() => settleHistory(id, bars.size ? undefined : new Error('TradingView feed timed out')), timeoutMs);
+    historyRequests.set(id, { symbol, timeframe, count, bars, timer, resolve, reject });
+    if (socket.readyState === WebSocket.OPEN) chartSeries(socket, id, symbol, timeframe, count);
+  });
+}
+
+function settleHistory(id: string, error?: Error) {
+  const request = historyRequests.get(id);
+  if (!request) return;
+  clearTimeout(request.timer);
+  historyRequests.delete(id);
+  const socket = historySocket;
+  if (socket?.readyState === WebSocket.OPEN) socket.send(frame({ m: 'chart_delete_session', p: [id] }));
+  if (!historyRequests.size && socket) {
+    historyIdle = setTimeout(() => {
+      if (historySocket === socket) historySocket = undefined;
+      socket.close();
+    }, 30_000);
+    historyIdle.unref?.();
+  }
+  if (error) request.reject(error);
+  else request.resolve([...request.bars.values()].sort((a, b) => a.time - b.time).slice(-request.count));
+}
+
 /** Multiplex the monitored H1 instruments with reconnects and bounded sockets. */
 export function followTvH1(symbols: string[], onBars: (symbol: string, bars: TvBar[]) => void): () => void {
   let stopped = false;
@@ -134,7 +226,13 @@ export async function cachedTvBars(symbol: string, tf: string, count: number, tt
   }
   let pending = inflight.get(key);
   if (!pending) {
-    pending = tvBars(symbol, tf, count, count <= 5 ? QUOTE_TIMEOUT : HISTORY_TIMEOUT).then(bars => {
+    const timeout = count <= 5 ? QUOTE_TIMEOUT : HISTORY_TIMEOUT;
+    const started = Date.now();
+    pending = reuseHistorySocket(symbol, tf, count, timeout).catch(error => {
+      const remaining = timeout - (Date.now() - started);
+      if (remaining < 900 || !/history connection ended/i.test(String(error?.message))) throw error;
+      return tvBars(symbol, tf, count, remaining);
+    }).then(bars => {
       cache.set(key, { at: Date.now(), bars });
       if (cache.size > 300) cache.delete(cache.keys().next().value!);
       return bars;

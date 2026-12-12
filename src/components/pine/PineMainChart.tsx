@@ -310,12 +310,14 @@ export const PineMainChart: React.FC<{
     if (!host.current || !entry) return;
     registerPlugins(); ensureTvSkin(); host.current.classList.add('ppfx-tv-skin');
     const chartHost = host.current;
-    let sbtLoad: { key: string; start: number } | undefined;
+    let pineWorker: PineWorkerEngine | undefined;
+    let sbtLoad: { key: string; start: number; historyMs?: number } | undefined;
     const beginTiming = (symbol: string, timeframe: string) => {
       sbtLoad = { key: `${symbol}|${timeframe}`, start: performance.now() };
       delete chartHost.dataset.sbtLoadMs;
       delete chartHost.dataset.sbtLoadMarket;
       delete chartHost.dataset.sbtLoadSource;
+      delete chartHost.dataset.sbtHistoryMs;
     };
     const timeFirstSbtModel = (symbol: string, timeframe: string, cached: boolean) => {
       const selected = symbol.replace(/^TRADINGVIEW:/i, '');
@@ -327,6 +329,7 @@ export const PineMainChart: React.FC<{
         chartHost.dataset.sbtLoadMs = String(Math.round(performance.now() - sample.start));
         chartHost.dataset.sbtLoadMarket = sample.key;
         chartHost.dataset.sbtLoadSource = cached ? 'cached' : 'calculated';
+        if (sample.historyMs !== undefined) chartHost.dataset.sbtHistoryMs = String(sample.historyMs);
       }));
     };
     const currentMarket = () => getChart()?.market;
@@ -343,12 +346,17 @@ export const PineMainChart: React.FC<{
         binance: () => makeProvider('binance'),
         tradingview: () => makeTvProvider(tvFeed || (ticker => ticker), (symbol, timeframe, error) => {
           if (error) setFeedFailure({ symbol, timeframe, error });
-          else setFeedFailure(current => current?.symbol === symbol && current.timeframe === timeframe ? null : current);
+          else {
+            if (sbtLoad?.key === `${symbol}|${timeframe}` && sbtLoad.historyMs === undefined) {
+              sbtLoad.historyMs = Math.round(performance.now() - sbtLoad.start);
+            }
+            setFeedFailure(current => current?.symbol === symbol && current.timeframe === timeframe ? null : current);
+          }
         }, beginTiming),
       },
       engines: {
         pine: () => {
-          const engine = new PineWorkerEngine();
+          const engine = pineWorker = new PineWorkerEngine();
           const execute = engine.execute.bind(engine);
           engine.execute = (req, handlers) => {
             const instanceId = (req.prepared.token as { instanceId?: string }).instanceId;
@@ -454,6 +462,7 @@ export const PineMainChart: React.FC<{
       markOnScreen(tickerRef.current, false);
       running.current.clear();
       try { w.destroy(); } catch { /* ignore */ }
+      pineWorker?.terminate();
       ws.current = null;
       setReady(false);
     };
