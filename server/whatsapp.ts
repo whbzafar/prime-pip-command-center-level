@@ -299,15 +299,24 @@ export function setupCaption(ev: LevelEvent): string {
     '_The H1 candle was still open when captured. This is not a direct trade signal. Verify the setup yourself. Educational only, not financial advice._',
   ].join('\n');
 }
-export async function setupImageFor(ev: LevelEvent, deadline = Infinity): Promise<Buffer | null> {
+async function setupImageFor(ev: LevelEvent, deadline = Infinity) {
   const feed = sbtFeed(ev.symbol);
-  if (!ev.liveBar || ev.feed !== feed || ev.kind !== 'TOUCHED') return null;
+  if (!ev.liveBar || ev.feed !== feed || ev.kind !== 'TOUCHED') return { error: 'There is no recorded H1 touch from this broker.' };
+  if (!shotAvailable()) return { error: 'The chart capture browser is unavailable on Oracle.' };
+  let failure = 'The private SBT indicator could not complete this calculation.';
   try {
     const result = await captureH1Model(ev.symbol, ev.liveBar, deadline);
-    return result ? await renderSetupShot(feed, result.h1, result.model, result.digits, deadline) : null;
+    if (!result) return { error: 'The H1 candle closed before the chart was ready.' };
+    failure = 'Oracle could not render the SBT chart in Chromium.';
+    return { image: await renderSetupShot(feed, result.h1, result.model, result.digits, deadline) };
   } catch (e) {
-    console.warn('[WhatsApp] chart image failed:', (e as Error).message);
-    return null;
+    const reason = (e as Error).message;
+    console.warn('[WhatsApp] chart image failed:', feed, reason);
+    if (/no data|required broker H1 history/i.test(reason)) failure = 'Broker history is missing for the recorded H1 candle.';
+    if (/no level box or 1–2–3 marking/i.test(reason)) failure = 'The indicator returned no level box or 1–2–3 marking for this setup.';
+    if (/closing|candle closed/i.test(reason)) failure = 'The H1 candle closed before the chart was ready.';
+    if (/engine is busy|restarting/i.test(reason)) failure = 'The indicator worker is busy. Try the preview again shortly.';
+    return { error: failure };
   }
 }
 
@@ -363,9 +372,10 @@ async function broadcastSetups(events: LevelEvent[], now = Date.now()) {
       if (!fresh.length || Date.now() >= deadline) continue;
       let image = captured.get(ev.id);
       if (!image) {
-        image = await setupImageFor(ev, deadline) ?? undefined;
+        const result = await setupImageFor(ev, deadline);
+        image = result.image;
         if (!image) {
-          lastError = 'The live SBT chart could not be captured. No chart was sent.';
+          lastError = result.error ?? 'The live SBT chart could not be captured.';
           retryAfter.set(ev.id, Date.now() + 10_000);
           await logLine({ what: `TOUCHED ${ev.display} L${ev.level}`, ok: false, note: lastError });
           continue;
@@ -391,11 +401,11 @@ async function broadcastSetups(events: LevelEvent[], now = Date.now()) {
 }
 
 /** Owner-initiated test using a recorded live candle and the actual private indicator. */
-export async function sendSample(number: string, ev: LevelEvent): Promise<boolean> {
-  const image = await setupImageFor(ev);
-  if (!image) return false;
+async function sendSample(number: string, ev: LevelEvent) {
+  const { image, error } = await setupImageFor(ev);
+  if (!image) return error;
   enqueue({ number, text: `Test alert\n\n${setupCaption(ev)}`, image, tries: 0, label: `TEST ${ev.display}` });
-  return true;
+  return null;
 }
 
 // ───────── routes
@@ -429,12 +439,15 @@ export function registerWhatsAppRoutes(app: Express, requireDeveloper: RequestHa
     const n = normalizePhone(req.body?.number || '923406671495', 'pakistan'); if (!n) return res.status(400).json({ ok: false, error: 'Enter a valid WhatsApp number.' });
     if (state !== 'open') return res.status(409).json({ ok: false, error: 'WhatsApp is not linked yet. Scan the QR code first.' });
     const lv = await latestEvents(); const ev = pickSample(lv); if (!ev) return res.status(503).json({ ok: false, error: 'No setup data is available yet.' });
-    if (!await sendSample(n, ev)) return res.status(503).json({ ok: false, error: 'The SBT chart could not be captured. Verify Chromium, broker history and the private indicator.' });
+    const error = await sendSample(n, ev);
+    if (error) return res.status(503).json({ ok: false, error });
     res.json({ ok: true, to: mask(n), sample: `${ev.kind} ${ev.display} L${ev.level}` });
   });
   app.get('/api/admin/whatsapp/preview.png', requireDeveloper, async (_req, res) => {
     const lv = await latestEvents(); const ev = pickSample(lv); if (!ev) return res.status(503).send('No setup data yet');
-    const img = await setupImageFor(ev); if (!img) return res.status(500).send('Could not draw the chart'); res.set({ 'Content-Type': img[0] === 0xff ? 'image/jpeg' : 'image/png', 'Cache-Control': 'no-store' }); res.send(img);
+    const { image, error } = await setupImageFor(ev);
+    if (!image) return res.status(503).send(error);
+    res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' }).send(image);
   });
 }
 export function pickSample(lv: { events: LevelEvent[]; pairs: any[] } | null): LevelEvent | null {
