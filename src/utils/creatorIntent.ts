@@ -22,6 +22,8 @@ export function creatorIntent(text:string,url?:string):PrimeIntent|null{
       return {kind:'play',track:pickSong(q)};
     if(!/\b(?:game|chess|replay|simulation|backtest)\b/i.test(q))return {kind:'workspace',request:{page:'music',query:q.slice(0,180)}};
   }
+  if(/^(?:sing|hum)(?: me)? (?:a |an |some )?(?:song|tune|melody|music)$/i.test(t))return {kind:'play',track:3};
+  if(/^(?:create|generate|make|build|show|design|open|draw|render)\b.*\b(?:car|coupe|supercar|sports car)\b/i.test(t)&&!/\b(?:game|app|website)\b/i.test(t))return {kind:'workspace',request:{page:'car'}};
   if(/^(open|launch|start|go to|take me to|show)(?: the)? /i.test(t)){
     const key=t.replace(/^(open|launch|start|go to|take me to|show)( the)? /i,'').replace(/\s+(app|website|in a new tab)$/i,'').trim().toLowerCase();
     if(/^(?:music|music player|audio player)$/.test(key))return {kind:'workspace',request:{page:'music'}};
@@ -30,8 +32,6 @@ export function creatorIntent(text:string,url?:string):PrimeIntent|null{
     if(name && (key!=='tradingview' || /website|new tab/i.test(t))) return {kind:'workspace',request:{page:'launch',query:name}};
     if(/^(?:my |last |the )?(?:saved )?(?:projects?|project studio|app builder|game builder|website builder)$/.test(key)) return {kind:'workspace',request:{page:'projects',mode:'library'}};
   }
-  if (/^(?:build|test|create|make|research|design|develop|devise|generate) (?:me )?(?:a |an )?(?:new |custom )?(?:(?:EMA|RSI|breakout) )?(?:trading )?(?:strategy|indicator|bot)(?: for | on )?(?:[a-zA-Z]{3}\/?[a-zA-Z]{3,4})?$/i.test(t))return {kind:'workspace',request:{page:'rule',query:t,symbol:t.match(/(?:for|on) ([a-z]{3}\/?[a-z]{3,4})$/i)?.[1]?.toUpperCase()}};
-  if (/^(?:open|show|start|launch|go to|take me to) (?:the )?(?:custom )?(?:rule|strategy|indicator) lab$/i.test(t))return {kind:'workspace',request:{page:'rule'}};
   const project=/\b(?:app|apps|application|software|website|web ?page|site|game|games|platformer|landing page|portfolio site|dashboard|task board|planner|kanban|calculator|quiz)\b/i.test(t);
   const ideas=/\b(?:ideas|brainstorm|concepts|inspire me)\b/i.test(t);
   const edit=/^(?:change|improve|modify|edit|revise|update|redesign|customize|restyle|rename|fix|add|make (?:it|this|that))\b/i.test(t);

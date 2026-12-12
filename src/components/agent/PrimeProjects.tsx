@@ -1,15 +1,16 @@
+import {agentApi} from '../../utils/agentCloud';
 
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowUpRight,Check,Code2,Download,History,Lightbulb,LoaderCircle,Maximize2,Monitor,Play,Sparkles,Upload} from 'lucide-react';
 import {getStoredUser} from '../../utils/authClient';
 import {chooseFormat,formats,ideas,simpleEdit,template,type Format} from '../../utils/projectTemplates';
-import {checkFile,customProject,historyFor,previewDocument,previewSandbox,saveFile,videoNotes,type ProjectFile,type SavedFile} from '../../utils/projectFiles';
+import {parseApp,checkFile,customProject,historyFor,previewDocument,previewSandbox,saveFile,videoNotes,type ProjectFile,type SavedFile} from '../../utils/projectFiles';
 import type {StudioRequest} from '../../utils/primeIntent';
 import {youtubeId} from '../../utils/primeVideo';
 
 const localLabel='Local starting point. Use Build with AI to implement your full brief.';
 const defaults={Website:'Build a website for a creative studio called “Studio North”',Game:'Build a space arcade game called “Orbit Run”',Planner:'Create a task board called “Launch board”'};
-export default function PrimeProjects({request}:{request:StudioRequest}){
+export default function PrimeProjects({request,guest=false}:{request:StudioRequest;guest?:boolean}){
   const [brief,setBrief]=useState(request.query||'');
   const [url,setUrl]=useState(request.source||'');
   const [notes,setNotes]=useState('');
@@ -24,15 +25,16 @@ export default function PrimeProjects({request}:{request:StudioRequest}){
   const [revision,bump]=useState(0);
   const [workingOnRevision,setRevision]=useState(request.mode==='edit');
   const input=useRef<HTMLInputElement>(null);
-  const user=useRef(getStoredUser()?.id||'');
+  const user=useRef(guest?'':getStoredUser()?.id||'');
   const epoch=useRef(0);
-  const usable=(job:number)=>epoch.current===job&&user.current===getStoredUser()?.id;
+  const usable=(job:number)=>epoch.current===job&&(guest||user.current===getStoredUser()?.id);
   const dirty=!!file&&file.html!==code;
   const show=(next:ProjectFile)=>{
     checkFile(next.html);
     setFile(next);setCode(next.html);view('Preview');bump(x=>x+1);fail('');
   };
   async function keep(next:ProjectFile){
+    if(guest){setVersions(v=>[{...next,id:crypto.randomUUID(),user:'guest',at:Date.now()},...v].slice(0,40));return;}
     if(!user.current)return;
     try{
       const saved=await saveFile(user.current,next);
@@ -53,7 +55,7 @@ export default function PrimeProjects({request}:{request:StudioRequest}){
         setNotes(source);
       }
       setBusy(base?'Revising a copy…':'Writing the application…');
-      const next=await customProject(task,base?.html,source);
+      const next=guest?parseApp((await agentApi('/guest-project',{brief:task,html:base?.html})).text):await customProject(task,base?.html,source);
       if(!usable(job))return;
       show(next);await keep(next);tell('AI draft ready. Check it in Preview before use.');setRevision(true);setBrief('');
     }catch(e:any){if(usable(job))fail((e.message||'The AI service did not respond.')+' The local editor is still available.');}
@@ -61,13 +63,13 @@ export default function PrimeProjects({request}:{request:StudioRequest}){
   }
   const starter=(f:Format,task:string)=>{
     const next=template(f,task||defaults[f]);
-    show(next);tell(localLabel);setRevision(false);
+    show(next);tell(guest?"Local starter. Download to keep it.":localLabel);setRevision(false);
     return next;
   };
   useEffect(()=>{
     const job=++epoch.current;
     void (async()=>{
-      const rows=await historyFor(user.current).catch(()=>[] as SavedFile[]);
+      const rows=guest?[]:await historyFor(user.current).catch(()=>[] as SavedFile[]);
       if(!usable(job))return;
       setVersions(rows);
       if(request.html){
@@ -101,7 +103,7 @@ export default function PrimeProjects({request}:{request:StudioRequest}){
   const commit=async()=>{
     if(!file)return;
     try{
-      const next={...file,html:code};show(next);await keep(next);setRevision(true);tell('Preview updated. Local versions stay in this browser.');
+      const next={...file,html:code};show(next);await keep(next);setRevision(true);tell('Preview updated. Download to keep a copy.');
     }catch(e:any){fail(e.message);}
   };
   const download=()=>{
@@ -122,12 +124,12 @@ export default function PrimeProjects({request}:{request:StudioRequest}){
         <button disabled={locked} onClick={()=>view('Ideas')}><Lightbulb/>Ideas</button>
         {busy&&<button onClick={()=>{epoch.current++;setBusy('');tell('Stopped waiting. Your preview is unchanged.');}}>Cancel</button>}
       </div>
-      <details open={!!request.source||!!notes}><summary>Reference video or notes</summary>
+      {!guest&&<details open={!!request.source||!!notes}><summary>Reference video or notes</summary>
         <label>Public YouTube video<input value={url} disabled={!!busy} onChange={e=>{setUrl(e.target.value);}} placeholder="https://youtu.be/…"/></label>
         <label>Reference notes<textarea rows={5} disabled={!!busy} value={notes} onChange={e=>setNotes(e.target.value)} maxLength={10000}/></label>
         <p>Notes take priority. Clear them to analyze a new video.</p>
-      </details>
-      <p>AI uses your brief, reference and, for revisions, current code. Keep secrets out. Local tools work without an AI request.</p>
+      </details>}
+      {guest?<p>Guest AI receives the brief and any code you choose to revise. Keep secrets out. Download before leaving Projects.</p>:<p>AI uses your brief, reference and, for revisions, current code. Keep secrets out. Local tools work without an AI request.</p>}
       <small className="pc-kicker">02 / LOCAL STARTERS</small>
       <div className="pc-templates">{formats.map((f,i)=><button key={f} disabled={locked} onClick={()=>{const next=starter(f,brief);void keep(next);}}><span>{['◒','✧','▥'][i]}</span>{f}</button>)}</div>
       <input ref={input} hidden type="file" accept=".html,.htm,text/html" onChange={e=>{const f=e.target.files?.[0];if(f)void importFile(f);e.target.value='';}}/>
@@ -149,9 +151,9 @@ export default function PrimeProjects({request}:{request:StudioRequest}){
           <button aria-label={wide?'Show project controls':'Expand preview'} onClick={()=>full(!wide)}><Maximize2/>{wide?'Back':''}</button>
         </>}
       </div>
-      {mode==='Ideas'?<div className="pc-options"><h3>Four directions</h3><p>Choose a brief to customize. Click Build with AI to implement it.</p>
+      {mode==='Ideas'?<div className="pc-options"><h3>Four directions</h3><p>Choose a brief to customize. Choose Build to get started.</p>
         {ideas(brief).map(x=><button key={x.label} onClick={()=>{setBrief(x.brief);view('Preview');}}><ArrowUpRight size={17}/><b>{x.label}</b>{x.brief}</button>)}</div>:
-       mode==='Versions'?<div className="pc-options"><h3>Your versions</h3><p>Most recent 40 saves on this account in this browser.</p>
+       mode==='Versions'?<div className="pc-options"><h3>Your versions</h3><p>{guest?'Temporary versions in this view. Download to keep them.':'Most recent 40 saves on this account in this browser.'}</p>
          {!versions.length&&<p>No saved work yet. Import HTML or choose a starter.</p>}
          {versions.map(item=><button key={item.id} onClick={()=>{show(item);setRevision(true);tell('Opened a saved version. Edits are saved as new copies.');}}><ArrowUpRight size={17}/><b>{item.title}</b>{new Date(item.at).toLocaleString()}</button>)}</div>:
        mode==='Code'?<textarea aria-label="Project code" className="pc-source" spellCheck={false} disabled={!!busy} value={code} onChange={e=>setCode(e.target.value)}/>:

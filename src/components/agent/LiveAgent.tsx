@@ -203,7 +203,6 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
       </header>
       <div className="pa-shelf">
         <button aria-expanded={!!workspace} onClick={()=>setWorkspace(workspace?null:{page:'tools'})}><SlidersHorizontal size={14}/>Tools</button>
-        <button onClick={()=>setWorkspace({page:'research'})}><ChartNoAxesCombined size={14}/>Research</button>
         <button aria-label="Music player" title="Music player" onClick={()=>setWorkspace({page:'music'})}><Music2 size={15}/></button>
         <Soundscape duck={s.speaking || onCall || dictating || speak}/>
       </div>
@@ -229,7 +228,7 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
           <div className="prime-controls">
             <button disabled={dictating || s.managing || (!onCall && s.thinking)} onClick={() => onCall ? liveSession.stop() : void liveSession.start(role, userName)}>{onCall ? <Square/> : <Mic/>}{onCall ? 'End call' : 'Voice call'}</button>
             {s.state === 'live' && <><button aria-label={s.muted ? 'Unmute microphone' : 'Mute microphone'} onClick={() => liveSession.toggleMute()}>{s.muted ? <MicOff/> : <AudioLines/>}</button>
-            <button disabled={!navigator.mediaDevices?.getDisplayMedia} onClick={() => void liveSession.toggleScreen()}><MonitorUp/>{s.screen ? 'Stop sharing' : 'Share screen'}</button></>}
+            <button disabled={!navigator.mediaDevices?.getDisplayMedia} onClick={() => void liveSession.toggleScreen()}><MonitorUp/>{s.screen ? 'Stop sharing' : 'Share screen'}</button>{s.screen&&<button onClick={()=>void liveSession.reviewScreen()}>Analyze now</button>}</>}
             {s.speaking && <button aria-label="Interrupt reply" title="Interrupt reply" onClick={() => liveSession.interrupt()}><Square/></button>}
             {!onCall && <button disabled={s.thinking || s.managing} aria-label="Dictate a message" title="Dictate a message" aria-pressed={dictating} onClick={dictate}><AudioLines/></button>}
             <button aria-label="Read replies aloud" title="Read replies aloud" aria-pressed={speak} onClick={() => setSpeak(!speak)}>{speak ? <Volume2/> : <VolumeX/>}</button>

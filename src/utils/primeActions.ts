@@ -51,8 +51,8 @@ export async function executePrimeIntent(intent: PrimeIntent, question: string, 
     case 'blocked': return 'I can add to your work or show a preview. I cannot delete categories, clear charts or erase saved work.';
     case 'workspace':
       showWorkspace(intent.request);
-      if(intent.request.page==='music'&&intent.request.query)return 'Search YouTube for this recording, paste its video link, or play your own audio file in the player.';
-      return 'Opened ' + ({rule:'the strategy lab',music:'the music player',launch:'app shortcuts',projects:'Projects',video:'Video & study apps',access:'your terminal',teach:'screen teaching',courses:'your course library',create:'Motion Studio',research:'Research'} as Record<string,string>)[intent.request.page] + '.';
+      if(intent.request.page==='music'&&intent.request.query)return 'Searching Audius and starting the first public match. Check the player for results.';
+      return 'Opened ' + ({car:'3D car studio',music:'the music player',launch:'app shortcuts',projects:'Projects',video:'Video & study apps',access:'your terminal',teach:'screen teaching',courses:'your course library',create:'Motion Studio'} as Record<string,string>)[intent.request.page] + '.';
     case 'access': {
       const {plan,features} = await agentApi('/catalog');
       return [plan.status + ' · SBT access ' + plan.sbt,

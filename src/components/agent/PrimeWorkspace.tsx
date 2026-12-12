@@ -1,8 +1,7 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, BookOpen, ChartCandlestick, Check, Code2, Film, GraduationCap, Layers, MonitorUp, Music2, AppWindow, Blocks, Radio, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, BookOpen, Check, Code2, Film, GraduationCap, Layers, MonitorUp, Music2, AppWindow, Blocks, Radio, Sparkles, X } from 'lucide-react';
 import type { StudioRequest, Workspace } from '../../utils/primeIntent';
 import { agentApi } from '../../utils/agentCloud';
-import { research } from '../../utils/primeActions';
 import { openPrimeTab } from '../../utils/primeTerminalActions';
 import { practiceApp } from '../../utils/practiceApp';
 import { buildEvent, mt5Event } from './BuildStage';
@@ -12,92 +11,28 @@ import './PrimeWorkspace.css';
 import './Creator.css';
 
 const Player=lazy(()=>import('./PrimePlayer'));
-const Lab=lazy(()=>import('./PrimeRuleLab'));
 const Projects=lazy(()=>import('./PrimeProjects'));
 import { launchers } from '../../utils/creatorIntent';
 import { stopMusic } from '../../utils/primeMusic';
+const Car = lazy(()=>import('./MotorStudio'));
 const Motion = lazy(()=>import('./PrimeMotion'));
 const Courses = lazy(()=>import('./CourseStudio').then(m=>({default:m.CourseStudio})));
 const Teach = lazy(()=>import('./TeachingStudio').then(m=>({default:m.TeachingStudio})));
 const titles = {
-  tools:'Tools', rule:'Strategy lab', music:'Music player', projects:'Projects', launch:'Open an app', research:'Strategy research', create:'Motion Studio', courses:'Courses & PDFs',
+  car:'3D car studio',tools:'Tools', music:'Music player', projects:'Projects', launch:'Open an app', create:'Motion Studio', courses:'Courses & PDFs',
   teach:'Screen lessons', access:'Your terminal', video:'Video & study apps',
 };
 const cards = [
   ['projects',Blocks,'Make a website, game or app. Reopen projects and revise the code.'],
   ['music',Music2,'Play original tracks, audio files and YouTube videos.'],
   ['launch',AppWindow,'Open a supported web app or a terminal category.'],
-  ['rule',Code2,'Design a rule, test higher costs and export indicator code.'],
-  ['research',ChartCandlestick,'Compare six strategies or inspect recent SBT signals.'],
+  ['car',Layers,'Orbit a coupe, change its finish and export a still.'],
   ['create',Layers,'Design a 3D cover and export video, PNG or sound.'],
   ['teach',MonitorUp,'Share a window, explain a rule and review what Prime learned.'],
   ['courses',BookOpen,'Study documents and transcripts, then take a quiz.'],
   ['video',Film,'Analyze a public YouTube video or turn notes into an app.'],
   ['access',GraduationCap,'Check your access and jump to a feature.'],
 ] as const;
-const date = (ms:number)=>new Date(ms).toISOString().slice(0,10);
-
-function Research({symbol,close}:{symbol?:string;close:()=>void}) {
-  const [pair,setPair]=useState(symbol||'EURUSD');
-  const [data,setData]=useState<any>(null);
-  const [busy,setBusy]=useState('');
-  const [error,setError]=useState('');
-  const user = useRef(getStoredUser()?.id);
-  const run=async(kind:'models'|'compare')=>{
-    setBusy(kind);setError('');setData(null);
-    try {setData(await research(kind,pair.trim()));}
-    catch(e:any){setError(e.message);}
-    finally{setBusy('');}
-  };
-  const exportCode=async()=>{
-    setBusy('code');setError('');
-    try{
-      const files=await Promise.all((['pine','mql5'] as const).map(async target=>{
-        const file=await agentApi('/export',{rule:data.selected,target});
-        return {name:file.filename,lang:target,content:file.code};
-      }));
-      if (getStoredUser()?.id !== user.current) return;
-      buildEvent({id:crypto.randomUUID(),kind:'bot',title:data.selected.name+' · review code',files,
-        steps:[{text:'Generated from the training candidate. Test in simulation before use.',state:'ok'}],view:'code'});
-      close();
-    } catch(e:any){setError(e.message);}
-    finally{setBusy('');}
-  };
-  return <>
-    <p>Use one tracked symbol, or leave it blank for SBT counts across the scanner. The timeframe is H1.</p>
-    <label>Market<input disabled={!!busy} maxLength={15} value={pair} placeholder="All markets" onChange={e=>{setPair(e.target.value.toUpperCase());setData(null);setError('');}}/></label>
-    <div className="pa-actions">
-      <button disabled={!!busy || !pair.trim()} onClick={()=>void run('compare')}><ChartCandlestick/>Compare strategies</button>
-      <button disabled={!!busy} onClick={()=>void run('models')}>SBT models</button>
-    </div>
-    {busy && <p role="status">{busy==='code'?'Preparing files…':'Checking H1 history…'}</p>}
-    {error && <p role="alert">{error}</p>}
-    {data && <div className="pa-output">
-      <h3>{data.feed || 'All tracked markets'} · H1</h3>
-      {data.models ? <>
-        <p>{data.signals} retained signals {data.first && ' · '+date(data.first)+' — '+date(data.last)} {data.stale && ' · Stale snapshot'}</p>
-        {data.models.map((m:any)=><div key={m.name} className="pa-result">
-          <span>{m.name}<small>{data.feed && (m.targets+' target first · '+m.stops+' stop first · '+(m.unresolved+m.ambiguous)+' inconclusive')}</small></span>
-          <strong>{m.occurrences}×</strong>
-        </div>)}
-      </> : <>
-        <p>{data.count} closed bars · {date(data.from)} — {date(data.to)}</p>
-        {data.candidates.map((c:any)=><div className="pa-result" key={c.rule.name}>
-          <span>{c.rule.name}<small>{c.stats.trades} training trades</small></span>
-          <strong>{c.stats.avgR===null?'—':c.stats.avgR+'R avg'}</strong>
-        </div>)}
-        {data.selected ? <div className="pa-held">
-          <h4>Unseen data · {data.selected.name}</h4>
-          <p>From {date(data.split)} · {data.holdout.trades} trades · {data.holdout.winRate ?? '—'}% wins · {data.holdout.avgR ?? '—'}R average · {data.holdout.maxDrawdownR}R drawdown</p>
-          <p>{data.holdout.trades<10?'Too few trades to draw a conclusion.':data.holdout.avgR<=0?'This candidate did not show a positive average after costs.':'A positive historical result needs independent testing.'}</p>
-          <div className="pa-actions"><button disabled={!!busy} onClick={()=>void exportCode()}><Code2/>Review Pine & MT5 code</button></div>
-        </div>:<p>No rule reached the minimum of 20 training trades.</p>}
-      </>}
-      <p>{data.method}</p>
-    </div>}
-  </>;
-}
-
 function Video({close,request}:{close:()=>void;request:StudioRequest}) {
   const [url,setUrl]=useState(request.source||'');
   const [notes,setNotes]=useState(request.cards||'');
@@ -197,9 +132,8 @@ export default function PrimeWorkspace({request,owner,close}:{request:StudioRequ
           <div className="pa-grid">{Object.entries(launchers).filter(([name])=>!request.query||name===request.query).map(([name,url])=><a key={name} href={url} target="_blank" rel="noreferrer"><ArrowUpRight/>{name}</a>)}
           <button onClick={()=>setPage('access')}><AppWindow/>Terminal categories</button></div>
         </>}
+        {page==='car'&&<Car/>}
         {page==='create'&&<Motion {...request}/>}
-        {page==='rule'&&<Lab close={close} request={request}/>}
-        {page==='research'&&<Research close={close} symbol={request.symbol}/>}
         {page==='courses'&&<Courses initiallyOpen/>}
         {page==='teach'&&<Teach initiallyOpen/>}
         {page==='video'&&<Video request={request} close={close}/>}

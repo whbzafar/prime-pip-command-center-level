@@ -28,6 +28,7 @@ import { LoginModal } from './components/LoginModal';
 import { FirstOpenLoginScreen } from './components/FirstOpenLoginScreen';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { SubscriptionPage } from './components/SubscriptionPage';
+import GuestPrime from './components/agent/GuestPrime';
 import { LiveDock } from './components/agent/LiveAgent';
 import { ChartStage } from './components/agent/ChartStage';
 import { BuildStage } from './components/agent/BuildStage';
@@ -41,7 +42,7 @@ import { CATEGORY_SUMMARIES, CategorySummary, isCategoryLockedInDemo } from './d
 import { PostTradeImpactSummary } from './types';
 import { calculatePostTradeImpact } from './utils/fundedRiskEngine';
 import { apiRecordTelemetrySignal } from './utils/evolutionClient';
-import { getCurrentUser, logoutUser, verifyCurrentSession, getStoredToken, isUserAdmin, hasFullAccess, isTrialActive } from './utils/authClient';
+import { getCurrentUser, logoutUser, verifyCurrentSession, getStoredToken, isUserAdmin, hasPaidAccess, hasFullAccess, isTrialActive } from './utils/authClient';
 import { TrialBanner, TrialReviewModal } from './components/subscription/TrialExperience';
 import {
   getAllAccounts,
@@ -556,12 +557,12 @@ export default function App() {
     const open = (event: Event) => {
       const detail = (event as CustomEvent).detail;
       const tab = typeof detail === 'string' ? detail : detail?.tab;
-      const accepted = typeof tab === 'string' && Object.hasOwn(CATEGORIES, tab) && handleSelectTab(tab);
+      const accepted = hasPaidAccess(currentUser) && typeof tab === 'string' && Object.hasOwn(CATEGORIES, tab) && handleSelectTab(tab);
       if (typeof detail?.result === 'function') detail.result(accepted);
     };
     window.addEventListener('ppfx-open-tab', open);
     return () => window.removeEventListener('ppfx-open-tab', open);
-  }, [handleSelectTab]);
+  }, [handleSelectTab,currentUser]);
 
   // Safety net: whatever code path switched tab (deep link, banner button, restored state), a locked module never renders.
   useEffect(() => {
@@ -1399,6 +1400,7 @@ export default function App() {
   if (!currentUser && !isDemoMode) {
     return (
       <>
+        <GuestPrime/>
         <FirstOpenLoginScreen
           onLoginSuccess={handleAuthenticatedUser}
           onExploreDemo={handleEnterDemoMode}
@@ -1413,6 +1415,7 @@ export default function App() {
   if (isUnpaidUser && !gateDismissed) {
     return (
       <div className="prime-command-shell w-full min-h-screen text-slate-100 flex items-center justify-center">
+        <GuestPrime/>
         {gateEl}
         {subscriptionEl}
         {loginModalEl}
@@ -2071,7 +2074,7 @@ export default function App() {
       {subscriptionEl}
       {(currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER' || currentUser?.isDeveloper)
         ? <LiveDock role="owner" userId={currentUser?.id} userName={currentUser?.name || currentUser?.username} hidden={activeTab === 'PRIME_AGENT'} onOpen={() => setActiveTab('PRIME_AGENT')} />
-        : (currentUser || isDemoMode) && <LiveDock role="student" userId={currentUser?.id} userName={currentUser?.name || currentUser?.username} locked={!hasFullAccess(currentUser)} onLocked={() => setIsSubscriptionModalOpen(true)} />}
+        : !hasPaidAccess(currentUser) ? <GuestPrime/> : (currentUser || isDemoMode) && <LiveDock role="student" userId={currentUser?.id} userName={currentUser?.name || currentUser?.username} locked={!hasFullAccess(currentUser)} onLocked={() => setIsSubscriptionModalOpen(true)} />}
       <ChartStage />
       <BuildStage key={currentUser?.id || 'signed-out'} />
 

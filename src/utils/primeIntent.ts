@@ -1,7 +1,7 @@
 import {creatorIntent} from './creatorIntent';
 import { youtubeId } from './primeVideo';
 
-export type Workspace = 'tools' | 'research' | 'rule' | 'create' | 'teach' | 'courses' | 'music' | 'projects' | 'launch' | 'access' | 'video';
+export type Workspace = 'car' | 'tools' | 'create' | 'teach' | 'courses' | 'music' | 'projects' | 'launch' | 'access' | 'video';
 export type StudioRequest = { page: Workspace; cards?: string; title?: string; theme?: string; symbol?: string; query?: string; source?: string; html?: string; mode?:'new'|'edit'|'ideas'|'library' };
 export type PrimeIntent =
   | { kind: 'workspace'; request: StudioRequest }
@@ -29,7 +29,7 @@ export function primeIntent(input: string): PrimeIntent | null {
     return {kind:'models',symbol};
   }
   if (/\b(?:compare strategies|test strategies|run (?:strategy |a )?comparison|discover (?:a )?strateg(?:y|ies)|research strategies)\b/i.test(t))
-    return symbol ? {kind:'compare', symbol} : {kind:'workspace', request:{page:'research'}};
+    return symbol ? {kind:'compare', symbol} : null;
   if (!/^(?:(?:please|can you|could you|prime|let['’]s)\s+)*(?:open|show|start|draw|apply|mark|plot|add|create|design|make|build|teach)\b/i.test(t) || /\b(?:except|without|don't|do not|never|instead|delete|clear|remove|sell|buy)\b/i.test(t)) return null;
   if (/\b(?:teach mode|teaching studio|screen lesson|screen teaching)\b/i.test(t)) return {kind:'workspace',request:{page:'teach'}};
   if (/\b(?:course studio|courses|pdf studio)\b/i.test(t)) return {kind:'workspace',request:{page:'courses'}};
