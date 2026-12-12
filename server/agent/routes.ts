@@ -1,3 +1,4 @@
+import { indicatorAccess } from './primeWorkspace.js';
 import express, { Router, type Request, type Response } from 'express';
 import { validateRule } from './rule.js';
 import { backtest, type Bar } from './backtest.js';
@@ -67,7 +68,7 @@ const STUDENT_FEATURES = [
   ['SIGNALS', 'Premium Signals', 'Published market setups and signal information.'],
   ['PRO_TRADING', 'Premium TradingView', 'Interactive charts and market quotes.'],
   ['BACKTESTING', 'Backtesting', 'Historical charts, indicators, drawing tools and bar replay.'],
-  ['META5_PREMIUM', 'Meta 5', 'MT5 terminal module; availability may be access-gated. Prime never places broker orders.'],
+  ['META5_PREMIUM', 'Meta 5', 'View the MT5 terminal and review tickets. A bridge connection and explicit confirmation are required for orders.'],
   ['COMPOUNDING', 'Compounding Tools', 'Growth and compounding scenarios.'],
   ['PERFORMANCE', 'Performance Report', 'Win rate, risk/reward and drawdown summaries.'],
   ['REPORTS', 'Reports', 'Account and trading performance reports.'],
@@ -78,11 +79,12 @@ const STUDENT_FEATURES = [
   ['MOTIVATION', 'Motivation', 'Motivational resources.'],
   ['RESEARCH', 'Academic Research', 'Academic market research search.'],
   ['FREEHAND_WORKSPACE', 'Freehand Canvas', 'Draw, diagram and mark up ideas.'],
-  ['SITUATION_SAVER', 'Situation Saver', 'Save and review multi-timeframe market situations.'],
-  ['PAIR_SAVER', 'Pair Saver', 'Compare pair direction and scenario alignment.'],
+  ['GOALS','Goals','Track your goals and progress.'],
+  ['IMPROVEMENT','Improvement','Review trading habits and performance.'],
+  ['STRATEGIES','Strategies','Review your saved strategies.'],
   ['PRO_LEARNING', 'Pro Trading Learning', 'Trading education and strategy lessons.'],
-  ['PRIME_TUTOR', 'Prime Tutor', 'Voice-based learning, playbook and journal guidance.'],
-  ['COMMUNITY', 'Trader Community Feed', 'Community updates and peer sharing; the app may show this as coming soon.'],
+  ['AI_COACH','AI Coach','Review trades and lessons with the coaching tools.'],
+  ['COMMUNITY', 'Contacts', 'Live Chat, friends, groups, calls and screen sharing.'],
   ['BOOK_SESSION', 'Book a Session', 'Arrange a mentorship consultation.'],
   ['SETTINGS', 'Data Export & Backup', 'Export, back up and restore account data.'],
   ['BACKTEST_REPLAY', 'Backtest Replay', 'Review historical market playback.'],
@@ -95,8 +97,11 @@ agentRouter.get('/catalog', async (req, res) => {
   if (!deps || !(await deps.requireMember(req, res))) return;
   const u = (req as any).currentUser || {};
   const staff = u.role === 'ADMIN' || u.role === 'DEVELOPER' || u.isDeveloper;
-  const features = STUDENT_FEATURES.filter(([id]) => id !== 'COMMUNITY').map(([id, name, description]) => ({ id, name, description }));
-  res.json({ ok: true, plan: { status: u.subscriptionStatus || (staff ? 'STAFF' : 'ACTIVE'), price: u.subscriptionPrice ?? null, expiryDate: u.expiryDate || null }, features, ...(staff ? { staff: [{ id: 'PRIME_AGENT', name: 'Prime Agent Studio', description: 'Owner tools for teaching, strategy development and backtesting.' }, { id: 'ADMIN', name: 'Admin Panel', description: 'Owner-only account and platform controls.' }, { id: 'EVOLUTION', name: 'Evolution', description: 'Owner platform diagnostics and system management.' }] } : {}) });
+  const features = STUDENT_FEATURES.map(([id, name, description]) => ({ id, name, description }));
+  res.set('Cache-Control', 'private, no-store');
+  const sbt = await indicatorAccess(u).catch(() => 'unavailable');
+  const trial = !staff && !u.isLifetime && !['ACTIVE','LIFETIME'].includes(u.subscriptionStatus) && Date.parse(u.trialEndsAt || '') > Date.now();
+  res.json({ ok: true, plan: { status: staff ? 'STAFF' : trial ? 'TRIAL' : u.isLifetime ? 'LIFETIME' : u.subscriptionStatus || 'UNKNOWN', sbt, price: u.subscriptionPrice ?? null, expiryDate: trial ? u.trialEndsAt : u.isLifetime ? null : u.expiryDate || null }, features, ...(staff ? { staff: [{ id: 'PRIME_AGENT', name: 'Prime Agent Studio', description: 'Owner tools for teaching, strategy development and backtesting.' }, { id: 'ADMIN', name: 'Admin Panel', description: 'Owner-only account and platform controls.' }, { id: 'WALLET', name: 'Wallet', description: 'Owner preview.' }] } : {}) });
 });
 
 agentRouter.post('/assistant', express.json({ limit: '20kb' }), async (req, res) => {

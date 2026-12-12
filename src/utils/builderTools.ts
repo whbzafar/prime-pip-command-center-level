@@ -27,7 +27,6 @@ export const BUILDER_TOOL_DECLS = [
   { name: 'mt5_account', description: 'Read the user\'s own MT5 account through their bridge: balance, equity, open positions. Use for "my balance", "my open trades".', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'connect_mt5', description: 'Open the MT5 connection panel so the user can link their own MetaTrader 5 (one small program on their PC). Needed before installing bots or placing trades.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'remember', description: 'Save a lasting fact about this user to their personal memory (their level, goals, pairs they trade, preferred timeframe, risk %, language, what they are learning). Only things they said; one fact per call.', parameters: { type: 'OBJECT', properties: { fact: S }, required: ['fact'] } },
-  { name: 'forget', description: 'Delete facts from this user\'s personal memory that contain the given words (or "everything").', parameters: { type: 'OBJECT', properties: { about: S }, required: ['about'] } },
 ];
 
 const fmtR = (x: number) => `${x >= 0 ? '+' : ''}${x.toFixed(2)}R`;
@@ -121,8 +120,8 @@ export async function runBuilderTool(name: string, args: any, log: (t: string) =
     return { shown: true, note: lang === 'pine' ? 'They can press Apply on TradingView' : lang === 'mql5' ? 'They can press Apply on MT5' : 'They can copy or download it' };
   }
   if (name === 'place_trade') {
-    const symbol = String(args.symbol || '').toUpperCase().replace(/[^A-Z0-9._#-]/g, ''); const lots = Number(args.lots); const sl = Number(args.stop_loss); const tp = Number(args.take_profit) || 0;
-    if (!symbol || !(lots > 0 && lots <= 100) || !(sl > 0)) return { error: 'Need symbol, lots (0.01–100) and a stop loss.' };
+    const symbol = String(args.symbol || '').toUpperCase().replace(/[^A-Z0-9._#-]/g, ''); const lots = Number(args.lots); const sl = Number(args.stop_loss); const tp = Number(args.take_profit ?? 0);
+    if (!['buy','sell'].includes(args.side) || !symbol || symbol !== String(args.symbol).toUpperCase() || symbol.length > 20 || !(lots >= .01 && lots <= 100) || !Number.isFinite(sl) || !(sl > 0) || !Number.isFinite(tp) || tp < 0 || (tp && (args.side === 'buy' ? tp <= sl : tp >= sl))) return { error: 'Check symbol, side, lots (0.01–100), stop and target. A buy target must exceed the stop, and a sell target must be below it.' };
     let connected = false; try { connected = !!(await agentApi('/bridge/status')).connected; } catch { /* */ }
     tradeEvent({ id: Math.random().toString(36).slice(2), symbol, side: args.side === 'sell' ? 'sell' : 'buy', lots, sl, tp, reason: args.reason });
     log(`🧾 Trade ticket shown: ${args.side} ${lots} ${symbol}`);
@@ -133,6 +132,5 @@ export async function runBuilderTool(name: string, args: any, log: (t: string) =
   }
   if (name === 'connect_mt5') { mt5Event(); log('🔌 MT5 connection panel opened'); return { opened: 'MT5 connection panel is on screen: they press Pair, download the small bridge program, run it next to MT5.' }; }
   if (name === 'remember') { try { const j = await agentApi('/me/memory', { op: 'add', text: String(args.fact || '') }); window.dispatchEvent(new CustomEvent('ppfx-memories', { detail: j.memories })); return { saved: true }; } catch (e: any) { return { error: e.message }; } }
-  if (name === 'forget') { try { const all = /everything|all|sab/i.test(String(args.about)); const j = await agentApi('/me/memory', all ? { op: 'clear' } : { op: 'remove', text: String(args.about || '') }); window.dispatchEvent(new CustomEvent('ppfx-memories', { detail: j.memories })); return { removed: true, remaining: j.memories.length }; } catch (e: any) { return { error: e.message }; } }
   return { error: `unknown tool ${name}` };
 }
