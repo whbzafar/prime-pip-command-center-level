@@ -89,6 +89,7 @@ export class RemotePineEngine {
   constructor(
     private readonly broker = '',
     private readonly currentMarket?: () => { symbol: string; timeframe: string } | undefined,
+    private readonly onFirstSbtModel?: (symbol: string, timeframe: string, cached: boolean) => void,
   ) {}
 
   private scope(id: string) {
@@ -132,7 +133,10 @@ export class RemotePineEngine {
 
   execute(req: any, handlers: Handlers) {
     const { id, instanceId, scope } = req.prepared.token as { id: string; instanceId: string; scope: string };
-    return executeSbt((request, callbacks) => this.runSession(request, callbacks), req, handlers, { scope, instanceId, currentMarket: this.currentMarket });
+    return executeSbt((request, callbacks) => this.runSession(request, callbacks), req, handlers, {
+      scope, instanceId, currentMarket: this.currentMarket,
+      onFirstModel: isSbtIndicator(id) ? this.onFirstSbtModel : undefined,
+    });
   }
 
   private runSession(req: any, handlers: Handlers) {

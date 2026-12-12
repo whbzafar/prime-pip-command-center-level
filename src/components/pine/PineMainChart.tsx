@@ -309,8 +309,28 @@ export const PineMainChart: React.FC<{
   useEffect(() => {
     if (!host.current || !entry) return;
     registerPlugins(); ensureTvSkin(); host.current.classList.add('ppfx-tv-skin');
+    const chartHost = host.current;
+    let sbtLoad: { key: string; start: number } | undefined;
+    const beginTiming = (symbol: string, timeframe: string) => {
+      sbtLoad = { key: `${symbol}|${timeframe}`, start: performance.now() };
+      delete chartHost.dataset.sbtLoadMs;
+      delete chartHost.dataset.sbtLoadMarket;
+      delete chartHost.dataset.sbtLoadSource;
+    };
+    const timeFirstSbtModel = (symbol: string, timeframe: string, cached: boolean) => {
+      const selected = symbol.replace(/^TRADINGVIEW:/i, '');
+      const feed = selected.includes(':') ? selected : tvFeed?.(selected);
+      const sample = sbtLoad;
+      if (!sample || sample.key !== `${feed}|${normTf(timeframe)}`) return;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (sbtLoad !== sample || chartHost.dataset.sbtLoadMs !== undefined) return;
+        chartHost.dataset.sbtLoadMs = String(Math.round(performance.now() - sample.start));
+        chartHost.dataset.sbtLoadMarket = sample.key;
+        chartHost.dataset.sbtLoadSource = cached ? 'cached' : 'calculated';
+      }));
+    };
     const currentMarket = () => getChart()?.market;
-    const remote = new RemotePineEngine(broker, currentMarket);
+    const remote = new RemotePineEngine(broker, currentMarket, timeFirstSbtModel);
     remote.preloadShown();
     const w = new VelaWorkspace(host.current, {
       layout: false, symbol: venueSymbol(entry.ticker), timeframe: tf, bars: HISTORY_BARS, theme: savedTheme(), live: true, persist: false,
@@ -324,7 +344,7 @@ export const PineMainChart: React.FC<{
         tradingview: () => makeTvProvider(tvFeed || (ticker => ticker), (symbol, timeframe, error) => {
           if (error) setFeedFailure({ symbol, timeframe, error });
           else setFeedFailure(current => current?.symbol === symbol && current.timeframe === timeframe ? null : current);
-        }),
+        }, beginTiming),
       },
       engines: {
         pine: () => {
@@ -337,7 +357,7 @@ export const PineMainChart: React.FC<{
             const rendered = withoutStatsPanels(handlers, sbt);
             if (instanceId && script && /\bSBT\b/i.test(script.name)) {
               const scope = JSON.stringify(['local', broker, script.id, script.updatedAt]);
-              return executeSbt(execute, req, rendered, { scope, instanceId, currentMarket, startWorkerEarly: true });
+              return executeSbt(execute, req, rendered, { scope, instanceId, currentMarket, startWorkerEarly: true, onFirstModel: timeFirstSbtModel });
             }
             return execute(req, rendered);
           };

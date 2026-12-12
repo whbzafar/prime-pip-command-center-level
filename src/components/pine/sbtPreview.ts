@@ -13,11 +13,12 @@ export function executeSbt(
   execute: Execute,
   req: Request,
   handlers: Handlers,
-  { scope, instanceId, currentMarket, startWorkerEarly = false }: {
+  { scope, instanceId, currentMarket, startWorkerEarly = false, onFirstModel }: {
     scope: string;
     instanceId: string;
     currentMarket?: () => { symbol: string; timeframe: string } | undefined;
     startWorkerEarly?: boolean;
+    onFirstModel?: (symbol: string, timeframe: string, cached: boolean) => void;
   },
 ) {
   const viewer = getStoredUser()?.id;
@@ -31,15 +32,24 @@ export function executeSbt(
   const hit = cached && Date.now() - cached.at < PREVIEW_TTL ? cached.model : undefined;
   let stopped = false;
   let rendered = false;
+  let measured = false;
   let settingsChanged = false;
   const active = () => {
     const market = currentMarket?.();
     return !stopped && (!market || (market.symbol === req.market.symbol && market.timeframe === req.market.timeframe));
   };
+  const first = (cached: boolean) => {
+    if (measured) return;
+    measured = true;
+    onFirstModel?.(req.market.symbol, req.market.timeframe, cached);
+  };
 
   // Vela attaches the returned session before it processes a model.
   if (hit) queueMicrotask(() => {
-    if (active() && !rendered && !settingsChanged) handlers.onModel({ ...hit, id: instanceId });
+    if (active() && !rendered && !settingsChanged) {
+      handlers.onModel({ ...hit, id: instanceId });
+      first(true);
+    }
   });
 
   const session = execute(
@@ -59,6 +69,7 @@ export function executeSbt(
           if (previews.size > 24) previews.delete(previews.keys().next().value!);
         }
         handlers.onModel(model);
+        if (model) first(false);
       },
     },
   );

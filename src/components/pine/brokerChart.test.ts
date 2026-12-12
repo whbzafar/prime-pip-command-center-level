@@ -26,6 +26,7 @@ describe('TradingView indicator chart', () => {
     const requests: string[] = [];
     const onHistory = vi.fn();
     const onBatch = vi.fn();
+    const onLoad = vi.fn();
     const candle = { time: 1000, open: 1, high: 2, low: 0, close: 1.5, volume: 0 };
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       const q = new URL(url, 'https://example.test').searchParams;
@@ -33,7 +34,7 @@ describe('TradingView indicator chart', () => {
       requests.push(`${q.get('symbol')}|${q.get('tf')}|${count}`);
       return Response.json({ ok: true, bars: count === 800 ? [candle] : [{ ...candle, time: 500 }, candle] });
     }));
-    const forex = makeTvProvider(ticker => `FOREXCOM:${ticker}`, onHistory);
+    const forex = makeTvProvider(ticker => `FOREXCOM:${ticker}`, onHistory, onLoad);
     const oanda = makeTvProvider(ticker => `OANDA:${ticker}`);
     const progress = forex as typeof forex & { getBarsProgressive: (...args: any[]) => Promise<unknown> };
     await progress.getBarsProgressive('TRADINGVIEW:GBPNZD', '4h', { limit: 5000 }, onBatch);
@@ -41,7 +42,18 @@ describe('TradingView indicator chart', () => {
     expect(requests).toEqual(['FOREXCOM:GBPNZD|240|800', 'FOREXCOM:GBPNZD|240|5000', 'OANDA:GBPNZD|240|800']);
     expect(onBatch.mock.calls.map(([bars]) => bars.length)).toEqual([1, 2]);
     expect(onHistory).toHaveBeenCalledWith('FOREXCOM:GBPNZD', '240', null);
+    expect(onLoad).toHaveBeenCalledExactlyOnceWith('FOREXCOM:GBPNZD', '240');
     expect(await forex.getSymbolInfo?.('TRADINGVIEW:GBPNZD')).toMatchObject({ exchange: 'FOREXCOM' });
+  });
+
+  it('reuses recent full history for a smaller request on the same broker and timeframe', async () => {
+    const candles = Array.from({ length: 1500 }, (_, i) => ({ time: 1000 + i, open: 1, high: 2, low: 0, close: 1.5, volume: 0 }));
+    const fetchBars = vi.fn(async () => Response.json({ ok: true, bars: candles }));
+    vi.stubGlobal('fetch', fetchBars);
+    const provider = makeTvProvider(ticker => `FOREXCOM:${ticker}`);
+    await provider.getBars('TRADINGVIEW:EURCAD', 'D', { limit: 1500 });
+    expect(await provider.getBars('TRADINGVIEW:EURCAD', '1D', { limit: 800 })).toEqual(candles.slice(-800));
+    expect(fetchBars).toHaveBeenCalledTimes(1);
   });
 
   it('reports an unavailable broker without silently using another feed', async () => {
