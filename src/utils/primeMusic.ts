@@ -3,6 +3,7 @@ export const songs = [
   {title:'Midnight Crossing', style:'Electronic', bpm:112, tonic:146.83, scale:[0,2,3,5,7,8,10], roots:[0,5,2,6], hook:[7,9,11,9,7,4,5,6]},
   {title:'Punjab Skies', style:'Folk pop', bpm:124, tonic:164.81, scale:[0,1,4,5,7,8,10], roots:[0,3,0,6], hook:[7,8,9,11,10,9,8,7]},
   {title:'After the Rain', style:'Lo-fi', bpm:88, tonic:130.81, scale:[0,2,3,5,7,9,10], roots:[0,3,5,4], hook:[11,9,8,9,7,5,4,6]},
+  {title:'Glass Choir',style:'Synthesized vowel vocals',bpm:96,tonic:130.81,scale:[0,2,3,5,7,8,10],roots:[0,5,3,4],hook:[7,9,11,12,11,9,8,7]},
 ] as const;
 const hz=22050;
 const tau=2*Math.PI;
@@ -42,6 +43,18 @@ export function composeSong(index:number) {
       if(i===0 || i===4 || i===7) note(step,i===7 ? .38:1.45,pitch(root)/2,.205,'bass');
       if(bar===11 && i>0 || i===3 && bar%2===0)continue;
       const d=bar===11?7:song.hook[(i+(bar%2)*3)%8]+(bar>=8 && bar<10?2:0);
+      if(index===3&&i%2===0){
+        const f=pitch(d),at=Math.round(step*beat*hz);
+        const vowels=[[730,1090,2440],[270,2290,3010],[450,800,2830],[530,1840,2480]][(bar+i/2)%4];
+        for(let k=1;k<=13;k++){
+          const weight=.035/k+vowels.reduce((v,a,j)=>v+.105/(j+1)*Math.exp(-(((f*k-a)/150)**2)),0);
+          if(weight<.004)continue;
+          for(let j=0;j<beat*hz&&at+j<n;j++){
+            const t=j/hz;
+            mix[at+j]+=weight*Math.sin(k*(tau*f*t+.21*Math.sin(5.3*tau*t)))*Math.min(1,t/.07,(beat-t)/.13);
+          }
+        }
+      }
       note(step,bar===11?2.8:.74,pitch(d),.245,'pluck');
       if(i%2===0)note(step+.75,.52,pitch(d),.065,'pluck');
     }
@@ -64,15 +77,15 @@ let url='';
 let current=-1;
 export function stopMusic(){
   if(audio){audio.pause();audio.removeAttribute('src');audio.load();audio=null;}
-  if(url) URL.revokeObjectURL(url);
+  if(url.startsWith('blob:')) URL.revokeObjectURL(url);
   url='';current=-1;
 }
 export function getMusic(){return {audio,url,current};}
-export function startMusic(input:number|File) {
+export function startMusic(input:number|File|{id:string}) {
   stopMusic();
   const next=player();
-  current=typeof input==='number'?input:-1;
-  url=URL.createObjectURL(typeof input==='number'?composeSong(input):input);
-  audio=next;next.src=url;next.volume=.42;next.loop=true;
+  current=typeof input==='number'?input:'id' in input?-2:-1;
+  url=typeof input==='object'&&'id' in input?'https://api.audius.co/v1/tracks/'+encodeURIComponent(input.id)+'/stream':URL.createObjectURL(typeof input==='number'?composeSong(input):input);
+  audio=next;next.src=url;next.volume=.42;next.loop=current!==-2;
   return next.play().then(()=>audio===next&&!next.paused).catch(()=>false);
 }

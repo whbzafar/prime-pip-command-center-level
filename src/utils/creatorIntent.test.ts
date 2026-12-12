@@ -27,9 +27,11 @@ describe('Creator routing',()=>{
     expect(primeIntent('Open https://example.com')).toBeNull();
     expect(primeIntent('add it to my chart')).toBeNull();
     expect(primeIntent('make it blue')).toMatchObject({request:{mode:'edit'}});
-    expect(primeIntent('open strategy lab')).toMatchObject({request:{page:'rule'}});
+    expect(primeIntent('open strategy lab')).toBeNull();
+    expect(primeIntent('make a sports car')).toMatchObject({request:{page:'car'}});
+    expect(primeIntent('sing a song')).toEqual({kind:'play',track:3});
     expect(primeIntent('open MT5')).toBeNull();
-    expect(primeIntent('Build a trading indicator for EUR/USD')).toMatchObject({request:{page:'rule',symbol:'EUR/USD'}});
+    expect(primeIntent('Build a trading indicator for EUR/USD')).toBeNull();
     expect(primeIntent('What is an application?')).toBeNull();
   });
   it('keeps administrative routes unavailable for all agent roles',()=>{
@@ -73,7 +75,7 @@ describe('Creative assets',()=>{
     expect(()=>parseApp('<html><body>missing end')).toThrow();
     for(const text of ['<script src="a"></script>','<iframe></iframe>','<script>fetch("/")</script>','<meta http-equiv="refresh">'])expect(()=>checkFile(text)).toThrow();
   });
-  it('renders three distinct, non-silent tracks of more than twenty seconds',async()=>{
+  it('renders distinct, non-silent tracks of more than twenty seconds',async()=>{
     const lengths=new Set<number>();
     for(let i=0;i<songs.length;i++){
       const bytes=await composeSong(i).arrayBuffer();
@@ -82,6 +84,6 @@ describe('Creative assets',()=>{
       expect(new Int16Array(bytes,44).some(x=>Math.abs(x)>10000)).toBe(true);
       lengths.add(bytes.byteLength);
     }
-    expect(lengths.size).toBe(3);
+    expect(lengths.size).toBe(songs.length);
   });
 });
