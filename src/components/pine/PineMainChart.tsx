@@ -283,7 +283,10 @@ export const PineMainChart: React.FC<{
       const want: string[] = (Array.isArray(doc?.drawings) ? doc.drawings : []).map((d: any) => String(d?.id ?? '')).filter(Boolean);
       const have = new Set<string>((chart.drawings.all?.() || []).map((d: any) => String(d?.id ?? '')));
       const lost = want.length ? want.some((id) => !have.has(id)) : have.size < lastGood.current.n;
-      if (lost) chart.drawings.fromJSON(doc);
+      if (!lost) return;
+      const current = chart.drawings.toJSON();
+      const missing = (doc.drawings || []).filter((drawing: any) => !have.has(String(drawing.id)));
+      if (missing.length) chart.drawings.fromJSON({ ...current, drawings: [...(current.drawings || []), ...missing] });
     } catch { /* ignore */ }
   }, []);
 
@@ -311,7 +314,7 @@ export const PineMainChart: React.FC<{
     remote.preloadShown();
     const w = new VelaWorkspace(host.current, {
       layout: false, symbol: venueSymbol(entry.ticker), timeframe: tf, bars: HISTORY_BARS, theme: savedTheme(), live: true, persist: false,
-      timezone: 'Asia/Karachi',
+      timezone: 'Asia/Karachi', animations: { intro: false },
       topbar: { left: ['symbol', 'timeframes', 'style', 'indicators', 'undo-redo'], right: ['alerts', 'panels', 'screenshot'] },
       drawings: { toolbar: false }, volume: false,
       timeframes: ['1', '3', '5', '15', '30', '60', '120', '240', 'D', 'W', 'M'],
@@ -398,7 +401,10 @@ export const PineMainChart: React.FC<{
       }
       if (m.timeframe) cbs.current.onIntervalChange?.(normTf(String(m.timeframe)));
     });
-    const offs = ['drawing:created', 'drawing:edited', 'drawing:removed', 'drawing:defaults'].map((e) => chart.on?.(e, () => { if (e === 'drawing:removed') allowEmpty.current = true; window.setTimeout(saveDrawings, 30); }));
+    const offs = ['drawing:created', 'drawing:edited', 'drawing:removed', 'drawing:defaults'].map(event => chart.on?.(event, () => {
+      if (event === 'drawing:removed') allowEmpty.current = true;
+      queueMicrotask(saveDrawings);
+    }));
     const autosave = window.setInterval(saveDrawings, 2000); // also catches Undo / Redo
     const flush = () => { saveDrawings(); flushRemote(); };
     window.addEventListener('beforeunload', flush);

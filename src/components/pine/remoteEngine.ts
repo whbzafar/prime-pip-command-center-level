@@ -73,6 +73,14 @@ const TICK_RERUN_MS = 20_000;
 
 type Handlers = { onModel(m: any): void; onError?(e: Error): void; onWarning?(w: any): void; onAlert?(a: any): void; onDone?(): void };
 
+type SeriesHint = { symbol: string; timeframe: string; range?: { from?: number; to?: number; limit?: number } };
+const timeframeMinutes = (timeframe: string) => {
+  const tf = timeframe.toUpperCase();
+  const unit = tf.at(-1);
+  const unitMinutes = unit === 'D' ? 1440 : unit === 'W' ? 10080 : unit === 'M' ? 43200 : 0;
+  return unitMinutes ? (Number(tf.slice(0, -1)) || 1) * unitMinutes : Number(tf);
+};
+
 export class RemotePineEngine {
   readonly language = REMOTE_LANG;
   readonly capabilities = { streaming: false, visibleRange: false, inputs: true, props: true };
@@ -119,7 +127,7 @@ export class RemotePineEngine {
     const r = await fetch('/api/pine/prepare', authInit({ method: 'POST', signal: AbortSignal.timeout(15_000), body: JSON.stringify({ id, instanceId }) }));
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) throw new Error(j.error || `Indicator unavailable (HTTP ${r.status})`);
-    return { ...j.prepared, token: { id, instanceId, scope } };
+    return { ...j.prepared, token: { id, instanceId, scope, needs: j.needs as SeriesHint[] | undefined } };
   }
 
   execute(req: any, handlers: Handlers) {
@@ -128,7 +136,7 @@ export class RemotePineEngine {
   }
 
   private runSession(req: any, handlers: Handlers) {
-    const { id, instanceId } = req.prepared.token as { id: string; instanceId: string };
+    const { id, instanceId, needs } = req.prepared.token as { id: string; instanceId: string; needs?: SeriesHint[] };
     let inputs = { ...(req.inputs || {}) };
     let props = { ...(req.props || {}) };
     let stopped = false;
@@ -147,6 +155,26 @@ export class RemotePineEngine {
     const chartSymbol = String(req.market.symbol).toUpperCase();
     const bareSymbol = chartSymbol.replace(/^[^:]+:/, '');
     const compact = (b: any) => [b.time, b.open, b.high, b.low, b.close, b.volume ?? 0];
+    const seriesCache = new Map<string, { expires: number; rows: any[] }>();
+    const getSeries = async (need: SeriesHint, prefetch = false) => {
+      const symbol = (need.symbol === '$SYM' ? bareSymbol : need.symbol).toUpperCase();
+      const key = symbol + '|' + need.timeframe;
+      const range = prefetch ? { limit: Math.min(MAX_BARS, Math.max(1500, need.range?.limit || 0)) } : (need.range || {});
+      const cacheKey = JSON.stringify([key, range]);
+      const cached = seriesCache.get(cacheKey);
+      if (cached && cached.expires > Date.now()) return [key, cached.rows] as const;
+      try {
+        const feedSymbol = symbol === bareSymbol ? chartSymbol : symbol;
+        const rows = (await req.fetchSeries?.(feedSymbol, need.timeframe, range) || []).slice(-MAX_BARS).map(compact);
+        if (rows.length) {
+          seriesCache.set(cacheKey, { rows, expires: Date.now() + 15_000 });
+          if (seriesCache.size > 16) seriesCache.delete(seriesCache.keys().next().value!);
+        }
+        return [key, rows] as const;
+      } catch {
+        return [key, []] as const;
+      }
+    };
     let firstRound = true;
     const run = async () => {
       if (stopped) return;
@@ -161,6 +189,13 @@ export class RemotePineEngine {
         lastBarTime = bars[bars.length - 1][0] as number;
         firstRound = false;
         const series: Record<string, any[]> = {};
+        if (isSbtIndicator(id) && needs?.length) {
+          const hints = needs.filter(n => n.symbol === '$SYM' &&
+            timeframeMinutes(n.timeframe) > timeframeMinutes(req.market.timeframe)).slice(0, 4);
+          for (const [key, rows] of await Promise.all(hints.map(n => getSeries(n, true)))) {
+            if (rows.length) series[key] = rows;
+          }
+        }
         for (let round = 0; round < 4 && !stopped; round++) {
           ctrl = new AbortController();
           const r = await fetch('/api/pine/run', authInit({
@@ -175,13 +210,7 @@ export class RemotePineEngine {
             return;
           }
           if (j.need?.length) {
-            await Promise.all(j.need.map(async (n: any) => {
-              let rows: any[] = [];
-              const symbol = String(n.symbol).toUpperCase();
-              const feedSymbol = symbol === bareSymbol ? chartSymbol : n.symbol;
-              try { rows = await req.fetchSeries?.(feedSymbol, n.timeframe, n.range || {}) || []; } catch { /* unavailable */ }
-              series[`${symbol}|${n.timeframe}`] = rows.slice(-MAX_BARS * 2).map(compact);
-            }));
+            for (const [key, rows] of await Promise.all((j.need as SeriesHint[]).map(n => getSeries(n)))) series[key] = rows;
             continue;
           }
           for (const w of j.warnings || []) handlers.onWarning?.({ message: w });

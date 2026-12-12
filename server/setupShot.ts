@@ -1,53 +1,14 @@
-/**
- * Capture the same Vela renderer as Premium Trading and the same alert card
- * as Live Chat. Both images use the event and candles recorded by the scanner.
- */
+/** Capture the private SBT drawing output with the same renderer as Premium Trading. */
 import fs from 'fs';
 import path from 'path';
-import type { SetupImageInput } from './setupChart.js';
-import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import type { Page } from 'playwright-core';
-import { TradeChatCard } from '../src/components/alerts/TradeChatCard.js';
-import type { LevelEvent } from './sbt/levelEvents.js';
 
 type Bar = { time: number; open: number; high: number; low: number; close: number; volume?: number };
 const CANDIDATES = [process.env.CHROMIUM_PATH || '', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].filter(Boolean);
 const chromePath = () => CANDIDATES.find((p) => { try { return fs.existsSync(p); } catch { return false; } }) || '';
-const velaFile = () => path.join(process.cwd(), 'node_modules/@luxalgo/vela/dist/vela.global.min.js');
+const velaFile = () => path.join(process.cwd(), 'node_modules/@luxalgo/vela/dist/vela.global.js');
 export const shotAvailable = () => Boolean(chromePath()) && fs.existsSync(velaFile());
-
-const esc = (v: unknown) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
-
-const PAGE = (s: SetupImageInput, stamp: string, fmt: (n?: number) => string) => {
-  const buy = s.side > 0; const accent = buy ? '#22c55e' : '#ef4444';
-  const act = s.kind === 'ACTIVATED';
-  const status = { ACTIVATED: 'confirmed', READY: 'model ready', APPROACHING: 'approaching', TOUCHED: 'reached · forming candle' };
-  const sub = `H1 · Level ${s.level ?? ''} ${status[s.kind]}`;
-  const models = (s.models || []).map((m) => `<span class="chip">${esc(m)}</span>`).join('');
-  const cells: [string, string][] = act
-    ? [['Entry (next H1 open)', `~${fmt(s.price)}`], ['Stop loss', fmt(s.stop)], ['Take profit (1:2)', fmt(s.target)], ['Level zone', `${fmt(s.zoneBottom)} – ${fmt(s.zoneTop)}`]]
-    : [['Level zone', `${fmt(s.zoneBottom)} – ${fmt(s.zoneTop)}`], ['Status', 'Awaiting a confirmed H1 close']];
-  return `<!doctype html><html><head><meta charset="utf-8"><style>
-*{box-sizing:border-box;margin:0}body{width:1280px;height:820px;background:#0b1220;color:#e2e8f0;font-family:"DejaVu Sans",Arial,sans-serif;overflow:hidden}
-.top{height:74px;display:flex;align-items:center;gap:16px;padding:0 24px;background:#0f172a;border-bottom:1px solid #1e293b}
-.pill{background:${accent};color:#0b1220;font-weight:800;font-size:22px;padding:8px 20px;border-radius:9px}
-.sym{font-size:34px;font-weight:800;color:#f8fafc}.sub{font-size:20px;color:#94a3b8}
-.chip{display:inline-block;background:#1e293b;border:1px solid #334155;color:#fde68a;font-size:16px;font-weight:700;padding:5px 11px;border-radius:7px;margin-right:6px}
-.right{margin-left:auto;text-align:right}.brand{color:#fbbf24;font-weight:800;font-size:19px;letter-spacing:.5px}.time{color:#64748b;font-size:15px;margin-top:3px}
-#c{width:1280px;height:660px}
-.bot{height:86px;display:flex;background:#0f172a;border-top:1px solid #1e293b}
-.cell{flex:1;padding:12px 24px}.cell small{display:block;color:#64748b;font-size:14px;text-transform:uppercase}.cell b{font-size:25px;color:#f1f5f9}
-.foot{position:absolute;left:24px;bottom:4px;color:#475569;font-size:12px}
-</style></head><body>
-<div class="top"><div class="pill">${buy ? 'BUY' : 'SELL'}</div><div class="sym">${esc(s.display)}</div><div class="sub">${esc(sub)}</div><div>${models}</div>
-<div class="right"><div class="brand">${esc(s.feed?.replace('FOREXCOM:', 'FOREX.com · ').replace('BINANCE:', 'Binance · ') || 'PRIME PIP SBT')}</div><div class="time">${esc(stamp)}</div></div></div>
-<div id="c"></div>
-<div class="bot">${cells.map(([k, v]) => `<div class="cell"><small>${esc(k)}</small><b>${esc(v)}</b></div>`).join('')}</div>
-<div class="foot">primepipfx.site · Educational content, not financial advice. Trading carries risk.</div>
-</body></html>`;
-};
 
 let chain: Promise<unknown> = Promise.resolve();
 function capture(work: (page: Page) => Promise<Buffer>) {
@@ -70,43 +31,75 @@ function capture(work: (page: Page) => Promise<Buffer>) {
   return shot;
 }
 
-export function renderSetupShot(s: SetupImageInput, bars: Bar[], stamp: string, fmt: (n?: number) => string): Promise<Buffer | null> {
-  if (bars.length < 10) return Promise.resolve(null);
-  return capture(async page => {
-    await page.setContent(PAGE(s, stamp, fmt));
-    await page.addScriptTag({ path: velaFile() });
-    await page.evaluate(async ({ bars, setup }) => {
-      const vela = (globalThis as any).Vela;
-      const chart = new vela.Vela('#c', {
-        data: bars, symbol: setup.feed || setup.symbol, timeframe: '60', theme: 'dark', persist: false,
-        timezone: 'Asia/Karachi', live: false, drawings: { toolbar: false }, volume: false,
-        topbar: { left: ['symbol', 'timeframes', 'style'], right: [] },
-      });
-      await chart.ready();
-      const first = bars[Math.max(0, bars.length - 24)].time;
-      const time = bars.at(-1)!.time;
-      const accent = setup.side > 0 ? '#34d399' : '#fb7185';
-      if (Number.isFinite(setup.zoneTop) && Number.isFinite(setup.zoneBottom)) {
-        chart.drawings.add('box', { paneId: 'price', anchors: [{ time: first, price: setup.zoneTop }, { time, price: setup.zoneBottom }],
-          style: { lineColor: accent, lineWidth: 2, fillColor: `${accent}30` } });
-      }
-      for (const [value, color, label] of [[setup.price, '#facc15', 'Signal'], [setup.stop, '#fb7185', 'Stop loss'], [setup.target, '#34d399', 'Take profit']] as const) {
-        if (!Number.isFinite(value)) continue;
-        chart.drawings.add('hline', { paneId: 'price', anchors: [{ time, price: value }], style: { lineColor: color, lineWidth: 2 },
-          text: { value: label, color, size: 14, bold: true } });
-      }
-      chart.setVisibleRange({ from: bars[Math.max(0, bars.length - 56)].time, to: time + 4 * 3_600_000 });
-      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-    }, { bars, setup: s });
-    return await page.screenshot({ type: 'jpeg', quality: 92 });
-  });
+
+const chartPage = (feed: string) => {
+  const [exchange, symbol] = feed.split(':');
+  if (!/^[A-Z0-9_.!-]+$/.test(symbol ?? '') || !['FOREXCOM', 'BINANCE'].includes(exchange)) throw new Error('Invalid chart feed');
+  const source = exchange === 'FOREXCOM' ? 'FOREX.com' : 'Binance';
+  return '<!doctype html><html><head><meta charset="utf-8"><style>'
+    + 'html,body{width:100%;height:100%;margin:0;background:#fff;color:#0f172a;overflow:hidden;font:14px Arial,sans-serif}'
+    + 'header{box-sizing:border-box;height:38px;display:flex;align-items:center;gap:13px;padding:0 13px;border-bottom:1px solid #e0e4ec}'
+    + 'strong{font-size:15px}span{color:#52647a}b{color:#1e55cf;background:#e4edff;border-radius:4px;padding:5px 8px}'
+    + '#chart{height:calc(100% - 38px);width:100%}'
+    + '</style></head><body><header><strong>' + symbol + '</strong><b>1h</b><span>' + source
+    + '</span></header><div id="chart"></div></body></html>';
+};
+
+const TRADE_TEXT = /\b(?:TP|SL)(?:\s*\d+)?\b|\b(?:take[ _-]*profit|stop[ _-]*loss|target|entry|exit|fills?|break[ _-]*even)\b|\b(?:BUY|SELL)\s+L[12]\b|PPFXOUT#/i;
+
+export function cleanSetupModel(model: any) {
+  const containsTradeText = (value: unknown) => TRADE_TEXT.test(JSON.stringify(value ?? ''));
+  const filtered = { ...model, trades: [], priceLines: [] };
+  for (const key of ['labels', 'boxes', 'lines', 'linefills', 'polylines', 'series', 'tables'] as const) {
+    if (!Array.isArray(model[key])) continue;
+    filtered[key] = model[key].filter((item: any) => !containsTradeText(
+      [item.text, item.title, item.name, item.style?.text, item.cells, item.points?.slice?.(0, 1).map((point: any) => point?.text)],
+    ));
+  }
+  return filtered;
 }
 
-export function renderLiveChatShot(event: LevelEvent): Promise<Buffer | null> {
-  const card = renderToStaticMarkup(React.createElement(TradeChatCard, { event }));
+export function renderSetupShot(feed: string, bars: Bar[], rawModel: any, digits: number, deadline = Infinity): Promise<Buffer | null> {
+  if (bars.length < 20 || !rawModel) return Promise.resolve(null);
+  const model = cleanSetupModel(rawModel);
+  if (!model.boxes?.length || !model.labels?.some((label: any) => /^[123]$/.test(String(label.text).trim()))) {
+    return Promise.resolve(null);
+  }
   return capture(async page => {
-    await page.setViewportSize({ width: 600, height: 500 });
-    await page.setContent(`<!doctype html><html><body style="margin:0;background:#020617"><div style="padding:20px;width:560px">${card}</div></body></html>`);
-    return await page.locator('article').screenshot({ type: 'png' });
+    if (Date.now() >= deadline) throw new Error('The H1 candle closed before capture');
+    await page.setContent(chartPage(feed));
+    await page.addScriptTag({ path: velaFile() });
+    await page.evaluate(async ({ bars, feed, model, digits }) => {
+      const vela = (globalThis as any).Vela;
+      (globalThis as any).__velaDp = digits;
+      const chart = new vela.Vela('#chart', {
+        data: bars, symbol: feed, timeframe: '60', theme: 'light', persist: false,
+        timezone: 'Asia/Karachi', live: false, animations: false, drawings: { toolbar: true }, volume: false,
+      });
+      await chart.ready();
+      chart.renderer.applyConfig({ grid: { vertLines: { visible: false }, horzLines: { visible: false } } });
+      chart.registerEngine('ppfx-capture', {
+        language: 'ppfx-capture',
+        capabilities: { streaming: false, visibleRange: false },
+        prepare: async () => ({ language: 'ppfx-capture', inputs: [], meta: { title: model.title || 'Prime Pip SBT Pro', shorttitle: model.shorttitle, overlay: true, precision: digits }, reactsToViewport: false, token: null }),
+        execute: (_request: unknown, handlers: any) => {
+          let stopped = false;
+          queueMicrotask(() => {
+            if (stopped) return;
+            handlers.onModel({ ...model, id: 'sbt' });
+            handlers.onDone?.();
+          });
+          return { stop() { stopped = true; }, update() {}, notifyBars() {}, setVisibleRange() {} };
+        },
+      });
+      const indicator = chart.addIndicator('Prime Pip SBT Pro', { language: 'ppfx-capture', id: 'sbt' });
+      await new Promise<void>((resolve, reject) => {
+        indicator.on('ready', resolve);
+        indicator.on('error', ({ error }: { error: Error }) => reject(error));
+      });
+      chart.setVisibleRange({ from: bars[Math.max(0, bars.length - 72)].time, to: bars.at(-1)!.time + 2 * 3_600_000 });
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    }, { bars, feed, model, digits });
+    return page.screenshot({ type: 'jpeg', quality: 94 });
   });
 }

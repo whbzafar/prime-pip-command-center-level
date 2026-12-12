@@ -4110,7 +4110,7 @@ app.post('/api/admin/social-brain/tts/test', requireDeveloper, async (_req, res)
 });
 registerPublishRoutes(app, requireDeveloper, requireActiveMember);
 registerWhatsAppRoutes(app, requireDeveloper, async () => { const b = await loadLevels(false); return b ? { events: b.events || [], pairs: b.pairs || [] } : null; });
-startWhatsAppWatcher(async () => { const b = await loadLevels(true); return b ? { events: b.events || [], pairs: b.pairs || [] } : null; });
+startWhatsAppWatcher();
 registerChartShareRoutes(app, requireActiveMember);
 registerDrawingSyncRoutes(app, requireActiveMember);
 registerTvFeedRoutes(app, requireActiveMember);

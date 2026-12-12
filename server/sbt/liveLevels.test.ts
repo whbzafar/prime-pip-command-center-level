@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { TvBar } from '../tvFeed.js';
-import { acceptPublishedLevels, BROKER_H1_SOURCE, getLiveLevels, startLiveLevels } from './liveLevels.js';
+import { acceptPublishedLevels, BROKER_H1_SOURCE, currentH1Notices, getLiveLevels, startLiveLevels } from './liveLevels.js';
 import { toState } from './levelEvents.js';
 
 const feeds = vi.hoisted(() => ({
@@ -33,6 +33,16 @@ describe('live H1 updates without a strategy evaluation on the web server', () =
       await vi.advanceTimersByTimeAsync(400);
       expect(getLiveLevels()?.events).toHaveLength(1);
       expect(send).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ kind: 'TOUCHED', feed: 'FOREXCOM:EURUSD' })]);
+      expect(currentH1Notices()).toEqual([]);
+
+      vi.setSystemTime(bar + 56 * 60_000 + 50_000);
+      onPrice('FOREXCOM:EURUSD', [{ ...touch, close: 1.063 }]);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(currentH1Notices()).toEqual([]);
+      onPrice('FOREXCOM:EURUSD', [touch]);
+      onPrice('FOREXCOM:EURUSD', [touch]);
+      expect(currentH1Notices()).toEqual([expect.objectContaining({ kind: 'TOUCHED', level: 1, liveBar: touch, feed: 'FOREXCOM:EURUSD' })]);
+      expect(currentH1Notices(bar + h)).toEqual([]);
     } finally {
       vi.useRealTimers();
     }

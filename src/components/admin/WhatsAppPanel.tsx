@@ -27,7 +27,7 @@ export const WhatsAppPanel: React.FC = () => {
     <div className="space-y-4 text-slate-100" data-testid="whatsapp-panel">
       <div className="rounded-xl border border-slate-700 bg-slate-950/70 p-4 space-y-3">
         <div className="flex flex-wrap items-center gap-3"><h3 className="text-base font-bold">WhatsApp setup alerts</h3><span className="rounded-full bg-slate-800 px-3 py-1 text-xs font-semibold">{badge}{st?.me ? ` · ${st.me}` : ''}</span></div>
-        <p className="text-xs text-slate-400">Every new Trade setup (Level activated or Level model ready) is sent automatically to the WhatsApp of every active member who gave a number, and to you, with a chart picture showing the model, level, zone, entry, stop loss and take profit. Numbers added by future subscribers are included on their own.</p>
+        <p className="text-xs text-slate-400">When the live price reaches Level 1 or Level 2 during the final three minutes of an H1 candle, active subscribers with a registered WhatsApp number receive a white SBT chart and disclaimer. New active subscribers are included automatically.</p>
         {st?.state !== 'open' && (
           <div className="space-y-2">
             <p className="text-xs text-amber-200">Step 1: press “Link WhatsApp”. Step 2: on the phone whose number will send the alerts open WhatsApp → Settings → Linked devices → Link a device, and scan the code. This is needed only once. A dedicated number is safest.</p>

@@ -6,9 +6,43 @@ const dir = join(process.cwd(), 'node_modules', '@luxalgo', 'vela', 'dist');
 if (!existsSync(dir)) process.exit(0);
 const OLD = 'function decimalsFor(ref) {\n  const a = Math.abs(ref);';
 const NEW = 'function decimalsFor(ref) {\n  if (typeof globalThis !== "undefined" && Number.isInteger(globalThis.__velaDp)) return globalThis.__velaDp;\n  const a = Math.abs(ref);';
-let n = 0;
-for (const f of readdirSync(dir)) {
-  if (!/\.(js|cjs)$/.test(f)) continue; const p = join(dir, f); const s = readFileSync(p, 'utf8');
-  if (s.includes(OLD) && !s.includes('__velaDp')) { writeFileSync(p, s.replace(OLD, NEW)); n++; }
+
+function patchPath(source) {
+  if (source.includes('__ppfxPathPress')) return source;
+  return source
+    .replace(/(down\(x, y, mode = "off", shift4 = false, mod = false\) \{\r?\n)([ \t]+)(const proj = this\.deps\.projector\(\);)/,
+      (_, start, pad, next) => start + pad + 'this.__ppfxPathPress = (this.state.kind === "placing" ? this.state.draft.type : this.deps.activeTool()) === "path" ? { x, y } : null;\n' + pad + next)
+    .replace(/up\(x, y\) \{\r?\n([ \t]+)this\.snapAt = null;/, (_, pad) => [
+      'up(x, y, snap = "off") {',
+      pad + 'this.snapAt = null;',
+      pad + 'const pathPress = this.__ppfxPathPress;',
+      pad + 'this.__ppfxPathPress = null;',
+      pad + 'if (pathPress && this.state.kind === "placing" && this.state.draft.type === "path" && Math.hypot(x - pathPress.x, y - pathPress.y) > 4) {',
+      pad + '  const draft = this.state.draft;',
+      pad + '  const end = this.resolve(x, y, draft.paneId, snap);',
+      pad + '  draft.anchors.push(this.placementAnchor(draft, end));',
+      pad + '  this.finalize();',
+      pad + '  return;',
+      pad + '}',
+    ].join('\n'))
+    .replace('this.interaction.up(x, y);', 'this.interaction.up(x, y, snap);');
 }
-console.log(`[patch-vela] patched ${n} file(s)`);
+
+let n = 0;
+let pathPatched = false;
+for (const file of readdirSync(dir)) {
+  if (!/\.(js|cjs)$/.test(file)) continue;
+  const target = join(dir, file);
+  const original = readFileSync(target, 'utf8');
+  let next = original.includes('__velaDp') ? original : original.replace(OLD, NEW);
+  if (next.includes('end a polyline click (no-op)')) {
+    next = patchPath(next);
+    if (!next.includes('const pathPress = this.__ppfxPathPress') || !next.includes('this.interaction.up(x, y, snap);')) {
+      throw new Error('Could not install the Vela Path drag fix for ' + file);
+    }
+    pathPatched = true;
+  }
+  if (next !== original) { writeFileSync(target, next); n++; }
+}
+if (!pathPatched) throw new Error('Vela Path interaction was not found');
+console.log('[patch-vela] patched ' + n + ' file(s)');
