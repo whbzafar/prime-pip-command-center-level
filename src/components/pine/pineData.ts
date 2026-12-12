@@ -222,6 +222,16 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
       if (signal?.aborted) return [];
       if (fullHit && firstSize < size && Date.now() - fullHit.at < 60_000) {
         onHistory?.(symbol, normTf(timeframe), null);
+        if (fullHit.bars.length > firstSize) {
+          const latest = fullHit.bars.slice(-firstSize);
+          onBatch(latest);
+          await new Promise<void>(resolve => {
+            // Let the short history reach the screen before processing the full cached chart.
+            const fallback = window.setTimeout(resolve, 34);
+            requestAnimationFrame(() => requestAnimationFrame(() => { window.clearTimeout(fallback); resolve(); }));
+          });
+          if (signal?.aborted) return [];
+        }
         return fullHit.bars.slice();
       }
       let bars: OHLCV[];
@@ -264,16 +274,21 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
 }
 
 /** Prefetch only likely selections after the initial chart has painted. */
-export function prewarmBrokerTimeframes(symbol: string, current: string) {
+export function prewarmBrokerTimeframes(symbol: string, current: string, alternatives: string[] = []) {
   if (document.hidden || (navigator as any).connection?.saveData) return () => {};
   const provider = makeTvProvider(() => symbol);
-  const next = ['60', '15', '240', 'D'].filter(tf => tf !== current);
+  const frames = ['60', '15', '240', 'D'].filter(tf => tf !== current);
+  const next = [
+    ...frames.slice(0, 2).map(timeframe => ({ symbol, timeframe })),
+    ...[...new Set(alternatives)].filter(other => other !== symbol).slice(0, 2).map(other => ({ symbol: other, timeframe: current })),
+    ...frames.slice(2).map(timeframe => ({ symbol, timeframe })),
+  ];
   let canceled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const loadNext = async () => {
-    const timeframe = next.shift();
-    if (canceled || !timeframe || document.hidden) return;
-    await provider.getBars(symbol, timeframe, { limit: 800 }).catch(() => []);
+    const target = next.shift();
+    if (canceled || !target || document.hidden) return;
+    await provider.getBars(target.symbol, target.timeframe, { limit: 800 }).catch(() => []);
     if (!canceled) timer = setTimeout(loadNext, 900);
   };
   timer = setTimeout(loadNext, 700);
