@@ -35,3 +35,23 @@ describe('free-provider failover conversion', () => {
     expect(m[3]).toMatchObject({ role: 'tool', tool_call_id: m[2].tool_calls[0].id });
   });
 });
+
+describe('guest studio', () => {
+  it('retries failed and incomplete responses without exposing tools', async () => {
+    let n = 0;
+    const client = { models: { async generateContent(request: any) {
+      expect(request.config.tools).toBeUndefined();
+      expect(request.contents).toEqual([{role:'user', parts:[{text:'game'}]}]);
+      if (++n === 1) throw Error('temporary');
+      return {text: n === 2 ? '<html>' : '<html>game</html>'};
+    } } };
+    expect(await __test.draftProject('offline', 'game', [client], [])).toBe('<html>game</html>');
+    expect(n).toBe(3);
+  });
+  it('stops retrying when all outputs are incomplete', async () => {
+    let n = 0;
+    const client = {models:{async generateContent(){n++;return {text:'<html>'};}}};
+    await expect(__test.draftProject('offline','game',[client,client],[])).rejects.toThrow('No complete draft');
+    expect(n).toBe(3);
+  });
+});
