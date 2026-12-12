@@ -1,3 +1,4 @@
+import {stopMusic} from '../../utils/primeMusic';
 import React, { useEffect, useRef, useState } from 'react';
 import { SlidersHorizontal, Music2 } from 'lucide-react';
 import type { StudioRequest } from '../../utils/primeIntent';
@@ -97,12 +98,14 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
   const [open, setOpen] = useState(false);
   const [workspace,setWorkspace] = useState<StudioRequest|null>(null);
   const closeWorkspace = () => setWorkspace(null);
+  useEffect(()=>{if(!workspace||locked)stopMusic();},[workspace,locked]);
+  useEffect(()=>()=>stopMusic(),[userId]);
   useEffect(()=>{
     setWorkspace(null);setFiles([]);setFileErr('');
     if(locked || !userId) return;
     const show = (e:Event) => {
       const r=(e as CustomEvent<StudioRequest>).detail;
-      if(!r || typeof r.page!=='string' || (r.page==='members' && role!=='owner')) return;
+      if(!r || typeof r.page!=='string') return;
       setWorkspace(r);setOpen(true);setHistory(false);
     };
     const revealBuild=()=>{if(matchMedia('(max-width: 900px)').matches) setOpen(false);};
@@ -177,7 +180,7 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
   }
   const studio = !locked && userId && workspace && createPortal(
     <React.Suspense fallback={<div className="pa-pending" role="status">Opening Prime tools…</div>}>
-      <PrimeWorkspace key={userId+workspace.page} request={workspace} owner={role==='owner'} close={closeWorkspace}/>
+      <PrimeWorkspace key={userId+JSON.stringify(workspace)} request={workspace} owner={role==='owner'} close={closeWorkspace}/>
     </React.Suspense>,document.body);
   if (hidden) return studio || null;
   if (!open || locked) return createPortal(
@@ -201,6 +204,7 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
       <div className="pa-shelf">
         <button aria-expanded={!!workspace} onClick={()=>setWorkspace(workspace?null:{page:'tools'})}><SlidersHorizontal size={14}/>Tools</button>
         <button onClick={()=>setWorkspace({page:'research'})}><ChartNoAxesCombined size={14}/>Research</button>
+        <button aria-label="Music player" title="Music player" onClick={()=>setWorkspace({page:'music'})}><Music2 size={15}/></button>
         <Soundscape duck={s.speaking || onCall || dictating || speak}/>
       </div>
       {(s.err || dictError) && <p role="alert" className="prime-error">{s.err || dictError}</p>}

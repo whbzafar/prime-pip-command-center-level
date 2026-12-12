@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
-import { closedHistory, compareRules, modelReport } from './primeResearch';
+import { evaluateHypothesis, closedHistory, compareRules, modelReport } from './primeResearch';
 import express from 'express';
 import { once } from 'node:events';
-import { workspaceRouter, activeDirectory, indicatorAccess } from './primeWorkspace';
+import { workspaceRouter, indicatorAccess } from './primeWorkspace';
 import type { StoredUser } from '../authService';
 import type { PairState } from '../sbt/levelEvents';
 
@@ -19,7 +19,7 @@ describe('verified workspace access',()=>{
       if(!req.headers.authorization){res.sendStatus(401);return false;}
       (req as any).currentUser = user;
       return true;
-    }, async(_req,res)=>{res.sendStatus(403);return false;}));
+    }));
     const server = app.listen(0,'127.0.0.1');
     try {
       await once(server,'listening');
@@ -31,9 +31,8 @@ describe('verified workspace access',()=>{
       });
       expect((await post('research','models',false)).status).toBe(401);
       const privateResult=await post('subscribers','');
-      expect(privateResult.status).toBe(403);
-      expect(privateResult.headers.get('cache-control')).toContain('no-store');
-      expect((await post('research','models')).status).toBe(403);
+      expect(privateResult.status).toBe(404);
+            expect((await post('research','models')).status).toBe(403);
       expect((await post('research','other')).status).toBe(400);
       expect((await post('research','compare')).status).toBe(503);
     } finally {server.close();}
@@ -44,10 +43,6 @@ describe('verified workspace access',()=>{
     expect(await indicatorAccess({...user,id:'granted',subscriptionStatus:'SUSPENDED'})).toBe('locked');
     expect(await indicatorAccess({...user,trialEndsAt:new Date(Date.now()+60000).toISOString()})).toBe('trial');
     expect(await indicatorAccess({...user,trialEndsAt:new Date(Date.now()-5000).toISOString()})).toBe('expired');
-  });
-  it('returns only the minimum directory fields, excluding staff, suspended and expired records',()=>{
-    const records:StoredUser[]=[user,{...user,role:'ADMIN'},{...user,subscriptionStatus:'SUSPENDED'}, {...user,expiryDate:'2000-01-01'}];
-    expect(activeDirectory(records,['u'],'NAD')).toEqual({count:1,matches:1,members:[{name:'Nadia',plan:'Active',sbt:true}]});
   });
 });
 
@@ -76,6 +71,12 @@ describe('Prime H1 research',()=>{
   it('keeps model selection independent of holdout prices',()=>{
     const data=Array.from({length:1400},(_,i)=>{const p=10+Math.sin(i/7);return {...candle(i*h,p-.1,p+.1),open:p,close:p};});
     const a=compareRules(data);
+    const custom=evaluateHypothesis(a.candidates[0].rule,data,0.1);
+    expect(custom.holdout.from).toBe(data[980].time);
+    expect(custom.train.to).toBeLessThan(custom.holdout.from);
+    expect(custom.periods.length).toBe(4);
+    expect(custom.periods.every(p=>p.stats.avgR===null||p.stressR!<=p.stats.avgR)).toBeTruthy();
+    expect(()=>evaluateHypothesis(custom.rule,data,-1)).toThrow();
     const b=compareRules(data.map((x,i)=>i<980?x:candle(x.time)));
     expect(a.candidates).toHaveLength(6);
     expect(a.selected).toBeTruthy();

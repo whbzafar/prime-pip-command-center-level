@@ -1,3 +1,4 @@
+import {songs, startMusic, stopMusic} from './primeMusic';
 import { agentApi } from './agentCloud';
 import { terminalAction } from './primeUiCommands';
 import { openPrimeTab, drawOnPrimeCanvas } from './primeTerminalActions';
@@ -28,25 +29,34 @@ export function reportText(data:any): string {
 }
 
 export function openSimpleCategory(question: string) {
-  const m = /^(?:please )?(?:open|go to|take me to)\s+(?:the )?([a-z -]{3,36})[.!]?$/i.exec(question.trim());
+  const m = /^(?:(?:please|can you|could you|prime) )*(?:open|go to|take me to|show|navigate to|launch|switch to)\s+(?:the )?([a-z0-9 -]{3,46})[.!?]?$/i.exec(question.trim());
   if (!m || /\b(with|on|and|then|my|in|for|at)\b/i.test(m[1])) return null;
-  const id = findCategory(m[1]);
+  const target=m[1].toLowerCase().replace(/ (category|tab|section|panel)$/, '');
+  const shortcuts:Record<string,string>={settings:'SETTINGS','data export and backup':'SETTINGS','premium trading':'PRO_TRADING','tradingview premium':'PRO_TRADING',mt5:'META5_PREMIUM','metatrader 5':'META5_PREMIUM','contacts':'COMMUNITY',strategies:'STRATEGIES',reports:'REPORTS',goals:'GOALS',improvement:'IMPROVEMENT','ai coach':'AI_COACH',referrals:'REFERRALS',accounts:'ACCOUNTS','pro chart':'PRO_TRADING',subscription:'SUBSCRIPTION','freehand canvas':'FREEHAND_WORKSPACE'};
+  const id = Object.hasOwn(shortcuts,target)? shortcuts[target]:findCategory(target);
   if (!id) return null;
   return () => openPrimeTab(id) ? 'Opened ' + m[1] + '.' : 'That category is unavailable on this account.';
 }
 
 export async function executePrimeIntent(intent: PrimeIntent, question: string, owner: boolean) {
   switch(intent.kind) {
+    case 'private':return 'Admin controls and other people’s account records are outside Prime Agent. You can check your own access under Tools → Your terminal.';
+    case 'stop': stopMusic(); window.dispatchEvent(new Event('ppfx-music-stop'));return 'Prime music stopped.';
+    case 'play': {
+      const playing=startMusic(intent.track);
+      showWorkspace({page:'music'});
+      return (await playing) ? 'Playing '+songs[intent.track].title+' · original instrumental.' : 'The player is ready. Press Play to start audio on this device.';
+    }
     case 'blocked': return 'I can add to your work or show a preview. I cannot delete categories, clear charts or erase saved work.';
     case 'workspace':
-      if (intent.request.page === 'members' && !owner) return 'Only administrators can view the active member directory. Ask about your own plan or SBT access.';
       showWorkspace(intent.request);
-      return 'Opened ' + ({members:'the private member directory',teach:'screen teaching',courses:'your course library',create:'Motion Studio',research:'Research'} as Record<string,string>)[intent.request.page] + '.';
+      if(intent.request.page==='music'&&intent.request.query)return 'Search YouTube for this recording, paste its video link, or play your own audio file in the player.';
+      return 'Opened ' + ({rule:'the strategy lab',music:'the music player',launch:'app shortcuts',projects:'Projects',video:'Video & study apps',access:'your terminal',teach:'screen teaching',courses:'your course library',create:'Motion Studio',research:'Research'} as Record<string,string>)[intent.request.page] + '.';
     case 'access': {
-      const {plan,features,staff} = await agentApi('/catalog');
+      const {plan,features} = await agentApi('/catalog');
       return [plan.status + ' · SBT access ' + plan.sbt,
         plan.expiryDate && 'Ends ' + new Date(plan.expiryDate).toLocaleString(),
-        [...features,...(staff||[])].map((f:any)=>f.name).join(' · ')].filter(Boolean).join('\n\n');
+        [...features].map((f:any)=>f.name).join(' · ')].filter(Boolean).join('\n\n');
     }
     case 'canvas': {
       const result = await drawOnPrimeCanvas(intent.shape,intent.text);

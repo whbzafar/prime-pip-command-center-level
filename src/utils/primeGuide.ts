@@ -13,7 +13,7 @@ const NAMES: Record<string, string[]> = {
   PERFORMANCE: ['performance', 'performance report'], DAILY_DEV: ['daily development', 'daily dev'], PSYCHOLOGY: ['psychological', 'psychology center', 'psychological center'],
   CALMING_TOOLS: ['calming', 'tool suite', 'breathing'], MOTIVATION: ['motivation'], RESEARCH: ['academic research', 'research'], FREEHAND_WORKSPACE: ['freehand', 'canvas'],
   PRO_LEARNING: ['pro learning', 'trading learning', 'learning'],
-  COMMUNITY: ['contacts', 'student chat', 'chat with classmates', 'friends and groups'],
+  COMMUNITY: ['contacts', 'student chat', 'live chat', 'chat with classmates', 'friends and groups'],
   BOOK_SESSION: ['book a session', 'course', 'trading course'], WALLET: ['wallet'],
 };
 
@@ -24,7 +24,7 @@ const norm = (s: string) => s.toLowerCase().replace(STRIP, ' ').replace(/\s+/g, 
 export function accessMap(user: any) {
   const open: string[] = []; const locked: string[] = [];
   for (const id of Object.keys(CATEGORY_SUMMARIES)) {
-    if (id === 'ADMIN' || id === 'BACKTEST_REPLAY' || id === 'SETTINGS') continue;
+    if (['ADMIN','EVOLUTION','PRIME_AGENT'].includes(id) || id === 'BACKTEST_REPLAY' || id === 'SETTINGS') continue;
     (isCategoryLockedInDemo(id, false, user) ? locked : open).push(id);
   }
   return { open, locked };
@@ -47,6 +47,7 @@ const AMBIGUOUS = new Set(['risk', 'learning', 'chat', 'research', 'models', 'ca
 const EXPLICIT = /\b(category|categories|section|tab|module|feature|terminal|in the app|in this app|here)\b/;
 
 export function describeCategory(id: string, user: any): string {
+  if (['ADMIN','EVOLUTION'].includes(id)) return 'Administration is unavailable through Prime Agent.';
   const c = CATEGORY_SUMMARIES[id]; if (!c) return '';
   const locked = isCategoryLockedInDemo(id, false, user);
   const access = id === 'WALLET' && locked ? 'Coming Soon.' : locked ? 'Locked on your current plan (needs a subscription).' : 'You can open it now.';

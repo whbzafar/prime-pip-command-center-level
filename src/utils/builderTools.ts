@@ -70,8 +70,8 @@ async function buildRule(args: any, kind: 'indicator' | 'bot', log: (t: string) 
 
 export async function runBuilderTool(name: string, args: any, log: (t: string) => void): Promise<any> {
   if (name === 'member_catalog') {
-    const { plan, features, staff } = await agentApi('/catalog');
-    return { plan, features: [...(features || []), ...(staff || [])] };
+    const { plan, features } = await agentApi('/catalog');
+    return { plan, features: features || [] };
   }
   if (name === 'edit_pro_chart') return applyPrimeChart(String(args.symbol || ''), args.indicator, args.price);
   if (name === 'draw_freehand') return drawOnPrimeCanvas(String(args.shape || ''), args.text);
