@@ -1,11 +1,13 @@
+import {creatorIntent} from './creatorIntent';
 import { youtubeId } from './primeVideo';
 
-export type Workspace = 'tools' | 'research' | 'create' | 'teach' | 'courses' | 'members' | 'access' | 'video';
-export type StudioRequest = { page: Workspace; title?: string; theme?: string; symbol?: string; query?: string };
+export type Workspace = 'tools' | 'research' | 'rule' | 'create' | 'teach' | 'courses' | 'music' | 'projects' | 'launch' | 'access' | 'video';
+export type StudioRequest = { page: Workspace; title?: string; theme?: string; symbol?: string; query?: string; source?: string; html?: string; mode?:'new'|'edit'|'ideas'|'library' };
 export type PrimeIntent =
   | { kind: 'workspace'; request: StudioRequest }
   | { kind: 'models' | 'compare'; symbol: string }
-  | { kind: 'access' | 'blocked' }
+  | {kind:'play';track:number}
+  | { kind: 'access' | 'blocked' | 'private' | 'stop' }
   | { kind: 'video'; url: string }
   | { kind: 'canvas'; shape: string; text?: string }
   | { kind: 'chart'; symbol: string; indicator?: string; timeframe?: string; level?: number; library?: string };
@@ -17,9 +19,9 @@ export function primeIntent(input: string): PrimeIntent | null {
   if (/^(?:(?:please|can you|could you|prime|i want you to)\s+)*(?:delete|erase|clear|wipe|remove|destroy|drop|uninstall|reset)\b/i.test(t))
     return {kind:'blocked'};
   const url = t.match(/https:\/\/[^\s<>"']+/i)?.[0]?.replace(/[.,!?)]+$/, '');
-  if (url && youtubeId(url) && !/\b(?:don't|do not|ignore)\b/i.test(t)) return {kind:'video',url};
-  if (/\b(?:active subscribers|active subscriptions|subscribed users|active members|subscriber list|who (?:is|has) subscribed)\b/i.test(t))
-    return {kind:'workspace',request:{page:'members'}};
+  const local=creatorIntent(t,url);
+  if(local)return local;
+  if(url && youtubeId(url) && !/\b(?:don't|do not|ignore)\b/i.test(t))return {kind:'video',url};
   if (/\b(?:my (?:plan|subscription|features|access)|do i have (?:access to )?sbt|is sbt (?:active|included)|what (?:can i (?:use|access)|features (?:are|do i)))\b/i.test(t) && !/\b(cancel|renew|upgrade|change|buy|price|cost)\b/i.test(t)) return {kind:'access'};
   const symbol = t.match(asset)?.[0].replace(/[ /-]/g,'').toUpperCase() || '';
   if (/\bsbt\b/i.test(t) && /\b(?:frequency|often|statistics|best|wins?|win rate|performance|compare|count|breakdown|rank|research|analy[sz]e|stats)\b/i.test(t)) {

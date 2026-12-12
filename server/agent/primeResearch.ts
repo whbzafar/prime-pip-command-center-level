@@ -83,3 +83,18 @@ export function compareRules(rows: TvBar[]) {
     candidates, selected: best?.rule || null, holdout: check,
     method: 'Six rules, first 70% ranked by average R with at least 20 trades. Last 30% tested separately. Next open, 1.5 × ATR(14) stop, 2R target, 24-bar limit, 0.05R assumed costs. Simulated results only.' };
 }
+
+
+/** Frozen rules, next-bar execution, no bars shared between evaluation periods. */
+export function evaluateHypothesis(rule:Rule, rows:TvBar[], cost:number){
+  if(rows.length<800 || !Number.isFinite(cost) || cost<0 || cost>1) throw Error('Insufficient history or invalid cost');
+  const bars=rows.map(b=>({...b,timestamp:b.time}));
+  const part=(slice:Bar[])=>{
+    const report=backtest(rule,slice,{costPerTradeR:cost});
+    const stress=backtest(rule,slice,{costPerTradeR:cost*2});
+    return {from:slice[0].timestamp,to:slice.at(-1)!.timestamp,stats:report.all,stressR:stress.all.avgR};
+  };
+  const cut=Math.floor(bars.length*7/10);
+  return {rule, cost, bars:bars.length, train:part(bars.slice(0,cut)), holdout:part(bars.slice(cut)),
+    periods:[0,1,2,3].map(i=>part(bars.slice(Math.floor(i*bars.length/4),Math.floor((i+1)*bars.length/4))))};
+}

@@ -91,7 +91,6 @@ const STUDENT_FEATURES = [
   ['CHART_ANALYSIS', 'Chart Analysis', 'Analyze and annotate market charts.'],
 ] as const;
 const NAV_IDS = new Set<string>(STUDENT_FEATURES.map(([id]) => id));
-const STAFF_NAV_IDS = new Set(['PRIME_AGENT', 'ADMIN', 'EVOLUTION']);
 
 agentRouter.get('/catalog', async (req, res) => {
   if (!deps || !(await deps.requireMember(req, res))) return;
@@ -101,7 +100,7 @@ agentRouter.get('/catalog', async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   const sbt = await indicatorAccess(u).catch(() => 'unavailable');
   const trial = !staff && !u.isLifetime && !['ACTIVE','LIFETIME'].includes(u.subscriptionStatus) && Date.parse(u.trialEndsAt || '') > Date.now();
-  res.json({ ok: true, plan: { status: staff ? 'STAFF' : trial ? 'TRIAL' : u.isLifetime ? 'LIFETIME' : u.subscriptionStatus || 'UNKNOWN', sbt, price: u.subscriptionPrice ?? null, expiryDate: trial ? u.trialEndsAt : u.isLifetime ? null : u.expiryDate || null }, features, ...(staff ? { staff: [{ id: 'PRIME_AGENT', name: 'Prime Agent Studio', description: 'Owner tools for teaching, strategy development and backtesting.' }, { id: 'ADMIN', name: 'Admin Panel', description: 'Owner-only account and platform controls.' }, { id: 'WALLET', name: 'Wallet', description: 'Owner preview.' }] } : {}) });
+  res.json({ ok: true, plan: { status: staff ? 'STAFF' : trial ? 'TRIAL' : u.isLifetime ? 'LIFETIME' : u.subscriptionStatus || 'UNKNOWN', sbt, price: u.subscriptionPrice ?? null, expiryDate: trial ? u.trialEndsAt : u.isLifetime ? null : u.expiryDate || null }, features });
 });
 
 agentRouter.post('/assistant', express.json({ limit: '20kb' }), async (req, res) => {
@@ -118,7 +117,7 @@ agentRouter.post('/assistant', express.json({ limit: '20kb' }), async (req, res)
   const staff = user.role === 'ADMIN' || user.role === 'DEVELOPER' || user.isDeveloper;
   const plan = `${user.subscriptionStatus || (staff ? 'STAFF' : 'ACTIVE')}${user.expiryDate ? ` (expires ${String(user.expiryDate).slice(0, 10)})` : ''}${Number.isFinite(Number(user.subscriptionPrice)) ? `; recorded price ${user.subscriptionPrice}` : ''}`;
   const features = STUDENT_FEATURES.map(([id, name, description]) => `${id} | ${name}: ${description}`).join('\n');
-  const prompt = `You are Ask Prime, a concise guide inside the PrimePipFX trading education app. Answer app navigation and feature questions from this catalog. The signed-in member's verified plan is ${plan}. Explain the listed features, but honor any access or coming-soon notes and never promise features not listed. Do not infer billing periods. For navigation requests, set navigateTo only to an exact catalog ID. Never execute or claim to execute broker trades, place orders, change account security, or guarantee market outcomes. For trading education, be clear about uncertainty and simulation/backtesting. Return only JSON: {"reply":"...","navigateTo":null|"CATALOG_ID"}.\nCATALOG:\n${features}${staff ? '\nStaff modules: PRIME_AGENT, ADMIN, EVOLUTION.' : ''}\nMember asks: ${message}`;
+  const prompt = `You are Ask Prime, a concise guide inside the PrimePipFX trading education app. Answer app navigation and feature questions from this catalog. The signed-in member's verified plan is ${plan}. Explain the listed features, but honor any access or coming-soon notes and never promise features not listed. Do not infer billing periods. For navigation requests, set navigateTo only to an exact catalog ID. Never execute or claim to execute broker trades, place orders, change account security, or guarantee market outcomes. For trading education, be clear about uncertainty and simulation/backtesting. Return only JSON: {"reply":"...","navigateTo":null|"CATALOG_ID"}.\nCATALOG:\n${features}\nMember asks: ${message}`;
   const ai = deps.getAi();
   if (!ai && !process.env.GROQ_API_KEY && !process.env.OPENROUTER_API_KEY) return res.status(503).json({ ok: false, error: 'The assistant service is not configured right now.' });
   const started = Date.now();
@@ -129,7 +128,7 @@ agentRouter.post('/assistant', express.json({ limit: '20kb' }), async (req, res)
       const text = String(r?.text || '').trim();
       if (text) {
         const parsed = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ''));
-        return res.json({ ok: true, reply: String(parsed.reply || '').slice(0, 2000), navigateTo: NAV_IDS.has(parsed.navigateTo) || (staff && STAFF_NAV_IDS.has(parsed.navigateTo)) ? parsed.navigateTo : null });
+        return res.json({ ok: true, reply: String(parsed.reply || '').slice(0, 2000), navigateTo: NAV_IDS.has(parsed.navigateTo) ? parsed.navigateTo : null });
       }
     } catch { if (Date.now() - started > 35_000) break; }
   }
@@ -139,7 +138,7 @@ agentRouter.post('/assistant', express.json({ limit: '20kb' }), async (req, res)
       try {
         const text = await compat(provider, model, prompt, 0.2);
         const parsed = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ''));
-        return res.json({ ok: true, reply: String(parsed.reply || '').slice(0, 2000), navigateTo: NAV_IDS.has(parsed.navigateTo) || (staff && STAFF_NAV_IDS.has(parsed.navigateTo)) ? parsed.navigateTo : null });
+        return res.json({ ok: true, reply: String(parsed.reply || '').slice(0, 2000), navigateTo: NAV_IDS.has(parsed.navigateTo) ? parsed.navigateTo : null });
       } catch { /* try the next configured provider/model */ }
     }
   }

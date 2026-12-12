@@ -2057,7 +2057,7 @@ export default function App() {
         ? <LiveDock role="owner" userId={currentUser?.id} userName={currentUser?.name || currentUser?.username} hidden={activeTab === 'PRIME_AGENT'} onOpen={() => setActiveTab('PRIME_AGENT')} />
         : (currentUser || isDemoMode) && <LiveDock role="student" userId={currentUser?.id} userName={currentUser?.name || currentUser?.username} locked={!hasFullAccess(currentUser)} onLocked={() => setIsSubscriptionModalOpen(true)} />}
       <ChartStage />
-      <BuildStage />
+      <BuildStage key={currentUser?.id || 'signed-out'} />
 
       {/* Automated Trade Limit & Loss Alert System */}
       <TradeLimitAlertSystem

@@ -5,6 +5,7 @@ import { requestPrimeChartAction, type PrimeChartAction } from './primeChartActi
 import { normSymbol } from './marketFeed';
 
 export function openPrimeTab(tab: string) {
+  if (/^(ADMIN|EVOLUTION|WALLET)$/i.test(tab.trim())) return false;
   let opened = false;
   window.dispatchEvent(new CustomEvent('ppfx-open-tab', {
     detail: { tab, result: (accepted: boolean) => { opened = accepted; } },

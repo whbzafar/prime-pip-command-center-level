@@ -1,3 +1,4 @@
+import {previewDocument} from '../../utils/projectFiles';
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { agentApi } from '../../utils/agentCloud';
@@ -41,6 +42,7 @@ export async function applyToTradingView(file: BuildFile): Promise<string> {
 }
 
 export const BuildStage: React.FC = () => {
+  const [expanded,expand]=useState(false);
   const [d, setD] = useState<BuildDetail | null>(null);
   const [view, setView] = useState<'preview' | 'code'>('preview');
   const [fi, setFi] = useState(0);
@@ -50,7 +52,7 @@ export const BuildStage: React.FC = () => {
   const [mt5, setMt5] = useState(false);
 
   useEffect(() => {
-    const b = (e: Event) => { const x = (e as CustomEvent).detail as BuildDetail | null; setD((cur) => { if (x && (!cur || cur.id !== x.id)) { setFi(0); setMsg(''); setView(x.view || (x.preview ? 'preview' : 'code')); } return x; }); };
+    const b = (e: Event) => { expand(false); const x = (e as CustomEvent).detail as BuildDetail | null; setD((cur) => { if (x && (!cur || cur.id !== x.id)) { setFi(0); setMsg(''); setView(x.view || (x.preview ? 'preview' : 'code')); } return x; }); };
     const t = (e: Event) => { setTicket((e as CustomEvent).detail); setTMsg(''); };
     const m = () => setMt5(true);
     window.addEventListener('ppfx-build', b); window.addEventListener('ppfx-trade-ticket', t); window.addEventListener('ppfx-mt5-connect', m);
@@ -71,17 +73,18 @@ export const BuildStage: React.FC = () => {
   return createPortal(
     <>
       {d && (
-        <div className="fixed inset-x-2 bottom-2 top-16 z-[9986] flex flex-col rounded-2xl border border-fuchsia-400/40 bg-slate-950/[0.97] text-white shadow-2xl backdrop-blur md:inset-x-6 lg:right-[392px]" data-testid="build-stage">
+        <div className={expanded?"fixed inset-0 flex flex-col z-[10010] bg-slate-950 text-white":"fixed inset-x-2 bottom-2 top-16 z-[9986] flex flex-col rounded-2xl border border-fuchsia-400/40 bg-slate-950/[0.97] text-white shadow-2xl backdrop-blur md:inset-x-6 lg:right-[392px]"} data-testid="build-stage">
           <div className="flex flex-wrap items-center gap-2 border-b border-white/10 px-3 py-2 text-sm">
             <b className="text-fuchsia-200">🛠 {d.title}</b>
             <div className="ml-auto flex flex-wrap items-center gap-1 text-xs">
               {d.preview && <button onClick={() => setView('preview')} className={`rounded-md px-2 py-0.5 ${view === 'preview' ? 'bg-fuchsia-500 font-bold' : 'border border-white/15'}`}>Preview</button>}
               {d.files.length > 0 && <button onClick={() => setView('code')} className={`rounded-md px-2 py-0.5 ${view === 'code' ? 'bg-fuchsia-500 font-bold' : 'border border-white/15'}`}>Code</button>}
               {file && <button onClick={async () => setMsg((await copy(file.content)) ? 'Copied ✓' : 'Copy blocked — select the code and copy it')} className="rounded-md border border-white/15 px-2 py-0.5">Copy</button>}
-              {file && <button onClick={() => download(file.name, file.content)} className="rounded-md border border-white/15 px-2 py-0.5">Download</button>}
+              {file && <button onClick={() => download(file.name, file.lang==='html'?previewDocument(file.content):file.content)} className="rounded-md border border-white/15 px-2 py-0.5">Download</button>}
               {file?.lang === 'pine' && <button onClick={async () => setMsg(await applyToTradingView(file))} className="rounded-md bg-sky-500 px-2 py-0.5 font-bold text-black">Apply on TradingView</button>}
               {file?.lang === 'mql5' && <button onClick={async () => { setMsg('Installing…'); setMsg(await applyToMt5(file)); }} className="rounded-md bg-emerald-500 px-2 py-0.5 font-bold text-black">Apply on MT5</button>}
-              {d.kind === 'app' && d.preview && <button onClick={() => { const w = window.open('', '_blank'); if (w) { w.document.write(d.preview!); w.document.close(); } }} className="rounded-md border border-white/15 px-2 py-0.5">Open full screen ↗</button>}
+              {d.preview&&<><button className="border border-white/15 rounded-md px-2 py-0.5" onClick={()=>expand(!expanded)}>{expanded?'Exit full screen':'Full screen'}</button>
+                <button className="rounded-md bg-cyan-300 text-black px-2 py-0.5" onClick={()=>{window.dispatchEvent(new CustomEvent('ppfx-prime-workspace',{detail:{page:'projects',html:d.preview,title:d.title}}));setD(null);}}>Edit in Projects</button></>}
               <button onClick={() => setD(null)} className="rounded-md bg-rose-500 px-2 py-0.5 font-bold">Close ✕</button>
             </div>
           </div>
@@ -94,7 +97,7 @@ export const BuildStage: React.FC = () => {
               {d.files.length > 1 && <><div className="mb-1 mt-3 font-bold uppercase tracking-wider text-fuchsia-300">Files</div>{d.files.map((f, i) => <button key={f.name} onClick={() => { setFi(i); setView('code'); }} className={`mb-1 block w-full truncate rounded px-2 py-1 text-left ${i === fi ? 'bg-fuchsia-500/30' : 'hover:bg-white/5'}`}>{f.name}</button>)}</>}
             </aside>
             <div className="relative min-h-[240px] flex-1 overflow-hidden rounded-xl border border-white/10 bg-[#0b1020]">
-              {view === 'preview' && d.preview ? <iframe title="Generated app preview" sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'">${d.preview}`} className="absolute inset-0 h-full w-full bg-white" />
+              {view === 'preview' && d.preview ? <iframe title="Generated app preview" sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={previewDocument(d.preview)} className="absolute inset-0 h-full w-full bg-white" />
                 : file ? <pre className="absolute inset-0 overflow-auto p-3 font-mono text-[12px] leading-5 text-slate-200">{lines.map((l, i) => <div key={i}><span className="mr-3 inline-block w-8 select-none text-right text-slate-600">{i + 1}</span>{l}</div>)}</pre>
                 : <div className="grid h-full place-items-center text-sm text-slate-400">Building…</div>}
             </div>
