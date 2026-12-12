@@ -1,0 +1,182 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {agentApi} from '../../utils/agentCloud';
+import {getStoredUser} from '../../utils/authClient';
+import {approvedRules,parseLessons,type Lesson} from '../../utils/courseMap';
+import {parseApp,previewDocument,previewSandbox} from '../../utils/projectFiles';
+import './CourseMap.css';
+
+const Voice=React.lazy(()=>import('./TeachingStudio').then(m=>({default:m.TeachingStudio})));
+const Docs=React.lazy(()=>import('./CourseStudio').then(m=>({default:m.CourseStudio})));
+
+function download(name:string,text:string){
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));a.download=name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+}
+function load(key:string){
+  try{return parseLessons(JSON.parse(sessionStorage.getItem(key)||'[]'))}catch{return []}
+}
+export function CourseMap({guest=false,source='',query=''}:{guest?:boolean;source?:string;query?:string}){
+  const key='prime-lessons-v1:'+(guest?'guest':getStoredUser()?.id||'visitor');
+  return <Notebook key={key} storage={key} source={source} query={query}/>;
+}
+function Notebook({storage,source,query}:{key?:string;storage:string;source:string;query:string}){
+  const [items,change]=useState(()=>load(storage)),[tab,select]=useState(query==='recap'?'Review':query&&!source&&!/screen|teach|course map/i.test(query)?(/build|create|make/i.test(query)?'Build':'Discuss'):'Teach');
+  const [notes,write]=useState(''),[url,link]=useState(source),[rights,allow]=useState(false);
+  const [task,assign]=useState(/build|create|make/i.test(query)?query.replace(source,''):'');
+  const [question,ask]=useState(query==='recap'?'':query),[discussion,reply]=useState<string[]>([]);
+  const [busy,setBusy]=useState(''),[error,warn]=useState(''),[storageError,storageWarn]=useState(false);
+  const [draft,result]=useState<{code:string;app:boolean}|null>(null);
+  const [live,share]=useState(false),[auto,watch]=useState(false);
+  const video=useRef<HTMLVideoElement>(null),stream=useRef<MediaStream|null>(null),active=useRef(false);
+  const last=useRef<Uint8ClampedArray|null>(null),pending=useRef(false);
+  const count=items.filter(x=>x.approved).length;
+  useEffect(()=>{try{sessionStorage.setItem(storage,JSON.stringify(items));storageWarn(false)}catch{storageWarn(true)}},[items,storage]);
+  function stop(){
+    stream.current?.getTracks().forEach(t=>t.stop());stream.current=null;
+    if(video.current)video.current.srcObject=null;
+    last.current=null;share(false);watch(false);
+  }
+  useEffect(()=>{active.current=true;return ()=>{active.current=false;stop()}},[]);
+  function add(source:string,text:string){
+    if(!text.trim()||text.length>8000||items.length>=300)throw Error('Use up to 8,000 characters per note and 300 lessons per map.');
+    change(old=>[...old,{source,notes:text.trim(),approved:false}]);result(null);
+  }
+  async function run(label:string,fn:()=>Promise<void>){
+    if(pending.current)return;
+    pending.current=true;setBusy(label);warn('');
+    try{await fn()}catch(e:any){warn(e.message||'Please retry.');watch(false)}
+    finally{pending.current=false;setBusy('')}
+  }
+  const request=(body:any)=>agentApi('/course-bench',body);
+  async function capture(force=true){
+    const v=video.current,s=stream.current;
+    if(!s||!v?.videoWidth||pending.current)return;
+    const canvas=document.createElement('canvas');canvas.width=Math.min(1280,v.videoWidth);canvas.height=Math.min(1000,Math.round(canvas.width*v.videoHeight/v.videoWidth));
+    const ctx=canvas.getContext('2d')!;
+    ctx.drawImage(v,0,0,canvas.width,canvas.height);
+    ctx.fillStyle='#080c16';ctx.fillRect(0,0,canvas.width,canvas.height*.09);ctx.fillRect(0,canvas.height*.94,canvas.width,canvas.height*.06);
+    const image=canvas.toDataURL('image/jpeg',.75);
+    ctx.drawImage(canvas,0,0,64,36);
+    const sample=ctx.getImageData(0,0,64,36).data;
+    if(!force&&last.current){
+      let diff=0;for(let i=0;i<sample.length;i+=4)diff+=Math.abs(last.current[i+1]-sample[i+1]);
+      if(diff<64*36*3)return;
+    }
+    await run('Reading the shared frame…',async()=>{
+      const r=await request({mode:'study',image,question:'Identify this step and any visible parameters. Do not infer hidden settings.'});
+      if(stream.current===s){add('Screen · '+new Date().toLocaleTimeString(),r.text);last.current=sample}
+    });
+  }
+  async function start(){
+    warn('');
+    try{
+      if(!navigator.mediaDevices?.getDisplayMedia)throw Error('Screen sharing requires a supported desktop browser. Use lesson notes here.');
+      const s=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
+      if(!active.current||!video.current||stream.current){s.getTracks().forEach(t=>t.stop());return}
+      stream.current=s;share(true);s.getVideoTracks()[0].onended=()=>{if(stream.current===s)stop()};
+      video.current.srcObject=s;await video.current.play();
+      if(stream.current===s)void capture();
+    }catch(e:any){stop();warn(e.message)}
+  }
+  useEffect(()=>{
+    if(!auto||!live)return;
+    const timer=setInterval(()=>void capture(false),15000);
+    return ()=>clearInterval(timer);
+  },[auto,live,items]);
+  function edit(i:number,patch:Partial<Lesson>){
+    result(null);change(old=>old.map((x,j)=>j===i?{...x,...patch}:x));
+  }
+  function build(app:boolean){
+    void run('Checking approved lessons and drafting…',async()=>{
+      result(null);approvedRules(items);
+      const r=await request({mode:app?'app':'pine',question:task,lessons:items.map(x=>({...x,notes:x.approved?x.notes:'',source:''}))});
+      if(r.question)throw Error('Please clarify — '+r.question);
+      result({app,code:app?parseApp(r.text).html:r.text});
+    });
+  }
+  function transfer(text:string){
+    try{
+      if(!text.trim()||text.length>8000||items.length>=300)throw Error('Choose a shorter lesson or paste the key rules in notes.');
+      stop();add('Course studio',text);select('Review');warn('');
+    }catch(e:any){warn(e.message)}
+  }
+  const initial=useRef(false);
+  const chatForm=useRef<HTMLFormElement>(null);
+  useEffect(()=>{
+    if(tab==='Discuss'&&query&&question===query&&!initial.current){
+      initial.current=true;chatForm.current?.requestSubmit();
+    }
+  },[]);
+  return <div className="pcm">
+    <div className="pcm-banner"><small>PRIME / COURSE MAP</small>
+    <h3>{count} approved · {items.length-count} to review</h3>
+    <progress max={items.length||1} value={count} aria-label="Lessons approved"/>
+    <p>Notes stay in this browser tab. Export before closing or switching accounts. Only share material you may send to AI. Keep private data off screen.</p>
+    <div className="pa-actions">{['Teach','Review','Discuss','Build'].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{if(t!=='Teach')watch(false);select(t);warn('')}}>{t}</button>)}</div></div>
+    {live&&tab!=='Teach'&&<div className="pa-actions"><span>Screen shared · study paused</span><button onClick={stop}>Stop sharing</button></div>}
+    {storageError&&<p role="alert">Tab storage unavailable. Export your map before leaving.</p>}
+    {busy&&<p role="status">{busy}</p>}{error&&<p role="alert">{error}</p>}
+    <div hidden={tab!=='Teach'}>
+      <p>Share a lesson window. The first frame goes to AI automatically. Top and bottom edges are masked. No audio is recorded. Add spoken rules as written notes.</p>
+      <video ref={video} hidden={!live} playsInline muted style={{width:'100%',maxHeight:200}}/>
+      <div className="pa-actions">{live?<><button onClick={stop}>Stop sharing</button><button disabled={!!busy} onClick={()=>void capture()}>Study frame</button><button aria-pressed={auto} onClick={()=>watch(!auto)}>{auto?'Pause automatic study':'Study changes every 15s'}</button></>:<button disabled={!!busy} onClick={()=>void start()}>Share screen & study</button>}</div>
+      {items.length>0&&<article aria-live="polite"><small>Latest · L{items.length}</small><p>{items.at(-1)?.notes}</p></article>}
+      <label>Public YouTube lesson<input disabled={!!busy} value={url} onChange={e=>{link(e.target.value);allow(false)}} placeholder="One video per lesson"/></label>
+      <label><input type="checkbox" checked={rights} onChange={e=>allow(e.target.checked)}/> I have permission to analyze this video.</label>
+      <div className="pa-actions"><button disabled={!rights||!url.trim()||!!busy} onClick={()=>run('Studying the video…',async()=>{
+        const r=await request({mode:'study',url:url.trim(),rights,question:'Study the whole lesson, including demonstrations, and cite timestamps.'});
+        add(r.source||url.split('&')[0].slice(0,180),r.text);link('');allow(false)
+      })}>Study video</button></div>
+      {storage!=='prime-lessons-v1:guest'&&<div className="pa-actions"><button disabled={!!busy||!!notes} onClick={()=>run('Reading the current chat…',async()=>{
+        const {liveSession}=await import('../../utils/liveSession');
+        const {userId,lines}=liveSession.snap;
+        if(!userId||userId!==getStoredUser()?.id)throw Error('Open a member chat first.');
+        const transcript=lines.filter(x=>x.who!=='tool').map(x=>x.who+' — '+x.text).join('\n');
+        if(!transcript)throw Error('This conversation has no transcript yet.');
+        if(transcript.length>24000)throw Error('Copy a shorter section of the conversation into notes.');
+        write(transcript);
+      })}>Copy current call or chat into notes</button></div>}
+      <label>Lesson notes or transcript<textarea rows={4} maxLength={24000} disabled={!!busy} value={notes} onChange={e=>write(e.target.value)} placeholder="Include the exact settings, triggers and exceptions."/></label>
+      <div className="pa-actions"><button disabled={!notes.trim()||!!busy} onClick={()=>run('Adding…',async()=>{add('Teacher',notes);write('')})}>Keep verbatim</button>
+      <button disabled={!notes.trim()||!!busy} onClick={()=>run('Extracting rules…',async()=>{const r=await request({mode:'study',question:notes});add('Transcript summary',r.text);write('')})}>Extract rules</button></div>
+    </div>
+    {storage!=='prime-lessons-v1:guest'&&tab==='Teach'&&!live&&<React.Suspense fallback={<p>Opening tools…</p>}><Voice onMap={transfer}/><Docs onMap={transfer}/></React.Suspense>}
+    {tab==='Review'&&<>
+      <h3>What I’ve learned so far</h3><p>Check the evidence and correct each lesson before approval. Any edit resets approval.</p>
+      <div className="pa-actions"><button disabled={!items.length} onClick={()=>download('course.json',JSON.stringify(items,null,2))}>Export map</button>
+      <label>Append map<input type="file" accept=".json" disabled={!!busy} onChange={e=>{const file=e.target.files?.[0];if(file)void run('Reading…',async()=>{
+        if(file.size>10000000)throw Error('File too large.');
+        const incoming=parseLessons(JSON.parse(await file.text()));
+        change(parseLessons([...items,...incoming.map(x=>({source:x.source,notes:x.notes,approved:false}))]));result(null)
+      });e.target.value=''}}/></label></div>
+      {!items.length&&<p>No lessons yet. Use Teach to add a screen, video or written rule.</p>}
+      <div className="pa-actions">{items.map((x,i)=><button key={i} title={x.notes.slice(0,70)} aria-pressed={x.approved} onClick={()=>document.getElementById('pcm-'+i)?.scrollIntoView({block:'center'})}>{x.approved?'✓ ':''}L{i+1}</button>)}</div>
+      {items.map((x,i)=><article id={'pcm-'+i} key={i} data-approved={x.approved}><small>L{i+1} · {x.source}</small>
+        <textarea aria-label={'Lesson '+(i+1)} rows={Math.min(14,Math.ceil(x.notes.length/55)+2)} value={x.notes} maxLength={8000} disabled={!!busy} onChange={e=>edit(i,{notes:e.target.value,approved:false})}/>
+        <div className="pa-actions"><button aria-pressed={x.approved} disabled={!!busy||!x.notes.trim()} onClick={()=>edit(i,{approved:!x.approved})}>{x.approved?'✓ Approved':'Approve lesson'}</button></div>
+      </article>)}
+    </>}
+    {tab==='Discuss'&&<>
+      <p>Discuss a project or ask about your notes. The latest six exchanges (up to 8,000 characters) and the first 12,000 characters of notes provide context.</p>
+      {discussion.map((x,i)=><article key={i}><small>{i%2?'Prime':'You'}</small><p>{x}</p></article>)}
+      <form ref={chatForm} onSubmit={e=>{e.preventDefault();if(/what (have you|did you) learn/i.test(question)){select('Review');ask('');return}
+        void run('Thinking…',async()=>{
+          const context=items.map((x,i)=>'L'+(i+1)+(x.approved?' approved ':' draft ')+x.notes).join('\n').slice(0,12000);
+          const r=await request({mode:'ask',question:'Notes\n'+context+'\nDiscussion\n'+discussion.slice(-12).join('\n').slice(-8000)+'\nQuestion\n'+question});
+          reply(old=>[...old,question,r.text]);ask('');
+        })}}>
+        <textarea aria-label="Discuss a task" value={question} maxLength={2000} disabled={!!busy} onChange={e=>ask(e.target.value)}/>
+        <div className="pa-actions"><button disabled={!question.trim()||!!busy}>Ask Prime</button></div>
+      </form>
+    </>}
+    {tab==='Build'&&<>
+      <p>Only approved lessons are used. Check every reference and test output independently before use. Pine drafts are uncompiled and never place orders.</p>
+      <label>Build goal<textarea value={task} disabled={!!busy} maxLength={1600} onChange={e=>{assign(e.target.value);result(null)}} placeholder="Turn the approved rules into an overlay"/></label>
+      <div className="pa-actions"><button disabled={!count||!!busy} onClick={()=>build(false)}>Pine indicator</button><button disabled={!count||!!busy} onClick={()=>build(true)}>Interactive app</button></div>
+      {draft&&<><h3>Review draft</h3>
+        {draft.app&&<iframe title="Course app preview" sandbox={previewSandbox} referrerPolicy="no-referrer" srcDoc={previewDocument(draft.code)} style={{width:'100%',height:370,background:'#fff'}}/>}
+        {items.map((x,i)=>x.approved&&<details key={i}><summary>L{i+1} · {x.notes.slice(0,50)}</summary><p>{x.notes}</p><pre>{draft.code.split('\n').filter(l=>l.includes('[L'+(i+1)+']')).join('\n')}</pre></details>)}
+        <textarea readOnly rows={12} aria-label="Generated source" value={draft.code}/><div className="pa-actions"><button onClick={()=>download(draft.app?'course.html':'indicator.pine',draft.code)}>Download draft</button></div></>}
+    </>}
+  </div>
+}

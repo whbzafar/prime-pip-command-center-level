@@ -17,10 +17,10 @@ import { stopMusic } from '../../utils/primeMusic';
 const Car = lazy(()=>import('./MotorStudio'));
 const Motion = lazy(()=>import('./PrimeMotion'));
 const Courses = lazy(()=>import('./CourseStudio').then(m=>({default:m.CourseStudio})));
-const Teach = lazy(()=>import('./TeachingStudio').then(m=>({default:m.TeachingStudio})));
+const CourseMap=lazy(()=>import('./CourseMap').then(m=>({default:m.CourseMap})));
 const titles = {
   car:'3D car studio',tools:'Tools', music:'Music player', projects:'Projects', launch:'Open an app', create:'Motion Studio', courses:'Courses & PDFs',
-  teach:'Screen lessons', access:'Your terminal', video:'Video & study apps',
+  teach:'Screen lessons & course map', access:'Your terminal', video:'Video & study apps',
 };
 const cards = [
   ['projects',Blocks,'Make a website, game or app. Reopen projects and revise the code.'],
@@ -135,7 +135,7 @@ export default function PrimeWorkspace({request,owner,close}:{request:StudioRequ
         {page==='car'&&<Car/>}
         {page==='create'&&<Motion {...request}/>}
         {page==='courses'&&<Courses initiallyOpen/>}
-        {page==='teach'&&<Teach initiallyOpen/>}
+        {page==='teach'&&<CourseMap source={request.source} query={request.query}/>}
         {page==='video'&&<Video request={request} close={close}/>}
         {page==='access'&&<Directory close={close}/>}
       </Suspense>
