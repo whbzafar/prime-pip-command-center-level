@@ -22,6 +22,8 @@ interface Snapshot {
   confirmedAt?: string;
   lastOracleScanAt?: string;
   oracleFreshMarkets?: number;
+  oracleScanStatus?: string;
+  lastOracleAttemptAt?: string;
   source: 'live-h1';
   bar: number;
   marketOpen: boolean;
@@ -64,6 +66,8 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
   let pairs = stored?.pairs ?? [];
   let confirmedAt = stored?.confirmedAt;
   let lastOracleScanAt = stored?.lastOracleScanAt;
+  let lastOracleAttemptAt = stored?.lastOracleAttemptAt;
+  let oracleScanStatus = stored?.oracleScanStatus;
   const oracleMarkets = new Map<string, number>();
   const events = new Map((stored?.events ?? []).map(event => [event.id, event]));
   const waitingForPublication: LevelEvent[] = [];
@@ -85,6 +89,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
       for (const event of log) events.set(event.id, event);
       snapshot = {
         source: 'live-h1', generatedAt: new Date(now).toISOString(), confirmedAt, lastOracleScanAt,
+        oracleScanStatus, lastOracleAttemptAt,
         oracleFreshMarkets: pairs.filter(p => oracleMarkets.get(p.symbol) === hour && isFresh(p, hour)).length,
         bar: hour, marketOpen,
         pairs: pairs.map(pair => ({ ...pair, stale: pair.stale || (pair.ok && (pair.market === 'crypto' || marketOpen) && pair.lastCandle !== hour - H1) })),
@@ -182,18 +187,27 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
       !isFresh(p, hour) && now - (attempted.get(p.symbol) ?? 0) >= 6 * 60_000);
     const pair = missing.find(p => p.level1 || p.level2) ?? missing[0];
     if (!pair) return;
+    const status = (value: string) => {
+      if (oracleScanStatus !== value) { oracleScanStatus = value; publish(); }
+    };
     const pending = scanOnOracle(pair.symbol, hour);
-    if (!pending) return;
+    if (typeof pending === 'string') { status(pending); return; }
     inFlight = true;
     attempted.set(pair.symbol, now);
+    lastOracleAttemptAt = new Date(now).toISOString();
+    status('scanning');
     try {
-      const result = await pending;
-      if (!result?.ok || result.stale || result.lastCandle !== hour - H1 || currentBar() !== hour) return;
+      const scan = await pending;
+      if ('stopped' in scan) { status(scan.stopped); return; }
+      const result = scan.result;
+      if (result.ok === false) { status(result.code); return; }
+      if (result.stale || result.lastCandle !== hour - H1 || currentBar() !== hour) { status('stale-candle'); return; }
       const current = pairs.find(p => p.symbol === pair.symbol);
-      if (!current || isFresh(current, hour)) return;
+      if (!current || isFresh(current, hour)) { status('already-refreshed'); return; }
       const next = toState({ symbol: current.symbol, display: current.display, market: current.market, side: current.side, score: current.score }, result);
       pairs = pairs.map(p => p.symbol === next.symbol ? next : p);
       lastOracleScanAt = new Date().toISOString();
+      status('refreshed');
       oracleMarkets.set(next.symbol, hour);
       subscribe();
       // A multi-hour gap cannot prove that levels changed on this last candle.
@@ -202,6 +216,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
       }
       publish();
     } catch (error) {
+      status('worker-failed');
       console.warn('[SBT] Oracle hourly fallback:', (error as Error).message);
     } finally {
       inFlight = false;

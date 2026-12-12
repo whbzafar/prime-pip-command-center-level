@@ -5,7 +5,7 @@ import { toState } from './levelEvents.js';
 
 const feeds = vi.hoisted(() => ({
   subscribe: vi.fn<(symbols: string[], onBars: (symbol: string, bars: TvBar[]) => void) => () => void>(() => () => undefined),
-  scan: vi.fn(),
+  scan: vi.fn((): unknown => 'disabled'),
 }));
 vi.mock('../tvFeed.js', () => ({ followTvH1: feeds.subscribe }));
 vi.mock('./oracleHourly.js', () => ({ scanOnOracle: feeds.scan }));
@@ -61,13 +61,16 @@ describe('live H1 updates', () => {
       const pair = toState({ symbol: 'ETHUSDT', display: 'ETH/USDT', market: 'crypto', side: 1, score: 9 }, {
         ok: true, lastCandle: bar - 2 * h, dir: 1, stale: true, level1: zone, inTrade: false, signals: [],
       });
-      feeds.scan.mockResolvedValueOnce({ ok: true, lastCandle: bar - h, dir: 1, stale: false, level1: zone, inTrade: false, signals: [] });
+      feeds.scan.mockReturnValueOnce('waiting-for-memory');
+      feeds.scan.mockResolvedValueOnce({ result: { ok: true, lastCandle: bar - h, dir: 1, stale: false, level1: zone, inTrade: false, signals: [] } });
       live.startLiveLevels(vi.fn(), async () => null);
       const batch = { generatedAt: new Date().toISOString(), bar, brokerInputs: live.BROKER_H1_SOURCE, pairs: [pair], fresh: [], events: [] };
       live.acceptPublishedLevels(batch);
       await vi.advanceTimersByTimeAsync(43_000);
       expect(feeds.scan).toHaveBeenLastCalledWith('ETHUSDT', bar);
-      expect(live.getLiveLevels()).toMatchObject({ oracleFreshMarkets: 1, pairs: [{ stale: false, lastCandle: bar - h }] });
+      expect(live.getLiveLevels()).toMatchObject({ oracleScanStatus: 'waiting-for-memory', oracleFreshMarkets: 0 });
+      await vi.advanceTimersByTimeAsync(42_000);
+      expect(live.getLiveLevels()).toMatchObject({ oracleScanStatus: 'refreshed', oracleFreshMarkets: 1, pairs: [{ stale: false, lastCandle: bar - h }] });
       live.acceptPublishedLevels({ ...batch, generatedAt: new Date().toISOString() });
       await vi.advanceTimersByTimeAsync(400);
       expect(live.getLiveLevels()?.pairs[0]).toMatchObject({ stale: false, lastCandle: bar - h });
