@@ -22,7 +22,7 @@ import { CATALOG, type CatalogEntry } from '../../src/components/chartAnalysis/f
 import { archiveBefore } from '../history/archive.js';
 import { dukaBefore, yahooAny, yahooBefore, type Candle, type Tf } from '../history/historyService.js';
 import { readScripts } from '../pine/pineStore.js';
-import { runScript, seriesKey } from '../pine/pineRunner.js';
+import { runScript, runScriptInProcess, seriesKey } from '../pine/pineRunner.js';
 import { guardLoops } from '../../src/utils/pineCompat';
 import { sbtFeed, sbtTicker } from '../../src/utils/sbtMarket';
 import { cachedTvBars } from '../tvFeed.js';
@@ -321,8 +321,13 @@ export function scanSymbol(symbolIn: string, barIn?: number): Promise<SbtScan | 
   return p;
 }
 
-async function doScan(symbol: string, bar: number): Promise<SbtScan | SbtFail> {
-  const result = await evaluateH1(symbol, bar);
+/** Only the bounded, standalone hourly worker calls this entry point. */
+export function scanInHourWorker(symbol: string, bar: number) {
+  return doScan(sbtTicker(symbol), bar, runScriptInProcess);
+}
+
+async function doScan(symbol: string, bar: number, execute = runScript): Promise<SbtScan | SbtFail> {
+  const result = await evaluateH1(symbol, bar, undefined, Infinity, execute);
   if (result.ok === false) return result;
   const { model, h1, digits, source, guarded, ms } = result;
   const label = [...(model.labels || [])].reverse().find((l: any) => typeof l?.text === 'string' && l.text.startsWith('PPFXOUT#'));
@@ -355,7 +360,7 @@ export function captureH1Model(symbol: string, live: Omit<Bar, 'volume'> & { vol
   });
 }
 
-async function evaluateH1(symbol: string, bar: number, live?: Bar, deadline = Infinity) {
+async function evaluateH1(symbol: string, bar: number, live?: Bar, deadline = Infinity, execute = runScript) {
   const t0 = Date.now();
   const e = CATALOG.find((c) => c.ticker === symbol) ??
     (symbol === 'XPTUSD' || symbol === 'XPDUSD' ? { ticker: symbol, market: 'metals', name: symbol, pricePrecision: 2 } : undefined);
@@ -394,7 +399,7 @@ async function evaluateH1(symbol: string, bar: number, live?: Bar, deadline = In
   for (const [ptf, tf] of Object.entries(PINE_TF)) if (byTf[tf]?.length) series[seriesKey(symbol, ptf)] = byTf[tf];
   const run = async (source: string) => {
     for (let round = 0; round < 4; round++) {
-      const out = await runScript({ source, market, bars: h1, series });
+      const out = await execute({ source, market, bars: h1, series });
       if (!out.ok || !out.need?.length) return out;
       for (const n of out.need) {
         const tf = PINE_TF[String(n.timeframe).toUpperCase()];

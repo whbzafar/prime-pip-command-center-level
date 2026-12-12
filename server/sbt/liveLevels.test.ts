@@ -5,11 +5,13 @@ import { toState } from './levelEvents.js';
 
 const feeds = vi.hoisted(() => ({
   subscribe: vi.fn<(symbols: string[], onBars: (symbol: string, bars: TvBar[]) => void) => () => void>(() => () => undefined),
+  scan: vi.fn(),
 }));
 vi.mock('../tvFeed.js', () => ({ followTvH1: feeds.subscribe }));
+vi.mock('./oracleHourly.js', () => ({ scanOnOracle: feeds.scan }));
 vi.mock('../dataPath.js', () => ({ safeReadJsonFile: () => null, safeWriteJsonFile: vi.fn() }));
 
-describe('live H1 updates without a strategy evaluation on the web server', () => {
+describe('live H1 updates', () => {
   it('follows a confirmed broker level and publishes a deduplicated touch', async () => {
     vi.useFakeTimers();
     try {
@@ -44,6 +46,40 @@ describe('live H1 updates without a strategy evaluation on the web server', () =
       expect(currentH1Notices()).toEqual([expect.objectContaining({ kind: 'TOUCHED', level: 1, liveBar: touch, feed: 'FOREXCOM:EURUSD' })]);
       expect(currentH1Notices(bar + h)).toEqual([]);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses a fresh Oracle result when the scheduled data is stale and keeps it through a delayed release', async () => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    try {
+      const live = await import('./liveLevels.js');
+      const h = 3_600_000, bar = Date.UTC(2026, 11, 12, 8);
+      vi.setSystemTime(bar + 4 * 60_000);
+      const zone = { top: 2000, bottom: 1950, modelReady: true };
+      const pair = toState({ symbol: 'ETHUSDT', display: 'ETH/USDT', market: 'crypto', side: 1, score: 9 }, {
+        ok: true, lastCandle: bar - 2 * h, dir: 1, stale: true, level1: zone, inTrade: false, signals: [],
+      });
+      feeds.scan.mockResolvedValueOnce({ ok: true, lastCandle: bar - h, dir: 1, stale: false, level1: zone, inTrade: false, signals: [] });
+      live.startLiveLevels(vi.fn(), async () => null);
+      const batch = { generatedAt: new Date().toISOString(), bar, brokerInputs: live.BROKER_H1_SOURCE, pairs: [pair], fresh: [], events: [] };
+      live.acceptPublishedLevels(batch);
+      await vi.advanceTimersByTimeAsync(43_000);
+      expect(feeds.scan).toHaveBeenLastCalledWith('ETHUSDT', bar);
+      expect(live.getLiveLevels()).toMatchObject({ oracleFreshMarkets: 1, pairs: [{ stale: false, lastCandle: bar - h }] });
+      live.acceptPublishedLevels({ ...batch, generatedAt: new Date().toISOString() });
+      await vi.advanceTimersByTimeAsync(400);
+      expect(live.getLiveLevels()?.pairs[0]).toMatchObject({ stale: false, lastCandle: bar - h });
+      vi.setSystemTime(bar + 57 * 60_000);
+      const quote = { time: bar, open: 2015, high: 2020, low: 1970, close: 1990, volume: 10 };
+      const track = feeds.subscribe.mock.calls.at(-1);
+      expect(track?.[0]).toEqual(['BINANCE:ETHUSDT']);
+      track?.[1]('BINANCE:ETHUSDT', [quote]);
+      track?.[1]('BINANCE:ETHUSDT', [quote]);
+      expect(live.currentH1Notices()).toEqual([expect.objectContaining({ kind: 'TOUCHED', feed: 'BINANCE:ETHUSDT', level: 1 })]);
+    } finally {
+      feeds.scan.mockReset();
       vi.useRealTimers();
     }
   });
