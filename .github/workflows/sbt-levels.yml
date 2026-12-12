@@ -5,7 +5,7 @@ name: SBT H1 levels (hourly)
 # phone / PC push alerts on the live site. Public repo → Actions minutes are free.
 on:
   schedule:
-    - cron: '5 * * * *'
+    - cron: '7,19,34,46 * * * *'
   push:
     branches: [main]
     paths:
