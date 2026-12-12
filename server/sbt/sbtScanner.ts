@@ -322,12 +322,46 @@ export function scanSymbol(symbolIn: string, barIn?: number): Promise<SbtScan | 
 }
 
 async function doScan(symbol: string, bar: number): Promise<SbtScan | SbtFail> {
+  const result = await evaluateH1(symbol, bar);
+  if (result.ok === false) return result;
+  const { model, h1, digits, source, guarded, ms } = result;
+  const label = [...(model.labels || [])].reverse().find((l: any) => typeof l?.text === 'string' && l.text.startsWith('PPFXOUT#'));
+  if (!label) return { ok: false, symbol, error: 'The strategy produced no result on this pair.', code: 'run_failed' };
+  const parsed = parseOut(label.text, symbol);
+  const gap = bar - H1 - parsed.lastCandle;
+  const stale = gap > 0;
+  const lastBar = h1[h1.length - 1];
+  const byTime = new Map(h1.map((b) => [b.time, b]));
+  // pip: 0.0001 for 5-digit pairs, 0.01 for JPY pairs, 0.1 for gold / oil (2 digits), 1 for indices
+  const pip = digits >= 4 ? Math.pow(10, -(digits - 1)) : digits === 3 ? 0.01 : digits === 2 ? 0.1 : 1;
+  for (const sg of parsed.signals) {
+    const c = byTime.get(sg.time);
+    if (!c) continue;
+    sg.candleHigh = c.high; sg.candleLow = c.low;
+    const depth = sg.dir > 0 ? sg.zoneTop - c.low : c.high - sg.zoneBottom;
+    sg.depthPips = Math.round((depth / pip) * 10) / 10;
+  }
+  console.log(`[SBT] ${symbol} scan done in ${ms} ms`);
+  return { ok: true, ...parsed, pip, lastClose: lastBar?.close, lastHigh: lastBar?.high, lastLow: lastBar?.low, bar, bars: h1.length, ms, source, guarded, stale };
+}
+
+/** Run the actual private indicator on broker history and the streamed candle. */
+export function captureH1Model(symbol: string, live: Omit<Bar, 'volume'> & { volume?: number }, deadline = Infinity) {
+  return oneAtATime(async () => {
+    if (Date.now() >= deadline) return null;
+    const result = await evaluateH1(sbtTicker(symbol), live.time, { ...live, volume: live.volume ?? 0 }, deadline);
+    if (result.ok === false) throw new Error(result.error);
+    return result;
+  });
+}
+
+async function evaluateH1(symbol: string, bar: number, live?: Bar, deadline = Infinity) {
   const t0 = Date.now();
   const e = CATALOG.find((c) => c.ticker === symbol) ??
     (symbol === 'XPTUSD' || symbol === 'XPDUSD' ? { ticker: symbol, market: 'metals', name: symbol, pricePrecision: 2 } : undefined);
-  if (!e) return { ok: false, symbol, error: 'This pair is not available on the chart feed.', code: 'unknown_symbol' };
+  if (!e) return { ok: false, symbol, error: 'This pair is not available on the chart feed.', code: 'unknown_symbol' } satisfies SbtFail;
   const script = await loadScript();
-  if (!script) return { ok: false, symbol, error: 'The strategy is not loaded on the server yet.', code: 'not_configured' };
+  if (!script) return { ok: false, symbol, error: 'The strategy is not loaded on the server yet.', code: 'not_configured' } satisfies SbtFail;
   let h1: Bar[] = [], d1: Bar[] = [], w1: Bar[] = [], mn: Bar[] = [];
   try {
     const session = BROKER_SESSION.has(String(e.market));
@@ -337,9 +371,14 @@ async function doScan(symbol: string, bar: number): Promise<SbtScan | SbtFail> {
       loadSbtBars(symbol, 'w1', bar, 300).catch(() => [] as Bar[]),
       loadSbtBars(symbol, 'mn1', bar, 120).catch(() => [] as Bar[]),
     ]);
-  } catch (err: any) { return { ok: false, symbol, error: `No price data: ${err?.message || err}`, code: 'no_data' }; }
+  } catch (err: any) { return { ok: false, symbol, error: `No price data: ${err?.message || err}`, code: 'no_data' } satisfies SbtFail; }
   console.log(`[SBT] ${symbol} data ready in ${Date.now() - t0} ms · h1 ${h1.length} d1 ${d1.length} w1 ${w1.length} mn ${mn.length}`);
   h1 = h1.filter((b) => b.time + H1 <= bar);
+  if (h1.length < 300 || bar - h1[h1.length - 1].time > 4 * 24 * H1 ||
+      (live && (h1.at(-1)?.time !== bar - H1 || Date.now() >= deadline))) {
+    return { ok: false, symbol, error: 'The required broker H1 history is unavailable or expired.', code: 'no_data' } satisfies SbtFail;
+  }
+  if (live) h1.push(live);
   // Higher timeframes on the broker's 17:00 New York day (built from the H1 history; older years from daily data).
   let h4 = aggregateH4(h1);
   if (BROKER_SESSION.has(String(e.market)) && h1.length > 500) {
@@ -347,10 +386,7 @@ async function doScan(symbol: string, bar: number): Promise<SbtScan | SbtFail> {
     d1 = joinHistory(d1, sessionAggregate(h1, 'd1'));
     w1 = joinHistory(w1, sessionAggregate(h1, 'w1'));
   }
-  const h1All = h1;
   h1 = h1.slice(-H1_BARS);
-  // The newest closed candle must be recent (markets closed over the weekend are fine: up to 4 days).
-  if (h1.length < 300 || bar - h1[h1.length - 1].time > 4 * 24 * H1) return { ok: false, symbol, error: 'Not enough recent H1 candles for this pair.', code: 'no_data' };
   const digits = e.pricePrecision ?? 5;
   const market = { symbol, timeframe: '60', symbolInfo: { ticker: symbol, description: e.name || symbol, type: e.market || 'forex', currency: e.market === 'crypto' ? 'USDT' : 'USD', mintick: Number((10 ** -digits).toFixed(digits)), pricescale: 10 ** digits, minmov: 1 } };
   const byTf: Record<Tf, Bar[]> = { h1, h4, d1, w1, mn1: mn } as any;
@@ -371,24 +407,6 @@ async function doScan(symbol: string, bar: number): Promise<SbtScan | SbtFail> {
   let out = await run(script.src);
   let guarded = false;
   if (!out.ok && /out of bounds/i.test(out.error || '') && script.guarded) { out = await run(script.guarded); guarded = out.ok; }
-  if (!out.ok || !out.model) return { ok: false, symbol, error: out.error || 'The strategy did not finish on this pair.', code: 'run_failed' };
-  const label = [...(out.model.labels || [])].reverse().find((l: any) => typeof l?.text === 'string' && l.text.startsWith('PPFXOUT#'));
-  if (!label) return { ok: false, symbol, error: 'The strategy produced no result on this pair.', code: 'run_failed' };
-  const parsed = parseOut(label.text, symbol);
-  const gap = bar - H1 - parsed.lastCandle;
-  const stale = gap > 0;
-  const lastBar = h1[h1.length - 1];
-  const byTime = new Map(h1.map((b) => [b.time, b]));
-  // pip: 0.0001 for 5-digit pairs, 0.01 for JPY pairs, 0.1 for gold / oil (2 digits), 1 for indices
-  const pip = digits >= 4 ? Math.pow(10, -(digits - 1)) : digits === 3 ? 0.01 : digits === 2 ? 0.1 : 1;
-  for (const sg of parsed.signals) {
-    const c = byTime.get(sg.time);
-    if (!c) continue;
-    sg.candleHigh = c.high; sg.candleLow = c.low;
-    const depth = sg.dir > 0 ? sg.zoneTop - c.low : c.high - sg.zoneBottom;
-    sg.depthPips = Math.round((depth / pip) * 10) / 10;
-  }
-  void h1All;
-  console.log(`[SBT] ${symbol} scan done in ${Date.now() - t0} ms`);
-  return { ok: true, ...parsed, pip, lastClose: lastBar?.close, lastHigh: lastBar?.high, lastLow: lastBar?.low, bar, bars: h1.length, ms: Date.now() - t0, source: script.source, guarded, stale };
+  if (!out.ok || !out.model || out.need?.length) return { ok: false, symbol, error: out.error || 'The strategy did not finish on this pair.', code: 'run_failed' } satisfies SbtFail;
+  return { ok: true as const, model: out.model, h1, digits, source: script.source, guarded, ms: Date.now() - t0 };
 }

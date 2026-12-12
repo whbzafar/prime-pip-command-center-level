@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalizePhone, setupCaption } from '../whatsapp';
 import { renderSetupImage } from '../setupChart';
+import { cleanSetupModel } from '../setupShot';
 
 describe('WhatsApp numbers', () => {
   it('normalises Pakistani and international formats', () => {
@@ -15,9 +16,26 @@ describe('WhatsApp numbers', () => {
 });
 describe('setup message', () => {
   const ev: any = { id: 'x', kind: 'ACTIVATED', symbol: 'XAUUSD', display: 'XAUUSD', side: 1, level: 2, time: Date.UTC(2026, 11, 4, 9), price: 4286.2, stop: 4277.2, target: 4304.2, zoneTop: 4287.2, zoneBottom: 4281.2, models: ['SBT 7A', 'SBT 9B'] };
-  it('carries model, level, entry, stop and target', () => {
+  it('includes the level, source, disclaimer and coming-soon note without order details', () => {
     const t = setupCaption(ev);
-    expect(t).toMatch(/BUY XAUUSD/); expect(t).toMatch(/Level 2/); expect(t).toMatch(/SBT 7A \+ SBT 9B/); expect(t).toMatch(/4277\.20/); expect(t).toMatch(/4304\.20/);
+    expect(t).toContain('Level 2 reached');
+    expect(t).toContain('FOREX.com');
+    expect(t).toContain('TP/SL coming soon');
+    expect(t).toContain('This is not a direct trade signal. Verify the setup yourself.');
+    expect(t).not.toMatch(/BUY|SELL|4286|4277|4304/);
+  });
+  it('keeps SBT marks and removes private metadata and order annotations', () => {
+    const model = cleanSetupModel({
+      labels: [{ text: '1' }, { text: 'PPFXOUT#internal' }, { text: 'Entry price' }, { text: 'SBT 7A' }],
+      boxes: [{ text: 'L2 / Overlap' }, { text: 'Stop loss' }],
+      lines: [{ title: 'MSS Line' }, { title: 'Take Profit' }],
+      priceLines: [{ price: 99 }], trades: [{ price: 99 }],
+    });
+    expect(model.labels).toEqual([{ text: '1' }, { text: 'SBT 7A' }]);
+    expect(model.boxes).toEqual([{ text: 'L2 / Overlap' }]);
+    expect(model.lines).toEqual([{ title: 'MSS Line' }]);
+    expect(model.priceLines).toEqual([]);
+    expect(model.trades).toEqual([]);
   });
   it('draws a PNG picture', async () => {
     const bars = Array.from({ length: 60 }, (_, i) => ({ time: Date.UTC(2026, 11, 1) + i * 3_600_000, open: 4200 + i, high: 4206 + i, low: 4195 + i, close: 4203 + i }));

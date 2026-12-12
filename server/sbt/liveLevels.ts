@@ -27,7 +27,10 @@ interface Snapshot {
 }
 
 const FILE = 'sbt_live_levels.json';
+const NOTICE_WINDOW_MS = 3 * 60_000;
+const MAX_QUOTE_AGE_MS = 30_000;
 const change = new EventEmitter().setMaxListeners(0);
+const notices = new Map<string, LevelEvent>();
 let snapshot: Snapshot | null = null;
 let usePublished: ((batch: PublishedLevels) => boolean) | undefined;
 export const getLiveLevels = () => snapshot;
@@ -36,6 +39,17 @@ export const acceptPublishedLevels = (batch: PublishedLevels) => usePublished?.(
 export function onLiveLevels(listener: (state: Snapshot) => void) {
   change.on('levels', listener);
   return () => { change.off('levels', listener); };
+}
+
+export function currentH1Notices(now = Date.now()) {
+  for (const [id, event] of notices) {
+    if (!event.liveBar || event.liveBar.time + H1 <= now) notices.delete(id);
+  }
+  return [...notices.values()];
+}
+
+export function onH1Notice(listener: (event: LevelEvent) => void) {
+  change.on('h1-notice', listener);
 }
 
 /** The web host follows prices. The existing scheduled job evaluates the private strategy on closed bars. */
@@ -49,6 +63,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
   let publishTimer: ReturnType<typeof setTimeout> | undefined;
   let subscribed = '';
   let stopStreams: Array<() => void> = [];
+  const quotes = new Map<string, { bar: TvBar; receivedAt: number }>();
 
   const publish = () => {
     if (publishTimer) return;
@@ -81,17 +96,32 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
     publish();
   };
 
-  const onBars = (feed: string, bars: TvBar[]) => {
-    const hour = currentBar();
-    const bar = bars.find(value => value.time === hour);
-    if (!bar) return;
+  const checkQuote = (feed: string, bar: TvBar, now: number) => {
+    const hour = currentBar(now);
+    if (bar.time !== hour) return;
     const pair = pairs.find(value => sbtFeed(value.symbol) === feed);
     if (!pair?.ok || pair.stale || pair.lastCandle !== hour - H1) return;
     for (const [level, zone] of [[1, pair.level1], [2, pair.level2]] as const) {
       if (!zone) continue;
-      const event = liveLevelEvent(pair, level, zone, bar, Date.now());
-      if (event) record(event, true);
+      const event = liveLevelEvent(pair, level, zone, bar, now);
+      if (!event) continue;
+      record(event, true);
+      if (event.kind !== 'TOUCHED' || now < hour + H1 - NOTICE_WINDOW_MS) continue;
+      const id = [feed, level, hour].join(':');
+      if (notices.has(id)) continue;
+      const notice = { ...event, id, feed };
+      notices.set(id, notice);
+      change.emit('h1-notice', notice);
     }
+  };
+
+  const onBars = (feed: string, bars: TvBar[]) => {
+    const now = Date.now();
+    const hour = currentBar(now);
+    const bar = bars.find(value => value.time === hour);
+    if (!bar) return;
+    quotes.set(feed, { bar, receivedAt: now });
+    checkQuote(feed, bar, now);
   };
 
   const subscribe = () => {
@@ -100,6 +130,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
     const key = feeds.join(',');
     if (key === subscribed) return;
     subscribed = key;
+    for (const feed of quotes.keys()) if (!feeds.includes(feed)) quotes.delete(feed);
     stopStreams.forEach(stop => stop());
     stopStreams = [];
     for (let i = 0; i < feeds.length; i += 7) stopStreams.push(followTvH1(feeds.slice(i, i + 7), onBars));
@@ -127,6 +158,14 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
     }
   };
   if (pairs.length) { subscribe(); publish(); }
+  setInterval(() => {
+    const now = Date.now();
+    currentH1Notices(now);
+    if (now < currentBar(now) + H1 - NOTICE_WINDOW_MS) return;
+    for (const [feed, { bar, receivedAt }] of quotes) {
+      if (now - receivedAt <= MAX_QUOTE_AGE_MS) checkQuote(feed, bar, now);
+    }
+  }, 1000).unref?.();
   setTimeout(() => void refresh(), 3000).unref?.();
   setInterval(() => {
     if (snapshot && snapshot.bar !== currentBar()) publish();

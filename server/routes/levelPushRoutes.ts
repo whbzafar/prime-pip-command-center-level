@@ -14,7 +14,6 @@ import webpush from 'web-push';
 import { redisCmd } from '../durableStore.js';
 import { rawStrategySource } from '../sbt/sbtScanner.js';
 import { verifyGithubOidc } from '../sbt/githubOidc.js';
-import { broadcastSetups } from '../whatsapp.js';
 import { acceptPublishedLevels, getLiveLevels, onLiveLevels } from '../sbt/liveLevels.js';
 import type { LevelEvent } from '../sbt/levelEvents.js';
 
@@ -126,7 +125,6 @@ async function pushEvents(events: any[]) {
 
 export function deliverLiveLevelEvents(events: LevelEvent[]) {
   void pushEvents(events).catch(error => console.warn('[SBT] push delivery:', (error as Error).message));
-  void broadcastSetups(events).catch(error => console.warn('[SBT] WhatsApp delivery:', (error as Error).message));
 }
 
 levelPushRouter.post('/sbt/ingest', async (_req: Request, res: Response) => {
@@ -136,8 +134,7 @@ levelPushRouter.post('/sbt/ingest', async (_req: Request, res: Response) => {
     if (acceptPublishedLevels(b)) return res.json({ ok: true, generatedAt: b.generatedAt, pairs: b.pairs.length });
     const fresh = (b.events || []).filter((e: any) => (b.fresh || []).includes(e.id) && Date.now() - e.time < 3 * 3_600_000);
     const r = await pushEvents(fresh);
-    const wa = await broadcastSetups(fresh).catch((e: any) => ({ events: 0, queued: 0, error: String(e?.message || e) }));
-    res.json({ ok: true, generatedAt: b.generatedAt, pairs: b.pairs?.length, fresh: fresh.length, ...r, whatsapp: wa });
+    res.json({ ok: true, generatedAt: b.generatedAt, pairs: b.pairs?.length, fresh: fresh.length, ...r });
   } catch (e: any) { res.status(500).json({ ok: false, error: String(e?.message || e) }); }
 });
 
