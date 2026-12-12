@@ -8,7 +8,7 @@ import { readUsers, syncUsersFromDurable, isActiveCommunityMember } from './auth
 import { getSessionConfig } from './commandCenterService.js';
 import { getDataDir } from './dataPath.js';
 import { pktStamp } from './setupChart.js';
-import { renderSetupShot, shotAvailable } from './setupShot.js';
+import { renderSetupShot } from './setupShot.js';
 import { sbtFeed } from '../src/utils/sbtMarket';
 import { createHash } from 'node:crypto';
 import type { LevelEvent } from './sbt/levelEvents.js';
@@ -150,7 +150,7 @@ process.once('SIGTERM', () => {
   void saveCredentials.then(releaseLease);
 });
 
-export function waStatus() { return { state, qr: state === 'qr' ? qrData : '', me: me ? mask(me) : '', queue: queue.length, ...stats, lastError, captureAvailable: shotAvailable(), storage: durableEnabled ? 'private store' : 'local disk' }; }
+export function waStatus() { return { state, qr: state === 'qr' ? qrData : '', me: me ? mask(me) : '', queue: queue.length, ...stats, lastError, captureAvailable: true, storage: durableEnabled ? 'private store' : 'local disk' }; }
 
 async function startSocket(): Promise<void> {
   if (starting) return starting;
@@ -302,12 +302,11 @@ export function setupCaption(ev: LevelEvent): string {
 async function setupImageFor(ev: LevelEvent, deadline = Infinity) {
   const feed = sbtFeed(ev.symbol);
   if (!ev.liveBar || ev.feed !== feed || ev.kind !== 'TOUCHED') return { error: 'There is no recorded H1 touch from this broker.' };
-  if (!shotAvailable()) return { error: 'The chart capture browser is unavailable on Oracle.' };
   let failure = 'The private SBT indicator could not complete this calculation.';
   try {
     const result = await captureH1Model(ev.symbol, ev.liveBar, deadline);
     if (!result) return { error: 'The H1 candle closed before the chart was ready.' };
-    failure = 'Oracle could not render the SBT chart in Chromium.';
+    failure = 'Oracle could not render the SBT chart.';
     return { image: await renderSetupShot(feed, result.h1, result.model, result.digits, deadline) };
   } catch (e) {
     const reason = (e as Error).message;

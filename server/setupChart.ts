@@ -1,10 +1,8 @@
 /**
- * SETUP CHART IMAGE — draws the picture that goes to WhatsApp with every trade setup:
- * the last H1 candles of the pair with the Prime Pip SBT levels applied (Level zone, entry, stop loss,
- * take profit, model names, signal marker). It is drawn on the server from the same candles the scanner
- * used, so no browser, no screenshot service and no cost are involved.
+ * Server-side chart images, including the white H1 SBT capture used for WhatsApp notices.
  */
 import { createCanvas, GlobalFonts } from '@napi-rs/canvas';
+import type { DrawingXLoc, IndicatorModel } from '@luxalgo/vela';
 import { loadSbtBars } from './sbt/sbtScanner.js';
 import { fmtP } from './sbt/levelEvents.js';
 import { FONT_BOLD_B64, FONT_REG_B64 } from './setupFont.js';
@@ -106,4 +104,152 @@ export async function renderSetupImage(s: SetupImageInput, barsIn?: Bar[]): Prom
 
 function roundRect(g: any, x: number, y: number, w: number, h: number, r: number) {
   g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+
+
+const axisTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+/** Render the same checked Pine drawing model when a browser capture is unavailable. */
+export function renderSbtModelImage(feed: string, history: Bar[], model: IndicatorModel, digits: number): Buffer {
+  ensureFonts();
+  const width = 1280, height = 820, left = 15, right = 1178, top = 82, bottom = 773;
+  const chart = createCanvas(width, height);
+  const ctx = chart.getContext('2d');
+  const first = Math.max(0, history.length - 74);
+  const bars = history.slice(first);
+  const xStep = (right - left) / (bars.length + 3);
+  const indexAt = (time: number) => {
+    let low = 0, high = history.length - 1;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (history[mid].time < time) low = mid + 1;
+      else high = mid;
+    }
+    const close = history[low];
+    if (low > 0 && close.time > time) return low - (close.time - time) / (close.time - history[low - 1].time);
+    return low + (time - close.time) / H1;
+  };
+  const anchor = model.anchorTime == null ? 0 : indexAt(model.anchorTime);
+  const index = (value: number, xloc: DrawingXLoc = 'bar_time') => xloc === 'bar_time' ? indexAt(value) : anchor + value;
+  const x = (value: number, xloc: DrawingXLoc = 'bar_time') => left + xStep * (0.5 + index(value, xloc) - first);
+  const high = Math.max(...bars.map(bar => bar.high));
+  const low = Math.min(...bars.map(bar => bar.low));
+  const inset = Math.max((high - low) * 0.12, 10 ** -digits);
+  const priceTop = high + inset, priceBottom = low - inset;
+  const y = (price: number) => top + (bottom - top) * (priceTop - price) / (priceTop - priceBottom);
+  const txt = (value: string, px: number, py: number, size: number, color = '#172235', bold = false, maxWidth?: number) => {
+    if (!value || !Number.isFinite(px) || !Number.isFinite(py)) return;
+    ctx.fillStyle = color;
+    ctx.font = size + 'px ' + (bold ? 'PPBold' : 'PPReg') + ', sans-serif';
+    if (maxWidth && maxWidth > 0) ctx.fillText(value, px, py, maxWidth);
+    else ctx.fillText(value, px, py);
+  };
+  const line = (points: Array<[number, number]>, color: string, size = 1, style = 'solid') => {
+    if (points.length < 2 || !points.every(pair => pair.every(Number.isFinite))) return;
+    ctx.setLineDash(style === 'dashed' ? [6, 4] : style === 'dotted' ? [2, 3] : []);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = size;
+    ctx.beginPath();
+    ctx.moveTo(...points[0]);
+    for (const point of points.slice(1)) ctx.lineTo(...point);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  };
+  const [broker, symbol] = feed.split(':');
+  const last = bars.at(-1)!;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = '#e6edff';
+  const offset = 35 + 13 * symbol.length;
+  ctx.fillRect(offset, 9, 35, 25);
+  txt(symbol, 15, 27, 17, '#111827', true);
+  txt('1h', offset + 10, 27, 14, '#245ce5', true);
+  txt(broker === 'BINANCE' ? 'Binance' : 'FOREX.com', offset + 47, 26, 15, '#52647a');
+  line([[0, 44], [width, 44]], '#e0e4ec');
+  txt(model.shorttitle || model.title, left, 71, 15, '#243247', true);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(left, top, right - left, bottom - top);
+  ctx.clip();
+  for (const box of model.boxes ?? []) {
+    const x1 = x(box.left, box.xloc), x2 = x(box.right, box.xloc);
+    const bx = box.extend === 'left' || box.extend === 'both' ? left : Math.min(x1, x2);
+    const end = box.extend === 'right' || box.extend === 'both' ? right : Math.max(x1, x2);
+    const by = y(Math.max(box.top, box.bottom)), h = Math.abs(y(box.top) - y(box.bottom));
+    if (end <= left || bx >= right || by + h < top || by > bottom) continue;
+    if (box.bgColor) { ctx.fillStyle = box.bgColor; ctx.fillRect(bx, by, end - bx, h); }
+    if (box.borderColor) line([[bx, by], [end, by], [end, by + h], [bx, by + h], [bx, by]], box.borderColor, Math.max(1, box.borderWidth), box.borderStyle);
+    const min = Math.max(left, bx) + 5, max = Math.min(right, end) - 4;
+    txt(box.text ?? '', min, Math.min(bottom - 4, Math.max(top + 13, by + h / 2 + 5)), 13, box.textColor || '#344258', true, max - min);
+  }
+  for (const bar of bars) {
+    const px = x(bar.time), color = bar.close >= bar.open ? '#089981' : '#f23645';
+    const half = Math.max(1, xStep * 0.34);
+    line([[px, y(bar.high)], [px, y(bar.low)]], color);
+    ctx.fillStyle = color;
+    ctx.fillRect(px - half, y(Math.max(bar.open, bar.close)), half * 2, Math.max(1, Math.abs(y(bar.open) - y(bar.close))));
+  }
+  for (const item of model.lines ?? []) {
+    if (item.invisible) continue;
+    const x1 = x(item.x1, item.xloc), x2 = x(item.x2, item.xloc);
+    const y1 = y(item.y1), y2 = y(item.y2);
+    const slope = x1 === x2 ? 0 : (y2 - y1) / (x2 - x1);
+    const start = item.extend === 'left' || item.extend === 'both' ? left : x1;
+    const end = item.extend === 'right' || item.extend === 'both' ? right : x2;
+    line([[start, y1 + slope * (start - x1)], [end, y2 + slope * (end - x2)]], item.color || '#53637b', Math.max(1, item.width), item.style);
+  }
+  for (const shape of model.polylines ?? []) {
+    const points: Array<[number, number]> = shape.points.map(point => [x(point.x, point.xloc), y(point.price)]);
+    if (shape.closed && points.length) points.push(points[0]);
+    if (shape.lineColor) line(points, shape.lineColor, Math.max(1, shape.lineWidth), shape.lineStyle);
+  }
+  for (const label of model.labels ?? []) {
+    const candle = history[Math.round(index(label.x, label.xloc))];
+    const price = label.yloc === 'abovebar' ? candle?.high : label.yloc === 'belowbar' ? candle?.low : label.y;
+    if (!Number.isFinite(price)) continue;
+    const px = x(label.x, label.xloc), py = y(price);
+    if (!label.text || !Number.isFinite(px) || !Number.isFinite(py) || px < left - 10 || px > right + 10 || py < top || py > bottom) continue;
+    const size = /^[123]$/.test(label.text.trim()) ? 17 : 13;
+    const down = label.style.includes('down') || label.yloc === 'abovebar';
+    const markerY = py + (down ? -8 : 18);
+    ctx.font = size + 'px PPBold, sans-serif';
+    const labelWidth = Math.min(ctx.measureText(label.text).width, 260);
+    const bubble = label.style !== 'none' && label.style !== 'text_outline' && !label.noFill;
+    if (bubble) {
+      ctx.fillStyle = label.color || '#425066';
+      ctx.fillRect(px - labelWidth / 2 - 5, markerY - size, labelWidth + 10, size + 5);
+    }
+    txt(label.text, px - labelWidth / 2, markerY, size, label.textColor || (bubble ? '#fff' : '#344258'), true, labelWidth);
+  }
+  line([[left, y(last.close)], [right, y(last.close)]], '#078d80', 1, 'dotted');
+
+  const table = model.tables?.find(value => value.cells.length && value.cells.some(row => row.some(cell => cell?.text)));
+  if (table) {
+    const rows = table.cells.slice(0, 12);
+    const columns = Math.min(4, Math.max(...rows.map(row => row.length)));
+    const cellWidth = columns === 2 ? 134 : 90;
+    const tableX = right - columns * cellWidth - 8;
+    rows.forEach((row, index) => row.slice(0, columns).forEach((cell, column) => {
+      const px = tableX + column * cellWidth, py = top + 6 + index * 19;
+      ctx.fillStyle = cell?.bgColor || table.bgColor || '#242e41';
+      ctx.fillRect(px, py, cellWidth, 19);
+      ctx.strokeStyle = table.borderColor || '#465267';
+      ctx.strokeRect(px, py, cellWidth, 19);
+      txt(cell?.text ?? '', px + 5, py + 13, 11, cell?.textColor || '#fff', cell?.bold, cellWidth - 10);
+    }));
+  }
+  ctx.restore();
+  line([[left, bottom], [right, bottom], [right, top]], '#d7deea');
+  for (let i = 0; i <= 8; i++) {
+    const tick = priceBottom + (priceTop - priceBottom) * i / 8;
+    txt(tick.toFixed(digits), right + 10, y(tick) + 4, 13, '#475569');
+  }
+  ctx.fillStyle = '#078d80';
+  ctx.fillRect(right, y(last.close) - 10, width - right - 5, 20);
+  txt(last.close.toFixed(digits), right + 7, y(last.close) + 5, 13, '#fff', true, width - right - 12);
+  for (const bar of bars.filter((_, i) => i % 12 === 0)) {
+    txt(axisTime.format(bar.time).replace(',', ''), x(bar.time) - 7, bottom + 26, 12, '#475569');
+  }
+  return chart.toBuffer('image/jpeg', 92);
 }
