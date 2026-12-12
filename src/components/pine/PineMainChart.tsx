@@ -448,7 +448,7 @@ export const PineMainChart: React.FC<{
   useEffect(() => {
     if (ready && brokerSymbol && lib.shown.some(id => /\bSBT\b/i.test(lib.scripts.find(script => script.id === id)?.name || ''))) {
       const popular = brokerSymbol.startsWith('BINANCE:') ? ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'] : ['XAUUSD', 'EURUSD', 'GBPUSD'];
-      const alternatives = tvFeed ? popular.map(tvFeed) : [];
+      const alternatives = tvFeed ? popular.map<string>(ticker => tvFeed(ticker)) : [];
       return prewarmBrokerTimeframes(brokerSymbol, tf, alternatives);
     }
   }, [ready, brokerSymbol, tf, tvFeed, lib.shown, lib.scripts]);
