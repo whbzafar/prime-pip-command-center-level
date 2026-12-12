@@ -393,16 +393,16 @@ async function evaluateH1(symbol: string, bar: number, live?: Bar, deadline = In
   const series: Record<string, Bar[]> = {};
   for (const [ptf, tf] of Object.entries(PINE_TF)) if (byTf[tf]?.length) series[seriesKey(symbol, ptf)] = byTf[tf];
   const run = async (source: string) => {
-    let o = await runScript({ source, market, bars: h1, series });
-    if (o.ok && o.need?.length) {
-      for (const n of o.need) {
+    for (let round = 0; round < 4; round++) {
+      const out = await runScript({ source, market, bars: h1, series });
+      if (!out.ok || !out.need?.length) return out;
+      for (const n of out.need) {
         const tf = PINE_TF[String(n.timeframe).toUpperCase()];
         const sameSymbol = String(n.symbol).toUpperCase().replace(/^[A-Z_]+:/, '') === symbol;
         series[seriesKey(n.symbol, n.timeframe)] = sameSymbol && tf ? byTf[tf] || [] : [];
       }
-      o = await runScript({ source, market, bars: h1, series });
     }
-    return o;
+    return { ok: false, error: 'The indicator could not resolve its higher-timeframe data.', ms: 0 } satisfies Awaited<ReturnType<typeof runScript>>;
   };
   let out = await run(script.src);
   let guarded = false;

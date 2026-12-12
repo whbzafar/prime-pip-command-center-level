@@ -1,18 +1,23 @@
 /** Capture the private SBT drawing output with the same renderer as Premium Trading. */
 import fs from 'fs';
+import os from 'node:os';
 import path from 'path';
 import type { Page } from 'playwright-core';
+import { trimIdlePineWorkers } from './pine/pineRunner.js';
+import { containerMemory } from './runtimeMemory.js';
 
 type Bar = { time: number; open: number; high: number; low: number; close: number; volume?: number };
 const CANDIDATES = [process.env.CHROMIUM_PATH || '', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].filter(Boolean);
 const chromePath = () => CANDIDATES.find((p) => { try { return fs.existsSync(p); } catch { return false; } }) || '';
-const velaFile = () => path.join(process.cwd(), 'node_modules/@luxalgo/vela/dist/vela.global.js');
+const velaFile = () => path.join(process.cwd(), 'node_modules/@luxalgo/vela/dist/vela.global.min.js');
 export const shotAvailable = () => Boolean(chromePath()) && fs.existsSync(velaFile());
 
 let chain: Promise<unknown> = Promise.resolve();
 function capture(work: (page: Page) => Promise<Buffer>) {
   const run = async () => {
+    // The strategy and Chromium each have a separate heap on the Oracle VM.
+    if ((containerMemory()?.free ?? os.freemem() / 2 ** 20) < 320) await trimIdlePineWorkers();
     const { chromium } = await import('playwright-core');
     const browser = await chromium.launch({ executablePath: chromePath() || undefined, headless: true, timeout: 15_000, args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--disable-extensions', '--no-zygote', '--mute-audio', '--hide-scrollbars'] });
     try {
@@ -26,8 +31,8 @@ function capture(work: (page: Page) => Promise<Buffer>) {
       } finally { clearTimeout(watchdog); }
     } finally { await browser.close().catch(() => null); }
   };
-  const shot = chain.then(run).catch((e: Error) => { console.warn('[WhatsApp] screenshot failed:', e.message); return null; });
-  chain = shot;
+  const shot = chain.then(run);
+  chain = shot.catch(() => undefined);
   return shot;
 }
 
@@ -59,11 +64,11 @@ export function cleanSetupModel(model: any) {
   return filtered;
 }
 
-export function renderSetupShot(feed: string, bars: Bar[], rawModel: any, digits: number, deadline = Infinity): Promise<Buffer | null> {
-  if (bars.length < 20 || !rawModel) return Promise.resolve(null);
+export async function renderSetupShot(feed: string, bars: Bar[], rawModel: any, digits: number, deadline = Infinity): Promise<Buffer> {
+  if (bars.length < 20 || !rawModel) throw new Error('SBT returned no usable chart model.');
   const model = cleanSetupModel(rawModel);
   if (!model.boxes?.length || !model.labels?.some((label: any) => /^[123]$/.test(String(label.text).trim()))) {
-    return Promise.resolve(null);
+    throw new Error('This SBT chart has no level box or 1–2–3 marking to show.');
   }
   return capture(async page => {
     if (Date.now() >= deadline) throw new Error('The H1 candle closed before capture');
