@@ -1,3 +1,4 @@
+import {studyLines,studyPrompt} from './primeVideo';
 import {songs, startMusic, stopMusic} from './primeMusic';
 import { agentApi } from './agentCloud';
 import { terminalAction } from './primeUiCommands';
@@ -69,7 +70,16 @@ export async function executePrimeIntent(intent: PrimeIntent, question: string, 
     case 'compare':
     case 'models': return reportText(await research(intent.kind, intent.symbol));
     case 'video': {
-      const result = await agentApi('/workspace/video',{url:intent.url,question:question.replace(intent.url,'').trim()});
+      const cards = /\b(?:flash ?cards?|study cards?|study app)\b/i.test(question);
+      const task = question.replace(intent.url,'').trim();
+      const result = await agentApi('/workspace/video',{url:intent.url,question:cards?studyPrompt+' Focus: '+task:task});
+      if (cards) {
+        const lines=studyLines(String(result.answer||''));
+        if (lines.length) {
+          showWorkspace({page:'video',source:result.uri,cards:lines.join('\n')});
+          return 'Prepared '+lines.length+' timestamped study cards. Review them, then select Build study app.';
+        }
+      }
       return result.uri + '\n\n' + result.answer;
     }
   }

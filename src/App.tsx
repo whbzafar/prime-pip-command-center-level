@@ -66,6 +66,8 @@ import IqbalSplash from './components/IqbalSplash';
 import { playDisciplineAlert } from './utils/audioAlerts';
 import { getKarachiDate, getKarachiTime } from './utils/time';
 import { AppearanceControls } from './components/AppearanceControls';
+// The category directory must stay available even while a release replaces lazy chunks.
+import { AllCategoriesModal } from './components/AllCategoriesModal';
 import { AppFooter } from './components/AppFooter';
 import { CommunicationNotifications } from './components/CommunicationNotifications';
 import { TabErrorBoundary } from './components/common/TabErrorBoundary';
@@ -87,7 +89,6 @@ function lazyModal<P extends object>(load: () => Promise<any>, name: string): Re
     return <React.Suspense fallback={null}><C {...(props as any)} /></React.Suspense>;
   };
 }
-const AllCategoriesModal = lazyModal<any>(() => import('./components/AllCategoriesModal'), 'AllCategoriesModal');
 const UserProfileModal = lazyModal<any>(() => import('./components/UserProfileModal'), 'UserProfileModal');
 const TraderExperienceProfileModal = lazyModal<any>(() => import('./components/evolution/TraderExperienceProfileModal'), 'TraderExperienceProfileModal');
 const OnboardingModal = lazyModal<any>(() => import('./components/OnboardingModal'), 'OnboardingModal');

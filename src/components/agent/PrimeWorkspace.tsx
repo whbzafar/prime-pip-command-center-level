@@ -6,7 +6,7 @@ import { research } from '../../utils/primeActions';
 import { openPrimeTab } from '../../utils/primeTerminalActions';
 import { practiceApp } from '../../utils/practiceApp';
 import { buildEvent, mt5Event } from './BuildStage';
-import { youtubeId } from '../../utils/primeVideo';
+import { studyLines, studyPrompt, youtubeId } from '../../utils/primeVideo';
 import { getStoredUser } from '../../utils/authClient';
 import './PrimeWorkspace.css';
 import './Creator.css';
@@ -98,16 +98,18 @@ function Research({symbol,close}:{symbol?:string;close:()=>void}) {
   </>;
 }
 
-function Video({close}:{close:()=>void}) {
-  const [url,setUrl]=useState('');
-  const [notes,setNotes]=useState('');
+function Video({close,request}:{close:()=>void;request:StudioRequest}) {
+  const [url,setUrl]=useState(request.source||'');
+  const [notes,setNotes]=useState(request.cards||'');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const analyze=async()=>{
     setBusy(true);setError('');
     try {
-      const r=await agentApi('/workspace/video',{url,question:'Write up to eight study cards based on this video. Each line should be one short question | answer with a supporting timestamp.'});
-      setNotes(n=>(n?n+'\n':'')+r.answer);
+      const r=await agentApi('/workspace/video',{url,question:studyPrompt});
+      const lines=studyLines(String(r.answer||''));
+      if (!lines.length) throw new Error('No timestamped questions could be verified. Try another video or use your own notes.');
+      setNotes(n=>[...new Set([...n.split('\n'),...lines].filter(Boolean))].join('\n'));
     } catch(e:any){setError(e.message);}
     finally{setBusy(false);}
   };
@@ -200,7 +202,7 @@ export default function PrimeWorkspace({request,owner,close}:{request:StudioRequ
         {page==='research'&&<Research close={close} symbol={request.symbol}/>}
         {page==='courses'&&<Courses initiallyOpen/>}
         {page==='teach'&&<Teach initiallyOpen/>}
-        {page==='video'&&<Video close={close}/>}
+        {page==='video'&&<Video request={request} close={close}/>}
         {page==='access'&&<Directory close={close}/>}
       </Suspense>
     </div>

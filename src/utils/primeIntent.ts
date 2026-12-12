@@ -2,7 +2,7 @@ import {creatorIntent} from './creatorIntent';
 import { youtubeId } from './primeVideo';
 
 export type Workspace = 'tools' | 'research' | 'rule' | 'create' | 'teach' | 'courses' | 'music' | 'projects' | 'launch' | 'access' | 'video';
-export type StudioRequest = { page: Workspace; title?: string; theme?: string; symbol?: string; query?: string; source?: string; html?: string; mode?:'new'|'edit'|'ideas'|'library' };
+export type StudioRequest = { page: Workspace; cards?: string; title?: string; theme?: string; symbol?: string; query?: string; source?: string; html?: string; mode?:'new'|'edit'|'ideas'|'library' };
 export type PrimeIntent =
   | { kind: 'workspace'; request: StudioRequest }
   | { kind: 'models' | 'compare'; symbol: string }
@@ -19,6 +19,7 @@ export function primeIntent(input: string): PrimeIntent | null {
   if (/^(?:(?:please|can you|could you|prime|i want you to)\s+)*(?:delete|erase|clear|wipe|remove|destroy|drop|uninstall|reset)\b/i.test(t))
     return {kind:'blocked'};
   const url = t.match(/https:\/\/[^\s<>"']+/i)?.[0]?.replace(/[.,!?)]+$/, '');
+  if (url && youtubeId(url) && /\b(?:flash ?cards?|study cards?|study app)\b/i.test(t) && !/\b(?:don't|do not|never|ignore|admin|remove|delete)\b/i.test(t)) return {kind:'video',url};
   const local=creatorIntent(t,url);
   if(local)return local;
   if(url && youtubeId(url) && !/\b(?:don't|do not|ignore)\b/i.test(t))return {kind:'video',url};
