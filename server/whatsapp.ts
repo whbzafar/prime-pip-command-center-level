@@ -10,7 +10,7 @@ import { getDataDir } from './dataPath.js';
 import { pktStamp } from './setupChart.js';
 import { renderSetupShot } from './setupShot.js';
 import { sbtFeed } from '../src/utils/sbtMarket';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { LevelEvent } from './sbt/levelEvents.js';
 import { captureH1Model, H1 } from './sbt/sbtScanner.js';
 import { currentH1Notices, onH1Notice } from './sbt/liveLevels.js';
@@ -176,6 +176,8 @@ async function startSocket(): Promise<void> {
       const { default: pino } = await dyn('pino');
       let version: number[] | undefined; try { version = (await fetchLatestBaileysVersion()).version; } catch { /* built-in version */ }
       if (closing) return;
+      await restoreReceiptTracking();
+      if (closing) return;
       if (durableEnabled && Date.now() + 35_000 >= leaseExpiresAt && await holdLease('renew') !== 'held') {
         state = 'off';
         lastError = 'The WhatsApp sender lease expired during startup. Retrying.';
@@ -184,6 +186,19 @@ async function startSocket(): Promise<void> {
       }
       const s = makeWASocket({ auth: auth.state, ...(version ? { version } : {}), logger: pino({ level: 'silent' }), browser: Browsers?.appropriate ? Browsers.appropriate('Chrome') : ['PrimePipFX', 'Chrome', '1.0'], markOnlineOnConnect: false, syncFullHistory: false, generateHighQualityLinkPreview: false, connectTimeoutMs: 60_000 });
       sock = s;
+      s.ev.on('messages.update', (updates: Array<{ key: ReceiptKey; update: { status?: number | null } }>) => {
+        if (sock !== s) return;
+        const delivered = proto.WebMessageInfo.Status.DELIVERY_ACK;
+        for (const { key, update } of updates) {
+          if (typeof update.status === 'number' && update.status >= delivered) confirmReceipt(key);
+        }
+      });
+      s.ev.on('message-receipt.update', (updates: Array<{ key: ReceiptKey; receipt: { receiptTimestamp?: unknown; readTimestamp?: unknown } }>) => {
+        if (sock !== s) return;
+        for (const { key, receipt } of updates) {
+          if (Number(receipt.receiptTimestamp) > 0 || Number(receipt.readTimestamp) > 0) confirmReceipt(key);
+        }
+      });
       let credentialWriteFailed = false;
       let qrGeneration = 0;
       s.ev.on('creds.update', () => {
@@ -248,11 +263,40 @@ async function startSocket(): Promise<void> {
 export async function initWhatsApp() { try { if (await hasSession()) { void startSocket(); } } catch { /* optional feature */ } }
 
 // ───────── queue
-interface Job { number: string; text: string; image: Buffer; deadline?: number; tries: number; claim?: string; label: string; at?: number }
+interface Job { number: string; text: string; image: Buffer; deadline?: number; tries: number; claim?: string; label: string; at?: number; messageId?: string }
 const queue: Job[] = []; let pumping = false; const exists = new Map<string, boolean>();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function logLine(line: Record<string, unknown>) { try { await redisCmd(['LPUSH', K_LOG, JSON.stringify({ at: Date.now(), ...line })]); await redisCmd(['LTRIM', K_LOG, 0, 99]); } catch { /* optional */ } }
 export async function waLog(): Promise<any[]> { const r = await redisCmd(['LRANGE', K_LOG, 0, 59]).catch(() => null); return Array.isArray(r) ? r.map((x: string) => { try { return JSON.parse(x); } catch { return null; } }).filter(Boolean) : []; }
+
+type ReceiptKey = { fromMe?: boolean | null; id?: string | null };
+type Delivery = { what: string; to: string; at: number };
+const awaitingDelivery = new Map<string, Delivery>();
+const RECEIPT_TTL = 24 * 60 * 60_000;
+function trackReceipt(id: string, delivery: Delivery) {
+  awaitingDelivery.set(id, delivery);
+  if (awaitingDelivery.size > 300) awaitingDelivery.delete(awaitingDelivery.keys().next().value!);
+}
+
+async function restoreReceiptTracking() {
+  const rows = await waLog();
+  const seen = new Set<string>(rows.filter(row => row.delivery === 'delivered').map(row => row.messageId));
+  for (const row of rows) {
+    if (!row.messageId || seen.has(row.messageId) || Date.now() - row.at > RECEIPT_TTL) continue;
+    seen.add(row.messageId);
+    if (row.delivery === 'submitted') trackReceipt(row.messageId, { what: row.what, to: row.to, at: row.at });
+  }
+}
+
+function confirmReceipt(key: ReceiptKey) {
+  if (!key.fromMe || !key.id) return;
+  const pending = awaitingDelivery.get(key.id);
+  if (!pending) return;
+  awaitingDelivery.delete(key.id);
+  if (Date.now() - pending.at > RECEIPT_TTL) return;
+  const { what, to } = pending;
+  void logLine({ what, to, messageId: key.id, ok: true, delivery: 'delivered', note: 'Delivered · WhatsApp receipt' });
+}
 
 async function pump() {
   if (pumping) return; pumping = true;
@@ -273,10 +317,13 @@ async function pump() {
           queue.shift(); stats.skipped++; await logLine({ to: mask(j.number), what: j.label, ok: false, note: 'not on WhatsApp' }); continue;
         }
         if (j.deadline && Date.now() >= j.deadline) continue;
-        const messageId = j.claim ? createHash('sha256').update(`${j.claim}|${j.number}|chart`).digest('hex').slice(0, 30).toUpperCase() : undefined;
+        const messageId = j.messageId ??= j.claim ? createHash('sha256').update(`${j.claim}|${j.number}|chart`).digest('hex').slice(0, 30).toUpperCase() : randomBytes(15).toString('hex').toUpperCase();
+        const to = mask(j.number);
+        trackReceipt(messageId, { to, what: j.label, at: Date.now() });
         await sock.sendMessage(jid, { image: j.image, caption: j.text }, { messageId });
         await finishClaim(j, true);
-        queue.shift(); stats.sent++; stats.lastSentAt = Date.now(); await logLine({ to: mask(j.number), what: j.label, ok: true });
+        queue.shift(); stats.sent++; stats.lastSentAt = Date.now();
+        if (awaitingDelivery.has(messageId)) await logLine({ to, what: j.label, messageId, ok: true, delivery: 'submitted', note: 'Submitted · awaiting receipt' });
       } catch (e: any) {
         j.tries++; lastError = String(e?.message || e).slice(0, 160);
         if (j.tries >= 3) { queue.shift(); stats.failed++; await logLine({ to: mask(j.number), what: j.label, ok: false, note: lastError }); await finishClaim(j, false); }

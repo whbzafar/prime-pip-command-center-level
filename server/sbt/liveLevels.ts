@@ -2,8 +2,9 @@ import { EventEmitter } from 'node:events';
 import { safeReadJsonFile, safeWriteJsonFile } from '../dataPath.js';
 import { followTvH1, type TvBar } from '../tvFeed.js';
 import { sbtFeed } from '../../src/utils/sbtMarket';
-import { fxOpen, liveLevelEvent, type LevelEvent, type PairState } from './levelEvents.js';
+import { diffEvents, fxOpen, liveLevelEvent, toState, type LevelEvent, type PairState } from './levelEvents.js';
 import { currentBar, H1 } from './sbtScanner.js';
+import { scanOnOracle } from './oracleHourly.js';
 
 export const BROKER_H1_SOURCE = 'forexcom-binance-h1';
 
@@ -19,6 +20,8 @@ export interface PublishedLevels {
 interface Snapshot {
   generatedAt: string;
   confirmedAt?: string;
+  lastOracleScanAt?: string;
+  oracleFreshMarkets?: number;
   source: 'live-h1';
   bar: number;
   marketOpen: boolean;
@@ -52,12 +55,16 @@ export function onH1Notice(listener: (event: LevelEvent) => void) {
   change.on('h1-notice', listener);
 }
 
-/** The web host follows prices. The existing scheduled job evaluates the private strategy on closed bars. */
+const isFresh = (pair: PairState, hour: number) => pair.ok && !pair.stale && pair.lastCandle === hour - H1;
+
+/** Follow prices and refresh missing H1 snapshots on Oracle when the published scan is late. */
 export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPublished: () => Promise<PublishedLevels | null>) {
   if (usePublished || process.env.VERCEL || process.env.PPFX_LIVE_SBT === '0') return;
   const stored = safeReadJsonFile<Snapshot | null>(FILE, null);
   let pairs = stored?.pairs ?? [];
   let confirmedAt = stored?.confirmedAt;
+  let lastOracleScanAt = stored?.lastOracleScanAt;
+  const oracleMarkets = new Map<string, number>();
   const events = new Map((stored?.events ?? []).map(event => [event.id, event]));
   const waitingForPublication: LevelEvent[] = [];
   let publishTimer: ReturnType<typeof setTimeout> | undefined;
@@ -77,7 +84,9 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
       events.clear();
       for (const event of log) events.set(event.id, event);
       snapshot = {
-        source: 'live-h1', generatedAt: new Date(now).toISOString(), confirmedAt, bar: hour, marketOpen,
+        source: 'live-h1', generatedAt: new Date(now).toISOString(), confirmedAt, lastOracleScanAt,
+        oracleFreshMarkets: pairs.filter(p => oracleMarkets.get(p.symbol) === hour && isFresh(p, hour)).length,
+        bar: hour, marketOpen,
         pairs: pairs.map(pair => ({ ...pair, stale: pair.stale || (pair.ok && (pair.market === 'crypto' || marketOpen) && pair.lastCandle !== hour - H1) })),
         events: log,
       };
@@ -100,7 +109,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
     const hour = currentBar(now);
     if (bar.time !== hour) return;
     const pair = pairs.find(value => sbtFeed(value.symbol) === feed);
-    if (!pair?.ok || pair.stale || pair.lastCandle !== hour - H1) return;
+    if (!pair || !isFresh(pair, hour)) return;
     for (const [level, zone] of [[1, pair.level1], [2, pair.level2]] as const) {
       if (!zone) continue;
       const event = liveLevelEvent(pair, level, zone, bar, now);
@@ -141,7 +150,13 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
     const publishedAt = Date.parse(batch.generatedAt);
     if (!Number.isFinite(publishedAt) || publishedAt <= Date.parse(confirmedAt ?? '1970-01-01')) return true;
     confirmedAt = batch.generatedAt;
-    pairs = batch.pairs;
+    const existing = new Map(pairs.map(pair => [pair.symbol, pair]));
+    const hour = currentBar();
+    pairs = batch.pairs.map(pair => {
+      const fallback = existing.get(pair.symbol);
+      if (isFresh(pair, hour) || !fallback || !isFresh(fallback, hour) || fallback.side !== pair.side) return pair;
+      return { ...fallback, score: pair.score };
+    });
     const fresh = new Set(batch.fresh);
     for (const event of batch.events) record(event, fresh.has(event.id) && Date.now() - event.time < H1);
     subscribe();
@@ -157,6 +172,41 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
       console.warn('[SBT] confirmed feed:', (error as Error).message);
     }
   };
+  const attempted = new Map<string, number>();
+  let inFlight = false;
+  const refreshMissing = async () => {
+    const now = Date.now(), hour = currentBar(now);
+    if (inFlight || now - hour < 3 * 60_000 || now - hour >= 54 * 60_000) return;
+    const open = fxOpen(now);
+    const missing = pairs.filter(p => (p.market === 'crypto' || open) &&
+      !isFresh(p, hour) && now - (attempted.get(p.symbol) ?? 0) >= 6 * 60_000);
+    const pair = missing.find(p => p.level1 || p.level2) ?? missing[0];
+    if (!pair) return;
+    const pending = scanOnOracle(pair.symbol, hour);
+    if (!pending) return;
+    inFlight = true;
+    attempted.set(pair.symbol, now);
+    try {
+      const result = await pending;
+      if (!result?.ok || result.stale || result.lastCandle !== hour - H1 || currentBar() !== hour) return;
+      const current = pairs.find(p => p.symbol === pair.symbol);
+      if (!current || isFresh(current, hour)) return;
+      const next = toState({ symbol: current.symbol, display: current.display, market: current.market, side: current.side, score: current.score }, result);
+      pairs = pairs.map(p => p.symbol === next.symbol ? next : p);
+      lastOracleScanAt = new Date().toISOString();
+      oracleMarkets.set(next.symbol, hour);
+      subscribe();
+      // A multi-hour gap cannot prove that levels changed on this last candle.
+      if (current.lastCandle === hour - 2 * H1) {
+        for (const event of diffEvents({ [next.symbol]: current }, [next])) record(event, true);
+      }
+      publish();
+    } catch (error) {
+      console.warn('[SBT] Oracle hourly fallback:', (error as Error).message);
+    } finally {
+      inFlight = false;
+    }
+  };
   if (pairs.length) { subscribe(); publish(); }
   setInterval(() => {
     const now = Date.now();
@@ -167,6 +217,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
     }
   }, 1000).unref?.();
   setTimeout(() => void refresh(), 3000).unref?.();
+  setInterval(() => void refreshMissing(), 42_000).unref?.();
   setInterval(() => {
     if (snapshot && snapshot.bar !== currentBar()) publish();
     void refresh();

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/patch-vela.mjs && node scripts/copy-piper.mjs && tsx server.ts",
-    "build": "node scripts/patch-vela.mjs && node scripts/copy-piper.mjs && vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && esbuild server/macro/standalone.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/macro.cjs && esbuild server/pine/engineEntry.mjs --bundle --platform=node --format=esm --outfile=dist/pine-engine.mjs --log-level=warning && esbuild server/pine/pineWorker.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/pine-worker.cjs --log-level=warning && node scripts/precompress.mjs",
+    "build": "node scripts/patch-vela.mjs && node scripts/copy-piper.mjs && vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && esbuild server/macro/standalone.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/macro.cjs && esbuild server/pine/engineEntry.mjs --bundle --platform=node --format=esm --outfile=dist/pine-engine.mjs --log-level=warning && esbuild server/pine/pineWorker.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/pine-worker.cjs --log-level=warning && esbuild server/sbt/hourWorker.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/sbt-hour-worker.cjs --log-level=warning && node scripts/precompress.mjs",
     "start": "node dist/server.cjs",
     "preview": "npm run build && node dist/server.cjs",
     "clean": "rm -rf dist server.js",
