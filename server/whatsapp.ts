@@ -385,13 +385,20 @@ async function claim(key: string, number: string) {
 async function finishClaim(job: Job, sent: boolean) {
   if (!job.claim) return;
   const lock = recipientKey(job.claim, job.number);
+  pendingRecipients.delete(lock);
   if (sent) {
     memSent.add(lock);
     if (memSent.size > 12_000) memSent.delete(memSent.values().next().value!);
-    await redisCmd(['SADD', job.claim, job.number]);
+    try {
+      await redisCmd(['SADD', job.claim, job.number]);
+    } catch {
+      // WhatsApp already accepted the submission. Keep its reservation until it expires
+      // so a Redis interruption or fresh process does not resend it in this H1 window.
+      console.warn('[WhatsApp] A submitted alert could not be saved in the delivery store. Its reservation will expire.');
+      return;
+    }
     void redisCmd(['EXPIRE', job.claim, 3 * 86_400]).catch(() => null);
   }
-  pendingRecipients.delete(lock);
   void redisCmd(['DEL', `${lock}:pending`]).catch(() => null);
 }
 
