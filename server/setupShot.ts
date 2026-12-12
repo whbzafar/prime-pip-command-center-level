@@ -5,28 +5,30 @@ import path from 'path';
 import type { Page } from 'playwright-core';
 import { trimIdlePineWorkers } from './pine/pineRunner.js';
 import { containerMemory } from './runtimeMemory.js';
+import { renderSbtModelImage } from './setupChart.js';
 
 type Bar = { time: number; open: number; high: number; low: number; close: number; volume?: number };
 const CANDIDATES = [process.env.CHROMIUM_PATH || '', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].filter(Boolean);
 const chromePath = () => CANDIDATES.find((p) => { try { return fs.existsSync(p); } catch { return false; } }) || '';
 const velaFile = () => path.join(process.cwd(), 'node_modules/@luxalgo/vela/dist/vela.global.min.js');
-export const shotAvailable = () => Boolean(chromePath()) && fs.existsSync(velaFile());
+const browserAvailable = () => Boolean(chromePath()) && fs.existsSync(velaFile());
 
 let chain: Promise<unknown> = Promise.resolve();
+let useCanvasUntil = 0;
 function capture(work: (page: Page) => Promise<Buffer>) {
   const run = async () => {
     // The strategy and Chromium each have a separate heap on the Oracle VM.
     if ((containerMemory()?.free ?? os.freemem() / 2 ** 20) < 320) await trimIdlePineWorkers();
     const { chromium } = await import('playwright-core');
-    const browser = await chromium.launch({ executablePath: chromePath() || undefined, headless: true, timeout: 15_000, args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--disable-extensions', '--no-zygote', '--mute-audio', '--hide-scrollbars'] });
+    const browser = await chromium.launch({ executablePath: chromePath() || undefined, headless: true, timeout: 8_000, args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--disable-extensions', '--no-zygote', '--mute-audio', '--hide-scrollbars'] });
     try {
       const page = await browser.newPage({ viewport: { width: 1280, height: 820 }, deviceScaleFactor: 1 });
-      page.setDefaultTimeout(15_000);
+      page.setDefaultTimeout(10_000);
       let watchdog: ReturnType<typeof setTimeout> | undefined;
       try {
         return await Promise.race([work(page), new Promise<never>((_, reject) => {
-          watchdog = setTimeout(() => reject(new Error('Screenshot timed out')), 20_000);
+          watchdog = setTimeout(() => reject(new Error('Screenshot timed out')), 12_000);
         })]);
       } finally { clearTimeout(watchdog); }
     } finally { await browser.close().catch(() => null); }
@@ -70,6 +72,21 @@ export async function renderSetupShot(feed: string, bars: Bar[], rawModel: any, 
   if (!model.boxes?.length || !model.labels?.some((label: any) => /^[123]$/.test(String(label.text).trim()))) {
     throw new Error('This SBT chart has no level box or 1–2–3 marking to show.');
   }
+  if (Date.now() >= deadline) throw new Error('The H1 candle closed before capture');
+  if (Date.now() < useCanvasUntil || deadline - Date.now() < 24_000 || !browserAvailable()) {
+    return renderSbtModelImage(feed, bars, model, digits);
+  }
+  try {
+    return await captureVela(feed, bars, model, digits, deadline);
+  } catch (error) {
+    console.warn('[WhatsApp] Browser chart capture failed:', (error as Error).message);
+    useCanvasUntil = Date.now() + 10 * 60_000;
+    if (Date.now() >= deadline) throw new Error('The H1 candle closed before capture');
+    return renderSbtModelImage(feed, bars, model, digits);
+  }
+}
+
+function captureVela(feed: string, bars: Bar[], model: any, digits: number, deadline: number) {
   return capture(async page => {
     if (Date.now() >= deadline) throw new Error('The H1 candle closed before capture');
     await page.setContent(chartPage(feed));
