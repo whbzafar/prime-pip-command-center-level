@@ -1,6 +1,6 @@
 import {agentApi} from '../../utils/agentCloud';
 import React, { useEffect, useRef, useState } from 'react';
-import { IcosahedronGeometry, TorusKnotGeometry, WireframeGeometry, Vector3, Euler } from 'three';
+import { BoxGeometry, OctahedronGeometry, TorusGeometry, IcosahedronGeometry, TorusKnotGeometry, WireframeGeometry, Vector3, Euler } from 'three';
 import { Download, Film, Pause, Play } from 'lucide-react';
 import { saveBlob, soundtrack, tracks } from './primeAudio';
 
@@ -10,10 +10,29 @@ const palettes = {
   Ember: ['#280b18','#ff5066','#ffd194'],
 };
 type Theme = keyof typeof palettes;
+function geometry(shape:number){
+ return [
+ ()=>new TorusKnotGeometry(.91,.285,96,9,2,3),
+ ()=>new IcosahedronGeometry(1.4,2),
+ ()=>new BoxGeometry(1.9,1.9,1.9,4,4,4),
+ ()=>new TorusGeometry(1,.35,16,64),
+ ()=>new OctahedronGeometry(1.5,0)
+ ][shape]();
+}
+export function motionObj(shape:number){
+ const source=geometry(shape);
+ const mesh=source.index?source.toNonIndexed():source;
+ const p=mesh.getAttribute('position');
+ const lines=['o PrimeMotion'];
+ for(let i=0;i<p.count;i++)lines.push('v '+p.getX(i)+' '+p.getY(i)+' '+p.getZ(i));
+ for(let i=1;i<=p.count;i+=3)lines.push('f '+i+' '+(i+1)+' '+(i+2));
+ if(mesh!==source)mesh.dispose();source.dispose();
+ return lines.join('\n')+'\n';
+}
 function draw(canvas:HTMLCanvasElement, title:string, theme:Theme, shape:number) {
   const ctx = canvas.getContext('2d')!;
   const [dark, mid, light] = palettes[theme];
-  const geom = shape ? new IcosahedronGeometry(1.4,2) : new TorusKnotGeometry(.91,.285,96,9,2,3);
+  const geom=geometry(shape);
   const wire = new WireframeGeometry(geom);
   const p = wire.getAttribute('position');
   const v = new Vector3();
@@ -71,6 +90,7 @@ export default function PrimeMotion({title,theme}:{title?:string;theme?:string})
   const length=Math.max(1,text.split('\n').filter(x=>x.trim()).slice(0,8).length)*seconds*1000;
   const [palette,setPalette]=useState<Theme>(theme && Object.hasOwn(palettes,theme)?theme as Theme:'Aurora');
   const [shape,setShape]=useState(0);
+  const [frame,scrub]=useState(0);
   const [moving,setMoving]=useState(()=>!matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [recording,setRecording]=useState(false);
   const [error,setError]=useState('');
@@ -83,12 +103,12 @@ export default function PrimeMotion({title,theme}:{title?:string;theme?:string})
     let id=0,last=-100;
     const start=performance.now();
     const tick=(t:number)=>{
-      if(t-last>=32){last=t;render.paint(((t-start)%length)/length);}
+      if(t-last>=32){last=t;render.paint(!moving&&!recording?frame:((t-start)%length)/length);}
       if(moving || recording) id=requestAnimationFrame(tick);
     };
     tick(start);
     return ()=>{cancelAnimationFrame(id);render.dispose();};
-  },[text,palette,shape,moving,recording,length]);
+  },[text,palette,shape,moving,recording,length,frame]);
   const clip=()=>{
     const canvas=ref.current;
     if(!canvas || recording) return;
@@ -127,10 +147,12 @@ export default function PrimeMotion({title,theme}:{title?:string;theme?:string})
       catch(e:any){setError(e.message)}finally{wait(false)}
     }}>{pending?'Writing scenes…':'Draft scenes'}</button>
     {[2,3,5].map(n=><button disabled={recording} key={n} aria-pressed={n===seconds} onClick={()=>duration(n)}>{n}s per scene</button>)}</div>
+    <label>Frame preview <input type="range" min="0" max="0.999" step="0.001" disabled={recording} value={frame} onChange={e=>{setMoving(false);scrub(+e.target.value)}}/> {(frame*length/1000).toFixed(1)}s</label>
     <canvas ref={ref} width={1280} height={720} aria-label="Animated 3D title preview"/>
     <label>Scenes · up to 8<textarea rows={5} value={text} disabled={recording} maxLength={800} onChange={e=>setText(e.target.value)}/></label>
     <div className="pa-actions">{(Object.keys(palettes) as Theme[]).map(p=><button key={p} aria-pressed={palette===p} disabled={recording} onClick={()=>setPalette(p)}><i style={{background:palettes[p][1]}}/>{p}</button>)}
-    <button disabled={recording} onClick={()=>setShape(1-shape)}>{shape?'Show knot':'Show sphere'}</button>
+    <select aria-label="3D object" disabled={recording} value={shape} onChange={e=>setShape(+e.target.value)}>{['Knot','Sphere','Cube','Ring','Crystal'].map((name,i)=><option key={name} value={i}>{name}</option>)}</select>
+ <button onClick={()=>saveBlob(new Blob([motionObj(shape)],{type:'text/plain'}),'PrimeMotion.obj')}><Download/>OBJ mesh</button>
     <button disabled={recording} onClick={()=>setMoving(!moving)}>{moving?<Pause/>:<Play/>}{moving?'Pause':'Play'}</button></div>
     <div className="pa-actions"><button onClick={()=>ref.current?.toBlob(blob=>blob && saveBlob(blob,'Prime.png'))}><Download/>PNG</button>
     <button disabled={recording} onClick={clip}><Film/>{recording?'Recording…':(length/1000)+'s video'}</button>

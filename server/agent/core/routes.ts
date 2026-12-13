@@ -1,3 +1,4 @@
+import {profiles,experiment} from './discoveryLab.js';
 import express, { Router, type Request, type Response } from 'express';
 import { registerFreeProviders } from './providers.js';
 import { crossCheck } from './brain.js';
@@ -286,6 +287,15 @@ coreRouter.post('/core/media/music', express.json({ limit: '8kb' }), async (req,
     try { const m = await aion().artifacts.put(u, { name: `${b}.mid`, data: r.midi, kind: 'media', jobId: jc.id, description: 'MIDI of every part (FL Studio, Ableton, GarageBand)' }); saved.mid = m.id; jc.artifact(m.id, 'MIDI'); } catch (e: any) { jc.warn(`MIDI not saved: ${String(e?.message || e).slice(0, 80)}`); }
     return { title: r.comp.title, engine: r.engine, seconds: r.seconds, bpm: r.comp.bpm, mode: r.comp.mode, mood: r.comp.mood, sections: r.comp.sections.map((s) => `${s.name} (${s.bars} bars)`), checks: r.checks, ok: r.checks.every((c) => c.ok), artifacts: saved };
   }); res.json({ ok: true, taskId: id });
+});
+coreRouter.get('/core/discovery-lab', async(req,res)=>{
+ if(!await member(req,res))return;
+ res.json({ok:true,profiles});
+});
+coreRouter.post('/core/discovery-lab',express.json({limit:'8kb'}),async(req,res)=>{
+ const u=await member(req,res); if(!u)return;
+ if(limited('discovery-lab:'+u,60))return fail(res,'Please pause before exploring more ideas.',429);
+ try{res.json({ok:true,plan:experiment(req.body?.goal,req.body?.id)})}catch(e){fail(res,e,400)}
 });
 coreRouter.post('/core/route', express.json({ limit: '16kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`ask:${u}`, 30)) return fail(res, 'Too many requests in a minute.', 429); const text = String(req.body?.text || '').trim().slice(0, 8000); if (text.length < 2) return fail(res, 'Ask or describe something.'); try { res.json({ ok: true, route: await routeRequest(text, aion().router) }); } catch (e) { fail(res, e, 500); } });
 coreRouter.post('/core/math', express.json({ limit: '8kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`math:${u}`, 40)) return fail(res, 'Too many requests in a minute.', 429); const text = String(req.body?.text || '').trim().slice(0, 2000); if (!text) return fail(res, 'Ask a maths question.'); try { res.json({ ok: true, ...(await solveMath(text, aion().router)) }); } catch (e) { fail(res, e, 422); } });

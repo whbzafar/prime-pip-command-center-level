@@ -137,6 +137,9 @@ export function DealBoard() {
     };
   }, []);
   const admin = snap?.admin;
+  const [minimum,filter]=useState('');
+  const [sort,orderBy]=useState('Recent');
+  const offers=(snap?.board||[]).filter(o=>o.remaining>=Number(minimum||0)*1e6).sort((a,b)=>sort==='Recent'?b.created-a.created:sort==='Smallest'?a.remaining-b.remaining:b.remaining-a.remaining);
   const selected = snap?.board.find((o) => o.id === offer);
   const disabled = busy || !!sync || !snap;
   async function send(data: Record<string, unknown>) {
@@ -209,6 +212,8 @@ export function DealBoard() {
   );
   return (
     <div className="space-y-4 text-sm text-slate-100">
+      <div className="grid grid-cols-3 gap-2">
+      {[['Listed USDT',snap?qty(snap.board.reduce((n,o)=>n+o.remaining,0)):'…'],['My open orders',snap?.mine.filter(o=>o.remaining&&!o.cancelled).length??'…'],['In review',snap?.fills.filter(f=>f.step<3).length??'…']].map(([k,v])=><div key={k} className="rounded-2xl border border-white/10 bg-slate-900/70 p-3"><span className="text-xs text-slate-400">{k}</span><b className="mt-1 block break-all text-base tabular-nums text-teal-200">{v}</b></div>)}</div>
       <div className="rounded-2xl border border-cyan-400/20 bg-gradient-to-r from-cyan-950/80 to-indigo-950/50 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-bold">
@@ -320,6 +325,7 @@ export function DealBoard() {
                   ? 'Reduce the amount for a partial match.'
                   : 'Select an offer or submit an open request for admin pairing.'}
             </p>
+            {selected&&<div className="flex flex-wrap gap-2">{[25,50,75,100].map(n=><button type="button" key={n} className="rounded-lg bg-teal-300/10 px-2 py-1 text-teal-200" onClick={()=>setAmount(String(Math.floor(selected.remaining*n/100)/1e6))}>{n}%</button>)}</div>}
             <button
               className={action + ' w-full'}
               disabled={
@@ -338,13 +344,15 @@ export function DealBoard() {
             </button>
           </form>
           <section className={panel}>
-            <h3 className="mb-3 font-bold">P2P board · {snap?.board.length ?? '…'} offers</h3>
+            <h3 className="mb-3 font-bold">P2P board · {offers.length} offers</h3>
+            <div className="mb-3 flex gap-2"><input type="number" min="0" aria-label="Minimum USDT" className={field} value={minimum} onChange={e=>filter(e.target.value)} placeholder="Minimum USDT"/><select aria-label="Sort offers" className={field} value={sort} onChange={e=>orderBy(e.target.value)}>{['Recent','Largest','Smallest'].map(v=><option key={v}>{v}</option>)}</select></div>
+            {!!snap?.board.length&&!offers.length&&<p>No offers match this minimum.</p>}
             {snap && !snap.board.length && (
               <p className="border-t border-white/10 py-8 text-center text-slate-400">
                 No other members have open practice offers.
               </p>
             )}
-            {snap?.board.map((o) => (
+            {offers.map((o) => (
               <div className={row} key={o.id}>
                 <div>
                   <b className="text-lg tabular-nums">{qty(o.remaining)} USDT</b>

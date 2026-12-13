@@ -1,3 +1,5 @@
+import {liveSession} from '../../utils/liveSession';
+import {DiscoveryLab} from './DiscoveryLab';
 import { ProjectFlow } from './ProjectFlow';
 import { suggest, webTarget } from './projectFlowEngine';
 import React, { useEffect, useRef, useState } from 'react';
@@ -19,6 +21,7 @@ export const PrimeAsk: React.FC = () => {
   const [auto, setAuto] = useState(() => { try { return localStorage.getItem(autoKey) !== '0'; } catch { return true; } }); const t = useRef<any>(null);
   useEffect(() => () => clearInterval(t.current), []);
   const setAutoP = (v: boolean) => { setAuto(v); try { localStorage.setItem(autoKey, v ? '1' : '0'); } catch { /* private mode */ } };
+  const [lab,openLab]=useState(false);
   const [project,setProject]=useState<string|null>(null);
   const [web,setWeb]=useState('');
   const go = async () => {
@@ -33,21 +36,32 @@ export const PrimeAsk: React.FC = () => {
     }
     try { await execute() } catch {setBusy(false);setErr('Connection interrupted. Check Work Center before retrying.')}
   };
+  useEffect(()=>{
+    const lesson=(e:Event)=>{
+      const text=(e as CustomEvent).detail;
+      if(typeof text!=='string')return;
+      if(project!==null){setErr('Close your current project before importing the lesson.');return}
+      setProject(text);setTimeout(()=>document.querySelector('[data-testid=project-flow]')?.scrollIntoView({block:'start'}),100);
+    };
+    window.addEventListener('prime-lesson-brief',lesson);
+    return ()=>window.removeEventListener('prime-lesson-brief',lesson);
+  },[project]);
   const execute = async () => {
+    const record=liveSession.captureExchange(text.trim());
     const q = text.trim(); if (q.length < 2 || busy) return; setBusy(true); setErr(''); setRoute(null); setAnswer(null); setDoc(null); setMath(null);
     const r = await j('/api/agent/core/route', 'POST', { text: q }); if (!r.ok) { setBusy(false); setErr(r.error || 'Could not understand that.'); return; } const rt = r.route; setRoute(rt);
     if (rt.intent === 'build') { handOff({ target: 'builder', text: q, autostart: true }); setBusy(false); return; }
     if (['model', 'video', 'image', 'music'].includes(rt.intent)) { handOff({ target: 'media', mode: rt.intent, text: q, autostart: true, vocals: !!rt.vocals }); setBusy(false); return; }
     if (rt.intent === 'computer') { handOff({ target: 'computer', text: q }); setBusy(false); return; }
     if (rt.intent === 'trading') { setBusy(false); return; }
-    if (rt.intent === 'math') { const m = await j('/api/agent/core/math', 'POST', { text: q }); setBusy(false); if (m.ok) setMath(m); else setErr(m.error || 'Could not work that out.'); return; }
+    if (rt.intent === 'math') { const m = await j('/api/agent/core/math', 'POST', { text: q }); setBusy(false); if (m.ok) {setMath(m);record(String(m.result?.answer??m.modelAnswer??""))} else setErr(m.error || 'Could not work that out.'); return; }
     if (rt.intent === 'document') {
       const s = await j('/api/agent/core/media/document', 'POST', { request: q, format: rt.format }); if (!s.ok) { setBusy(false); setErr(s.error || 'Could not start the document.'); return; }
       clearInterval(t.current); t.current = setInterval(async () => { const p = await j(`/api/agent/core/media/${s.taskId}`); if (!p.ok || p.state !== 'running') { clearInterval(t.current); setBusy(false); if (p.ok && p.state === 'done') setDoc(p.result); else setErr(p.error || 'The document failed.'); } }, 1500); return;
     }
     const a = await j('/api/agent/core/brain/ask', 'POST', { question: q }); setBusy(false);
     if (!a.ok) { setErr(a.error || 'No AI model answered. Add a free key on the server (the Prime Builder panel lists them).'); if (rt.suggestion && auto) handOff({ target: 'builder', text: rt.suggestion, autostart: true }); return; }
-    setAnswer(a); if (rt.suggestion && auto) handOff({ target: 'builder', text: `${rt.suggestion}. Base it on this explanation:\n${String(a.text).slice(0, 3000)}`, autostart: true });
+    record(a.text);setAnswer(a); if (rt.suggestion && auto) handOff({ target: 'builder', text: `${rt.suggestion}. Base it on this explanation:\n${String(a.text).slice(0, 3000)}`, autostart: true });
   };
   return (
     <section className="rounded-2xl border border-amber-300/30 bg-gradient-to-br from-amber-400/[0.08] via-fuchsia-500/[0.04] to-cyan-500/[0.06] p-4" data-testid="prime-ask">
@@ -58,6 +72,8 @@ export const PrimeAsk: React.FC = () => {
         <button type="button" data-testid="ask-go" disabled={busy || text.trim().length < 2} onClick={go} className="rounded-xl bg-amber-400 px-6 py-2 font-bold text-black disabled:opacity-50">{busy ? 'Working…' : 'Go'}</button>
       </div>
       {web&&<a className="mt-3 block break-all text-sm text-cyan-200 underline" href={web} target="_blank" rel="noopener noreferrer">Open {web} in a new tab</a>}
+      <button type="button" className="mr-2 mt-3 rounded-xl border border-violet-300/40 bg-violet-300/10 px-3 py-2 text-sm font-semibold text-violet-100" aria-expanded={lab} onClick={()=>openLab(!lab)}>Discovery Lab</button>
+      {lab&&<DiscoveryLab initial={text} build={v=>{if(project!==null){setErr('Close the current project before opening another.');return}setProject('Web app: '+v);openLab(false)}}/>}
       {project===null?<button type="button" disabled={busy} className="mt-3 rounded-xl border border-cyan-300/40 bg-cyan-300/10 px-3 py-2 text-sm font-semibold text-cyan-200" onClick={()=>setProject(text)}>Project mode · Build multiple outputs</button>:<ProjectFlow text={project} close={()=>setProject(null)}/>}
       <label className="mt-2 flex items-center gap-2 text-xs text-slate-400"><input type="checkbox" checked={auto} onChange={(e) => setAutoP(e.target.checked)} data-testid="ask-auto" /> When a question could become a tool (a calculator, tracker, planner…), build it automatically too</label>
       {err && <p className="mt-2 rounded bg-rose-500/15 p-2 text-sm text-rose-200" role="alert">{err}</p>}

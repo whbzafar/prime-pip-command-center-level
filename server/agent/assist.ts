@@ -1,7 +1,7 @@
 import {courseInput,courseOutput} from './courseBench.js';
 import { youtubeId } from '../../src/utils/primeVideo.js';
 import express, { Router, type Request, type Response } from 'express';
-import { conversations, listChats, changeChat, ConversationError, type PersonalSpace } from './conversations.js';
+import { editHistory, conversations, listChats, changeChat, ConversationError, type PersonalSpace } from './conversations.js';
 import { GoogleGenAI } from '@google/genai';
 import { durableEnabled, sealedEnabled, privateListGet, privateListUpdate } from '../durableStore.js';
 
@@ -75,7 +75,22 @@ const limited = (k: string, perMin: number) => {
 type Space = PersonalSpace;
 const EMPTY: Space = { history: [], memories: [] };
 // Do not overwrite a remote conversation on a transient storage outage.
-const temporary = !durableEnabled && !sealedEnabled;
+const localArchive=!durableEnabled&&!sealedEnabled&&process.env.NODE_ENV==='production'&&!process.env.VERCEL;
+const temporary = !durableEnabled && !sealedEnabled&&!localArchive;
+let archive:import('node:sqlite').DatabaseSync|undefined;
+function chatDb(){
+ if(!archive){
+ const sqlite=process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
+ const db=new sqlite.DatabaseSync('data/prime-conversations.sqlite');
+ db.exec('CREATE TABLE IF NOT EXISTS spaces(owner TEXT PRIMARY KEY, data TEXT NOT NULL); PRAGMA secure_delete=ON');
+ archive=db;
+ }
+ return archive;
+}
+function localSpace(key:string):Space{
+ const row=chatDb().prepare('SELECT data FROM spaces WHERE owner=?').get(key);
+ return row?JSON.parse(String(row.data)):{history:[],memories:[]};
+}
 const sessions=new Map<string,{until:number,space:Space}>();
 function recent(key:string) {
   const item=sessions.get(key);
@@ -83,6 +98,7 @@ function recent(key:string) {
   sessions.delete(key);return {...EMPTY};
 }
 async function readSpace(key:string):Promise<Space>{
+  if(localArchive)return localSpace(key);
   if(temporary)return recent(key);
   const l=await privateListGet(key);
   if(!l)throw Error('storage unavailable');
@@ -90,6 +106,15 @@ async function readSpace(key:string):Promise<Space>{
   return {...EMPTY,...s,memories:Array.isArray(s.memories)?s.memories:[],history:Array.isArray(s.history)?s.history:[]};
 }
 async function writeSpace(key: string, fn: (s: Space) => Space): Promise<Space> {
+  if(localArchive){
+    const db=chatDb();
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      const next=fn(localSpace(key));
+      db.prepare('INSERT OR REPLACE INTO spaces VALUES (?,?)').run(key,JSON.stringify(next));
+      db.exec('COMMIT');return next;
+    }catch(e){db.exec('ROLLBACK');throw e}
+  }
   if(temporary){
     const space=fn(recent(key));
     sessions.delete(key);
@@ -126,7 +151,11 @@ assistRouter.post('/me/history', express.json({ limit: '1mb' }), async (req, res
   if (limited(`hist:${key}`, 30)) return res.status(429).json({ ok: false });
   const lines = Array.isArray(req.body?.lines) ? req.body.lines : [];
   try {
-    const cleaned = lines.slice(-80).map((l: any) => ({ who: ['you', 'agent', 'tool'].includes(l?.who) ? l.who : 'agent', text: clean(l?.text, 2000), at: Number(l?.at) || Date.now() }));
+    if(req.body?.clearAll===true||req.body?.title!==undefined){
+      const data=await writeSpace(key,s=>editHistory(s,req.body));
+      return res.json({ok:true,chats:listChats(conversations(data))});
+    }
+    const cleaned = lines.map((l: any) => ({ who: ['you', 'agent', 'tool'].includes(l?.who) ? l.who : 'agent', text: clean(l?.text, 50000), at: Number(l?.at) || Date.now() }));
     if (req.body?.id === undefined) {
       await writeSpace(key, s => {
         if (s.conversations) throw new ConversationError(409, 'Refresh this tab to use the updated chat history.');
@@ -138,7 +167,12 @@ assistRouter.post('/me/history', express.json({ limit: '1mb' }), async (req, res
     if (typeof id !== 'string' || !/^(original|[a-f0-9-]{36})$/.test(id) || !Number.isSafeInteger(revision) || revision < 0 || (!remove && !cleaned.length)) {
       return res.status(400).json({ ok: false, error: 'Invalid conversation.' });
     }
-    const updated = await writeSpace(key, s => changeChat(s, id, revision, remove ? null : cleaned));
+    const updated = await writeSpace(key, s => {
+      const previous=conversations(s).find(c=>c.id===id);
+      const keep=req.body.keep??0;
+      if(!Number.isSafeInteger(keep)||keep<0||keep>(previous?.lines.length??0))throw new ConversationError(409,'Reopen this chat before saving.');
+      return changeChat(s,id,revision,remove?null:[...(previous?.lines.slice(0,keep)||[]),...cleaned]);
+    });
     res.json({ ok: true, chats: listChats(conversations(updated)) });
   } catch (e) {
     res.status(e instanceof ConversationError ? e.status : 503).json({ ok: false, error: e instanceof ConversationError ? e.message : 'Chat history could not be saved.' });
