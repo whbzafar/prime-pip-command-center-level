@@ -20,8 +20,9 @@ const fileUrl = (id?: string) => (id ? `/api/agent/core/artifacts/${id}/file` : 
 export const PrimeBuilder: React.FC = () => {
   const [open, setOpen] = useState(false); const [text, setText] = useState(''); const [change, setChange] = useState('');
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [id, setId] = useState(''); const [steps, setSteps] = useState<any[]>([]); const [res, setRes] = useState<any>(null);
-  const [brain, setBrain] = useState<any>(null); const timer = useRef<any>(null);
+  const [brain, setBrain] = useState<any>(null); const [learn, setLearn] = useState<any>(null); const timer = useRef<any>(null);
   useEffect(() => { if (open && !brain) void j('/api/agent/core/brain/status').then((r) => r.ok && setBrain(r)); }, [open, brain]);
+  useEffect(() => { if (open) void j('/api/agent/core/learning').then((r) => r.ok && setLearn(r)); }, [open, res]);
   useEffect(() => () => clearInterval(timer.current), []);
   const poll = (bid: string) => {
     clearInterval(timer.current);
@@ -47,6 +48,7 @@ export const PrimeBuilder: React.FC = () => {
       {open && (
         <div className="mt-3 space-y-3">
           {brain && <p className="text-xs text-slate-400" data-testid="brain-line">{models ? `${models} AI model${models > 1 ? 's' : ''} connected${brain.crossCheckPossible ? ' (answers can be cross-checked across providers)' : ''}.` : 'No AI model is connected on this server, so builds use built-in templates.'}{brain.missing?.length ? ` More free providers can be added: ${brain.missing.map((m: any) => m.provider).join(', ')}.` : ''}</p>}
+          {learn && learn.builds > 0 && <p className="text-xs text-slate-400" data-testid="pb-learning">Learning from its own results: {learn.builds} build{learn.builds > 1 ? 's' : ''}, {learn.firstTryPassRate}% passed every check on the first try, {learn.finalPassRate}% after repairs · {learn.lessons.filter((l: any) => l.active).length} active lesson(s) · {learn.exemplars} worked example(s) kept.</p>}
           <label className="block text-sm font-semibold" htmlFor="pb-text">What should I build?</label>
           <textarea id="pb-text" data-testid="pb-input" className="h-24 w-full rounded-xl border border-white/10 bg-black/30 p-3 text-sm" maxLength={6000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Describe it the way you would to a developer: what it does, who it is for, any must-have features." />
           <div className="flex flex-wrap gap-2">{EXAMPLES.map((x) => <button key={x} type="button" className="rounded-full border border-white/10 px-3 py-1 text-xs text-slate-300 hover:border-amber-300/50" onClick={() => setText(x)}>{x.length > 46 ? `${x.slice(0, 44)}…` : x}</button>)}</div>

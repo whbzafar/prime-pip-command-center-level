@@ -42,6 +42,11 @@ describe.skipIf(!hasBrowser)('real-browser verification', () => {
     const out = await buildProject('make a snake game', { router: r }); expect(out.engine).toMatch(/did not answer/); expect(out.history[0].failed[0]).toMatch(/not configured/); expect(out.verification.ok).toBe(true);
     await expect(buildProject('make it blue', { router: r, base: out.project })).rejects.toThrow(/needs a working AI model/);
   }, 90_000);
+  it('puts learned lessons and a worked reference into the model instructions', async () => {
+    const systems: string[] = []; const r = new ModelRouter(); r.register({ id: 'f:1', provider: 'f', tier: 3, local: false, contextTokens: 200_000, vision: false, json: true, costPer1kUsd: 0, complete: async (q) => { systems.push(q.system || ''); return JSON.stringify(good); } });
+    await buildProject('a counter', { router: r, lessons: ['Always set a descriptive <title> in <head>.'], exemplar: { request: 'old counter', index: '<!doctype html><title>Old</title>', files: [{ path: 'index.html', bytes: 30 }] } });
+    expect(systems[0]).toMatch(/LESSONS FROM YOUR OWN PAST BUILDS[\s\S]*descriptive <title>/); expect(systems[0]).toMatch(/REFERENCE: a similar earlier request/);
+  }, 90_000);
   it('repairs a failing build using the real browser errors', async () => {
     const prompts: string[] = []; const r = new ModelRouter();
     r.register({ id: 'f:1', provider: 'f', tier: 3, local: false, contextTokens: 200_000, vision: false, json: true, costPer1kUsd: 0, complete: async (q) => { prompts.push(q.prompt); return JSON.stringify(prompts.length === 1 ? broken : good); } });

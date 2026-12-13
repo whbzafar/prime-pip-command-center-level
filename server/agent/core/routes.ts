@@ -4,6 +4,7 @@ import { crossCheck } from './brain.js';
 import { buildProject } from './buildEngine.js';
 import { makeModel } from './model3d.js';
 import { makeVideo } from './videoMaker.js';
+import { LearningLoop } from './learning.js';
 import JSZip from 'jszip';
 import { CompanionHub, ACTIONS as COMPANION_ACTIONS, READ_ONLY as COMPANION_READ_ONLY, validateArgs as companionArgs, type Device as CompanionDevice, planWithoutModel } from './companion.js';
 import { MANIFEST } from './index.js';
@@ -165,6 +166,7 @@ coreRouter.get('/core/brain/status', async (req, res) => { const u = await membe
 coreRouter.post('/core/brain/ask', express.json({ limit: '24kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`brain:${u}`, 12)) return fail(res, 'Too many questions in a minute; wait a moment.', 429); const q = String(req.body?.question || '').trim().slice(0, 8000); if (q.length < 2) return fail(res, 'Ask a question.');
   try { const a = aion(); const r = req.body?.check === false ? await a.router.route({ prompt: q, difficulty: 'normal' }).then((x) => ({ text: x.text, agreement: 'single_model' as const, models: [x.model], issues: [], ms: 0 })) : await crossCheck(a.router, { prompt: q, difficulty: 'hard', system: 'Answer accurately and completely. State uncertainty plainly. Never invent sources, numbers or quotes.' }); res.json({ ok: true, ...r }); } catch (e) { fail(res, e, 503); } });
 /* ── Universal Build Engine: request → working, browser-tested project (runs as a background job) ── */
+let learner: LearningLoop | null = null; const learning = () => (learner ||= new LearningLoop(aion().kv));
 type BuildState = { user: string; at: number; state: 'running' | 'done' | 'failed'; steps: Array<{ name: string; detail: string; at: number }>; result?: unknown; error?: string };
 const builds = new Map<string, BuildState>(); let activeBuilds = 0;
 const pruneBuilds = () => { const cut = Date.now() - 6 * 3_600_000; for (const [k, v] of builds) if (v.at < cut || builds.size > 200) builds.delete(k); };
@@ -179,7 +181,8 @@ coreRouter.post('/core/build', express.json({ limit: '16kb' }), async (req, res)
     void a.jobCenter.run(u, 'build', `Build: ${request.slice(0, 70)}`, async (jc) => {
       const st: BuildState = { user: u, at: Date.now(), state: 'running', steps: [] }; builds.set(jc.id, st); resolve(jc.id); activeBuilds++; let n = 0;
       try {
-        const out = await buildProject(request, { router: a.router, base, onStep: (name, detail) => { n++; st.steps.push({ name, detail, at: Date.now() }); jc.step(n, name, 'done', detail); } });
+        const advice = await learning().adviceFor(request).catch(() => ({ lessons: [] as string[], exemplar: null })); if (advice.lessons.length || advice.exemplar) { n++; const d = `${advice.lessons.length} lesson(s) from past builds${advice.exemplar ? ` + a similar earlier build as reference` : ''}`; st.steps.push({ name: 'Recall what worked', detail: d, at: Date.now() }); jc.step(n, 'Recall what worked', 'done', d); }
+        const out = await buildProject(request, { router: a.router, base, lessons: advice.lessons, exemplar: advice.exemplar, onStep: (name, detail) => { n++; st.steps.push({ name, detail, at: Date.now() }); jc.step(n, name, 'done', detail); } });
         const v = out.verification; const p = out.project; const fname = (p.title || 'project').replace(/[^A-Za-z0-9 _-]+/g, ' ').trim().slice(0, 50) || 'project';
         v.results.forEach((r) => jc.info(`${r.ok ? 'PASS' : 'FAIL'}: ${r.name} (${r.detail})`)); v.errors.slice(0, 5).forEach((e) => jc.warn(e));
         const zip = new JSZip(); for (const f of p.files) zip.file(f.path, f.content); zip.file('PRIME-BUILD-REPORT.json', JSON.stringify({ request, engine: out.engine, rounds: out.rounds, checks: v.results, errors: v.errors, history: out.history }, null, 2));
@@ -188,7 +191,7 @@ coreRouter.post('/core/build', express.json({ limit: '16kb' }), async (req, res)
         await put('html', `${fname}.html`, Buffer.from(out.bundled, 'utf8'), 'Single-file version (open in any browser)');
         await put('zip', `${fname}.zip`, await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }), 'Project source files + test report');
         if (v.desktop) await put('desktop', `${fname} - desktop.png`, v.desktop, 'Screenshot at 1280 px'); if (v.mobile) await put('mobile', `${fname} - phone.png`, v.mobile, 'Screenshot at 390 px');
-        const passed = v.results.filter((r) => r.ok).length;
+        const passed = v.results.filter((r) => r.ok).length; await learning().record(request, out, advice.lessons).catch(() => undefined);
         st.result = { ok: v.ok, title: p.title, kind: p.kind, summary: p.summary, engine: out.engine, rounds: out.rounds, history: out.history, checks: v.results, errors: v.errors.slice(0, 10), files: p.files.map((f) => ({ path: f.path, content: f.content })), authorChecks: p.checks, bundled: out.bundled, artifacts: saved, passed, total: v.results.length, ms: v.ms };
         st.state = 'done'; jc.step(n + 1, 'Deliver', v.ok ? 'done' : 'failed', `${passed}/${v.results.length} checks passed after ${out.rounds} repair round(s)`); return st.result;
       } catch (e: any) { st.state = 'failed'; st.error = String(e?.message || e).slice(0, 400); jc.step(n + 1, 'Build', 'failed', st.error); throw e; } finally { activeBuilds--; }
@@ -196,6 +199,7 @@ coreRouter.post('/core/build', express.json({ limit: '16kb' }), async (req, res)
   });
   res.json({ ok: true, buildId: id });
 });
+coreRouter.get('/core/learning', async (req, res) => { const u = await member(req, res); if (!u) return; try { res.json({ ok: true, ...(await learning().stats()) }); } catch (e) { fail(res, e, 500); } });
 coreRouter.get('/core/build/:id', async (req, res) => { const u = await member(req, res); if (!u) return; const b = builds.get(String(req.params.id)); if (!b || b.user !== u) return fail(res, 'Not found (builds are kept for 6 hours; the files stay in your Files tab).', 404); res.json({ ok: true, state: b.state, steps: b.steps, result: b.result ?? null, error: b.error ?? null }); });
 /* ── Prime Companion: computer control on the owner's own paired computer (staff only; every change is confirmed on the device) ── */
 let hub: CompanionHub | null = null; const companion = () => (hub ||= new CompanionHub(aion().kv));

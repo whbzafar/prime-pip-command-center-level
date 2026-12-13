@@ -130,5 +130,27 @@ Two sources of evidence, kept separate.
 ### E. Not done
 Provider-independent model router, symbolic-math adapters (SymPy/Z3 with JS fallback), P2-P5 items, and re-running the 11 acceptance tests remain NOT IMPLEMENTED. The registry still lists singing, image and video generation as needing a GPU; the resolver now points to CPU candidates, but none has been installed or verified.
 
+## 5d. Prime Agent power layer (2026-12-13)
+
+Built in new modules only; the parts made with ChatGPT (assist.ts, primeWorkspace.ts, courseBench.ts, server/agent/routes.ts, BuildStage, PrimeProjects, MotorStudio, PrimeMotion, GuestPrime and others) were not edited. BuildStage and the 3D Studio's part format (`sceneParts`) are reused as they are.
+
+| Component | What it does | Evidence |
+|---|---|---|
+| Multi-model brain (`providers.ts`, `brain.ts`) | Registers every configured free provider (Gemini, Groq, Cerebras, Mistral, OpenRouter free, GitHub Models, local Ollama/llama.cpp). Important answers get a second opinion from a different provider and a judge; the answer states whether it was `single_model`, `agree` or `reconciled`. Automatic failover. | 8 unit tests. **Only Gemini is configured today; cross-checking starts working when a second free key is added.** |
+| Universal Build Engine (`buildEngine.ts`, `buildTemplates.ts`) | Request → project files → headless Chromium with the network off → engine checks (no JS errors, not blank, no sideways scroll on a phone, has a title) + behaviour checks that click through the app → up to 3 automatic repairs → files, single-file preview, screenshots, zip, full report. Change requests on an existing build. If no model answers, a built-in template is used and the reason is stated. | 13 unit tests in real Chrome; e2e 22/22 (desktop and phone). |
+| Prime Companion (`companion.ts`, `public/companion/prime-companion.mjs`) | Computer control on the owner's own paired computer: one-time code, hashed token, allowed folders only (realpath, no symlink escape), read-only actions automatic, every change confirmed on the computer, deletes to `.prime-trash`, moves never overwrite, optional shell (`--allow-shell`) and browser automation (playwright-core; never types passwords), screenshots, local audit log, instant Disconnect. Staff accounts only. | 11 unit tests; e2e 15/15 with a real companion process. |
+| 3D Model Maker (`model3d.ts`) | Description → GLB, STL, OBJ, interactive viewer, render. GLB is re-parsed and loaded by three.js GLTFLoader in headless Chromium; triangle counts must match. | Unit tests + e2e. The in-app interactive viewer loads three.js from cdn.jsdelivr.net in the user's browser (blocked in this sandbox; not verified here); the server render check passed. |
+| Video Maker (`videoMaker.ts`) | Topic or script → scenes → canvas frames (titles, bullets, bar/line charts with negatives below zero, counters, quotes, captions; Urdu via bundled Noto fonts) → original synthesised music → optional espeak narration → H.264/AAC MP4 (16:9, 9:16, 1:1) + SRT + thumbnail → ffprobe, loudness and frame checks. | Unit tests render real MP4s; e2e 8/8; 20 s 720p renders in about 15 s on this CPU. |
+| Learning loop (`learning.ts`) | Records every build; a failure pattern seen twice becomes an active lesson injected into future build instructions, with measured failure rate before and after; passing builds become retrieved worked examples. | 3 unit tests + 1 injection test. Starts with zero history; numbers appear as real builds happen. |
+
+**Honest limits.**
+- Quality of written code and scripts is bounded by the AI model that answers. The engine's checks catch failures, they do not make a weak model strong.
+- Behaviour checks are written by the same model that writes the app; the engine adds its own independent checks, but an author can still write a weak check.
+- Video is motion graphics and explainers, not photorealistic footage (that needs a GPU model). No narration until a speech engine is installed on the server (espeak-ng, free, about 2 MB, not added without approval).
+- Image generation from text is not part of this layer.
+- Computer control needs Node.js 18+ on the computer and is limited to staff accounts by design.
+
+**Free keys that unlock more (all optional, all free tiers):** `GROQ_API_KEY`, `CEREBRAS_API_KEY`, `MISTRAL_API_KEY`, `OPENROUTER_API_KEY`, `GITHUB_MODELS_TOKEN`, or `LOCAL_LLM_URL` for a self-hosted model. Two or more providers enable cross-checked answers.
+
 ## 6. Rollback
 All changes are additive. To remove: delete `server/agent/core/`, `scripts/aion.ts`, this file, and the two `coreRouter` lines in `server.ts`.

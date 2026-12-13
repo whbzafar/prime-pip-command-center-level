@@ -38,6 +38,7 @@ export const PrimeMedia: React.FC = () => {
           {res && (
             <div className="space-y-2" data-testid="pm-result">
               <div className="flex flex-wrap items-center gap-2"><b className="text-base">{res.title}</b><span className={`rounded-full px-2 text-xs ${res.ok ? 'bg-emerald-500/20 text-emerald-300' : 'bg-orange-500/20 text-orange-300'}`}>{res.checks.filter((c: any) => c.ok).length}/{res.checks.length} checks passed</span><span className="text-xs text-slate-500">engine: {res.engine}</span></div>
+              {res.kind === 'model' && A.png && <img alt={`Server render of ${res.title}`} src={file(A.png)} className="max-h-60 rounded-xl border border-white/10" data-testid="pm-render" />}
               {res.kind === 'model' && <iframe title={`3D view of ${res.title}`} sandbox="allow-scripts" srcDoc={res.viewer} className="h-[380px] w-full rounded-xl border border-white/10" data-testid="pm-viewer" />}
               {res.kind === 'video' && <video controls playsInline className="max-h-[480px] w-full rounded-xl border border-white/10 bg-black" src={file(A.mp4)} poster={file(A.png)} data-testid="pm-video" />}
               {res.kind === 'video' && <p className="text-xs text-slate-400">{res.width}×{res.height}, {res.seconds} s, {res.scenes} scenes · narration: {res.narration}</p>}

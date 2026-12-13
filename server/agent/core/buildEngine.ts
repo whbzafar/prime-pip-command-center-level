@@ -136,16 +136,17 @@ Output JSON only: {"title","kind","summary","files":[{"path","content"}],"checks
 
 const repairPrompt = (req: string, p: Project, v: Verification) => `ORIGINAL REQUEST:\n${req}\n\nYour previous build FAILED these checks in a real browser:\n${v.results.filter((r) => !r.ok).map((r) => `- ${r.name}: ${r.detail}`).join('\n')}\n${v.errors.length ? `Errors:\n${v.errors.slice(0, 8).map((e) => `- ${e}`).join('\n')}\n` : ''}\nCURRENT FILES:\n${p.files.map((f) => `=== ${f.path} ===\n${f.content}`).join('\n\n').slice(0, 120_000)}\n\nFix the root cause (do not weaken or delete a check to make it pass; only correct a check if it is genuinely wrong). Return the COMPLETE corrected project as the same JSON shape.`;
 
-export interface BuildOpts { router?: ModelRouter | null; base?: Project; maxRepairs?: number; onStep?: (name: string, detail: string) => void; verify?: typeof verifyProject }
+export interface BuildOpts { router?: ModelRouter | null; base?: Project; lessons?: string[]; exemplar?: { request: string; index: string; files: Array<{ path: string; bytes: number }> } | null; maxRepairs?: number; onStep?: (name: string, detail: string) => void; verify?: typeof verifyProject }
 export async function buildProject(request: string, o: BuildOpts = {}): Promise<BuildResult> {
   const say = o.onStep || (() => undefined); const verify = o.verify || verifyProject; const history: BuildResult['history'] = [];
   const req = request.trim().slice(0, 6000); if (req.length < 4) throw new Error('Describe what to build.');
   const hasModel = !!o.router && o.router.candidates({ prompt: req }).length > 0;
   let project: Project | null = null; let engine = ''; let modelUsable = hasModel;
+  const system = BUILD_SYSTEM + (o.lessons?.length ? `\nLESSONS FROM YOUR OWN PAST BUILDS (each one fixed a real failure):\n${o.lessons.map((l) => `- ${l}`).join('\n')}` : '') + (o.exemplar ? `\nREFERENCE: a similar earlier request ("${o.exemplar.request.slice(0, 160)}") passed every check with files ${o.exemplar.files.map((f) => f.path).join(', ')}. Its index.html began:\n${o.exemplar.index.slice(0, 2500)}\nUse it only as a structural reference; build what THIS request asks.` : '');
   if (hasModel) {
     say('Plan and write', o.base ? 'asking the model to change the existing project' : 'asking the model for a complete project');
     const prompt = o.base ? `Here is an existing working project:\n${o.base.files.map((f) => `=== ${f.path} ===\n${f.content}`).join('\n\n').slice(0, 120_000)}\n\nExisting behaviour checks (keep them passing unless the change makes one obsolete):\n${JSON.stringify(o.base.checks).slice(0, 8000)}\n\nApply this change and return the COMPLETE updated project:\n${req}` : `Build this:\n${req}`;
-    try { const r = await o.router!.route({ prompt, system: BUILD_SYSTEM, schema: PROJECT_SCHEMA, difficulty: 'hard', needs: ['long'] }); project = r.json as Project; engine = r.model; }
+    try { const r = await o.router!.route({ prompt, system, schema: PROJECT_SCHEMA, difficulty: 'hard', needs: ['long'] }); project = r.json as Project; engine = r.model; }
     catch (e: any) { modelUsable = false; const why = String(e?.message || e).replace(/\s+/g, ' ').slice(0, 220); history.push({ round: 0, failed: [`AI model unavailable: ${why}`] }); say('Plan and write', `no AI model answered (${why.slice(0, 120)}); switching to the built-in engine`); }
   }
   if (!project) {
@@ -158,7 +159,7 @@ export async function buildProject(request: string, o: BuildOpts = {}): Promise<
   while (!v.ok && modelUsable && round < max) {
     round++; say('Repair', `round ${round}: fixing ${v.results.filter((r) => !r.ok).length} failing check(s)`);
     try {
-      const r = await o.router!.route({ prompt: repairPrompt(req, project, v), system: BUILD_SYSTEM, schema: PROJECT_SCHEMA, difficulty: 'hard', needs: ['long'] });
+      const r = await o.router!.route({ prompt: repairPrompt(req, project, v), system, schema: PROJECT_SCHEMA, difficulty: 'hard', needs: ['long'] });
       const next = r.json as Project; problems = checkProject(next); if (problems.length) { history.push({ round, failed: problems }); continue; }
       // a repair may not silently drop the behaviour checks it was asked to satisfy
       if (next.checks.length < Math.min(3, project.checks.length)) next.checks = project.checks;
