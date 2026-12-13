@@ -1,0 +1,78 @@
+import type { ModelRouter } from './modelRouter.js';
+import type { Schema } from './schema.js';
+import { readTask, compute, checkClaim, type Task, type MathResult } from './mathEngine.js';
+
+/**
+ * ASK PRIME — one box for everything. Works out what the person wants and which engine delivers it:
+ *   build (app/website/game/tool) · model (3D) · video · image · music · document (PDF/Word/PowerPoint/Excel) ·
+ *   computer (their own paired computer) · trading (Pine/MQL5 — handled by the existing Agent chat) · answer.
+ * For answers it also proposes one concrete thing to BUILD from the answer (the "5% question → 95% delivered" rule).
+ * Rules understand English, Roman Urdu/Hindi and Urdu script; a model is consulted only when the rules are unsure.
+ */
+export type Intent = 'math' | 'build' | 'model' | 'video' | 'image' | 'music' | 'document' | 'computer' | 'trading' | 'answer';
+export interface Route { intent: Intent; format?: 'pdf' | 'docx' | 'pptx' | 'xlsx' | 'md'; confidence: number; reason: string; suggestion?: string; engine: 'rules' | string }
+
+const MAKE = /\b(make|create|build|design|generate|develop|code|write|draw|compose|produce|banao|bana\s*do|bnao|bana\s*dein|tayyar\s*karo|likho)\b|بناؤ|بنا دو|بنائیں|تیار کرو|لکھو/i;
+const R: Array<[Intent, RegExp, string]> = [
+  ['computer', /\b(my (computer|laptop|pc|desktop|files?|folders?|downloads|documents)|on my (computer|laptop|pc)|in my (folder|downloads|documents|drive)|this folder|that folder|screenshot of my screen|open (the )?(file|folder))\b|\b(delete|rename|move|copy|organi[sz]e)\b.*\b(files?|folders?)\b/i, 'acts on your own computer'],
+  ['trading', /\b(pine ?script|pinescript|mql5|mql4|expert advisor|\bea\b|tradingview indicator|mt5 (bot|indicator|ea)|metatrader)\b/i, 'trading code: Pine Script / MQL5'],
+  ['model', /\b(3d|three[- ]?d|stl|glb|obj file|3d print|3d model|mesh)\b/i, 'a 3D object'],
+  ['video', /\b(video|reel|short|shorts|explainer|animation|animated|clip|vlog|ویڈیو)\b/i, 'a video'],
+  ['music', /\b(music|song|beat|track|melody|soundtrack|jingle|instrumental|lofi|lo-fi|bgm|background music|tune|gana|gaana|dhun)\b|گانا|موسیقی|دھن/i, 'music'],
+  ['image', /\b(image|picture|thumbnail|logo|poster|banner|flyer|graphic|icon|illustration|wallpaper|cover (?:image|photo|art|picture)|album cover|book cover|instagram post|social post|story post|tasveer|tasweer)\b|تصویر|لوگو/i, 'an image'],
+  ['document', /\b(pdf|word document|docx|\.docx|powerpoint|pptx|slides|slide deck|presentation|excel|xlsx|spreadsheet|report|essay|letter|resume|cv|proposal|article|ebook|e-book|notes document)\b/i, 'a document'],
+  ['build', /\b(app|application|website|web ?site|landing page|web page|game|calculator|tracker|dashboard|tool|todo|to-do|quiz|timer|converter|planner|portfolio|form|widget|chatbot ui|crm|inventory)\b|ایپ|ویب سائٹ|گیم/i, 'software you can use'],
+];
+const FORMAT: Array<[Route['format'], RegExp]> = [['pptx', /\b(powerpoint|pptx|slides|slide deck|presentation)\b/i], ['xlsx', /\b(excel|xlsx|spreadsheet)\b/i], ['docx', /\b(word|docx)\b/i], ['pdf', /\bpdf\b/i]];
+const QUESTION = /^(what|why|how|when|where|who|which|is|are|can|could|should|does|do|explain|tell me|define|compare|kya|kyun|kaise|kab|kahan|kaun)\b|\?\s*$|کیا|کیوں|کیسے/i;
+const TOOLISH = /\b(calculat|convert|estimate|lot size|position size|risk|pips?|profit|loss|compound|interest|budget|plan|schedule|track|compare|checklist|journal|timer|score|ratio|percentage|mortgage|loan|bmi|calorie|unit)\w*/i;
+
+export function suggestBuild(text: string): string | undefined {
+  const m = text.match(TOOLISH); if (!m) return undefined; const topic = text.replace(/[?؟]+\s*$/, '').replace(QUESTION, '').trim().slice(0, 120);
+  const word = m[0].toLowerCase(); const kind = /calculat|lot size|position size|risk|pip|profit|loss|compound|interest|mortgage|loan|bmi|calorie|percentage|ratio|unit|convert/.test(word) ? 'calculator' : /journal|track/.test(word) ? 'tracker' : /plan|schedule|budget/.test(word) ? 'planner' : /checklist/.test(word) ? 'checklist app' : /compare/.test(word) ? 'comparison tool' : 'tool';
+  return `An interactive ${kind} for: ${topic}`;
+}
+
+export function routeByRules(text: string): Route {
+  const t = text.trim(); try { if (readTask(t)) return { intent: 'math', confidence: 0.95, reason: 'maths that can be computed exactly or numerically', engine: 'rules' }; } catch { /* not maths */ }
+  if (/\b(solve|derivative|differentiate|integral|integrate|equation|simplify|factori[sz]e|limit of)\b/i.test(t)) return { intent: 'math', confidence: 0.85, reason: 'a maths problem', engine: 'rules' }; const making = MAKE.test(t); const hits = R.filter(([, re]) => re.test(t));
+  if (hits[0]?.[0] === 'computer') return { intent: 'computer', confidence: 0.9, reason: hits[0][2], engine: 'rules' };
+  if (hits[0]?.[0] === 'trading') return { intent: 'trading', confidence: 0.9, reason: hits[0][2], engine: 'rules' };
+  const startsAsQuestion = /^(what|why|how|when|where|who|which|is|are|can|could|should|does|do|explain|tell me|define|compare|kya|kyun|kaise|kab|kahan|kaun)\b|^(کیا|کیوں|کیسے)/i.test(t);
+  if (hits.length && (making || !startsAsQuestion)) {
+    const [intent, , reason] = hits[0]; const fmt = intent === 'document' ? (FORMAT.find(([, re]) => re.test(t))?.[0] || 'pdf') : undefined;
+    return { intent, format: fmt, confidence: making ? 0.9 : 0.65, reason, engine: 'rules' };
+  }
+  if (making) return { intent: 'build', confidence: 0.55, reason: 'asked to make something; an app is the most useful default', engine: 'rules' };
+  return { intent: 'answer', confidence: QUESTION.test(t) ? 0.85 : 0.6, reason: 'a question to answer', suggestion: suggestBuild(t), engine: 'rules' };
+}
+
+const SCHEMA: Schema = { type: 'object', required: ['intent', 'reason'], properties: { intent: { type: 'string', enum: ['math', 'build', 'model', 'video', 'image', 'music', 'document', 'computer', 'trading', 'answer'] }, format: { type: 'string', enum: ['pdf', 'docx', 'pptx', 'xlsx', 'md'] }, reason: { type: 'string', maxLength: 200 }, suggestion: { type: 'string', maxLength: 200 } } };
+export async function routeRequest(text: string, router?: ModelRouter | null): Promise<Route> {
+  const base = routeByRules(text); if (base.confidence >= 0.8 || !router || !router.candidates({ prompt: text }).length) return base;
+  try {
+    const r = await router.route({ difficulty: 'easy', schema: SCHEMA, prompt: text, system: 'Decide which engine should handle this request. intent: math (calculation, equation, derivative, integral), build (app, website, game, interactive tool), model (3D object), video, image (logo, thumbnail, poster, graphic), music (instrumental), document (pdf/docx/pptx/xlsx/md report, letter, essay, slides), computer (act on the user\'s own computer files/apps), trading (Pine Script or MQL5 code), answer (a question). For answer, also give "suggestion": one concrete interactive tool that would put the answer to work (or omit if none fits). Output JSON {"intent","format","reason","suggestion"}.' });
+    const j = r.json as any; return { intent: j.intent, format: j.intent === 'document' ? (j.format || 'pdf') : undefined, confidence: 0.8, reason: String(j.reason || base.reason), suggestion: j.intent === 'answer' ? (j.suggestion || base.suggestion) : undefined, engine: r.model };
+  } catch { return base; }
+}
+
+const DOC_SYSTEM = 'Write the requested document in Markdown: a "# Title", short sections with "## " headings, bullet lists and tables where they help, precise facts, no filler, no invented statistics or quotes. Write in the language of the request. For a presentation, each "## " section becomes a slide, so keep each one short.';
+/** Writes the content of a requested document. Without a model, the person's own words are laid out honestly as the document. */
+export async function writeDocument(text: string, router?: ModelRouter | null): Promise<{ title: string; markdown: string; engine: string }> {
+  if (router && router.candidates({ prompt: text }).length) { try { const r = await router.route({ prompt: text, system: DOC_SYSTEM, difficulty: 'hard', needs: ['long'] }); const md = r.text.replace(/^```(?:markdown|md)?\s*|\s*```\s*$/g, '').trim(); const title = (md.match(/^#\s+(.+)$/m)?.[1] || text).slice(0, 80); return { title, markdown: md, engine: r.model }; } catch { /* fall through */ } }
+  const title = text.replace(/^(please\s+)?(make|create|write|generate)\s+(me\s+)?(an?\s+)?/i, '').replace(/\b(pdf|word|docx|powerpoint|pptx|excel|xlsx|document|report)\b/gi, '').trim().slice(0, 80) || 'Document';
+  return { title, markdown: `# ${title.charAt(0).toUpperCase()}${title.slice(1)}\n\n## Request\n\n${text}\n\n## Note\n\nNo AI model answered, so this document contains your request as written. Add a free AI key on the server for full documents.\n`, engine: 'no model: your own text' };
+}
+
+const MATH_SCHEMA: Schema = { type: 'object', required: ['kind', 'answer'], properties: { kind: { type: 'string', enum: ['evaluate', 'derivative', 'integral', 'solve', 'none'] }, expr: { type: 'string' }, equation: { type: 'string' }, variable: { type: 'string' }, from: { type: 'number' }, to: { type: 'number' }, answer: { type: 'string' }, explanation: { type: 'string' } } };
+export interface MathAnswer { source: 'computed' | 'model-checked' | 'model-unchecked'; result?: MathResult; modelAnswer?: string; explanation?: string; engine: string }
+/** Maths: computed directly when the question can be read; otherwise the model answers in a checkable form and the answer is verified (and corrected) by computation. */
+export async function solveMath(text: string, router?: ModelRouter | null): Promise<MathAnswer> {
+  const t = readTask(text); if (t) return { source: 'computed', result: compute(t), engine: 'Prime maths engine' };
+  if (!router || !router.candidates({ prompt: text }).length) throw new Error('Write it in a form the maths engine can read, e.g. "solve x^2 - 5x + 6 = 0", "derivative of x^2*sin(x)", "integrate x^2 from 0 to 3", "15% of 2650". Adding a free AI key lets Prime read any wording.');
+  const r = await router.route({ prompt: text, schema: MATH_SCHEMA, difficulty: 'hard', system: 'Solve the maths question. Also restate it as ONE checkable task: kind "evaluate" (expr with numbers only), "derivative" (expr, variable), "integral" (definite: expr, variable, from, to), "solve" (equation with one "=", variable), or "none" if it is none of these. Use plain syntax: * / ^ sqrt() sin() ln() exp() pi. "answer" is your final answer only (a number, an expression, or "x = a, x = b"). "explanation" shows the working briefly. Output JSON.' });
+  const j = r.json as any; let task: Task | null = null;
+  if (j.kind === 'evaluate' && j.expr) task = { kind: 'evaluate', expr: j.expr }; else if (j.kind === 'derivative' && j.expr) task = { kind: 'derivative', expr: j.expr, variable: j.variable }; else if (j.kind === 'integral' && j.expr && Number.isFinite(j.from) && Number.isFinite(j.to)) task = { kind: 'integral', expr: j.expr, variable: j.variable, from: j.from, to: j.to }; else if (j.kind === 'solve' && j.equation) task = { kind: 'solve', equation: j.equation, variable: j.variable };
+  if (!task) return { source: 'model-unchecked', modelAnswer: String(j.answer || ''), explanation: String(j.explanation || ''), engine: r.model };
+  try { return { source: 'model-checked', result: checkClaim(task, String(j.answer || '')), modelAnswer: String(j.answer || ''), explanation: String(j.explanation || ''), engine: r.model }; } catch { return { source: 'model-unchecked', modelAnswer: String(j.answer || ''), explanation: String(j.explanation || ''), engine: r.model }; }
+}

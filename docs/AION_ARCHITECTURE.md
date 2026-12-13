@@ -152,5 +152,14 @@ Built in new modules only; the parts made with ChatGPT (assist.ts, primeWorkspac
 
 **Free keys that unlock more (all optional, all free tiers):** `GROQ_API_KEY`, `CEREBRAS_API_KEY`, `MISTRAL_API_KEY`, `OPENROUTER_API_KEY`, `GITHUB_MODELS_TOKEN`, or `LOCAL_LLM_URL` for a self-hosted model. Two or more providers enable cross-checked answers.
 
+## 5e. One box for everything; images, music, maths (2026-12-13)
+
+| Component | What it does | Evidence |
+|---|---|---|
+| Ask Prime (`askPrime.ts`, `PrimeAsk.tsx`, route `/core/route`) | One input for anything, in English, Roman Urdu/Hindi or Urdu. Routes to: maths engine, Prime Builder, Prime Media (3D, video, image, music), documents (PDF/DOCX/PPTX/XLSX/MD), My Computer (plan only; sending and every change still need the owner), the existing Agent chat for Pine/MQL5, or an answer. A question that could become a tool also starts that tool's build (switch to turn off). A model is consulted only when the rules are unsure. The older `/core/ask` (used by the live session) is untouched. | 30 routing tests; e2e 17/17 through the real UI. |
+| Image Maker (`imageMaker.ts`) | Logos, YouTube thumbnails, posts, stories, posters, banners as PNG + editable SVG. SVG is sanitised (no scripts, handlers, foreignObject, outside links, CSS imports), rendered offline in Chromium with bundled Noto fonts (Urdu works), then measured: not blank, all text inside the canvas, no overlapping text, smallest text readable. Failures go back to the model with the measurements. | Unit tests incl. a real repair round; all 6 templates pass every measurement; e2e. Designed graphics only, not photographs. |
+| Music Maker (`musicMaker.ts`) | Original instrumental tracks: plan → chords → motif-based melody on chord tones → bass, pad, plucked strings (Karplus–Strong), drums with fills → reverb, low-pass, limiter, loudness normalisation → MP3 + WAV + multi-track MIDI. About 1.5 s of CPU for 30 s of music. | Checks: length, level (RMS), no clipping, stereo, MIDI structure, MP3 length. Spectrogram inspected. Instrumental only (no singing voice). I cannot listen to audio; quality judged from objective measurements only. |
+| Maths engine (`mathEngine.ts`, route `/core/math`) | Safe parser (no eval, no prototype lookups), exact fractions (0.1 + 0.2 = 3/10, 2^100 exact), symbolic derivatives, adaptive-Simpson integrals, real roots incl. touching and repeating ones. A model's maths answer is checked by calculation and corrected when wrong. | 10 tests incl. wrong-claim correction. Complex roots and symbolic integration are not implemented (antiderivatives are checked, not found). |
+
 ## 6. Rollback
 All changes are additive. To remove: delete `server/agent/core/`, `scripts/aion.ts`, this file, and the two `coreRouter` lines in `server.ts`.

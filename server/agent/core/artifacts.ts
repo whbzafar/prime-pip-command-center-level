@@ -23,6 +23,7 @@ const TYPES: Record<string, TypeDef> = {
   docx: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', preview: 'none', magic: (b) => hex(b, 0x50, 0x4b) }, pptx: { mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', preview: 'none', magic: (b) => hex(b, 0x50, 0x4b) }, xlsx: { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', preview: 'none', magic: (b) => hex(b, 0x50, 0x4b) },
   stl: { mime: 'model/stl', preview: 'none', magic: (b) => b.slice(0, 5).toString() === 'solid' || b.length > 84 }, obj: { mime: 'text/plain', preview: 'text', text: true }, glb: { mime: 'model/gltf-binary', preview: 'none', magic: (b) => b.slice(0, 4).toString() === 'glTF' },
   zip: { mime: 'application/zip', preview: 'none', magic: (b) => hex(b, 0x50, 0x4b, 0x03, 0x04) },
+  mid: { mime: 'audio/midi', preview: 'none', magic: (b) => b.slice(0, 4).toString() === 'MThd' },
 };
 export const ARTIFACT_TYPES = Object.keys(TYPES);
 export const LIMITS = { maxFileBytes: 25 * 1024 * 1024, maxUserBytes: 250 * 1024 * 1024, maxFiles: 500 };

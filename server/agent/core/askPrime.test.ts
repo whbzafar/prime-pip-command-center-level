@@ -1,0 +1,26 @@
+import { describe, it, expect } from 'vitest';
+import { routeByRules, routeRequest, suggestBuild, writeDocument } from './askPrime';
+import { ModelRouter } from './modelRouter';
+
+describe('Ask Prime routing', () => {
+  const cases: Array<[string, string, string?]> = [
+    ['Build a trading journal app', 'build'], ['make me a snake game', 'build'], ['create a landing page for my academy', 'build'],
+    ['make a 3d model of a rocket', 'model'], ['I need an STL for a phone stand', 'model'],
+    ['create a 30 second video about risk management', 'video'], ['make a reel about gold', 'video'],
+    ['YouTube thumbnail: Gold breaks 2700', 'image'], ['YouTube thumbnail: Gold breaks 2700, what next?', 'image'], ['what is a good thumbnail size?', 'answer'], ['design a logo for PrimePipFX', 'image'], ['ek tasveer banao gold ki', 'image'],
+    ['compose an upbeat intro song', 'music'], ['lofi beat for studying', 'music'], ['gana banao trading par', 'music'], ['ایک گانا بناؤ', 'music'],
+    ['write a pdf report on gold in 2026', 'document', 'pdf'], ['make a powerpoint about risk', 'document', 'pptx'], ['create an excel sheet for expenses', 'document', 'xlsx'], ['write a word document cover letter', 'document', 'docx'],
+    ['delete old files in my downloads folder', 'computer'], ['open the file notes.txt on my laptop', 'computer'],
+    ['write a pine script indicator for EMA cross', 'trading'], ['make an MT5 EA that trails stops', 'trading'],
+    ['What is a stop loss?', 'answer'], ['how does inflation affect gold?', 'answer'], ['sona kyun barhta hai', 'answer'],
+  ];
+  for (const [q, want, fmt] of cases) it(`${q} → ${want}${fmt ? ` (${fmt})` : ''}`, () => { const r = routeByRules(q); expect(r.intent).toBe(want); if (fmt) expect(r.format).toBe(fmt); });
+  it('a question that could become a tool proposes one', () => { expect(suggestBuild('How do I calculate lot size for gold with 1% risk?')).toMatch(/^An interactive calculator for: .*lot size/i); expect(suggestBuild('Who founded Rome?')).toBeUndefined(); expect(routeByRules('how do I track my trades?').suggestion).toMatch(/tracker/); });
+  it('asks a model only when the rules are unsure, and falls back if it fails', async () => {
+    let calls = 0; const r = new ModelRouter(); r.register({ id: 'f:1', provider: 'f', tier: 1, local: false, contextTokens: 1e5, vision: false, json: true, costPer1kUsd: 0, complete: async () => { calls++; return JSON.stringify({ intent: 'image', reason: 'they want a picture' }); } });
+    expect((await routeRequest('What is a stop loss?', r)).engine).toBe('rules'); expect(calls).toBe(0);
+    const amb = await routeRequest('something nice for my channel', r); expect(amb).toMatchObject({ intent: 'image', engine: 'f:1' }); expect(calls).toBe(1);
+    const bad = new ModelRouter(); bad.register({ id: 'b:1', provider: 'b', tier: 1, local: false, contextTokens: 1e5, vision: false, json: true, costPer1kUsd: 0, complete: async () => { throw new Error('down'); } }); expect((await routeRequest('something nice for my channel', bad)).engine).toBe('rules');
+  });
+  it('documents without a model say so plainly instead of inventing content', async () => { const d = await writeDocument('write a pdf report on gold', null); expect(d.engine).toMatch(/no model/); expect(d.markdown).toMatch(/No AI model answered/); });
+});

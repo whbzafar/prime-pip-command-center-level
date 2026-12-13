@@ -25,6 +25,7 @@ export const PrimeComputer: React.FC = () => {
   const [runs, setRuns] = useState<any[]>([]); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const t = useRef<any>(null); const runsRef = useRef<any[]>([]);
   const load = useCallback(async () => { const r = await j('/api/agent/core/companion/devices'); if (r.status === 401 || r.status === 403) { setState('staff-only'); return; } if (r.ok) { setDevices(r.devices); setState('ok'); if (r.devices.length && !r.devices.some((d: any) => d.id === dev)) setDev(r.devices[0].id); } }, [dev]);
   useEffect(() => { if (open) void load(); }, [open, load]);
+  useEffect(() => { const on = (e: Event) => { const d = (e as CustomEvent).detail || {}; if (d.target !== 'computer') return; setOpen(true); setText(String(d.text || '')); setPlan(null); }; window.addEventListener('prime-ask', on); return () => window.removeEventListener('prime-ask', on); }, []);
   useEffect(() => { clearInterval(t.current); if (open && (pair || runsRef.current.some((x) => x.state === 'queued' || x.state === 'sent'))) t.current = setInterval(async () => {
     if (pair) await load();
     const live = runsRef.current.filter((x) => x.state === 'queued' || x.state === 'sent'); if (!live.length) return;

@@ -24,6 +24,7 @@ export const PrimeBuilder: React.FC = () => {
   useEffect(() => { if (open && !brain) void j('/api/agent/core/brain/status').then((r) => r.ok && setBrain(r)); }, [open, brain]);
   useEffect(() => { if (open) void j('/api/agent/core/learning').then((r) => r.ok && setLearn(r)); }, [open, res]);
   useEffect(() => () => clearInterval(timer.current), []);
+  useEffect(() => { const on = (e: Event) => { const d = (e as CustomEvent).detail || {}; if (d.target !== 'builder') return; setOpen(true); setText(String(d.text || '')); if (d.autostart) void start(String(d.text || '')); }; window.addEventListener('prime-ask', on); return () => window.removeEventListener('prime-ask', on); }); // re-binds each render so start() sees fresh state
   const poll = (bid: string) => {
     clearInterval(timer.current);
     timer.current = setInterval(async () => {

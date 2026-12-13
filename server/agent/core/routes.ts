@@ -4,6 +4,9 @@ import { crossCheck } from './brain.js';
 import { buildProject } from './buildEngine.js';
 import { makeModel } from './model3d.js';
 import { makeVideo } from './videoMaker.js';
+import { makeImage, SIZES as IMAGE_SIZES } from './imageMaker.js';
+import { makeMusic } from './musicMaker.js';
+import { routeRequest, writeDocument, solveMath } from './askPrime.js';
 import { LearningLoop } from './learning.js';
 import JSZip from 'jszip';
 import { CompanionHub, ACTIONS as COMPANION_ACTIONS, READ_ONLY as COMPANION_READ_ONLY, validateArgs as companionArgs, type Device as CompanionDevice, planWithoutModel } from './companion.js';
@@ -164,6 +167,7 @@ let verifying = false;
 coreRouter.post('/core/discover/verify', express.json({ limit: '1kb' }), async (req, res) => { if (!(await deps.requireStaff(req, res))) return; const u2 = await member(req, res); if (!u2) return; if (verifying) return fail(res, 'A verification is already running.', 429); verifying = true; try { const only = Array.isArray(req.body?.sources) ? req.body.sources.map(String) : undefined; const { value: results } = await aion().jobCenter.run(u2, 'discovery-verify', 'Live check of discovery sources', async (jc) => { const rs = await aion().discovery.verifyLive(only as any); rs.forEach((r, i) => jc.step(i + 1, r.source, r.ok ? 'done' : 'failed', `${r.status}: ${r.detail}`)); return rs; }); res.json({ ok: true, results, sources: await aion().discovery.sourceStatus() }); } catch (e) { fail(res, e); } finally { verifying = false; } });
 coreRouter.get('/core/brain/status', async (req, res) => { const u = await member(req, res); if (!u) return; const a = aion(); const live = a.router.capabilities().filter((m) => m.provider !== 'google' || !!deps.getAi()); res.json({ ok: true, models: live.map((m) => ({ id: m.id, provider: m.provider, tier: m.tier, local: m.local, vision: m.vision, stats: m.stats })), missing: [...(deps.getAi() ? [] : [{ provider: 'Google Gemini', needs: 'GEMINI_API_KEY', signup: 'https://aistudio.google.com/apikey (free)' }]), ...brainProviders.missing], crossCheckPossible: new Set(live.map((m) => m.provider)).size > 1 }); });
 coreRouter.post('/core/brain/ask', express.json({ limit: '24kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`brain:${u}`, 12)) return fail(res, 'Too many questions in a minute; wait a moment.', 429); const q = String(req.body?.question || '').trim().slice(0, 8000); if (q.length < 2) return fail(res, 'Ask a question.');
+  const a0 = aion(); if (!a0.router.capabilities().some((m) => m.provider !== 'google' || !!deps.getAi())) return fail(res, 'No AI model is configured on this server yet, so questions cannot be answered in words. Add any free key (GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY…). Maths, images, music, video, 3D and app building still work.', 424);
   try { const a = aion(); const r = req.body?.check === false ? await a.router.route({ prompt: q, difficulty: 'normal' }).then((x) => ({ text: x.text, agreement: 'single_model' as const, models: [x.model], issues: [], ms: 0 })) : await crossCheck(a.router, { prompt: q, difficulty: 'hard', system: 'Answer accurately and completely. State uncertainty plainly. Never invent sources, numbers or quotes.' }); res.json({ ok: true, ...r }); } catch (e) { fail(res, e, 503); } });
 /* ── Universal Build Engine: request → working, browser-tested project (runs as a background job) ── */
 let learner: LearningLoop | null = null; const learning = () => (learner ||= new LearningLoop(aion().kv));
@@ -253,6 +257,37 @@ coreRouter.post('/core/media/video', express.json({ limit: '24kb' }), async (req
     await saveTo(u, jc, saved, 'mp4', `${b}.mp4`, r.mp4, `MP4 video ${r.width}×${r.height}, ${r.seconds} s`); if (r.srt) await saveTo(u, jc, saved, 'srt', `${b}.srt`, Buffer.from(r.srt), 'Subtitles (SRT)'); if (r.thumb) await saveTo(u, jc, saved, 'png', `${b} - thumbnail.png`, r.thumb, 'Thumbnail');
     await saveTo(u, jc, saved, 'md', `${b} - script.md`, Buffer.from(`# ${r.plan.title}\n\n${r.plan.scenes.map((s, i) => `## ${i + 1}. ${s.heading} (${s.seconds} s)\n${s.lines.map((l) => `- ${l}`).join('\n')}\n\n> ${s.caption}`).join('\n\n')}\n`), 'Script and scene list');
     return { title: r.plan.title, engine: r.engine, narration: r.narration, seconds: r.seconds, width: r.width, height: r.height, scenes: r.plan.scenes.length, checks: r.checks, ok: r.checks.every((c) => c.ok), artifacts: saved };
+  }); res.json({ ok: true, taskId: id });
+});
+coreRouter.post('/core/media/image', express.json({ limit: '8kb' }), async (req, res) => {
+  const u = await member(req, res); if (!u) return; if (limited(`img:${u}`, 8)) return fail(res, 'Too many requests in a minute.', 429); if (activeMedia >= 2) return fail(res, 'The media engine is busy; try again in a minute.', 429);
+  const q = String(req.body?.request || '').trim().slice(0, 3000); if (q.length < 3) return fail(res, 'Describe the image.'); const size = Object.keys(IMAGE_SIZES).includes(req.body?.size) ? req.body.size : undefined;
+  const id = await startMedia(u, 'image', `Image: ${q.slice(0, 60)}`, async (say, jc) => {
+    const r = await makeImage(q, { router: aion().router, size, onStep: say }); const saved: Record<string, string> = {}; const b = fileBase(r.title);
+    await saveTo(u, jc, saved, 'png', `${b}.png`, r.png, `PNG ${r.width}×${r.height}`); await saveTo(u, jc, saved, 'svg', `${b}.svg`, Buffer.from(r.svg), 'Editable SVG (Figma, Illustrator, Inkscape)');
+    return { title: r.title, engine: r.engine, size: r.size, width: r.width, height: r.height, rounds: r.rounds, removed: r.removed, checks: r.checks, ok: r.checks.every((c) => c.ok), artifacts: saved };
+  }); res.json({ ok: true, taskId: id });
+});
+coreRouter.post('/core/media/music', express.json({ limit: '8kb' }), async (req, res) => {
+  const u = await member(req, res); if (!u) return; if (limited(`mus:${u}`, 6)) return fail(res, 'Too many requests in a minute.', 429); if (activeMedia >= 2) return fail(res, 'The media engine is busy; try again in a minute.', 429);
+  const q = String(req.body?.request || '').trim().slice(0, 2000); if (q.length < 2) return fail(res, 'Describe the music.'); const seconds = Math.max(10, Math.min(180, Number(req.body?.seconds) || 45));
+  const id = await startMedia(u, 'music', `Music: ${q.slice(0, 60)}`, async (say, jc) => {
+    const r = await makeMusic(q, { router: aion().router, seconds, onStep: say }); const saved: Record<string, string> = {}; const b = fileBase(r.comp.title);
+    if (r.mp3) await saveTo(u, jc, saved, 'mp3', `${b}.mp3`, r.mp3, `MP3, ${r.seconds} s`); await saveTo(u, jc, saved, 'wav', `${b}.wav`, r.wav, 'WAV (lossless, for editing)');
+    try { const m = await aion().artifacts.put(u, { name: `${b}.mid`, data: r.midi, kind: 'media', jobId: jc.id, description: 'MIDI of every part (FL Studio, Ableton, GarageBand)' }); saved.mid = m.id; jc.artifact(m.id, 'MIDI'); } catch (e: any) { jc.warn(`MIDI not saved: ${String(e?.message || e).slice(0, 80)}`); }
+    return { title: r.comp.title, engine: r.engine, seconds: r.seconds, bpm: r.comp.bpm, mode: r.comp.mode, mood: r.comp.mood, sections: r.comp.sections.map((s) => `${s.name} (${s.bars} bars)`), checks: r.checks, ok: r.checks.every((c) => c.ok), artifacts: saved };
+  }); res.json({ ok: true, taskId: id });
+});
+coreRouter.post('/core/route', express.json({ limit: '16kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`ask:${u}`, 30)) return fail(res, 'Too many requests in a minute.', 429); const text = String(req.body?.text || '').trim().slice(0, 8000); if (text.length < 2) return fail(res, 'Ask or describe something.'); try { res.json({ ok: true, route: await routeRequest(text, aion().router) }); } catch (e) { fail(res, e, 500); } });
+coreRouter.post('/core/math', express.json({ limit: '8kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`math:${u}`, 40)) return fail(res, 'Too many requests in a minute.', 429); const text = String(req.body?.text || '').trim().slice(0, 2000); if (!text) return fail(res, 'Ask a maths question.'); try { res.json({ ok: true, ...(await solveMath(text, aion().router)) }); } catch (e) { fail(res, e, 422); } });
+coreRouter.post('/core/media/document', express.json({ limit: '24kb' }), async (req, res) => {
+  const u = await member(req, res); if (!u) return; if (limited(`adoc:${u}`, 6)) return fail(res, 'Too many requests in a minute.', 429); const text = String(req.body?.request || '').trim().slice(0, 8000); if (text.length < 3) return fail(res, 'Describe the document.');
+  const format = ['pdf', 'docx', 'pptx', 'xlsx', 'md'].includes(req.body?.format) ? req.body.format : 'pdf';
+  const id = await startMedia(u, 'document', `Document: ${text.slice(0, 60)}`, async (say, jc) => {
+    say('Write', 'drafting the content'); const w = await writeDocument(text, aion().router); say('Lay out', `${format.toUpperCase()} from ${w.markdown.length} characters`);
+    const spec = specFromMarkdown(w.markdown, w.title); const g = await generateDocument(spec, format as any); const saved: Record<string, string> = {};
+    await saveTo(u, jc, saved, format, g.name, g.data, `${format.toUpperCase()} document`); if (needsUnicodeCompanion(spec, format)) await saveTo(u, jc, saved, 'md', `${g.name.replace(/\.pdf$/, '')} - Unicode text.md`, Buffer.from(toMarkdown(spec), 'utf8'), 'Exact Unicode text');
+    return { title: w.title, engine: w.engine, format, checks: g.checks.map((c: any) => ({ name: c.name, ok: c.ok, detail: c.detail })), ok: g.checks.every((c: any) => c.ok), warnings: g.warnings, artifacts: saved, preview: w.markdown.slice(0, 4000) };
   }); res.json({ ok: true, taskId: id });
 });
 coreRouter.get('/core/media/:id', async (req, res) => { const u = await member(req, res); if (!u) return; const t = media.get(String(req.params.id)); if (!t || t.user !== u) return fail(res, 'Not found (kept for 6 hours; the files stay in your Files tab).', 404); res.json({ ok: true, state: t.state, steps: t.steps, result: t.result ?? null, error: t.error ?? null }); });
