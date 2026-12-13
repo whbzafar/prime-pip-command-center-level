@@ -8,6 +8,7 @@
  */
 import { authInit, pineLib, setIndicatorStatus } from './pineLibrary';
 import { getStoredUser } from '../../utils/authClient';
+import { chartWindow, historyChanged } from './sbtWindow';
 import { executeSbt } from './sbtPreview';
 
 // Broker switches recreate the chart. Reuse safe schemas only within the same account and release.
@@ -191,8 +192,9 @@ export class RemotePineEngine {
       running = true; dirty = false;
       try {
         const all = (req.getBars?.() || req.bars || []) as any[];
-        const quick = firstRound && all.length > QUICK_BARS; // first paint: a short run on the newest bars, then the full history right after
-        const bars = all.slice(quick ? -QUICK_BARS : -MAX_BARS).map(compact);
+        const limit=chartWindow(isSbtIndicator(id),inputs);
+        const quick=limit===MAX_BARS && firstRound && all.length>QUICK_BARS;
+        const bars = all.slice(quick ? -QUICK_BARS : -limit).map(compact);
         if (!bars.length) return;
         lastAttemptAt = Date.now();
         lastBarTime = bars[bars.length - 1][0] as number;
@@ -209,7 +211,7 @@ export class RemotePineEngine {
           ctrl = new AbortController();
           const r = await fetch('/api/pine/run', authInit({
             method: 'POST',
-            signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(35_000)]),
+            signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(60_000)]),
             body: JSON.stringify({ id, market: { symbol: req.market.symbol, timeframe: req.market.timeframe, symbolInfo: req.market.symbolInfo }, bars, inputs, props, series }),
           }));
           const j = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
@@ -248,9 +250,11 @@ export class RemotePineEngine {
 
     // Run at once on the bars already on screen (fast first paint), then again when the full history lands.
     setTimeout(run, 0);
+    const resize=()=>{if(!stopped){firstRound=false;void run()}};
+    if(isSbtIndicator(id))window.addEventListener(historyChanged,resize);
 
     return {
-      stop() { stopped = true; try { ctrl?.abort(); } catch { /* ignore */ } },
+      stop() { stopped = true; window.removeEventListener(historyChanged,resize); try { ctrl?.abort(); } catch { /* ignore */ } },
       update(nextInputs: Record<string, any>, nextProps?: Record<string, any>) {
         inputs = { ...inputs, ...(nextInputs || {}) };
         if (nextProps) props = { ...props, ...nextProps };

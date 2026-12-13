@@ -117,6 +117,7 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
     if (!allowed) return res.status(404).json({ ok: false, error: 'Indicator not found.' });
     const { script: s, expiresAt } = allowed;
     const b = req.body || {};
+    if(res.destroyed)return;
     const out = await runScript({
       source: s.source,
       market: { symbol: String(b.market?.symbol || '').replace(/^[A-Z]+:/i, ''), timeframe: String(b.market?.timeframe || '60'), symbolInfo: b.market?.symbolInfo },

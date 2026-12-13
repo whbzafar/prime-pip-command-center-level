@@ -67,7 +67,8 @@ async function main() {
 
   const bar = currentBar();
   const states: PairState[] = [];
-  const queue = [...universe];
+  // Process open markets first during weekend refreshes.
+  const queue = [...universe].sort((a,b)=>fxOpen(t0)?0:Number(b.market==='crypto')-Number(a.market==='crypto'));
   await Promise.all(Array.from({ length: 3 }, async () => {
     for (let m = queue.shift(); m; m = queue.shift()) {
       const t = Date.now();
