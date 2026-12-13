@@ -1,3 +1,4 @@
+import {PrivateUpdate} from './PrivateUpdate';
 /**
  * One-click indicator chips for every user: click applies the indicator on the main chart,
  * click again hides it. Shows the published indicators (the admin also sees private ones).
@@ -30,6 +31,7 @@ export const PineIndicatorChips: React.FC<{ paused?: boolean; onApply?: () => vo
   return (
     <div className="flex items-center gap-1.5 flex-wrap">
       <span className="text-[10px] uppercase tracking-wider text-slate-500 flex items-center gap-1"><Activity className="w-3 h-3 text-violet-300" />Indicators</span>
+      {s.isAdmin && <PrivateUpdate/>}
       {s.sbtTrialDeadline && <SbtTrialClock deadline={s.sbtTrialDeadline} />}
       {s.error && (
         <span role="status" className="flex items-center gap-1.5 text-[11px] text-amber-200">

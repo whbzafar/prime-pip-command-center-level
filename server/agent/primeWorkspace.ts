@@ -1,7 +1,6 @@
 import express, { Router } from 'express';
 import { isActiveCommunityMember, type StoredUser } from '../authService.js';
 import { sbtGrants } from '../pine/sbtGrants.js';
-import { readSubscriberSbtTrial } from '../pine/sbtTrial.js';
 import { getLiveLevels } from '../sbt/liveLevels.js';
 import { cachedTvBars } from '../tvFeed.js';
 import { sbtFeed, sbtTicker } from '../../src/utils/sbtMarket.js';
@@ -13,10 +12,7 @@ const staff = (u: StoredUser) => u.role === 'ADMIN' || u.role === 'DEVELOPER' ||
 
 export async function indicatorAccess(u: StoredUser) {
   if (!u?.id || u.subscriptionStatus === 'SUSPENDED') return 'locked';
-  if (staff(u) || (u.sbtFullActivatedAt && isActiveCommunityMember(u)) || await sbtGrants.has(u.id)) return 'full';
-  const expiry = Date.parse(u.trialEndsAt || '');
-  const end = Number.isFinite(expiry) ? expiry : isActiveCommunityMember(u) ? await readSubscriberSbtTrial(u.id) : 0;
-  return end > Date.now() ? 'trial' : end ? 'expired' : 'not started';
+  return staff(u) || (isActiveCommunityMember(u) && (u.sbtFullActivatedAt || await sbtGrants.has(u.id))) ? 'full' : 'locked';
 }
 
 const pending = new Map<string, Promise<ReturnType<typeof closedHistory>>>();
@@ -40,7 +36,7 @@ export function workspaceRouter(requireMember: Gate) {
     const kind = req.body?.kind;
     if (!['models','compare','test'].includes(kind)) return res.status(400).json({ok:false,error:'Choose models, compare or test.'});
     try {
-      if (kind === 'models' && !['full','trial'].includes(await indicatorAccess(u)))
+      if (kind === 'models' && await indicatorAccess(u) !== 'full')
         return res.status(403).json({ok:false,error:'Model research requires active SBT access. You can still run a strategy comparison.'});
       const snapshot = getLiveLevels();
       if (!snapshot?.pairs.length) return res.status(503).json({ok:false,error:'Waiting for the first H1 snapshot.'});

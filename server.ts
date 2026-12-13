@@ -7712,7 +7712,11 @@ async function startServer() {
         } catch { /* an on-demand run can still start the worker */ }
       })();
     }, 8000).unref?.();
-    startLiveLevels(deliverLiveLevelEvents, () => loadPublishedLevels(true));
+    void import('./server/sbt/sbtScanner.js').then(async ({sbtStatus})=>{
+      const {selectStrategy} = await import('./server/sbt/liveLevels.js');
+      selectStrategy((await sbtStatus()).version || '');
+      startLiveLevels(deliverLiveLevelEvents, () => loadPublishedLevels(true));
+    }).catch(()=>console.warn('SBT unavailable'));
     if (process.env.PPFX_LIVE_SBT === '0' && process.env.PPFX_SBT_PREWARM !== '0') {
       const warm = () => {
         const memory = containerMemory();

@@ -14,7 +14,7 @@ import webpush from 'web-push';
 import { redisCmd } from '../durableStore.js';
 import { rawStrategySource } from '../sbt/sbtScanner.js';
 import { verifyGithubOidc } from '../sbt/githubOidc.js';
-import { acceptPublishedLevels, getLiveLevels, onLiveLevels } from '../sbt/liveLevels.js';
+import { matchesStrategy, acceptPublishedLevels, getLiveLevels, onLiveLevels } from '../sbt/liveLevels.js';
 import type { LevelEvent } from '../sbt/levelEvents.js';
 
 export const levelPushRouter = Router();
@@ -29,13 +29,14 @@ export async function loadLevels(force = false): Promise<any | null> {
 }
 
 export async function loadPublishedLevels(force = false): Promise<any | null> {
-  if (!force && mem && Date.now() - mem.at < 60_000) return mem.body;
+  if (!force && mem && matchesStrategy(mem.body) && Date.now() - mem.at < 60_000) return mem.body;
   let body: any = mem?.body ?? null;
   if (!force) { const r = await redisCmd(['GET', K_LEVELS]).catch(() => null); if (r) body = JSON.parse(r); }
   if (!body || force || Date.now() - Date.parse(body.generatedAt) > 75 * 60_000) {
     const fresh = await fetch(LEVELS_URL, { redirect: 'follow', signal: AbortSignal.timeout(10_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (fresh && (!body || Date.parse(fresh.generatedAt) > Date.parse(body.generatedAt))) { body = fresh; await redisCmd(['SET', K_LEVELS, JSON.stringify(fresh), 'EX', 7 * 86400]).catch(() => null); }
   }
+  if (body && !matchesStrategy(body)) return null;
   if (body) mem = { at: Date.now(), body };
   return body;
 }
@@ -146,5 +147,5 @@ levelPushRouter.post('/sbt/source', async (req: Request, res: Response) => {
   const src = await rawStrategySource();
   if (!src) return res.status(503).json({ ok: false, error: 'Strategy not loaded' });
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ ok: true, source: src });
+  res.json({ ok: true, source: src, strategyVersion:src.match(/strategy\s*\(\s*"([^"]+)"/)?.[1] });
 });

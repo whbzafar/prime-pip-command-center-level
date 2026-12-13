@@ -63,7 +63,7 @@ export function instrument(src: string): string | null {
   const out: string[] = [];
   let cnt = false, sig = false;
   for (const line of src.split(/\r?\n/)) {
-    if (!cnt && /^f_cnt\s*\(\s*int\s+slot\s*,\s*int\s+dir\s*,\s*int\s+d\s*\)\s*=>\s*$/.test(line)) {
+    if (!cnt && /^f_cnt\s*\(\s*int\s+slot\s*,\s*int\s+dir\s*,\s*int\s+d\s*\)\s*=>\s*(?:\/\/.*)?$/.test(line)) {
       cnt = true;
       out.push('var array<string> ppfxEv = array.new<string>()', 'var array<string> ppfxSig = array.new<string>()', line,
         '    if d > 0',
@@ -109,7 +109,7 @@ async function loadScript() {
     return { src: i, guarded: g, source };
   };
   try {
-    const lib = (await readScripts()).filter((s) => /sbt/i.test(s.name)).sort((a, b) => b.updatedAt - a.updatedAt);
+    const lib = (await readScripts()).filter((s) => /sbt/i.test(s.name)).sort((a,b) => Number(b.id==='ppfx_sbt_levels')-Number(a.id==='ppfx_sbt_levels') || b.updatedAt-a.updatedAt);
     for (const s of lib) { v = make(s.source, 'library'); if (v) break; }
   } catch { /* library unavailable */ }
   if (!v) { const b = bundled(); if (b) v = make(b, 'bundled'); }
@@ -120,7 +120,7 @@ export const sbtConfigured = async () => Boolean(await loadScript());
 /** The administrator's original strategy source (for the verified hourly job only — never a browser). */
 export async function rawStrategySource(): Promise<string | null> {
   try {
-    const lib = (await readScripts()).filter((s) => /sbt/i.test(s.name)).sort((a, b) => b.updatedAt - a.updatedAt);
+    const lib = (await readScripts()).filter((s) => /sbt/i.test(s.name)).sort((a,b) => Number(b.id==='ppfx_sbt_levels')-Number(a.id==='ppfx_sbt_levels') || b.updatedAt-a.updatedAt);
     for (const s of lib) if (instrument(s.source.replace(/\r\n/g, '\n'))) return s.source;
   } catch { /* fall through */ }
   return bundled();
@@ -131,7 +131,8 @@ export async function sbtStatus() {
   return { configured: Boolean(v), source: v?.source || null, version: v ? (v.src.match(/strategy\s*\(\s*"([^"]+)"/)?.[1] || null) : null };
 }
 /** Forget the loaded script and all cached results (after the administrator uploads a new version). */
-export function resetSbtCache() { scriptCache = null; results.clear(); }
+let generation=0;
+export function resetSbtCache() { generation++; scriptCache = null; results.clear(); running.clear(); }
 
 // ───────────────────────────── market data (closed candles only)
 const BINANCE_TF: Partial<Record<Tf, string>> = { h1: '1h', h4: '4h', d1: '1d', w1: '1w', mn1: '1M' };
@@ -312,15 +313,16 @@ export function scanSymbol(symbolIn: string, barIn?: number): Promise<SbtScan | 
   const symbol = sbtTicker(String(symbolIn || ''));
   const now = currentBar();
   const bar = barIn === now - H1 ? now - H1 : now; // only the current or the previous hour is ever scanned
+  const epoch = generation;
   const key = `${symbol}|${bar}`;
   const hit = results.get(key);
   if (hit) return Promise.resolve(hit);
   const job = running.get(key);
   if (job) return job;
-  const p = oneAtATime(() => doScan(symbol, bar)).catch((err: any): SbtFail => ({ ok: false, symbol, error: String(err?.message || err), code: 'run_failed' })).then((r) => {
-    if (r.ok && !r.stale) { results.set(key, r); while (results.size > 120) results.delete(results.keys().next().value as string); }
+  const p = oneAtATime(() => doScan(symbol, bar)).catch((err: any): SbtFail => ({ ok: false, symbol, error: 'Scan failed', code: 'run_failed' })).then((r) => {
+    if (generation===epoch && r.ok && !r.stale) { results.set(key, r); while (results.size > 120) results.delete(results.keys().next().value as string); }
     return r;
-  }).finally(() => running.delete(key));
+  }).finally(() => { if(generation===epoch) running.delete(key); });
   running.set(key, p);
   return p;
 }
@@ -416,6 +418,6 @@ async function evaluateH1(symbol: string, bar: number, live?: Bar, deadline = In
   let out = await run(script.src);
   let guarded = false;
   if (!out.ok && /out of bounds/i.test(out.error || '') && script.guarded) { out = await run(script.guarded); guarded = out.ok; }
-  if (!out.ok || !out.model || out.need?.length) return { ok: false, symbol, error: out.error || 'The strategy did not finish on this pair.', code: 'run_failed' } satisfies SbtFail;
+  if (!out.ok || !out.model || out.need?.length) return { ok: false, symbol, error: 'The strategy did not finish on this pair.', code: 'run_failed' } satisfies SbtFail;
   return { ok: true as const, model: out.model, h1, digits, source: script.source, guarded, ms: Date.now() - t0 };
 }

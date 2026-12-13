@@ -5,6 +5,14 @@ export function courseInput(body:any) {
   const {mode,question,image,url}=body||{};
   if(!['study','ask','pine','app','object','motion','bot'].includes(mode)||typeof question!=='string'||question.length>24000)throw Error('Invalid lesson request.');
   const parts:any[]=[];
+  if(body.attachment!==undefined){
+    const file=body.attachment;
+    const formats:Record<string,string>={'application/pdf':'JVBERi0','image/jpeg':'/9j/','image/png':'iVBORw0KGgo'};
+    if(mode!=='ask'||image!==undefined||url||!file||typeof file.mimeType!=='string'||!Object.prototype.hasOwnProperty.call(formats,file.mimeType)||
+      typeof file.data!=='string'||file.data.length>1400000||!file.data.startsWith(formats[file.mimeType])||
+      !/^[A-Za-z0-9+/]+=*$/.test(file.data))throw Error('Attach a PDF, PNG or JPEG up to 1 MB.');
+    parts.push({inlineData:{mimeType:file.mimeType,data:file.data}});
+  }
   if(image!==undefined){
     if(url||mode!=='study'||typeof image!=='string'||image.length>1500000||!/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(image))throw Error('Select one small screen capture.');
     parts.push({inlineData:{mimeType:'image/jpeg',data:image.split(',')[1]}});

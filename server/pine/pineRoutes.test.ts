@@ -19,7 +19,6 @@ const memGrants = {
 let base = '';
 let server: any;
 let signupExpiry = 0;
-let subscriberExpiry = 0;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pine-'));
 
 beforeAll(async () => {
@@ -31,12 +30,12 @@ beforeAll(async () => {
   app.use('/api/pine', createPineRouter(async (req) => {
     const who = req.headers['x-test-user'];
     if (who === 'admin') return { id: 'a1', username: 'boss', role: 'ADMIN' };
-    if (who === 'student') return { id: 's1', username: 'kid', role: 'CUSTOMER' };
+    if (who === 'student') return { id: 's1', username: 'kid', role: 'CUSTOMER', subscriptionStatus:'ACTIVE' };
     if (who === 'student2') return { id: 's2', username: 'kid2', role: 'CUSTOMER' };
     if (who === 'signup') return { id: 's3', role: 'CUSTOMER', subscriptionStatus: 'PAYMENT_REQUIRED', trialEndsAt: new Date(signupExpiry).toISOString() };
     if (who === 'subscriber') return { id: 's4', role: 'CUSTOMER', subscriptionStatus: 'ACTIVE' };
     return null;
-  }, memGrants, async () => subscriberExpiry));
+  }, memGrants));
   await new Promise<void>((r) => { server = app.listen(0, () => r()); });
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -101,19 +100,17 @@ describe('private Pine indicators', () => {
     await call('admin', 'PUT', '/api/pine/grants/s1', { granted: false });
     expect((await call('student', 'POST', '/api/pine/run', { id, market: { symbol: 'EURUSD', timeframe: '60' }, bars })).status).toBe(404);
   });
-  it('allows trial-only private use and blocks both preparation and calculation after expiry', async () => {
-    signupExpiry = Date.now() + 30 * 60_000;
-    subscriberExpiry = signupExpiry;
-    for (const who of ['signup', 'subscriber']) {
-      const library = await (await call(who, 'GET', '/api/pine/scripts')).json();
-      expect(library.sbtTrialEndsAt).toBe(signupExpiry);
-      expect(library.scripts).toHaveLength(1);
-      expect(library.scripts[0].source).toBeUndefined();
-      expect((await call(who, 'POST', '/api/pine/prepare', { id })).status).toBe(200);
-      expect((await call(who, 'POST', '/api/pine/run', { id, market: { symbol: 'EURUSD', timeframe: '60' }, bars })).status).toBe(200);
+  it('requires an active subscription plus activation, and hides SBT source even in the editor',async()=>{
+    const admin = await (await call('admin','GET','/api/pine/scripts')).json();
+    expect(admin.scripts[0].source).toBeUndefined();
+    signupExpiry = Date.now()+1800000;
+    await call('admin','PUT','/api/pine/grants/s3',{granted:true});
+    for(const who of ['signup','subscriber']){
+      expect((await (await call(who,'GET','/api/pine/scripts')).json()).scripts).toHaveLength(0);
+      expect((await call(who,'POST','/api/pine/prepare',{id})).status).toBe(404);
     }
     signupExpiry = Date.now() - 1;
-    subscriberExpiry = signupExpiry;
+
     for (const who of ['signup', 'subscriber']) {
       expect((await (await call(who, 'GET', '/api/pine/scripts')).json()).scripts).toHaveLength(0);
       expect((await call(who, 'POST', '/api/pine/prepare', { id })).status).toBe(404);

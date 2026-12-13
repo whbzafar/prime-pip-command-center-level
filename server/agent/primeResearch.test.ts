@@ -38,11 +38,11 @@ describe('verified workspace access',()=>{
     } finally {server.close();}
   });
   it('never starts a trial during an access check and respects suspension',async()=>{
-    expect(await indicatorAccess(user)).toBe('not started');
+    expect(await indicatorAccess(user)).toBe('locked');
     expect(await indicatorAccess({...user,id:'granted'})).toBe('full');
     expect(await indicatorAccess({...user,id:'granted',subscriptionStatus:'SUSPENDED'})).toBe('locked');
-    expect(await indicatorAccess({...user,trialEndsAt:new Date(Date.now()+60000).toISOString()})).toBe('trial');
-    expect(await indicatorAccess({...user,trialEndsAt:new Date(Date.now()-5000).toISOString()})).toBe('expired');
+    expect(await indicatorAccess({...user,trialEndsAt:new Date(Date.now()+60000).toISOString()})).toBe('locked');
+    expect(await indicatorAccess({...user,trialEndsAt:new Date(Date.now()-5000).toISOString()})).toBe('locked');
   });
 });
 
