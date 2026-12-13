@@ -100,7 +100,7 @@ Status words: **VERIFIED** (a real test ran and passed, evidence given), **PARTI
 | Fonts embedded | **VERIFIED** (sandbox) | `pdffonts`: NotoNastaliqUrdu Regular/Bold, NotoNaskhArabic Regular/Bold, NotoSans Regular/Bold, all embedded subsets with Unicode maps. |
 | No silent Latin fallback | **VERIFIED** | Arabic-script documents throw `PdfCapabilityError` (codes `no-browser`, `fonts-missing`, `fonts-not-loaded`, `render-failed`) and the exact Unicode text is saved as a companion Markdown file. Unit tests cover it. |
 | Text extraction from the PDF | **PARTIALLY VERIFIED** | Shaped Nastaliq glyphs map back to Unicode lossily (about 70% of letters recovered by pdf-parse). This is reported, not hidden; the companion `.md` is the lossless source. |
-| Production container | **PARTIALLY VERIFIED** | The Dockerfiles run `scripts/verify-pdf-build.cjs`, which fails the image build if fonts are missing, checksums differ, Chromium is below 131, or the Noto subsets are not embedded. The Docker build itself was not run (no Docker here) and primepipfx.site is unreachable from the sandbox, so the **production Chromium version is unknown**. Local Chromium: 158.0.8127.88. To close this: after deploy run `npm run smoke:pdf -- https://primepipfx.site` and open `/api/health/pdf`. |
+| Production container | **VERIFIED** (2026-12-13) | Checked from GitHub's network by `prod-verify` (report on the `prod-check` branch): primepipfx.site `/api/health/pdf` rendered a real Urdu PDF on the production server with Chromium **156.0.8078.129**, fonts loaded (PP Nastaliq 400/700, PP Sans 400/700), and `NotoNastaliqUrdu-Regular/Bold` + `NotoSans-Regular/Bold` embedded. It took 36 s on that server's slow CPU; the shared warm browser (5f) removes the repeated start-up cost. |
 
 ### B. Independent Research Gateway
 Implemented in `server/agent/core/discoverySources.ts`, `netDiagnose.ts`, `discovery.ts`, `techRegistry.ts`. It does not depend on Claude's sandbox.
@@ -146,7 +146,7 @@ Built in new modules only; the parts made with ChatGPT (assist.ts, primeWorkspac
 **Honest limits.**
 - Quality of written code and scripts is bounded by the AI model that answers. The engine's checks catch failures, they do not make a weak model strong.
 - Behaviour checks are written by the same model that writes the app; the engine adds its own independent checks, but an author can still write a weak check.
-- Video is motion graphics and explainers, not photorealistic footage (that needs a GPU model). No narration until a speech engine is installed on the server (espeak-ng, free, about 2 MB, not added without approval).
+- Video is motion graphics and explainers, not photorealistic footage (that needs a GPU model). Narration uses espeak-ng (offline, robotic but clear; English and Urdu), installed in the image from 2026-12-13.
 - Image generation from text is not part of this layer.
 - Computer control needs Node.js 18+ on the computer and is limited to staff accounts by design.
 
@@ -160,6 +160,14 @@ Built in new modules only; the parts made with ChatGPT (assist.ts, primeWorkspac
 | Image Maker (`imageMaker.ts`) | Logos, YouTube thumbnails, posts, stories, posters, banners as PNG + editable SVG. SVG is sanitised (no scripts, handlers, foreignObject, outside links, CSS imports), rendered offline in Chromium with bundled Noto fonts (Urdu works), then measured: not blank, all text inside the canvas, no overlapping text, smallest text readable. Failures go back to the model with the measurements. | Unit tests incl. a real repair round; all 6 templates pass every measurement; e2e. Designed graphics only, not photographs. |
 | Music Maker (`musicMaker.ts`) | Original instrumental tracks: plan → chords → motif-based melody on chord tones → bass, pad, plucked strings (Karplus–Strong), drums with fills → reverb, low-pass, limiter, loudness normalisation → MP3 + WAV + multi-track MIDI. About 1.5 s of CPU for 30 s of music. | Checks: length, level (RMS), no clipping, stereo, MIDI structure, MP3 length. Spectrogram inspected. Instrumental only (no singing voice). I cannot listen to audio; quality judged from objective measurements only. |
 | Maths engine (`mathEngine.ts`, route `/core/math`) | Safe parser (no eval, no prototype lookups), exact fractions (0.1 + 0.2 = 3/10, 2^100 exact), symbolic derivatives, adaptive-Simpson integrals, real roots incl. touching and repeating ones. A model's maths answer is checked by calculation and corrected when wrong. | 10 tests incl. wrong-claim correction. Complex roots and symbolic integration are not implemented (antiderivatives are checked, not found). |
+
+## 5f. Running well on the live server (2026-12-13)
+
+- **What is live is now measured, not assumed.** `.github/workflows/prod-verify.yml` runs on demand and 15 minutes after every build, from GitHub's network, and publishes `prod-check.json` to the `prod-check` branch: per-commit feature markers in the live bundle, whether each new API route exists (401/403 vs 404), and the live PDF and media health reports. First run: all five new feature sets live; deployment happens through the server's own `deploy/autoupdate.sh` timer (the SSH deploy job is skipped because `VM_HOST` is not set, which is fine).
+- **The live server is slow** (a 1-page Urdu PDF took 36 s; a 2 s test video 4 s). `browserPool.ts` keeps one warm Chromium per profile for PDF, build checks, 3D, video and image work; each job gets its own context that is always closed; the browser shuts itself down after 90 s idle to return memory. Here, launch was 70% of a PDF render and later PDFs were 4.4x faster.
+- **Public health URLs cannot be used to pile up work:** the PDF and media self-tests are cached and concurrent callers share one run.
+- **Video adapts to the machine:** it times a few frames first and lowers the frame rate (never below 12 fps) to finish within `PRIME_VIDEO_BUDGET_MS` (default 4 minutes), and says so in the job steps.
+- **Narration:** espeak-ng in both images, with a build-time English + Urdu speech test; videos report "narration recorded for every caption"; media health reports the speech engine and MP3 encoder.
 
 ## 6. Rollback
 All changes are additive. To remove: delete `server/agent/core/`, `scripts/aion.ts`, this file, and the two `coreRouter` lines in `server.ts`.
