@@ -4,6 +4,7 @@ import { createRequire } from 'module';
 import type { ModelRouter } from './modelRouter.js';
 import type { Schema } from './schema.js';
 import { chromiumPath, fontDir } from './pdfEngine.js';
+import { leaseContext } from './browserPool.js';
 
 /**
  * IMAGE MAKER — graphic design on CPU: logos, YouTube thumbnails, social posts, stories, banners, posters, icons.
@@ -46,10 +47,9 @@ const serial = <T>(fn: () => Promise<T>) => { const r = chain.then(fn, fn); chai
 export interface Measure { png: Buffer; checks: Array<{ name: string; ok: boolean; detail: string }> }
 export async function renderSvg(svg: string, w: number, h: number): Promise<Measure> {
   return serial(async () => {
-    const bin = chromiumPath(); if (!bin) throw new Error('This server has no Chromium, so the image cannot be rendered. The production container includes it.'); let browser: any;
+    const bin = chromiumPath(); if (!bin) throw new Error('This server has no Chromium, so the image cannot be rendered. The production container includes it.'); let lease: any;
     try {
-      const { chromium } = nodeReq()('playwright-core'); browser = await chromium.launch({ executablePath: bin, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'], timeout: 30_000 });
-      const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 }); const page = await ctx.newPage(); const fd = fontDir();
+      lease = await leaseContext('plain', { viewport: { width: w, height: h }, deviceScaleFactor: 1 }); const ctx = lease.ctx; const page = await ctx.newPage(); const fd = fontDir();
       const css = fd ? FONTS.map(([f, file, wt]) => `@font-face{font-family:"${f}";src:url("/f/${file}.woff2") format("woff2");font-weight:${wt || 400}}`).join('') : '';
       const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src http://img.local; img-src data:"><style>${css}html,body{margin:0;width:${w}px;height:${h}px;overflow:hidden;background:#fff}svg{display:block}</style></head><body>${svg}</body></html>`;
       await ctx.route('**/*', async (r: any) => { const u = r.request().url(); if (u === 'http://img.local/') return r.fulfill({ status: 200, body: html, headers: { 'content-type': 'text/html; charset=utf-8' } }); const m = u.match(/^http:\/\/img\.local\/f\/([a-z0-9-]+\.woff2)$/); if (m && fd && fs.existsSync(path.join(fd, m[1]))) return r.fulfill({ status: 200, body: fs.readFileSync(path.join(fd, m[1])), headers: { 'content-type': 'font/woff2' } }); return r.abort(); });
@@ -71,7 +71,7 @@ export async function renderSvg(svg: string, w: number, h: number): Promise<Meas
       const minPx = T.length ? Math.min(...T.map((t: any) => t.px)) : 0; const need = Math.round(Math.min(w, h) * 0.02);
       checks.push({ name: 'smallest text is readable', ok: !T.length || minPx >= need, detail: T.length ? `smallest ${Math.round(minPx)} px (needs ≥ ${need} px at this size)` : 'no text' });
       return { png, checks };
-    } finally { try { await browser?.close(); } catch { /* closed */ } }
+    } finally { await lease?.release(); }
   });
 }
 

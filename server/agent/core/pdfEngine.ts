@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'module';
+import { withContext, poolStats } from './browserPool.js';
 
 /**
  * MULTILINGUAL PDF ENGINE — Chromium (via playwright-core) + bundled OFL fonts. No network is touched while rendering.
@@ -37,7 +38,6 @@ export function verifyFonts(force = false) {
 
 // ---------------- browser ----------------
 export function chromiumPath(): string { if (process.env.PRIMEPIP_DISABLE_CHROMIUM === '1') return ''; for (const p of [process.env.CHROME_PATH, '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable']) if (p && fs.existsSync(p)) return p; return ''; }
-const dyn = (name: string) => (typeof require === 'function' ? require(name) : createRequire(path.join(process.cwd(), 'package.json'))(name));
 let queue: Promise<unknown> = Promise.resolve(); const serial = <T>(fn: () => Promise<T>): Promise<T> => { const r = queue.then(fn, fn); queue = r.catch(() => undefined); return r; };
 
 export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -74,16 +74,15 @@ table{border-collapse:collapse;width:100%;margin:8pt 0 12pt;break-inside:auto}th
 /** Chromium < 131 has no @page margin boxes: use a plain-font footer template instead (no fonts embedded in templates; they are rejected when large). */
 const legacyFooter = { header: '<div style="font-size:1px"></div>', footer: '<div style="font-size:8pt;color:#666;width:100%;text-align:center;font-family:sans-serif">Page <span class="pageNumber"></span> / <span class="totalPages"></span></div>' };
 
-export interface PdfResult { data: Buffer; engine: string; chromium: string; fontsLoaded: string[]; pages: number; ms: number }
+export interface PdfResult { data: Buffer; engine: string; chromium: string; fontsLoaded: string[]; pages: number; ms: number; browserMs?: number }
 /** Renders a document to PDF. Throws PdfCapabilityError when it cannot do so faithfully. */
 export function renderPdf(d: PdfDoc): Promise<PdfResult> {
   return serial(async () => {
     const t0 = Date.now(); const bin = chromiumPath(); if (!bin) throw new PdfCapabilityError('No Chromium/Chrome is installed on this host, so a faithful PDF (joined Arabic-script letters, right-to-left layout) cannot be produced here. Your text is preserved; export DOCX or HTML instead, or run this on the production container, which includes Chromium.', 'no-browser');
     const fc = verifyFonts(); if (!fc.ok) throw new PdfCapabilityError(`The bundled PDF fonts failed verification: ${fc.problems.slice(0, 3).join('; ')}`, 'fonts-missing');
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pdfeng-')); let browser: any;
-    try {
-      const { chromium } = dyn('playwright-core'); browser = await chromium.launch({ executablePath: bin, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--font-render-hinting=none'], timeout: 30_000 });
-      const ctx = await browser.newContext({ javaScriptEnabled: true, offline: true }); const page = await ctx.newPage(); const f = path.join(tmp, 'doc.html'); const major = parseInt(String(browser.version?.() || '0').split('.')[0], 10) || 0; const boxes = major >= 131; fs.writeFileSync(f, toPrintHtml(d, fc.dir, boxes));
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pdfeng-'));
+    try { return await withContext('plain', { javaScriptEnabled: true, offline: true }, async (ctx: any, browser: any) => {
+      const tBrowser = Date.now() - t0; const page = await ctx.newPage(); const f = path.join(tmp, 'doc.html'); const major = parseInt(String(browser.version?.() || '0').split('.')[0], 10) || 0; const boxes = major >= 131; fs.writeFileSync(f, toPrintHtml(d, fc.dir, boxes));
       await page.route((u: URL) => u.protocol !== 'file:', (r: any) => r.abort()); // nothing but local files can ever load
       await page.goto(pathToFileURL(f).href, { waitUntil: 'load', timeout: 30_000 });
       // Wait for every face that the text needs, then confirm — a missing face must never become a silent substitute.
@@ -91,9 +90,9 @@ export function renderPdf(d: PdfDoc): Promise<PdfResult> {
       if (need) { const arabicLoaded = info.loaded.some((x: string) => /^PP (Nastaliq|Naskh)/.test(x)); if (!arabicLoaded || !info.arabicOk) throw new PdfCapabilityError('The Arabic-script font did not load, so the PDF was not produced (a fallback font would draw disconnected letters).', 'fonts-not-loaded'); }
       const data: Buffer = boxes ? await page.pdf({ printBackground: true, displayHeaderFooter: false, preferCSSPageSize: true, tagged: false, outline: false }) : await page.pdf({ format: 'A4', printBackground: true, displayHeaderFooter: true, headerTemplate: legacyFooter.header, footerTemplate: legacyFooter.footer, margin: { top: '20mm', bottom: '18mm', left: '16mm', right: '16mm' }, tagged: false, outline: false });
       const pages = (data.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length || 1; const version = String(browser.version?.() || '');
-      return { data, engine: 'chromium+playwright', chromium: version, fontsLoaded: info.loaded, pages, ms: Date.now() - t0 };
-    } catch (e: any) { if (e instanceof PdfCapabilityError) throw e; throw new PdfCapabilityError(`PDF rendering failed: ${String(e?.message || e).split('\n')[0].slice(0, 200)}`, 'render-failed'); }
-    finally { try { await browser?.close(); } catch { /* none */ } try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* none */ } }
+      return { data, engine: 'chromium+playwright', chromium: version, fontsLoaded: info.loaded, pages, ms: Date.now() - t0, browserMs: tBrowser };
+    }); } catch (e: any) { if (e instanceof PdfCapabilityError) throw e; throw new PdfCapabilityError(`PDF rendering failed: ${String(e?.message || e).split('\n')[0].slice(0, 200)}`, 'render-failed'); }
+    finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* none */ } }
   });
 }
 
@@ -102,14 +101,19 @@ export function pdfHealth() { const fc = verifyFonts(); const bin = chromiumPath
 
 let selfTestCache: { at: number; value: any } | null = null;
 /** Renders a tiny Urdu + English PDF in THIS container and checks fonts, embedding and joined-letter shaping evidence. Cached 10 minutes. */
+let selfTestRun: Promise<any> | null = null;
 export async function pdfSelfTest(force = false) {
   if (!force && selfTestCache && Date.now() - selfTestCache.at < 600_000) return selfTestCache.value;
+  if (selfTestRun) return selfTestRun; // concurrent callers share one run, so a burst of requests cannot queue many renders
+  selfTestRun = pdfSelfTestNow().finally(() => { selfTestRun = null; }); return selfTestRun;
+}
+async function pdfSelfTestNow() {
   const base = pdfHealth(); let value: any;
   try {
     const r = await renderPdf({ title: 'ٹریڈنگ — Trading', sections: [{ heading: 'خلاصہ', paragraphs: ['سونے کی قیمت مستحکم رہی۔ XAUUSD $2,650.50'] }] });
     const raw = r.data.toString('latin1'); const embedded = [...new Set((raw.match(/\/BaseFont\s*\/[A-Z]{6}\+([A-Za-z-]+)/g) || []).map((m) => m.replace(/.*\+/, '')))];
     const ok = r.data.slice(0, 5).toString() === '%PDF-' && embedded.some((n) => /NotoNastaliq/.test(n)) && embedded.some((n) => /NotoSans/.test(n));
-    value = { ok, ...base, chromiumVersion: r.chromium, bytes: r.data.length, pages: r.pages, renderMs: r.ms, fontsLoaded: r.fontsLoaded, embeddedFonts: embedded, testedAt: new Date().toISOString() };
+    value = { ok, ...base, chromiumVersion: r.chromium, bytes: r.data.length, pages: r.pages, renderMs: r.ms, browserReadyMs: r.browserMs, pool: poolStats(), fontsLoaded: r.fontsLoaded, embeddedFonts: embedded, testedAt: new Date().toISOString() };
   } catch (e: any) { value = { ok: false, ...base, error: String(e?.message || e).slice(0, 240), code: e?.code, testedAt: new Date().toISOString() }; }
   selfTestCache = { at: Date.now(), value }; return value;
 }

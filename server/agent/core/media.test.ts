@@ -44,6 +44,10 @@ describe('video planning and music', () => {
     const w = synthMusic(3, 22050); expect(w.toString('ascii', 0, 4)).toBe('RIFF'); expect(w.readUInt32LE(24)).toBe(22050); expect((w.length - 44) / 2).toBe(Math.ceil(3 * 22050));
     let peak = 0; for (let i = 44; i < w.length; i += 2) peak = Math.max(peak, Math.abs(w.readInt16LE(i))); expect(peak).toBeGreaterThan(10000);
   });
+  it.skipIf(!hasBrowser || !hasFfmpeg)('on a slow machine it lowers the frame rate to stay within the time budget, and says so', async () => {
+    const steps: string[] = []; const r = await makeVideo('Plan the trade. Trade the plan.', { router: null, seconds: 10, fps: 24, frameBudgetMs: 200, onStep: (a, b) => steps.push(`${a}: ${b}`) });
+    expect(steps.join('\n')).toMatch(/12 fps instead of 24/); expect(r.checks.filter((c) => !c.ok)).toEqual([]);
+  }, 120_000);
   it.skipIf(!hasBrowser || !hasFfmpeg)('renders a real MP4 that passes every check (16:9 and 9:16)', async () => {
     for (const aspect of ['16:9', '9:16'] as const) { const r = await makeVideo('Trading discipline. Plan the trade. Trade the plan. Review every week.', { router: null, seconds: 10, aspect, fps: 12 });
       expect(r.checks.filter((c) => !c.ok)).toEqual([]); expect(r.mp4.slice(4, 8).toString()).toBe('ftyp'); expect(r.srt).toMatch(/00:00:00,000 --> /); expect([r.width, r.height]).toEqual(aspect === '16:9' ? [1280, 720] : [720, 1280]); }

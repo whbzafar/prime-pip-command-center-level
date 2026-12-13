@@ -6,6 +6,7 @@ import { createRequire } from 'module';
 import type { ModelRouter } from './modelRouter.js';
 import type { Schema } from './schema.js';
 import { chromiumPath, fontDir } from './pdfEngine.js';
+import { leaseContext } from './browserPool.js';
 
 /**
  * VIDEO MAKER — topic or script → a real MP4 rendered on the server (CPU only, no GPU, no paid service).
@@ -101,35 +102,38 @@ X.fillStyle='#ffffff22';X.fillRect(0,H-6*U,W,6*U);X.fillStyle=P.palette[1];X.fil
 window.frames=function(ts){return ts.map(t=>{draw(t);return C.toDataURL('image/jpeg',.86)})};window.TOTAL=TOTAL;`;
 
 const nodeReq = () => (typeof require === 'function' ? require : createRequire(path.join(process.cwd(), 'package.json')));
-function pngStats(buf: Buffer) { try { const { PNG } = nodeReq()('pngjs'); const p = PNG.sync.read(buf); const cs = new Set<number>(); let sum = 0, sq = 0, n = 0; for (let y = 0; y < p.height; y += 6) for (let x = 0; x < p.width; x += 6) { const i = (y * p.width + x) * 4; cs.add(((p.data[i] >> 4) << 8) | ((p.data[i + 1] >> 4) << 4) | (p.data[i + 2] >> 4)); const l = 0.299 * p.data[i] + 0.587 * p.data[i + 1] + 0.114 * p.data[i + 2]; sum += l; sq += l * l; n++; } const m = sum / n; return { colors: cs.size, std: Math.sqrt(Math.max(0, sq / n - m * m)), mean: m }; } catch { return { colors: 0, std: 0, mean: 0 }; } }
+function pngStats(buf: Buffer) { try { const { PNG } = nodeReq()('pngjs'); const p = PNG.sync.read(buf); const cs = new Set<number>(); let sum = 0, sq = 0, n = 0; const GW = 16, GH = 9; const grid = new Array(GW * GH).fill(0); const cnt = new Array(GW * GH).fill(0); for (let y = 0; y < p.height; y += 6) for (let x = 0; x < p.width; x += 6) { const i = (y * p.width + x) * 4; cs.add(((p.data[i] >> 4) << 8) | ((p.data[i + 1] >> 4) << 4) | (p.data[i + 2] >> 4)); const l = 0.299 * p.data[i] + 0.587 * p.data[i + 1] + 0.114 * p.data[i + 2]; sum += l; sq += l * l; n++; const g = Math.min(GH - 1, Math.floor((y / p.height) * GH)) * GW + Math.min(GW - 1, Math.floor((x / p.width) * GW)); grid[g] += l; cnt[g]++; } const m = sum / n; return { colors: cs.size, std: Math.sqrt(Math.max(0, sq / n - m * m)), mean: m, grid: grid.map((v, k) => v / (cnt[k] || 1)) }; } catch { return { colors: 0, std: 0, mean: 0, grid: [] as number[] }; } }
+const gridDiff = (a: number[], b: number[]) => (a.length && a.length === b.length ? a.reduce((s2, v, k) => s2 + Math.abs(v - b[k]), 0) / a.length : 0);
 
 let chain: Promise<unknown> = Promise.resolve();
 const serial = <T>(fn: () => Promise<T>) => { const r = chain.then(fn, fn); chain = r.catch(() => undefined); return r; };
 
-export interface VideoOpts { router?: ModelRouter | null; seconds?: number; aspect?: '16:9' | '9:16' | '1:1'; fps?: number; narrate?: boolean; onStep?: (name: string, detail: string) => void }
+export interface VideoOpts { /** time budget for drawing frames; defaults to PRIME_VIDEO_BUDGET_MS or 4 minutes */ frameBudgetMs?: number; router?: ModelRouter | null; seconds?: number; aspect?: '16:9' | '9:16' | '1:1'; fps?: number; narrate?: boolean; onStep?: (name: string, detail: string) => void }
 export async function makeVideo(request: string, o: VideoOpts = {}): Promise<VideoResult> {
   const say = o.onStep || (() => undefined); const req = request.trim().slice(0, 8000); if (req.length < 3) throw new Error('Describe the video.');
-  const total = clamp(o.seconds ?? 30, 10, 120); const fps = clamp(o.fps ?? 24, 12, 30); const [W, H] = o.aspect === '9:16' ? [720, 1280] : o.aspect === '1:1' ? [1080, 1080] : [1280, 720];
+  const total = clamp(o.seconds ?? 30, 10, 120); let fps = clamp(o.fps ?? 24, 12, 30); const [W, H] = o.aspect === '9:16' ? [720, 1280] : o.aspect === '1:1' ? [1080, 1080] : [1280, 720];
   let plan: VideoPlan | null = null; let engine = '';
   if (o.router && o.router.candidates({ prompt: req }).length) { say('Write the script', 'asking the model for scenes'); try { const r = await o.router.route({ prompt: `Video length: about ${total} seconds.\n${req}`, system: PLAN_SYSTEM, schema: PLAN_SCHEMA, difficulty: 'hard' }); plan = normalisePlan(r.json, total); engine = r.model; } catch (e: any) { engine = `rules from your text (the AI model did not answer: ${String(e?.message || e).slice(0, 90)})`; } }
   if (!plan) { plan = planFromText(req, total); engine = engine || 'rules from your text (no AI model configured)'; say('Write the script', `${plan.scenes.length} scenes from your own text`); }
   return serial(async () => {
     const bin = chromiumPath(); if (!bin) throw new Error('This server has no Chromium, so frames cannot be drawn. The production container includes it.');
     if (!(await has('ffmpeg')) || !(await has('ffprobe'))) throw new Error('FFmpeg is not installed on this host.');
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vid-')); let browser: any;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vid-')); let lease: any;
     try {
       // narration first, so scenes can stretch to fit the spoken sentence
       const tts = o.narrate === false ? null : await narrationEngine(); let narration = tts ? `${tts} (offline speech synthesis)` : 'none: no speech engine is installed on this server (captions are burned in instead)';
       const voice: Array<{ file: string; at: number } | null> = [];
       if (tts) { say('Narrate', `speaking ${plan.scenes.filter((s) => s.caption).length} captions with ${tts}`); for (const [i, s] of plan.scenes.entries()) { if (!s.caption) { voice.push(null); continue; } const f = path.join(dir, `v${i}.wav`); const r = await run(tts, ['-v', ARABIC.test(s.caption) ? 'ur' : 'en-us', '-s', '155', '-w', f, s.caption], 30_000); if (!r.ok || !fs.existsSync(f)) { voice.push(null); continue; } const d = parseFloat((await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', f])).out) || 0; s.seconds = Math.max(s.seconds, Math.round((d + 0.7) * 10) / 10); voice.push({ file: f, at: 0 }); } let acc = 0; plan.scenes.forEach((s, i) => { if (voice[i]) voice[i]!.at = acc + 0.3; acc += s.seconds; }); }
-      const seconds = Math.round(plan.scenes.reduce((a, s) => a + s.seconds, 0) * 10) / 10; const frames = Math.round(seconds * fps);
-      const { chromium } = nodeReq()('playwright-core'); browser = await chromium.launch({ executablePath: bin, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'], timeout: 30_000 });
-      const ctx = await browser.newContext({ viewport: { width: Math.min(W, 1280), height: Math.min(H, 1280) } }); const page = await ctx.newPage(); const fdir = fontDir();
+      const seconds = Math.round(plan.scenes.reduce((a, s) => a + s.seconds, 0) * 10) / 10; let frames = Math.round(seconds * fps);
+      lease = await leaseContext('plain', { viewport: { width: Math.min(W, 1280), height: Math.min(H, 1280) } }); const ctx = lease.ctx; const page = await ctx.newPage(); const fdir = fontDir();
       await ctx.route('**/*', async (r: any) => { const u = r.request().url(); if (u === 'http://video.local/') return r.fulfill({ status: 200, body: `<!doctype html><meta charset="utf-8"><style>${fdir ? ['PP Sans|noto-sans-latin-400-normal', 'PP Naskh|noto-naskh-arabic-arabic-400-normal', 'PP Nastaliq|noto-nastaliq-urdu-arabic-400-normal'].map((x) => { const [fam, file] = x.split('|'); return `@font-face{font-family:"${fam}";src:url("/fonts/${file}.woff2") format("woff2");font-weight:100 900}`; }).join('') : ''}body{margin:0}</style><canvas id="c" width="${W}" height="${H}"></canvas>`, headers: { 'content-type': 'text/html; charset=utf-8' } }); const m = u.match(/^http:\/\/video\.local\/fonts\/([a-z0-9-]+\.woff2)$/); if (m && fdir && fs.existsSync(path.join(fdir, m[1]))) return r.fulfill({ status: 200, body: fs.readFileSync(path.join(fdir, m[1])), headers: { 'content-type': 'font/woff2' } }); return r.abort(); });
       await page.goto('http://video.local/', { waitUntil: 'load' });
       await page.evaluate(async () => { try { await Promise.all(['PP Sans', 'PP Naskh', 'PP Nastaliq'].map((f) => (document as any).fonts.load(`28px "${f}"`, 'Aa ابج'))); } catch { /* fallback fonts */ } });
       await page.addScriptTag({ content: RENDERER.replace('__W', String(W)).replace('__H', String(H)).replace('__PLAN', JSON.stringify(plan)) });
-      say('Draw frames', `${frames} frames at ${W}×${H}, ${fps} fps`);
+      // Calibrate on this machine: draw a few frames, then pick a frame rate that finishes within the time budget.
+      const tc = Date.now(); await page.evaluate((x: number[]) => (window as any).frames(x), [0.2, 0.7, 1.2, 1.7]); const perFrame = (Date.now() - tc) / 4; const budget = o.frameBudgetMs ?? Math.max(30_000, Number(process.env.PRIME_VIDEO_BUDGET_MS) || 240_000); let note = '';
+      if (frames * perFrame > budget && fps > 12) { const want = clamp(Math.floor(budget / (perFrame * seconds)), 12, fps); if (want < fps) { note = ` (this server draws a frame in ${Math.round(perFrame)} ms, so ${want} fps instead of ${fps} keeps drawing to about ${(() => { const ms = want * seconds * perFrame; return ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.ceil(ms / 60_000)} min`; })()})`; fps = want; frames = Math.round(seconds * fps); } }
+      say('Draw frames', `${frames} frames at ${W}×${H}, ${fps} fps${note}`);
       const music = path.join(dir, 'music.wav'); fs.writeFileSync(music, synthMusic(seconds + 0.5)); const out = path.join(dir, 'out.mp4');
       const inputs = ['-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'mjpeg', '-i', '-', '-i', music]; const vfiles = voice.filter(Boolean) as Array<{ file: string; at: number }>;
       vfiles.forEach((v) => inputs.push('-i', v.file));
@@ -142,17 +146,18 @@ export async function makeVideo(request: string, o: VideoOpts = {}): Promise<Vid
       say('Check the video', 'probing streams and sampling frames');
       const pj = JSON.parse((await run('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height:format=duration', '-of', 'json', out])).out || '{}');
       const v = (pj.streams || []).find((s: any) => s.codec_type === 'video'); const a = (pj.streams || []).find((s: any) => s.codec_type === 'audio'); const dur = parseFloat(pj.format?.duration || '0');
-      const samples: Array<{ t: number; s: ReturnType<typeof pngStats>; png: Buffer | null }> = []; for (const t of [Math.min(1.5, seconds / 3), seconds / 2, seconds * 0.85]) { const png = await runBuf('ffmpeg', ['-v', 'error', '-ss', t.toFixed(2), '-i', out, '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', '-']); samples.push({ t, s: png ? pngStats(png) : { colors: 0, std: 0, mean: 0 }, png }); }
+      const samples: Array<{ t: number; s: ReturnType<typeof pngStats>; png: Buffer | null }> = []; for (const t of [Math.min(1.5, seconds / 3), seconds / 2, seconds * 0.85]) { const png = await runBuf('ffmpeg', ['-v', 'error', '-ss', t.toFixed(2), '-i', out, '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', '-']); samples.push({ t, s: png ? pngStats(png) : { colors: 0, std: 0, mean: 0, grid: [] }, png }); }
       const vol = await run('ffmpeg', ['-hide_banner', '-i', out, '-af', 'volumedetect', '-vn', '-f', 'null', '-'], 60_000); const mean = parseFloat((vol.err.match(/mean_volume:\s*(-?[\d.]+)/) || [])[1] || '-91');
       const checks = [
         { name: 'H.264 video at the planned size', ok: v?.codec_name === 'h264' && v.width === W && v.height === H, detail: v ? `${v.codec_name} ${v.width}×${v.height}` : 'no video stream' },
         { name: 'AAC audio track with real sound', ok: a?.codec_name === 'aac' && mean > -45, detail: a ? `${a.codec_name}, mean volume ${mean} dB` : 'no audio stream' },
         { name: 'length matches the plan', ok: Math.abs(dur - seconds) < 0.6, detail: `${dur.toFixed(2)} s (planned ${seconds} s)` },
-        { name: 'frames are drawn (not blank) and change over time', ok: samples.every((x) => x.s.colors > 12) && new Set(samples.map((x) => Math.round(x.s.mean))).size > 1, detail: samples.map((x) => `${x.t.toFixed(1)}s: ${x.s.colors} colours`).join(', ') },
+        ...(tts ? [{ name: 'narration recorded for every caption', ok: voice.filter(Boolean).length === plan.scenes.filter((x) => x.caption).length && voice.filter(Boolean).length > 0, detail: `${voice.filter(Boolean).length} of ${plan.scenes.filter((x) => x.caption).length} captions spoken with ${tts}` }] : []),
+        { name: 'frames are drawn (not blank) and change over time', ok: samples.every((x) => x.s.colors > 12) && Math.max(gridDiff(samples[0].s.grid, samples[1].s.grid), gridDiff(samples[1].s.grid, samples[2].s.grid)) > 1.5, detail: `${samples.map((x) => `${x.t.toFixed(1)}s: ${x.s.colors} colours`).join(', ')}; picture change between samples ${gridDiff(samples[0].s.grid, samples[1].s.grid).toFixed(1)} and ${gridDiff(samples[1].s.grid, samples[2].s.grid).toFixed(1)}` },
       ];
       let acc = 0; const ts = (x: number) => { const h = Math.floor(x / 3600), m = Math.floor((x % 3600) / 60), s = x % 60; return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${s.toFixed(3).padStart(6, '0').replace('.', ',')}`; };
       const srt = plan.scenes.map((s) => { const a0 = acc; acc += s.seconds; return s.caption ? { a0, a1: acc, c: s.caption } : null; }).filter(Boolean).map((x, i) => `${i + 1}\n${ts(x!.a0)} --> ${ts(x!.a1)}\n${x!.c}\n`).join('\n');
       return { plan, engine, mp4: fs.readFileSync(out), srt, thumb: samples[0].png || undefined, narration, checks, seconds, width: W, height: H };
-    } finally { try { await browser?.close(); } catch { /* closed */ } try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* none */ } }
+    } finally { await lease?.release(); try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* none */ } }
   });
 }

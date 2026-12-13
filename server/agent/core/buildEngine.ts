@@ -5,6 +5,7 @@ import type { ModelRouter } from './modelRouter.js';
 import type { Schema } from './schema.js';
 import { chromiumPath } from './pdfEngine.js';
 import { templateFor } from './buildTemplates.js';
+import { withContext } from './browserPool.js';
 
 /**
  * UNIVERSAL BUILD ENGINE — turns a request into a working project, not an explanation.
@@ -79,11 +80,10 @@ export async function verifyProject(p: Project, opts: { timeoutMs?: number } = {
   return serial(async () => {
     const t0 = Date.now(); const results: CheckResult[] = []; const errors: string[] = []; const bin = chromiumPath();
     if (!bin) return { ok: false, results: [{ name: 'browser available', ok: false, detail: 'no Chromium on this host', source: 'engine' }], errors: ['no Chromium on this host'], ms: 0 };
-    const files = new Map(p.files.map((f) => [f.path.replace(/^\.\//, ''), f.content])); let browser: any;
+    const files = new Map(p.files.map((f) => [f.path.replace(/^\.\//, ''), f.content]));
     try {
-      const { chromium } = nodeReq()('playwright-core'); browser = await chromium.launch({ executablePath: bin, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--use-gl=swiftshader', '--enable-unsafe-swiftshader'], timeout: 30_000 });
       const run = async (viewport: { width: number; height: number }, withChecks: boolean) => {
-        const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: viewport.width < 600, serviceWorkers: 'block', acceptDownloads: false });
+        return withContext('webgl', { viewport, deviceScaleFactor: 1, hasTouch: viewport.width < 600, serviceWorkers: 'block', acceptDownloads: false }, async (ctx: any) => {
         const page = await ctx.newPage(); const local: string[] = [];
         page.on('pageerror', (e: any) => local.push(`page error: ${String(e?.message || e).slice(0, 200)}`));
         page.on('console', (m: any) => { if (m.type() === 'error' && !/favicon/i.test(m.text())) local.push(`console error: ${m.text().slice(0, 200)}`); });
@@ -101,7 +101,7 @@ export async function verifyProject(p: Project, opts: { timeoutMs?: number } = {
           try { const v = await Promise.race([page.evaluate(`(async () => { ${c.js} \n})()`), new Promise((_, rej) => setTimeout(() => rej(new Error('check timed out after 6 s')), 6000))]); checks.push({ name: c.name, ok: !!v, detail: v ? 'passed' : `returned ${JSON.stringify(v)?.slice(0, 60)}`, source: 'author' }); }
           catch (e: any) { checks.push({ name: c.name, ok: false, detail: String(e?.message || e).split('\n')[0].slice(0, 200), source: 'author' }); }
         }
-        await ctx.close(); return { shot, info, checks, errs: local };
+        return { shot, info, checks, errs: local }; });
       };
       const d = await run({ width: 1280, height: 800 }, true); const m = await run({ width: 390, height: 844 }, false);
       errors.push(...new Set([...d.errs, ...m.errs]));
@@ -114,7 +114,7 @@ export async function verifyProject(p: Project, opts: { timeoutMs?: number } = {
       return { ok: results.every((r) => r.ok), results, errors, desktop: d.shot, mobile: m.shot, ms: Date.now() - t0 };
     } catch (e: any) {
       const msg = String(e?.message || e).split('\n')[0].slice(0, 200); return { ok: false, results: [...results, { name: 'page loads', ok: false, detail: msg, source: 'engine' }], errors: [...errors, msg], ms: Date.now() - t0 };
-    } finally { try { await browser?.close(); } catch { /* closed */ } }
+    }
   });
 }
 

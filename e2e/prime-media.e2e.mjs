@@ -14,7 +14,7 @@ try {
   await shot(page, 'pm-model');
   await R.getByRole('tab', { name: 'Video' }).click(); await R.getByTestId('pm-input').fill('Trading discipline for beginners. Plan the trade. Trade the plan. Review every week. Weekly results: 2 -1 3 4.');
   await R.getByLabel('Video length').selectOption('15'); await R.getByTestId('pm-go').click(); await R.getByTestId('pm-result').waitFor({ timeout: 240000 });
-  check('pm: video made with every check passing', /4\/4 checks passed/.test(await R.getByTestId('pm-result').innerText()), (await R.getByTestId('pm-checks').innerText()).slice(0, 300));
+  check('pm: video made with every check passing', ((m) => !!m && m[1] === m[2])((await R.getByTestId('pm-result').innerText()).match(/(\d+)\/(\d+) checks passed/)), (await R.getByTestId('pm-checks').innerText()).slice(0, 300));
   const mp4 = await fetchHead(await R.getByTestId('pm-dl-mp4').getAttribute('href')); check('pm: MP4 downloads (ftyp box)', mp4.s === 200 && String.fromCharCode(...mp4.head.slice(4, 8)) === 'ftyp', `${mp4.n} bytes`);
   const v = R.getByTestId('pm-video'); await page.waitForFunction(() => { const el = document.querySelector('[data-testid="pm-video"]'); return el && el.readyState >= 1 && el.duration > 0; }, null, { timeout: 30000 });
   const info = await v.evaluate((el) => ({ d: el.duration, w: el.videoWidth, h: el.videoHeight })); check('pm: the player loads the real video', info.d > 14 && info.w === 1280 && info.h === 720, JSON.stringify(info));

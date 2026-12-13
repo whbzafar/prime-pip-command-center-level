@@ -12,7 +12,8 @@ const run = (cmd: string, args: string[], ms = 20000) => new Promise<{ ok: boole
 export interface MediaHealth {
   ok: boolean; checkedAt: string; ms: number;
   ffmpeg: { present: boolean; version: string }; ffprobe: { present: boolean; version: string };
-  encoders: { libx264: boolean; aac: boolean };
+  encoders: { libx264: boolean; aac: boolean; mp3: boolean };
+  speech: { engine: string | null; english: boolean; urdu: boolean };
   smoke: { ok: boolean; detail: string; durationSec?: number; width?: number; height?: number; frames?: number; hasAudio?: boolean };
 }
 
@@ -22,8 +23,9 @@ export async function mediaHealth(): Promise<MediaHealth> {
   const t0 = Date.now();
   const ff = await run('ffmpeg', ['-hide_banner', '-version'], 8000); const fp = await run('ffprobe', ['-hide_banner', '-version'], 8000);
   const enc = ff.ok ? await run('ffmpeg', ['-hide_banner', '-encoders'], 8000) : { ok: false, out: '' };
-  const encoders = { libx264: /\blibx264\b/.test(enc.out), aac: /\baac\b/.test(enc.out) };
-  const base = { checkedAt: new Date().toISOString(), ffmpeg: { present: ff.ok, version: ff.ok ? first(ff.out) : '' }, ffprobe: { present: fp.ok, version: fp.ok ? first(fp.out) : '' }, encoders };
+  const encoders = { libx264: /\blibx264\b/.test(enc.out), aac: /\baac\b/.test(enc.out), mp3: /\blibmp3lame\b/.test(enc.out) };
+  const speech = await speechHealth();
+  const base = { checkedAt: new Date().toISOString(), ffmpeg: { present: ff.ok, version: ff.ok ? first(ff.out) : '' }, ffprobe: { present: fp.ok, version: fp.ok ? first(fp.out) : '' }, encoders, speech };
   if (!ff.ok || !fp.ok) return { ok: false, ms: Date.now() - t0, ...base, smoke: { ok: false, detail: `${ff.ok ? '' : 'ffmpeg missing. '}${fp.ok ? '' : 'ffprobe missing.'}`.trim() } };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mediahealth-')); const f = path.join(dir, 'smoke.mp4');
   try {
@@ -40,10 +42,21 @@ export async function mediaHealth(): Promise<MediaHealth> {
   } finally { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* none */ } }
 }
 
-let cache: { at: number; v: MediaHealth } | null = null;
+let cache: { at: number; v: MediaHealth } | null = null; let inflight: Promise<MediaHealth> | null = null;
 // Cached for 5 minutes so a public health probe cannot be used to burn CPU.
 export async function cachedMediaHealth(ttlMs = 300_000): Promise<MediaHealth> {
   if (cache && Date.now() - cache.at < ttlMs) return cache.v;
-  const v = await mediaHealth(); cache = { at: Date.now(), v }; return v;
+  if (inflight) return inflight; // concurrent callers share one run
+  inflight = mediaHealth().then((v) => { cache = { at: Date.now(), v }; return v; }).finally(() => { inflight = null; }); return inflight;
 }
 export const _resetMediaHealthCache = () => { cache = null; };
+
+/** Offline speech for video narration: proves each voice actually writes audio, not just that a binary exists. */
+async function speechHealth(): Promise<MediaHealth['speech']> {
+  for (const bin of ['espeak-ng', 'espeak']) {
+    const v = await run(bin, ['--version'], 5000); if (!v.ok) continue;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'speech-')); const say = async (voice: string, text: string) => { const f = path.join(dir, `${voice}.wav`); const r = await run(bin, ['-v', voice, '-w', f, text], 15000); return r.ok && fs.existsSync(f) && fs.statSync(f).size > 2000; };
+    try { return { engine: first(v.out), english: await say('en-us', 'Prime Agent'), urdu: await say('ur', 'سونے کی قیمت') }; } finally { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* none */ } }
+  }
+  return { engine: null, english: false, urdu: false };
+}

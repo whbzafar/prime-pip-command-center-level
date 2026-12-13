@@ -4,6 +4,7 @@ import type { ModelRouter } from './modelRouter.js';
 import type { Schema } from './schema.js';
 import { chromiumPath } from './pdfEngine.js';
 import { vendorFile } from './buildEngine.js';
+import { leaseContext } from './browserPool.js';
 import { sceneParts, type Part } from '../../../src/utils/sceneParts.js';
 
 /**
@@ -97,17 +98,16 @@ function size(){const w=innerWidth,h=innerHeight;r.setSize(w,h,false);cam.aspect
 const nodeReq = () => (typeof require === 'function' ? require : createRequire(path.join(process.cwd(), 'package.json')));
 /** Loads the viewer in headless Chromium (three.js served from the local package), proves GLTFLoader parses it, and returns a PNG render. */
 export async function renderPreview(html: string): Promise<{ ok: boolean; png?: Buffer; loaded?: { meshes: number; triangles: number }; error?: string }> {
-  const bin = chromiumPath(); if (!bin) return { ok: false, error: 'no Chromium on this host' }; let browser: any;
+  const bin = chromiumPath(); if (!bin) return { ok: false, error: 'no Chromium on this host' }; let lease: any;
   try {
-    const { chromium } = nodeReq()('playwright-core'); browser = await chromium.launch({ executablePath: bin, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'], timeout: 30_000 });
-    const ctx = await browser.newContext({ viewport: { width: 960, height: 640 } }); const page = await ctx.newPage(); const errs: string[] = []; page.on('pageerror', (e: any) => errs.push(String(e?.message || e)));
+    lease = await leaseContext('webgl', { viewport: { width: 960, height: 640 } }); const ctx = lease.ctx; const page = await ctx.newPage(); const errs: string[] = []; page.on('pageerror', (e: any) => errs.push(String(e?.message || e)));
     await ctx.route('**/*', async (r: any) => { const u = r.request().url(); if (u === 'http://model.local/') return r.fulfill({ status: 200, body: html, headers: { 'content-type': 'text/html; charset=utf-8' } }); const v = vendorFile(u); if (v !== null) return r.fulfill({ status: 200, body: v, headers: { 'content-type': 'text/javascript; charset=utf-8', 'access-control-allow-origin': '*' } }); return r.abort(); });
     await page.goto('http://model.local/', { waitUntil: 'load', timeout: 30_000 });
     const st = await page.waitForFunction(() => (window as any).__loaded || (window as any).__loadError, null, { timeout: 30_000 }).then((h: any) => h.jsonValue()).catch(() => null);
     await page.waitForTimeout(400); const png: Buffer = await page.screenshot({ type: 'png' });
     const loaded = await page.evaluate(() => (window as any).__loaded || null); const le = await page.evaluate(() => (window as any).__loadError || null);
     if (!loaded) return { ok: false, png, error: le || errs[0] || (st ? 'not loaded' : 'timed out waiting for GLTFLoader') }; return { ok: true, png, loaded };
-  } catch (e: any) { return { ok: false, error: String(e?.message || e).split('\n')[0].slice(0, 200) }; } finally { try { await browser?.close(); } catch { /* closed */ } }
+  } catch (e: any) { return { ok: false, error: String(e?.message || e).split('\n')[0].slice(0, 200) }; } finally { await lease?.release(); }
 }
 
 // ---- templates (no model) ----

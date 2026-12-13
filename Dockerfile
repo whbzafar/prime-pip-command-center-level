@@ -11,7 +11,7 @@ RUN npm run build && npm prune --omit=dev
 
 FROM node:22-bookworm-slim
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg chromium ca-certificates curl fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg chromium ca-certificates curl fonts-dejavu-core espeak-ng && rm -rf /var/lib/apt/lists/*
 # Build-time proof that the media toolchain works in the final image (fails the build if not): encode, probe, count frames.
 RUN ffmpeg -version | head -1 && ffprobe -version | head -1 && chromium --version \
  && ffmpeg -v error -f lavfi -i testsrc=duration=2:size=320x240:rate=10 -f lavfi -i sine=frequency=440:duration=2 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest /tmp/smoke.mp4 \
@@ -25,6 +25,8 @@ COPY --from=build /app/package.json ./package.json
 COPY scripts/verify-pdf-build.cjs ./scripts/verify-pdf-build.cjs
 # Build-time proof that THIS image renders Urdu PDFs: bundled font checksums, Chromium >= 131, fonts load, Noto subsets embedded (fails the build otherwise).
 RUN node scripts/verify-pdf-build.cjs
+# Video narration: prove offline speech works in English and Urdu at build time.
+RUN espeak-ng -v en-us -w /tmp/en.wav "Prime Agent narration check" && espeak-ng -v ur -w /tmp/ur.wav "سونے کی قیمت" && test -s /tmp/en.wav && test -s /tmp/ur.wav && rm -f /tmp/en.wav /tmp/ur.wav
 COPY --from=build /app/data /app/seed-data
 COPY deploy/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh && mkdir -p /app/data
