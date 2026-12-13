@@ -1,3 +1,4 @@
+import { categoryIntent } from './categoryIntent';
 import { ModeSwitch } from './ModeSwitch';
 import { useAppMode, isTabInMode } from '../utils/appMode';
 import React, { useState, useMemo, useEffect } from 'react';
@@ -88,7 +89,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       { id: 'COMPOUNDING' as MainNavTab, label: '14. Compounding Tools', desc: 'Long-term growth simulator', icon: Calculator, section: 'Market Intelligence' },
       { id: 'MOTIVATION' as MainNavTab, label: '15. Motivation', desc: 'Uplifting videos — never give up', icon: Sparkles, highlight: true, section: 'Mindset & Health' },
       { id: 'COMMUNITY' as MainNavTab, label: '16. Contacts', desc: 'Find classmates, chat, call and share', icon: Users, highlight: true, section: 'Market Intelligence' },
-      { id: 'WALLET' as MainNavTab, label: '17. Wallet', desc: 'USDT address checker, read-only balances & safety guide', icon: Wallet, highlight: true, section: 'Research & Tools' },
+      { id: 'WALLET' as MainNavTab, label: '17. Wallet', desc: 'USDT practice board, balances and address checks', icon: Wallet, highlight: true, section: 'Research & Tools' },
       { id: 'PSYCHOLOGY' as MainNavTab, label: '18. Psychological Center', desc: 'Emotional state & cognitive audit', icon: Brain, highlight: true, section: 'Mindset & Health' },
       { id: 'RESEARCH' as MainNavTab, label: '19. Academic Research', desc: 'OpenAlex academic market research engine', icon: Compass, highlight: true, section: 'Research & Tools' },
       { id: 'PERFORMANCE' as MainNavTab, label: '20. Performance Report', desc: 'Win rates, R:R & drawdowns', icon: BarChart3, section: 'Analytics' },
@@ -320,7 +321,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 return (
                   <button
                     key={item.id}
-                    onClick={() => handleSelect(item.id)}
+                    {...categoryIntent(item.id)} onClick={() => handleSelect(item.id)}
                     className={`w-full flex items-center justify-between p-3 rounded-xl border transition-all text-left cursor-pointer active:scale-98 ${
                       isActive
                         ? 'bg-blue-500/15 border-blue-500/50 shadow-md shadow-blue-500/10 text-amber-300'

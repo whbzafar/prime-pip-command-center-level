@@ -1,3 +1,4 @@
+import { categoryIntent } from './categoryIntent';
 import { useAppMode, isTabInMode } from '../utils/appMode';
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
@@ -215,8 +216,8 @@ export const ALL_CATEGORIES_DATA: CategoryItem[] = [
     id: 'WALLET',
     num: '17',
     label: 'Wallet',
-    name: 'Wallet (USDT Safety Hub)',
-    desc: 'Check any USDT address before you send, watch your own balances read-only, work out a deal, and learn the licensed route. We never hold your money.',
+    name: 'Wallet • USDT Deals',
+    desc: 'Practice P2P deals, check any USDT address before you send, watch your own balances read-only, work out a deal, and learn the licensed route. We never hold your money.',
     section: 'Tools & Systems',
     icon: Wallet,
     highlight: true,
@@ -512,7 +513,7 @@ export const AllCategoriesModal: React.FC<AllCategoriesModalProps> = ({
                 const isLocked = isCategoryLockedInDemo(cat.id, isDemoMode, currentUser);
                 return (
                   <button
-                    key={cat.id}
+                    key={cat.id} {...categoryIntent(cat.id)}
                     type="button"
                     onClick={() => {
                       onSelectTab(cat.id);

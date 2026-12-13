@@ -107,29 +107,7 @@ const CommunityReviewsModal = lazyModal<any>(() => import('./components/Communit
 const LearningHub = React.lazy(() => import('./components/learning/LearningHub').then((m) => ({ default: m.LearningHub })));
 const PerformanceLab = React.lazy(() => import('./components/PerformanceLab').then((m) => ({ default: m.PerformanceLab })));
 const loadMotivation = () => import('./components/motivation/MotivationHub');
-if (typeof window !== 'undefined') {
-  const idle = window.requestIdleCallback?.bind(window) || ((callback: () => void) => setTimeout(callback, 4000));
-  idle(() => {
-    void fetch('/api/motivation/feed?offset=0').then(response => response.ok ? loadMotivation() : undefined).catch(() => undefined);
-  });
-}
 const MotivationHub = React.lazy(() => loadMotivation().then((m) => ({ default: m.MotivationHub })));
-// After first paint, quietly fetch the main category screens one by one so every tab opens instantly (skipped on Data Saver / 2G).
-if (typeof window !== 'undefined') {
-  const conn = (navigator as any).connection;
-  if (!(conn && (conn.saveData || /2g/.test(conn.effectiveType || '')))) {
-    const jobs: Array<() => Promise<unknown>> = [
-      () => import('./components/FundamentalIndicators'), () => import('./components/ProTradingView'), () => import('./components/FundamentalCalendar'),
-      () => import('./components/chartAnalysis/UnlimitedChartAnalysis'), () => import('./components/PsychologyCenter'), () => import('./components/PerformanceLab'),
-      () => import('./components/learning/LearningHub'), () => import('./components/calming/CalmingSuiteMaster'), () => import('./components/AiTradingCoach'),
-      () => import('./components/PersonalImprovementHub'), () => import('./components/PremiumSignalsHub'), () => import('./components/backtest/BacktestingSuite'),
-      () => import('./components/gex/GexRadar'), () => import('./components/fundamental/IndiaMarketsView'), () => import('./components/fundamental/MarketsGuideView'), () => import('./components/fundamental/AutoUpdateJobsView'), () => import('./components/agent/LiveAgent'),
-    ];
-    const idle: (f: () => void) => void = (window as any).requestIdleCallback ? (f) => (window as any).requestIdleCallback(f, { timeout: 4000 }) : (f) => setTimeout(f, 1500);
-    const run = (i: number) => { if (i >= jobs.length) return; idle(() => { jobs[i]().catch(() => undefined).finally(() => setTimeout(() => run(i + 1), 400)); }); };
-    window.addEventListener('load', () => setTimeout(() => run(0), 3500), { once: true });
-  }
-}
 const PsychologyCenter = React.lazy(() => import('./components/PsychologyCenter').then((m) => ({ default: m.PsychologyCenter })));
 const AiTradingCoach = React.lazy(() => import('./components/AiTradingCoach').then((m) => ({ default: m.AiTradingCoach })));
 const GoalsProgress = React.lazy(() => import('./components/GoalsProgress').then((m) => ({ default: m.GoalsProgress })));
@@ -165,7 +143,13 @@ const PREFETCH_LIGHT: Array<() => Promise<unknown>> = [
   () => import('./components/BookSessionView'),
   () => import('./components/CommunityChat'),
   () => import('./components/CompoundingEngine'),
-  () => import('./components/DeveloperAdminPanel'),
+  () => import('./components/wallet/WalletHub'),
+  loadMotivation,
+  () => import('./components/gex/GexRadar'),
+  () => import('./components/fundamental/IndiaMarketsView'),
+  () => import('./components/fundamental/MarketsGuideView'),
+  () => import('./components/fundamental/AutoUpdateJobsView'),
+  () => import('./components/agent/LiveAgent'),
   () => import('./components/FreehandWorkspace'),
   () => import('./components/FundamentalCalendar'),
   () => import('./components/FundamentalIndicators'),
@@ -199,13 +183,14 @@ const prefetchTabBundles = (includeHeavy: boolean) => {
   if (slow) return;
   const queue = includeHeavy ? [...PREFETCH_LIGHT, ...PREFETCH_HEAVY] : PREFETCH_LIGHT;
   let i = 0;
-  // Two downloads at a time (was one at a time behind idle callbacks) so every tab is cached within seconds of login.
+  // Only warm signed-in screens during idle periods. Keep mobile concurrency at one.
   const next = () => {
     if (i >= queue.length) return;
+    if (document.hidden) { document.addEventListener('visibilitychange',next,{once:true}); return; }
     const load = queue[i++];
-    load().catch(() => {}).finally(next);
+    load().catch(() => {}).finally(() => { if(window.requestIdleCallback) window.requestIdleCallback(next,{timeout:3000}); else setTimeout(next,500); });
   };
-  setTimeout(() => { for (let k = 0; k < 2; k++) next(); }, 300);
+  setTimeout(() => { for (let k = 0; k < (includeHeavy ? 2 : 1); k++) next(); }, 1800);
 };
 // Prefetch only once the person is signed in (login screen stays light: Lighthouse/mobile) and the page has finished loading.
 const startPrefetchWhenReady = (includeHeavy: boolean) => {

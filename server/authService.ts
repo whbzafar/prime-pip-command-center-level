@@ -143,7 +143,11 @@ const reinstatedNames = new Set<string>();
  * Merge the shared removal list into memory. It only ever ADDS: a stale or failed read (cached copy, network
  * error, empty fallback) used to replace the in-memory list and make a just-deleted member reappear.
  */
-export async function refreshRemovedMembers() {
+let removalCheck: Promise<void> | undefined;
+export function refreshRemovedMembers() {
+  return removalCheck ??= readRemovals().finally(() => { removalCheck = undefined; });
+}
+async function readRemovals() {
   const r = await getShared<Removed>('removed_members', { ids: [], usernames: [] });
   for (const id of r.ids || []) removedIds.add(String(id));
   for (const n of r.usernames || []) { const k = String(n).toLowerCase(); if (!reinstatedNames.has(k)) removedNames.add(k); }

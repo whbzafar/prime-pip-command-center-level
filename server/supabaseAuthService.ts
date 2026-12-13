@@ -170,7 +170,18 @@ export async function refreshSupabaseSession(refreshToken: string) {
   const body = await readJson(response);
   return response.ok && body?.access_token ? body : null;
 }
+// Concurrent category loads share only the current identity lookup. Never cache a decision.
+const resolving = new Map<string, Promise<StoredUser | null>>();
 export async function getUserFromSupabaseAccessToken(accessToken: string): Promise<StoredUser | null> {
+  let pending = resolving.get(accessToken);
+  if (!pending) {
+    pending = lookupSession(accessToken).finally(() => resolving.delete(accessToken));
+    resolving.set(accessToken, pending);
+  }
+  const user = await pending;
+  return user ? {...user} : null;
+}
+async function lookupSession(accessToken: string): Promise<StoredUser | null> {
   if (!isSupabaseAuthEnabled || !accessToken) return null;
   const response = await supaFetch('/auth/v1/user', { headers: { Authorization: `Bearer ${accessToken}` } });
   if (!response.ok) return null;

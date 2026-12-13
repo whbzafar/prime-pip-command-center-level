@@ -1,3 +1,4 @@
+import { DealBoard } from './DealBoard';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Wallet, ShieldCheck, Search, Calculator, Scale, AlertTriangle, ExternalLink, Trash2, Plus, RefreshCw, CheckCircle2, XCircle, Lock } from 'lucide-react';
 import { checkAddress, type AddrResult } from '../../utils/walletAddress';
@@ -7,8 +8,9 @@ import { fetchBalance, NET_INFO, type Net, type Balance } from '../../utils/wall
  * WALLET — a safe USDT hub. It never holds, sends, buys or sells money or crypto for anyone and never asks for a seed phrase or key.
  * It helps members check an address before they send, watch their own public balances, work out a deal, and understand the licensed route.
  */
-type Tab = 'SAFETY' | 'CHECK' | 'WATCH' | 'CALC' | 'LICENSED';
+type Tab = 'DEALS' | 'SAFETY' | 'CHECK' | 'WATCH' | 'CALC' | 'LICENSED';
 const TABS: { id: Tab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'DEALS', label: 'USDT Deals', icon: Wallet },
   { id: 'SAFETY', label: 'Safety first', icon: ShieldCheck }, { id: 'CHECK', label: 'Address checker', icon: Search }, { id: 'WATCH', label: 'My balances', icon: Wallet },
   { id: 'CALC', label: 'Deal calculator', icon: Calculator }, { id: 'LICENSED', label: 'Licensed route', icon: Scale },
 ];
@@ -38,7 +40,7 @@ const SCAMS = [
 ];
 
 export default function WalletHub() {
-  const [tab, setTab] = useState<Tab>('SAFETY');
+  const [tab, setTab] = useState<Tab>('DEALS');
   return (
     <div className="mx-auto max-w-5xl space-y-5 p-3 sm:p-6" data-testid="wallet-hub">
       <header className="space-y-1">
@@ -53,6 +55,7 @@ export default function WalletHub() {
           </button>
         ))}
       </div>
+      {tab === 'DEALS' && <DealBoard />}
       {tab === 'SAFETY' && <Safety />}
       {tab === 'CHECK' && <Checker />}
       {tab === 'WATCH' && <Watcher />}
@@ -134,13 +137,13 @@ function Watcher() {
     save([...list, { id: `${Date.now()}`, label: label.trim().slice(0, 40) || 'My wallet', net, address: r.address }]); setAddr(''); setLabel('');
   };
   const refresh = useCallback(async (items: Watch[]) => {
-    setBusy(true);
+    setBusy(true); setBal({});
     const out: Record<string, Balance | string> = {};
-    await Promise.all(items.map(async (w) => { try { out[w.id] = await fetchBalance(w.net, w.address); } catch (e: any) { out[w.id] = String(e?.message || 'Could not reach the public node. Try again.'); } }));
+    await Promise.all(items.map(async (w) => { try { out[w.id] = await fetchBalance(w.net, w.address); } catch (e: any) { out[w.id] = String(e?.message || 'Could not reach the public node. Try again.'); } setBal({...out}); }));
     setBal(out); setBusy(false);
   }, []);
   useEffect(() => { if (list.length) void refresh(list); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
-  const total = useMemo(() => { let t = 0; for (const b of (Object.values(bal) as (Balance | string)[])) if (typeof b !== 'string') t += b.usdt; return t; }, [bal]);
+  const total = useMemo(() => { let t = 0; for (const w of list) { const b=bal[w.id]; if (b && typeof b !== 'string') t += b.usdt; } return t; }, [bal,list]);
   return (
     <section className={`${card} space-y-4`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -166,7 +169,7 @@ function Watcher() {
             </li>); })}
         </ul>
       )}
-      {list.length > 1 && <p className="text-sm text-slate-300">Total: <b className="text-emerald-300">{money(total)} USDT</b></p>}
+      {list.length > 1 && <p className="text-sm text-slate-300">Verified subtotal ({list.filter(w => typeof bal[w.id] === "object").length}/{list.length} addresses) <b className="text-emerald-300">{money(total)} USDT</b></p>}
       <p className="text-xs text-slate-500">Data comes from public nodes (TronGrid, publicnode.com) and can be a few seconds behind.</p>
     </section>
   );

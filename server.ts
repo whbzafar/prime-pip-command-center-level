@@ -1,3 +1,4 @@
+import { walletPractice } from './server/routes/walletPractice.js';
 import { LIVE_CHAT_LIMIT } from './src/utils/liveChatMessages.js';
 // Vercel deployment sync marker: keep Git-connected production on the latest main commit.
 import './server/util/fetchGate.js';
@@ -440,7 +441,7 @@ app.use((req, res, next) => {
   next();
 });
 
-const ACCOUNT_PATH = /^\/api\/(auth|admin|members|trial|account|profile|appointments|community|pine|bot|insights)/;
+const ACCOUNT_PATH = /^\/api\/(auth|admin|members|trial|account|profile|appointments|community|wallet-practice|pine|bot|insights)/;
 app.use(async (req, res, next) => {
   if (!req.path.startsWith('/api/')) return next();
   if (ACCOUNT_PATH.test(req.path)) {
@@ -7583,6 +7584,7 @@ app.post('/api/sbt/strategy', requireDeveloper, uploadStrategy);
 app.use('/api', levelPushRouter);
 app.use('/api/sbt', sbtRouter);
 app.use('/api', createHubRouter(requireDeveloper));
+app.use('/api/wallet-practice', walletPractice(getCommunityUser, () => new Map(readUsers().map(u => [u.id,u.username]))));
 app.use('/api/pine', createPineRouter(async req => resolveRequestUser(req) || await getCommunityUser(req)));
 
 // Initialize background sentiment polling

@@ -1,3 +1,4 @@
+import { categoryIntent } from './categoryIntent';
 import { useAppMode, isTabInMode } from '../utils/appMode';
 import { ModeSwitch } from './ModeSwitch';
 import React, { useState, useEffect } from 'react';
@@ -467,7 +468,7 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'COMPOUNDING' as MainNavTab, label: '14. COMPOUNDING TOOLS', icon: Calculator },
     { id: 'MOTIVATION' as MainNavTab, label: '15. MOTIVATION', icon: Sparkles, highlight: true },
     { id: 'COMMUNITY' as MainNavTab, label: '16. CONTACTS', icon: Users, highlight: true },
-    { id: 'WALLET' as MainNavTab, label: '17. WALLET (USDT SAFETY)', icon: Wallet, highlight: true },
+    { id: 'WALLET' as MainNavTab, label: '17. WALLET • USDT', icon: Wallet, highlight: true },
     { id: 'PSYCHOLOGY' as MainNavTab, label: '18. PSYCHOLOGICAL CENTER', icon: Brain, highlight: true },
     { id: 'RESEARCH' as MainNavTab, label: '19. ACADEMIC RESEARCH', icon: Compass, highlight: true },
     { id: 'PERFORMANCE' as MainNavTab, label: '20. PERFORMANCE REPORT', icon: BarChart3 },
@@ -1188,7 +1189,7 @@ export const Header: React.FC<HeaderProps> = ({
                     const isActive = activeTab === item.id;
                     const locked = isCategoryLockedInDemo(item.id, isDemoMode, currentUser);
                     return (
-                      <button key={item.id} type="button" role="menuitem" id={`nav-tab-${item.id.toLowerCase()}`} data-active-nav={isActive ? 'true' : 'false'}
+                      <button key={item.id} type="button" role="menuitem" id={`nav-tab-${item.id.toLowerCase()}`} {...categoryIntent(item.id)} data-active-nav={isActive ? 'true' : 'false'}
                         onClick={() => { setMenuOpen(false); handleNavClick(item.id); }}
                         className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl border text-left cursor-pointer transition ${isActive ? 'bg-gradient-to-r from-blue-500 to-cyan-400 text-slate-950 border-cyan-300 font-bold' : 'border-transparent text-slate-200 hover:bg-slate-800/80 hover:border-slate-700'}`}>
                         <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-slate-950' : 'text-cyan-300'}`} />
@@ -1275,7 +1276,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   key={item.id}
                   id={`nav-tab-${item.id.toLowerCase()}`}
-                  data-active-nav={isActive ? 'true' : 'false'}
+                  {...categoryIntent(item.id)} data-active-nav={isActive ? 'true' : 'false'}
                   onClick={(e) => {
                     if (dragDistanceRef.current > 6) {
                       e.preventDefault();
