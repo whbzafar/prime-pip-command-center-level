@@ -1,0 +1,31 @@
+name: prod-verify
+# Checks what is actually live on primepipfx.site, from GitHub's network (the agent sandbox cannot reach the site).
+# Reads only public endpoints and unauthenticated responses; sends no credentials. Publishes a JSON report to the
+# `prod-check` branch so it can be read through the GitHub API.
+on:
+  workflow_dispatch: {}
+  workflow_run:
+    workflows: ["Build and publish to Render"]
+    types: [completed]
+permissions:
+  contents: write
+concurrency: { group: prod-verify, cancel-in-progress: true }
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for the server's own update cycle when triggered by a new build
+        if: github.event_name == 'workflow_run'
+        run: sleep 900
+      - name: Probe the live site
+        run: node scripts/prod-verify.mjs https://primepipfx.site out/prod-check.json "${{ github.sha }}"
+      - name: Publish report branch
+        if: always()
+        run: |
+          [ -f out/prod-check.json ] || exit 0
+          cd out && git init -q -b prod-check
+          git config user.name "prod-bot"; git config user.email "bot@users.noreply.github.com"
+          git add prod-check.json && git commit -qm "prod check $(date -u +%FT%TZ)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" prod-check
