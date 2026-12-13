@@ -10,7 +10,7 @@ import { readTask, compute, checkClaim, type Task, type MathResult } from './mat
  * Rules understand English, Roman Urdu/Hindi and Urdu script; a model is consulted only when the rules are unsure.
  */
 export type Intent = 'math' | 'build' | 'model' | 'video' | 'image' | 'music' | 'document' | 'computer' | 'trading' | 'answer';
-export interface Route { intent: Intent; format?: 'pdf' | 'docx' | 'pptx' | 'xlsx' | 'md'; confidence: number; reason: string; suggestion?: string; engine: 'rules' | string }
+export interface Route { intent: Intent; vocals?: boolean; format?: 'pdf' | 'docx' | 'pptx' | 'xlsx' | 'md'; confidence: number; reason: string; suggestion?: string; engine: 'rules' | string }
 
 const MAKE = /\b(make|create|build|design|generate|develop|code|write|draw|compose|produce|banao|bana\s*do|bnao|bana\s*dein|tayyar\s*karo|likho)\b|بناؤ|بنا دو|بنائیں|تیار کرو|لکھو/i;
 const R: Array<[Intent, RegExp, string]> = [
@@ -41,7 +41,8 @@ export function routeByRules(text: string): Route {
   const startsAsQuestion = /^(what|why|how|when|where|who|which|is|are|can|could|should|does|do|explain|tell me|define|compare|kya|kyun|kaise|kab|kahan|kaun)\b|^(کیا|کیوں|کیسے)/i.test(t);
   if (hits.length && (making || !startsAsQuestion)) {
     const [intent, , reason] = hits[0]; const fmt = intent === 'document' ? (FORMAT.find(([, re]) => re.test(t))?.[0] || 'pdf') : undefined;
-    return { intent, format: fmt, confidence: making ? 0.9 : 0.65, reason, engine: 'rules' };
+    const vocals = intent === 'music' && /\b(sing|sings|sung|singing|vocals?|lyrics|gana|gaana|gaao|gao)\b|گانا|گاؤ|گائیں/i.test(t) ? true : undefined;
+    return { intent, vocals, format: fmt, confidence: making ? 0.9 : 0.65, reason, engine: 'rules' };
   }
   if (making) return { intent: 'build', confidence: 0.55, reason: 'asked to make something; an app is the most useful default', engine: 'rules' };
   return { intent: 'answer', confidence: QUESTION.test(t) ? 0.85 : 0.6, reason: 'a question to answer', suggestion: suggestBuild(t), engine: 'rules' };

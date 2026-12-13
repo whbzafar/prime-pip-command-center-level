@@ -8,7 +8,7 @@ import React, { useEffect, useRef, useState } from 'react';
  */
 const j = (url: string, method = 'GET', body?: unknown) => fetch(url, { method, credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined }).then(async (r) => { try { return await r.json(); } catch { return { ok: false, error: `HTTP ${r.status}` }; } });
 const handOff = (detail: Record<string, unknown>) => { window.dispatchEvent(new CustomEvent('prime-ask', { detail })); setTimeout(() => document.querySelector(`[data-testid="${detail.target === 'builder' ? 'prime-builder' : detail.target === 'media' ? 'prime-media' : 'prime-computer'}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120); };
-const LABEL: Record<string, string> = { math: 'Calculating', build: 'Building it in Prime Builder', model: 'Making a 3D model in Prime Media', video: 'Making a video in Prime Media', image: 'Designing an image in Prime Media', music: 'Composing music in Prime Media', document: 'Writing the document', computer: 'Preparing steps for your computer', trading: 'Trading code', answer: 'Answering' };
+const LABEL: Record<string, string> = { math: 'Calculating', build: 'Building it in Prime Builder', model: 'Making a 3D model in Prime Media', video: 'Making a video in Prime Media', image: 'Designing an image in Prime Media', music: 'Composing music in Prime Media', song: 'Writing and singing a song in Prime Media', document: 'Writing the document', computer: 'Preparing steps for your computer', trading: 'Trading code', answer: 'Answering' };
 const AGREE: Record<string, [string, string]> = { agree: ['bg-emerald-500/20 text-emerald-300', 'checked by a second AI provider: they agree'], reconciled: ['bg-sky-500/20 text-sky-300', 'two providers disagreed; corrected answer shown'], single_model: ['bg-slate-500/20 text-slate-300', 'one AI model answered (not cross-checked)'] };
 const autoKey = 'prime-ask-autobuild';
 
@@ -21,7 +21,7 @@ export const PrimeAsk: React.FC = () => {
     const q = text.trim(); if (q.length < 2 || busy) return; setBusy(true); setErr(''); setRoute(null); setAnswer(null); setDoc(null); setMath(null);
     const r = await j('/api/agent/core/route', 'POST', { text: q }); if (!r.ok) { setBusy(false); setErr(r.error || 'Could not understand that.'); return; } const rt = r.route; setRoute(rt);
     if (rt.intent === 'build') { handOff({ target: 'builder', text: q, autostart: true }); setBusy(false); return; }
-    if (['model', 'video', 'image', 'music'].includes(rt.intent)) { handOff({ target: 'media', mode: rt.intent, text: q, autostart: true }); setBusy(false); return; }
+    if (['model', 'video', 'image', 'music'].includes(rt.intent)) { handOff({ target: 'media', mode: rt.intent, text: q, autostart: true, vocals: !!rt.vocals }); setBusy(false); return; }
     if (rt.intent === 'computer') { handOff({ target: 'computer', text: q }); setBusy(false); return; }
     if (rt.intent === 'trading') { setBusy(false); return; }
     if (rt.intent === 'math') { const m = await j('/api/agent/core/math', 'POST', { text: q }); setBusy(false); if (m.ok) setMath(m); else setErr(m.error || 'Could not work that out.'); return; }
@@ -43,7 +43,7 @@ export const PrimeAsk: React.FC = () => {
       </div>
       <label className="mt-2 flex items-center gap-2 text-xs text-slate-400"><input type="checkbox" checked={auto} onChange={(e) => setAutoP(e.target.checked)} data-testid="ask-auto" /> When a question could become a tool (a calculator, tracker, planner…), build it automatically too</label>
       {err && <p className="mt-2 rounded bg-rose-500/15 p-2 text-sm text-rose-200" role="alert">{err}</p>}
-      {route && <p className="mt-2 text-sm" data-testid="ask-route"><span className="rounded-full bg-white/10 px-2 py-0.5">{LABEL[route.intent] || route.intent}</span> <span className="text-xs text-slate-500">({route.reason}; decided by {route.engine})</span></p>}
+      {route && <p className="mt-2 text-sm" data-testid="ask-route"><span className="rounded-full bg-white/10 px-2 py-0.5">{LABEL[route.vocals ? 'song' : route.intent] || route.intent}</span> <span className="text-xs text-slate-500">({route.reason}; decided by {route.engine})</span></p>}
       {route?.intent === 'trading' && <div className="mt-2 rounded-xl border border-white/10 p-3 text-sm" data-testid="ask-trading">Pine Script and MQL5 are written and checked by the <b>Agent chat</b> on this page (MQL5 compiles through your MT5 Bridge). Paste your request there. <button type="button" className="ml-2 rounded bg-white/10 px-2 py-0.5 text-xs" onClick={() => navigator.clipboard?.writeText(text)}>Copy request</button></div>}
       {answer && (
         <div className="mt-3 space-y-2" data-testid="ask-answer">

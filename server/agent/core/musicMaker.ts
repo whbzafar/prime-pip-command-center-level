@@ -16,7 +16,7 @@ import type { Schema } from './schema.js';
 export interface Section { name: string; bars: number; chords: string[]; energy: number }
 export interface Composition { title: string; bpm: number; key: number; mode: 'major' | 'minor'; sections: Section[]; instruments: { pad: boolean; bass: boolean; lead: boolean; pluck: boolean; drums: boolean }; mood: string }
 export interface MusicResult { comp: Composition; engine: string; wav: Buffer; mp3?: Buffer; midi: Buffer; seconds: number; checks: Array<{ name: string; ok: boolean; detail: string }> }
-interface Note { t: number; d: number; m: number; v: number; inst: 'pad' | 'bass' | 'lead' | 'pluck' | 'kick' | 'snare' | 'hat' }
+export interface Note { t: number; d: number; m: number; v: number; inst: 'pad' | 'bass' | 'lead' | 'pluck' | 'kick' | 'snare' | 'hat' }
 
 const SR = 44100; const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
 const SCALES = { major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10] };
@@ -104,9 +104,11 @@ function voice(n: Note, L: Float32Array, R: Float32Array, RL: Float32Array, nois
 function reverb(inp: Float32Array, seed: number): Float32Array { const out = new Float32Array(inp.length); const combs = [1557, 1617, 1491, 1422].map((d) => ({ b: new Float32Array(d + seed), i: 0, s: 0 })); const aps = [225, 556].map((d) => ({ b: new Float32Array(d + seed), i: 0 }));
   for (let n = 0; n < inp.length; n++) { let y = 0; for (const c of combs) { const o = c.b[c.i]; c.s = o * 0.8 + c.s * 0.2; c.b[c.i] = inp[n] + c.s * 0.78; c.i = (c.i + 1) % c.b.length; y += o; } y *= 0.25; for (const a of aps) { const o = a.b[a.i]; const v = y + o * 0.5; a.b[a.i] = v; a.i = (a.i + 1) % a.b.length; y = o - v * 0.5; } out[n] = y; } return out; }
 const tick = () => new Promise<void>((r) => setImmediate(r));
-export async function render(notes: Note[], seconds: number): Promise<{ L: Float32Array; R: Float32Array }> {
+/** Renders and masters the mix. An optional mono vocal (44.1 kHz) is placed in the centre with a little reverb. */
+export async function render(notes: Note[], seconds: number, vocal?: Float32Array): Promise<{ L: Float32Array; R: Float32Array }> {
   const n = Math.ceil(seconds * SR); const L = new Float32Array(n), R = new Float32Array(n), RS = new Float32Array(n); const noise = rng(12345);
   for (let i = 0; i < notes.length; i++) { voice(notes[i], L, R, RS, noise, i); if (i % 120 === 119) await tick(); }
+  if (vocal) for (let i = 0; i < Math.min(n, vocal.length); i++) { L[i] += vocal[i] * 0.71; R[i] += vocal[i] * 0.71; RS[i] += vocal[i] * 0.22; }
   await tick(); const wl = reverb(RS, 0); await tick(); const wr = reverb(RS, 23); await tick();
   let sq = 0; for (let i = 0; i < n; i++) { L[i] = L[i] + wl[i] * 0.9; R[i] = R[i] + wr[i] * 0.9; sq += L[i] * L[i] + R[i] * R[i]; }
   // gentle master low-pass (one pole, about 11 kHz) so cymbals and noise do not sound harsh

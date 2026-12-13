@@ -72,6 +72,22 @@ Existing behaviour and user data were not changed. New code lives only in `serve
 ## 5b. OMNI layer (Capability Genesis Engine)
 Modules: `genesis` (17-step pipeline), `registry` (live capability probe), `toolFactory` (sandboxed pure tools), `skillPackage` (Agent Skills import), `discovery` (GitHub/Hugging Face/arXiv ranking). `/api/agent/core/ask` calls genesis automatically when the orchestrator reports a capability gap.
 
+Re-scored 2026-12-13 against what is now built (evidence in sections 5d–5g):
+| # | Test | Result now |
+|---|---|---|
+| 1 | Singing | **Pass, robotic voice.** CPU singer (5g): words sung by espeak-ng, pitch-corrected to the melody with rubberband, mixed over the instrumental. Every word measured: median error 2–3 cents; an independent detector agreed (20/20 within ±50 cents). It does not sound human. |
+| 2 | Unfamiliar capability | Pass with a configured model (unchanged), plus the registry and blocker resolver for CPU alternatives. |
+| 3 | Course to creation | Partly (unchanged). |
+| 4 | Trading via screen sharing | Partly (unchanged). |
+| 5 | Software development | **Pass.** Build Engine: project files → offline headless browser → engine and behaviour checks → automatic repair → files, preview, screenshots (e2e 22/22). |
+| 6 | Video | **Pass for motion graphics/explainers** on CPU with narration; photoreal video still needs a GPU. |
+| 7 | Persistence | Pass (unchanged). |
+| 8 | Cross-domain composition | **Partly → better.** Ask Prime routes across engines and turns a question into an answer plus a built tool (e2e 17/17). |
+| 9 | Security | Partly, stronger: offline sandboxed builds, SVG sanitising, SSRF/redirect controls, companion folder sandbox with on-device confirmation, prototype-safe maths parser, burst-proof public health checks. No external penetration test. |
+| 10 | Controlled improvement | Pass: learning loop with measured before/after failure rates per lesson. |
+| 11 | Resource limits | Pass: plus adaptive video frame rate and an idle-closing shared browser for 1 GB servers. |
+
+Original scoring (kept for history):
 Acceptance tests from the OMNI spec, honestly scored:
 | # | Test | Result |
 |---|---|---|
@@ -168,6 +184,10 @@ Built in new modules only; the parts made with ChatGPT (assist.ts, primeWorkspac
 - **Public health URLs cannot be used to pile up work:** the PDF and media self-tests are cached and concurrent callers share one run.
 - **Video adapts to the machine:** it times a few frames first and lowers the frame rate (never below 12 fps) to finish within `PRIME_VIDEO_BUDGET_MS` (default 4 minutes), and says so in the job steps.
 - **Narration:** espeak-ng in both images, with a build-time English + Urdu speech test; videos report "narration recorded for every caption"; media health reports the speech engine and MP3 encoder.
+
+## 5g. Singer: sung vocals on CPU (2026-12-13)
+
+`singer.ts`: Music Maker composition and melody → lyrics (AI model, or the person's own words after a colon) → each word spoken by espeak-ng with a flattened pitch range → its pitch measured (autocorrelation with first-peak selection and parabolic interpolation; exact on test tones from 82 to 392 Hz) → shifted to the melody note and stretched to the note length with FFmpeg `rubberband` (formants preserved; resample fallback) → placed on the beat → mixed over the instrumental with the lead synth quietly doubling the tune. Outputs: MP3, WAV, vocal-only stem, MIDI, timed lyrics (.lrc). Checks: words in tune (±50 cents), every word sung, vocal present, level/clipping, MIDI/MP3. Ask Prime sends "sing / lyrics / vocals / gana" requests here. **The voice is robotic.** A bug found while testing (the pitch detector could read some notes an octave low) was fixed before release.
 
 ## 6. Rollback
 All changes are additive. To remove: delete `server/agent/core/`, `scripts/aion.ts`, this file, and the two `coreRouter` lines in `server.ts`.

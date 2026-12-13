@@ -19,6 +19,14 @@ try {
   const v = R.getByTestId('pm-video'); await page.waitForFunction(() => { const el = document.querySelector('[data-testid="pm-video"]'); return el && el.readyState >= 1 && el.duration > 0; }, null, { timeout: 30000 });
   const info = await v.evaluate((el) => ({ d: el.duration, w: el.videoWidth, h: el.videoHeight })); check('pm: the player loads the real video', info.d > 14 && info.w === 1280 && info.h === 720, JSON.stringify(info));
   await shot(page, 'pm-video');
+  // a sung song: Music tab with "Sing it"
+  await R.getByRole('tab', { name: 'Music' }).click(); await R.getByTestId('pm-vocals').check(); await R.getByTestId('pm-input').fill('song about patience: wait for the setup. Protect your capital. Stay calm and trade the plan.');
+  await R.getByLabel('Music length').selectOption('30'); await R.getByTestId('pm-go').click(); await R.getByTestId('pm-result').waitFor({ timeout: 240000 });
+  check('pm: song sung with every check passing', ((m) => !!m && m[1] === m[2])((await R.getByTestId('pm-result').innerText()).match(/(\d+)\/(\d+) checks passed/)), (await R.getByTestId('pm-checks').innerText()).slice(0, 300));
+  check('pm: lyrics and the robotic-voice label are shown', /wait for the setup/i.test(await R.getByTestId('pm-lyrics').innerText()) && /robotic/i.test(await R.getByTestId('pm-lyrics').innerText()));
+  const stem = await fetchHead(await R.getByTestId('pm-dl-vocal').getAttribute('href')); check('pm: vocal-only stem downloads (WAV)', stem.s === 200 && String.fromCharCode(...stem.head.slice(0, 4)) === 'RIFF', `${stem.n} bytes`);
+  const lrc = await page.evaluate(async (u) => (await fetch(u, { credentials: 'include' })).text(), await R.getByTestId('pm-dl-lrc').getAttribute('href')); check('pm: timed lyrics (.lrc) download', /^\[ti:Patience\]/.test(lrc) && /\[\d\d:\d\d\.\d\d\]/.test(lrc), lrc.slice(0, 80));
+  await page.waitForFunction(() => { const a = document.querySelector('[data-testid="pm-audio"]'); return a && a.readyState >= 1 && a.duration > 20; }, null, { timeout: 30000 }); check('pm: the song plays in the page', true);
   const bad = [...problems.pageErrors, ...problems.serverErrors].filter((x) => !/\/api\/agent\/memory\/sync/.test(x)); check('pm: no page errors or 5xx', bad.length === 0, bad.slice(0, 3).join(' | '));
 } finally { await close(); }
 await finish();

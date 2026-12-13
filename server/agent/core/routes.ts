@@ -6,6 +6,7 @@ import { makeModel } from './model3d.js';
 import { makeVideo } from './videoMaker.js';
 import { makeImage, SIZES as IMAGE_SIZES } from './imageMaker.js';
 import { makeMusic } from './musicMaker.js';
+import { makeSong } from './singer.js';
 import { routeRequest, writeDocument, solveMath } from './askPrime.js';
 import { LearningLoop } from './learning.js';
 import JSZip from 'jszip';
@@ -271,6 +272,14 @@ coreRouter.post('/core/media/image', express.json({ limit: '8kb' }), async (req,
 coreRouter.post('/core/media/music', express.json({ limit: '8kb' }), async (req, res) => {
   const u = await member(req, res); if (!u) return; if (limited(`mus:${u}`, 6)) return fail(res, 'Too many requests in a minute.', 429); if (activeMedia >= 2) return fail(res, 'The media engine is busy; try again in a minute.', 429);
   const q = String(req.body?.request || '').trim().slice(0, 2000); if (q.length < 2) return fail(res, 'Describe the music.'); const seconds = Math.max(10, Math.min(180, Number(req.body?.seconds) || 45));
+  if (req.body?.vocals === true) {
+    const sid = await startMedia(u, 'song', `Song: ${q.slice(0, 60)}`, async (say, jc) => {
+      const r = await makeSong(q, { router: aion().router, seconds, onStep: say }); const saved: Record<string, string> = {}; const b = fileBase(r.comp.title);
+      if (r.mp3) await saveTo(u, jc, saved, 'mp3', `${b}.mp3`, r.mp3, `Song MP3, ${r.seconds} s`); await saveTo(u, jc, saved, 'wav', `${b}.wav`, r.wav, 'Song WAV (lossless)'); await saveTo(u, jc, saved, 'vocal', `${b} - vocal only.wav`, r.vocalWav, 'Vocal stem (a cappella)');
+      await saveTo(u, jc, saved, 'mid', `${b}.mid`, r.midi, 'MIDI of every part'); await saveTo(u, jc, saved, 'lrc', `${b}.lrc`, Buffer.from(r.lrc, 'utf8'), 'Timed lyrics (karaoke .lrc)');
+      return { title: r.comp.title, engine: r.engine, voice: r.voice, lyrics: r.lyrics, seconds: r.seconds, bpm: r.comp.bpm, mode: r.comp.mode, mood: r.comp.mood, sections: r.comp.sections.map((s2) => `${s2.name} (${s2.bars} bars)`), checks: r.checks, ok: r.checks.every((c) => c.ok), artifacts: saved, vocals: true };
+    }); return res.json({ ok: true, taskId: sid });
+  }
   const id = await startMedia(u, 'music', `Music: ${q.slice(0, 60)}`, async (say, jc) => {
     const r = await makeMusic(q, { router: aion().router, seconds, onStep: say }); const saved: Record<string, string> = {}; const b = fileBase(r.comp.title);
     if (r.mp3) await saveTo(u, jc, saved, 'mp3', `${b}.mp3`, r.mp3, `MP3, ${r.seconds} s`); await saveTo(u, jc, saved, 'wav', `${b}.wav`, r.wav, 'WAV (lossless, for editing)');

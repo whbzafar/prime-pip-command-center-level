@@ -14,6 +14,7 @@ interface TypeDef { mime: string; preview: Preview; magic?: (b: Buffer) => boole
 const hex = (b: Buffer, ...sig: number[]) => sig.every((v, i) => b[i] === v);
 const TYPES: Record<string, TypeDef> = {
   txt: { mime: 'text/plain', preview: 'text', text: true }, md: { mime: 'text/markdown', preview: 'text', text: true }, json: { mime: 'application/json', preview: 'text', text: true }, csv: { mime: 'text/csv', preview: 'text', text: true },
+  lrc: { mime: 'text/plain', preview: 'text', text: true },
   pine: { mime: 'text/plain', preview: 'text', text: true }, mq5: { mime: 'text/plain', preview: 'text', text: true }, py: { mime: 'text/plain', preview: 'text', text: true }, srt: { mime: 'text/plain', preview: 'text', text: true },
   html: { mime: 'text/html', preview: 'none', text: true }, svg: { mime: 'image/svg+xml', preview: 'none', text: true }, // never rendered inline
   png: { mime: 'image/png', preview: 'image', magic: (b) => hex(b, 0x89, 0x50, 0x4e, 0x47) }, jpg: { mime: 'image/jpeg', preview: 'image', magic: (b) => hex(b, 0xff, 0xd8, 0xff) }, webp: { mime: 'image/webp', preview: 'image', magic: (b) => b.slice(0, 4).toString() === 'RIFF' && b.slice(8, 12).toString() === 'WEBP' },
