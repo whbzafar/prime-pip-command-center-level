@@ -1,3 +1,4 @@
+import { requestCalculation } from './requestCalculation';
 /**
  * Vela scripting engine that runs a PRIVATE indicator on the server.
  *
@@ -130,7 +131,7 @@ export class RemotePineEngine {
   }
 
   private async loadPrepared(id: string, instanceId: string, scope: string) {
-    const r = await fetch('/api/pine/prepare', authInit({ method: 'POST', signal: AbortSignal.timeout(15_000), body: JSON.stringify({ id, instanceId }) }));
+    const r = await requestCalculation(authInit({ method: 'POST', signal: AbortSignal.timeout(15_000), body: JSON.stringify({ id, instanceId }) }), '/api/pine/prepare');
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) throw new Error(j.error || `Indicator unavailable (HTTP ${r.status})`);
     return { ...j.prepared, token: { id, instanceId, scope, needs: j.needs as SeriesHint[] | undefined } };
@@ -209,7 +210,7 @@ export class RemotePineEngine {
         }
         for (let round = 0; round < 4 && !stopped; round++) {
           ctrl = new AbortController();
-          const r = await fetch('/api/pine/run', authInit({
+          const r = await requestCalculation(authInit({
             method: 'POST',
             signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(60_000)]),
             body: JSON.stringify({ id, market: { symbol: req.market.symbol, timeframe: req.market.timeframe, symbolInfo: req.market.symbolInfo }, bars, inputs, props, series }),

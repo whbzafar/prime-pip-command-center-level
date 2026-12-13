@@ -53,10 +53,10 @@ let expiryTimer: ReturnType<typeof setTimeout> | undefined;
 let libraryReadyAt = 0;
 
 async function requestLibrary(signal: AbortSignal) {
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     signal.throwIfAborted();
     try {
-      const timeout = AbortSignal.timeout(attempt ? 6000 : 4000);
+      const timeout = AbortSignal.timeout([4000, 6000, 12000][attempt]);
       const response = await fetch('/api/pine/scripts', authInit({ signal: AbortSignal.any([signal, timeout]) }));
       const body = await response.json().catch(() => null);
       if (response.status >= 500 || (response.ok && (!body?.ok || !Array.isArray(body.scripts)))) {
@@ -64,8 +64,8 @@ async function requestLibrary(signal: AbortSignal) {
       }
       return { response, body };
     } catch (error) {
-      if (signal.aborted || attempt) throw error;
-      await new Promise(resolve => setTimeout(resolve, 350));
+      if (signal.aborted || attempt === 2) throw error;
+      await new Promise(resolve => setTimeout(resolve, attempt ? 2000 : 350));
     }
   }
   throw new Error('The indicator library is temporarily unavailable.');
