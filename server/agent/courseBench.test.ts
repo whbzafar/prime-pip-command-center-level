@@ -29,3 +29,11 @@ describe('course map',()=>{
     expect(()=>courseInput({...video,rights:true,image:'data:image/jpeg;base64,YQ=='})).toThrow();
   });
 });
+
+it('rejects unconfirmed crossover markers even if a comment or title says confirmed',()=>{
+ const input=courseInput({mode:'pine',question:'build',lessons:[{approved:true,notes:'Show a crossover on confirmed candle close',source:'teacher'}]});
+ const base='//@version=6\nindicator("barstate.isconfirmed")\n// [L1] barstate.isconfirmed\na=ta.crossover(close,open)\n';
+ expect(()=>courseOutput(input,base+'plotshape(a)')).toThrow('Missing close');
+ expect(()=>courseOutput(input,base+'plotshape(barstate.isconfirmed and a)\nplotchar(a)')).toThrow('Missing close');
+ expect(courseOutput(input,base+'plotshape(barstate.isconfirmed and a)').text).toContain('and a');
+});
