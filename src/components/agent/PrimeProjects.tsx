@@ -10,7 +10,9 @@ import {youtubeId} from '../../utils/primeVideo';
 
 const localLabel='Local starting point. Use Build with AI to implement your full brief.';
 const defaults={Website:'Build a website for a creative studio called “Studio North”',Game:'Build a space arcade game called “Orbit Run”',Planner:'Create a task board called “Launch board”'};
+const Movie=React.lazy(()=>import('./PrimeMotion'));
 export default function PrimeProjects({request,guest=false}:{request:StudioRequest;guest?:boolean}){
+  const [movie,setMovie]=useState(/\b(video|movie|reel|trailer)\b/i.test(request.query||'')&&!request.source);
   const [brief,setBrief]=useState(request.query||'');
   const [url,setUrl]=useState(request.source||'');
   const [notes,setNotes]=useState('');
@@ -43,6 +45,7 @@ export default function PrimeProjects({request,guest=false}:{request:StudioReque
   }
   async function build(task:string,base:ProjectFile|null=null,job=++epoch.current){
     if(!task.trim()||dirty||busy)return;
+    if(!url&&!base&&/\b(video|movie|reel|trailer)\b/i.test(task)){setMovie(true);return}
     if(/\b(?:wipe|erase|delete|destroy|uninstall|admin(?:istrator)?|passwords?|access tokens?)\b/i.test(task)){fail('Project generation cannot operate on admin tools, credentials or destructive commands.');return;}
     setBusy('Designing the project…');fail('');tell('');
     try{
@@ -81,7 +84,7 @@ export default function PrimeProjects({request,guest=false}:{request:StudioReque
         const next=simpleEdit(rows[0].html,rows[0].title,brief);
         if(next.html!==rows[0].html){show(next);await keep(next);tell('Updated the last project. The previous version is still saved.');setBrief('');}
         else tell('Review the previous project, then choose Revise with AI to share this copy and apply the change.');
-      }else if(request.mode==='new'){
+      }else if(request.mode==='new'&&!movie){
         const f=chooseFormat(brief);
         const start=starter(f,brief);
         if(!url&&/^(?:build|create|make|design|develop) (?:me )?(?:a |an )?(?:simple |basic |space |arcade )?(?:game|website|task board|kanban|planner)(?: (?:named|called) .*)?[.!]?$/i.test(brief)){
@@ -114,9 +117,10 @@ export default function PrimeProjects({request,guest=false}:{request:StudioReque
     a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
   };
   const locked=!!busy||dirty;
+  if(movie)return <><div className="pa-actions"><button onClick={()=>setMovie(false)}>Back to projects</button></div><React.Suspense fallback={<p>Opening video…</p>}><Movie title={brief}/></React.Suspense></>;
   return <div className={'pc-workbench'+(wide?' pc-expanded':'')}>
     {!wide&&<div className="pc-design">
-      <small className="pc-kicker">01 / DESIGN BRIEF</small>
+      <small className="pc-kicker">01 / DESIGN BRIEF</small><div className="pa-actions"><button disabled={!!busy} onClick={()=>setMovie(true)}>Create a video</button></div>
       <label>What should Prime build or change?<textarea rows={4} maxLength={1400} value={brief} disabled={!!busy} placeholder="A learning game with timed challenges and a score board…" onChange={e=>setBrief(e.target.value)}/></label>
       <div className="pa-actions">
         <button disabled={locked||!brief.trim()} onClick={()=>void build(brief)}><Sparkles/>Build with AI</button>

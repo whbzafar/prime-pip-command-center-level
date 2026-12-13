@@ -183,7 +183,7 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
       }
     }
     if (!bars) {
-      if (count === 800) {
+      if (count >= 800) {
         let pending = brokerPreviews.get(key);
         if (!pending) {
           pending = get(symbol, timeframe, count).finally(() => brokerPreviews.delete(key));
@@ -288,11 +288,11 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
 export function prewarmBrokerTimeframes(symbol: string, current: string, alternatives: string[] = []) {
   if (document.hidden || (navigator as any).connection?.saveData) return () => {};
   const provider = makeTvProvider(() => symbol);
-  const frames = ['60', '15', '240', 'D'].filter(tf => tf !== current);
+  const frames = ['60', '15', '240', '5', '1', 'D'].filter(tf => tf !== current);
   const next = [
-    ...frames.slice(0, 2).map(timeframe => ({ symbol, timeframe })),
+    ...frames.slice(0, 1).map(timeframe => ({ symbol, timeframe })),
     ...[...new Set(alternatives)].filter(other => other !== symbol).slice(0, 2).map(other => ({ symbol: other, timeframe: current })),
-    ...frames.slice(2).map(timeframe => ({ symbol, timeframe })),
+    ...frames.slice(1).map(timeframe => ({ symbol, timeframe })),
   ];
   let canceled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -300,8 +300,16 @@ export function prewarmBrokerTimeframes(symbol: string, current: string, alterna
     const target = next.shift();
     if (canceled || !target || document.hidden) return;
     await provider.getBars(target.symbol, target.timeframe, { limit: 800 }).catch(() => []);
-    if (!canceled) timer = setTimeout(loadNext, 900);
+    if (!canceled) timer = setTimeout(loadNext, 350);
   };
-  timer = setTimeout(loadNext, 700);
+  timer = setTimeout(loadNext, 100);
   return () => { canceled = true; clearTimeout(timer); };
+}
+
+// Warm the first visible window on deliberate hover. Foreground requests share this promise.
+let hover:ReturnType<typeof setTimeout>|undefined;
+export function warmSelection(symbol:string,timeframe:string){
+  clearTimeout(hover);
+  if(!symbol||document.hidden||(navigator as any).connection?.saveData)return;
+  hover=setTimeout(()=>{void makeTvProvider(()=>symbol).getBars(symbol,timeframe,{limit:800}).catch(()=>{})},90);
 }

@@ -1,3 +1,4 @@
+import {agentApi} from '../../utils/agentCloud';
 import React, { useEffect, useRef, useState } from 'react';
 import { IcosahedronGeometry, TorusKnotGeometry, WireframeGeometry, Vector3, Euler } from 'three';
 import { Download, Film, Pause, Play } from 'lucide-react';
@@ -19,6 +20,9 @@ function draw(canvas:HTMLCanvasElement, title:string, theme:Theme, shape:number)
   const projection = new Float32Array(p.count*3);
   const paint = (phase:number) => {
     const a = phase*Math.PI*2;
+    const scenes=title.split(/\n/).map(line=>line.trim()).filter(Boolean).slice(0,8);
+    const index=Math.floor(phase*scenes.length),step=phase*scenes.length-index;
+    const caption=scenes[index]||'Prime';
     const bg = ctx.createRadialGradient(910,338,24,900,350,820);
     bg.addColorStop(0,mid+'66');bg.addColorStop(1,dark);
     ctx.fillStyle=dark;ctx.fillRect(0,0,1280,720);
@@ -45,15 +49,16 @@ function draw(canvas:HTMLCanvasElement, title:string, theme:Theme, shape:number)
     ctx.font='600 21px monospace';ctx.fillText('P R I M E   /   S T U D I O',136,114);
     ctx.fillStyle='#f8faff';ctx.font='800 76px sans-serif';
     const lines:string[]=[];
-    for(const word of title.trim().split(/\s+/)) {
+    ctx.globalAlpha=Math.min(1,.25+step*6,.25+(1-step)*6);
+    for(const word of caption.trim().split(/\s+/)) {
       const last=lines.at(-1);
       if(last && (lines.length>=4 || ctx.measureText(last+' '+word).width<590)) lines[lines.length-1]+=' '+word;
       else lines.push(word);
     }
     lines.forEach((l,i)=>ctx.fillText(l,74,386-(lines.length-1)*44+i*88+5*Math.sin(a),570));
-    ctx.fillStyle=light;ctx.font='500 18px monospace';
-    ctx.fillText('01   /   '+theme.toUpperCase(),78,635);
-    ctx.fillRect(78,659,98+65*(1+Math.cos(a)),2);
+    ctx.globalAlpha=1;ctx.fillStyle=light;ctx.font='500 18px monospace';
+    ctx.fillText((index+1)+' / '+scenes.length+'    '+theme.toUpperCase(),78,635);
+    ctx.fillRect(78,659,440*phase,2);
   };
   return {paint,dispose(){geom.dispose();wire.dispose();}};
 }
@@ -61,6 +66,9 @@ function draw(canvas:HTMLCanvasElement, title:string, theme:Theme, shape:number)
 export default function PrimeMotion({title,theme}:{title?:string;theme?:string}) {
   const ref=useRef<HTMLCanvasElement>(null);
   const [text,setText]=useState(title||'A different perspective');
+  const [prompt,brief]=useState(title||''),[pending,wait]=useState(false);
+  const [seconds,duration]=useState(3);
+  const length=Math.max(1,text.split('\n').filter(x=>x.trim()).slice(0,8).length)*seconds*1000;
   const [palette,setPalette]=useState<Theme>(theme && Object.hasOwn(palettes,theme)?theme as Theme:'Aurora');
   const [shape,setShape]=useState(0);
   const [moving,setMoving]=useState(()=>!matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -75,12 +83,12 @@ export default function PrimeMotion({title,theme}:{title?:string;theme?:string})
     let id=0,last=-100;
     const start=performance.now();
     const tick=(t:number)=>{
-      if(t-last>=32){last=t;render.paint(((t-start)%6000)/6000);}
+      if(t-last>=32){last=t;render.paint(((t-start)%length)/length);}
       if(moving || recording) id=requestAnimationFrame(tick);
     };
     tick(start);
     return ()=>{cancelAnimationFrame(id);render.dispose();};
-  },[text,palette,shape,moving,recording]);
+  },[text,palette,shape,moving,recording,length]);
   const clip=()=>{
     const canvas=ref.current;
     if(!canvas || recording) return;
@@ -102,7 +110,7 @@ export default function PrimeMotion({title,theme}:{title?:string;theme?:string})
         else setError('No frames were recorded. Keep this window visible or export a PNG.');
       };
       rec.start();setRecording(true);
-      const timer=window.setTimeout(()=>{if(rec.state!=='inactive')rec.stop();},6000);
+      const timer=window.setTimeout(()=>{if(rec.state!=='inactive')rec.stop();},length);
       stop.current=()=>{disposed=true;clearTimeout(timer);if(rec.state!=='inactive')rec.stop();stream?.getTracks().forEach(t=>t.stop());};
     } catch {
       stream?.getTracks().forEach(t=>t.stop());
@@ -111,13 +119,21 @@ export default function PrimeMotion({title,theme}:{title?:string;theme?:string})
   };
   const track=Object.keys(palettes).indexOf(palette);
   return <div className="prime-motion">
+    <p>Create a short animated explainer. Describe a topic or write one caption per scene, then export the animation as a silent video.</p>
+    <textarea aria-label="Video brief" placeholder="Explain my course in four scenes" value={prompt} maxLength={3000} onChange={e=>brief(e.target.value)}/>
+    <div className="pa-actions"><button disabled={recording||pending||!prompt.trim()} onClick={async()=>{
+      wait(true);setError('');
+      try{const r=await agentApi('/course-bench',{mode:'motion',question:prompt});setText(r.text.split('\n').filter(Boolean).slice(0,8).join('\n'));setMoving(true)}
+      catch(e:any){setError(e.message)}finally{wait(false)}
+    }}>{pending?'Writing scenes…':'Draft scenes'}</button>
+    {[2,3,5].map(n=><button disabled={recording} key={n} aria-pressed={n===seconds} onClick={()=>duration(n)}>{n}s per scene</button>)}</div>
     <canvas ref={ref} width={1280} height={720} aria-label="Animated 3D title preview"/>
-    <label>Headline<input value={text} disabled={recording} maxLength={60} onChange={e=>setText(e.target.value)}/></label>
+    <label>Scenes · up to 8<textarea rows={5} value={text} disabled={recording} maxLength={800} onChange={e=>setText(e.target.value)}/></label>
     <div className="pa-actions">{(Object.keys(palettes) as Theme[]).map(p=><button key={p} aria-pressed={palette===p} disabled={recording} onClick={()=>setPalette(p)}><i style={{background:palettes[p][1]}}/>{p}</button>)}
     <button disabled={recording} onClick={()=>setShape(1-shape)}>{shape?'Show knot':'Show sphere'}</button>
     <button disabled={recording} onClick={()=>setMoving(!moving)}>{moving?<Pause/>:<Play/>}{moving?'Pause':'Play'}</button></div>
     <div className="pa-actions"><button onClick={()=>ref.current?.toBlob(blob=>blob && saveBlob(blob,'Prime.png'))}><Download/>PNG</button>
-    <button disabled={recording} onClick={clip}><Film/>{recording?'Recording…':'6s video'}</button>
+    <button disabled={recording} onClick={clip}><Film/>{recording?'Recording…':(length/1000)+'s video'}</button>
     <button onClick={()=>saveBlob(soundtrack(track),tracks[track]+'.wav')}><Download/>WAV</button></div>
     <p>1280 × 720 · Import the image or silent clip into Canva. The instrumental loop downloads separately.</p>
     {error && <p role="alert">{error}</p>}

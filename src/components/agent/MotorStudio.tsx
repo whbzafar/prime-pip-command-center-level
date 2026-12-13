@@ -1,10 +1,18 @@
+import {sceneParts,type Part} from '../../utils/sceneParts';
+import {agentApi} from '../../utils/agentCloud';
 
 import React,{useEffect,useRef,useState} from 'react';
 import * as T from 'three';
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import {RoomEnvironment} from 'three/examples/jsm/environments/RoomEnvironment.js';
 
-export default function MotorStudio(){
+export default function MotorStudio({initial=''}:{initial?:string}){
+  const [prompt,describe]=useState(initial),[parts,setParts]=useState<Part[]>([]),[busy,wait]=useState(false),[message,report]=useState('');
+  async function create(){
+    wait(true);report('');
+    try{const r=await agentApi('/course-bench',{mode:'object',question:prompt});setParts(sceneParts(r.text));}
+    catch(e:any){report(e.message||'Could not assemble this model.')}finally{wait(false)}
+  }
   const canvas=useRef<HTMLCanvasElement>(null),paint=useRef<T.MeshPhysicalMaterial|null>(null),spin=useRef(true);
   const [failed,error]=useState(false),[moving,move]=useState(true);
   useEffect(()=>{
@@ -59,15 +67,32 @@ export default function MotorStudio(){
       }
     }
     box(.055,.14,1.24,black,2.237,.39,0);box(.25,.05,1.75,black,2.15,.228,0);
+    if(parts.length){
+      for(const o of scene.children)o.visible=false;
+      const model=new T.Group();scene.add(model);
+      for(const p of parts){
+        const geometry=p.kind==='box'?new T.BoxGeometry():p.kind==='cone'?new T.ConeGeometry(.5,1,32):p.kind==='cylinder'?new T.CylinderGeometry(.5,.5,1,32):p.kind==='ring'?new T.TorusGeometry(.4,.1,12,48):new T.SphereGeometry(.5,32,18);
+        const mesh=new T.Mesh(geometry,mat(p.color,.32,.35));
+        mesh.position.fromArray(p.at);mesh.scale.fromArray(p.size);
+        mesh.rotation.set(...p.rotation.map(T.MathUtils.degToRad) as [number,number,number]);
+        mesh.castShadow=true;mesh.receiveShadow=true;model.add(mesh);
+      }
+      const bounds=new T.Box3().setFromObject(model),d=bounds.getSize(new T.Vector3()),k=3.2/Math.max(d.x,d.y,d.z);
+      model.scale.setScalar(k);model.position.copy(bounds.getCenter(new T.Vector3())).multiplyScalar(-k);model.position.y+=d.y*k/2;
+      controls.target.y=d.y*k/2;
+    }
     const floor=put(new T.PlaneGeometry(80,80),mat('#323c50',.4,.46));floor.rotation.x=-Math.PI/2;floor.castShadow=false;
     const key=new T.DirectionalLight(0xffebda,3);key.position.set(3,6,3);key.castShadow=true;key.shadow.mapSize.set(1024,1024);scene.add(key);
     const rim=new T.DirectionalLight(0x73bfff,4);rim.position.set(-4,3,-4);scene.add(rim);
     const resize=new ResizeObserver(([e])=>{const {width,height}=e.contentRect;if(!width||!height)return;cam.aspect=width/height;cam.updateProjectionMatrix();r.setSize(width,height,false)});resize.observe(r.domElement);
     r.setAnimationLoop(()=>{if(document.hidden)return;controls.autoRotate=spin.current;controls.update();r.render(scene,cam)});
     return ()=>{r.setAnimationLoop(null);resize.disconnect();controls.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();o.material.dispose()}});key.shadow.dispose();room.dispose();env.dispose();pm.dispose();r.dispose();paint.current=null};
-  },[]);
+  },[parts]);
   if(failed)return <p>3D requires WebGL 2 and graphics acceleration.</p>;
-  return <><canvas ref={canvas} aria-label="Interactive 3D sport coupe" style={{width:'100%',height:'min(52vh,520px)',display:'block',borderRadius:14}}/>
-    <p>Drag to orbit. Pinch or scroll to zoom.</p><div className="pa-actions"><input aria-label="Body paint" type="color" defaultValue="#ef4224" onChange={e=>paint.current?.color.set(e.target.value)}/>
-    <button onClick={()=>move(spin.current=!spin.current)}>{moving?'Pause rotation':'Rotate'}</button><button onClick={()=>{const a=document.createElement('a');a.href=canvas.current!.toDataURL();a.download='Prime-Coupe.png';a.click()}}>Save PNG</button></div></>;
+  return <><p>Describe a model. Prime assembles geometric parts you can rotate and inspect. The coupe is a sample.</p>
+    <textarea aria-label="Object description" value={prompt} onChange={e=>describe(e.target.value)} placeholder="A brass telescope on a walnut tripod" maxLength={600}/>
+    <div className="pa-actions"><button disabled={busy||!prompt.trim()} onClick={create}>{busy?'Modeling…':'Build 3D object'}</button><button disabled={busy} onClick={()=>setParts([])}>Sample coupe</button></div>
+    {message&&<p role="alert">{message}</p>}<canvas ref={canvas} aria-label="Interactive 3D model" style={{width:'100%',height:'min(52vh,520px)',display:'block',borderRadius:14}}/>
+    <p>Drag to orbit. Pinch or scroll to zoom.</p><div className="pa-actions"><input hidden={!!parts.length} aria-label="Body paint" type="color" defaultValue="#ef4224" onChange={e=>paint.current?.color.set(e.target.value)}/>
+    <button onClick={()=>move(spin.current=!spin.current)}>{moving?'Pause rotation':'Rotate'}</button><button onClick={()=>{const a=document.createElement('a');a.href=canvas.current!.toDataURL();a.download='Prime-Model.png';a.click()}}>Save PNG</button></div></>;
 }
