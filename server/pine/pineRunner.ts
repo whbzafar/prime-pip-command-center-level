@@ -57,7 +57,7 @@ const runKey = (input: RunInput, bars: any[]) => {
   h.update(sourceKey(input.source)); h.update(JSON.stringify([input.market, input.inputs || null, input.props || null]));
   h.update(JSON.stringify(bars));
   const sup = input.series || {};
-  for (const k of Object.keys(sup).sort()) { h.update(k); h.update(String(sup[k]?.length || 0)); const last = sup[k]?.[sup[k].length - 1]; h.update(JSON.stringify(last ?? null)); }
+  for (const k of Object.keys(sup).sort()) { h.update(k); h.update(JSON.stringify(sup[k] ?? null)); }
   return h.digest('hex');
 };
 

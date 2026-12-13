@@ -10,6 +10,8 @@ import { authInit, pineLib, setIndicatorStatus } from './pineLibrary';
 import { getStoredUser } from '../../utils/authClient';
 import { executeSbt } from './sbtPreview';
 
+// Broker switches recreate the chart. Reuse safe schemas only within the same account and release.
+const preparedByScope = new Map<string, Promise<any>>();
 const recentSeries=new Map<string,{expires:number;rows:any[]}>();
 const isSbtIndicator = (id: string) => /\bSBT\b/i.test(pineLib.get().scripts.find((s) => s.id === id)?.name || '');
 /** Statistics panels (SBT model table, win-rate / trade-statistics box) are never shown on the chart; the small status box stays. */
@@ -85,7 +87,7 @@ const timeframeMinutes = (timeframe: string) => {
 export class RemotePineEngine {
   readonly language = REMOTE_LANG;
   readonly capabilities = { streaming: false, visibleRange: false, inputs: true, props: true };
-  private readonly preparing = new Map<string, Promise<any>>();
+  private readonly preparing = preparedByScope;
 
   constructor(
     private readonly broker = '',
@@ -114,12 +116,13 @@ export class RemotePineEngine {
     if (!pending) {
       pending = this.loadPrepared(id, instanceId, scope).then(prepared => {
         // Retain a successful preload just long enough for the chart to attach.
-        setTimeout(() => this.preparing.delete(key), 30_000);
+        setTimeout(() => { if(this.preparing.get(key)===pending)this.preparing.delete(key); }, 30_000);
         return prepared;
       }).catch(error => {
         this.preparing.delete(key);
         throw error;
       });
+      if(this.preparing.size>=48)this.preparing.delete(this.preparing.keys().next().value!);
       this.preparing.set(key, pending);
     }
     return pending;
@@ -147,6 +150,7 @@ export class RemotePineEngine {
     let stopped = false;
     let running = false;
     let dirty = false;
+    let refine=false;
     let lastRunAt = 0;
     let lastAttemptAt = 0;
     let lastBarTime = 0;
@@ -225,7 +229,7 @@ export class RemotePineEngine {
           if (pineLib.get().shown.includes(id)) setIndicatorStatus(id, { kind: 'ok', text: 'Indicator is on the chart' });
           handlers.onDone?.();
           lastRunAt = Date.now();
-          if (quick) dirty = true; // follow up with the full-history run
+          if (quick) {dirty = true; refine=true;} // follow up with the full-history run
           return;
         }
       } catch (err: any) {
@@ -234,7 +238,11 @@ export class RemotePineEngine {
         }
       } finally {
         running = false;
-        if (dirty && !stopped) setTimeout(run, 50);
+        // Avoid queuing an expensive history pass for a chart the user just left.
+        if (dirty && !stopped) {
+          const deferred=refine;refine=false;
+          setTimeout(()=>{if(dirty&&!running&&!stopped)void run()},deferred?350:50);
+        }
       }
     };
 

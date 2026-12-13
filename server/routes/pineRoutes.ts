@@ -14,7 +14,6 @@ import { deleteScript, getScript, pineStoreBackend, readScripts, toPublic, upser
 import { needsFor, prepareScript, runScript } from '../pine/pineRunner.js';
 import { sbtGrants, type GrantStore } from '../pine/sbtGrants.js';
 import { isActiveCommunityMember, type StoredUser } from '../authService.js';
-import { startSubscriberSbtTrial } from '../pine/sbtTrial.js';
 
 type UserLike = ({ id: string; username?: string; role?: string; isDeveloper?: boolean } &
   Partial<Pick<StoredUser, 'subscriptionStatus' | 'expiryDate' | 'isLifetime' | 'trialEndsAt' | 'sbtFullActivatedAt'>>) | null;
@@ -22,9 +21,9 @@ type UserLike = ({ id: string; username?: string; role?: string; isDeveloper?: b
 export const isPineAdmin = (u: UserLike) => Boolean(u && (u.isDeveloper || u.role === 'ADMIN' || u.role === 'DEVELOPER'));
 
 const studentError = 'The indicator could not run right now.';
-const isSbt = (s: { name: string }) => /\bSBT\b/i.test(s.name);
+const isSbt = (s: { name: string; id?:string }) => s.id === 'ppfx_sbt_levels' || /\bSBT\b/i.test(s.name);
 
-export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, grants: GrantStore = sbtGrants, subscriberTrial = startSubscriberSbtTrial) {
+export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, grants: GrantStore = sbtGrants) {
   const r = Router();
 
   const auth = async (req: Request, res: Response) => {
@@ -36,28 +35,22 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
   r.use((_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
 
   async function sbtAccess(user: NonNullable<UserLike>) {
-    if (user.subscriptionStatus === 'SUSPENDED') return { permanent: false, expiresAt: 0 };
-    const paid = isActiveCommunityMember(user as StoredUser);
-    if (paid && user.sbtFullActivatedAt) return { permanent: true, expiresAt: 0 };
-    if (await grants.has(user.id)) return { permanent: true, expiresAt: 0 };
-    const signupExpiry = Date.parse(user.trialEndsAt || '');
-    if (Number.isFinite(signupExpiry)) return { permanent: false, expiresAt: signupExpiry };
-    const expiresAt = paid ? await subscriberTrial(user.id) : 0;
-    return { permanent: false, expiresAt };
+    return isActiveCommunityMember(user as StoredUser) && (!!user.sbtFullActivatedAt || await grants.has(user.id));
   }
+  const current = (rows: Awaited<ReturnType<typeof readScripts>>) =>
+    rows.find(s => s.id === 'ppfx_sbt_levels') ?? rows.filter(isSbt).sort((a,b)=>b.updatedAt-a.updatedAt)[0];
 
   r.get('/scripts', async (req, res) => {
     const user = await auth(req, res); if (!user) return;
     try {
       const rows = await readScripts();
-      if (isPineAdmin(user)) return res.json({ ok: true, isAdmin: true, backend: pineStoreBackend(), scripts: rows });
-      const access = rows.some(isSbt) ? await sbtAccess(user) : { permanent: false, expiresAt: 0 };
-      const now = Date.now();
-      return res.json({
-        ok: true, isAdmin: false, sbtGranted: access.permanent, serverTime: now,
-        sbtTrialEndsAt: access.expiresAt > now ? access.expiresAt : null,
-        scripts: rows.filter(s => isSbt(s) ? access.permanent || access.expiresAt > now : s.published).map(toPublic),
-      });
+      const admin = isPineAdmin(user);
+      const sbt = current(rows);
+      const granted = Boolean(sbt && (admin || await sbtAccess(user)));
+      const scripts = rows.filter(s => isSbt(s) ? granted && s.id === sbt?.id : admin || s.published)
+        .map(s => admin && !isSbt(s) ? s : toPublic(s));
+      return res.json({ ok:true, isAdmin:admin, backend:admin ? pineStoreBackend() : undefined,
+        sbtGranted:granted, serverTime:Date.now(), scripts });
     } catch (err: any) {
       return res.status(503).json({ ok: false, error: 'Indicator library is temporarily unavailable.', detail: isPineAdmin(user) ? err?.message : undefined });
     }
@@ -67,8 +60,9 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
     const user = await auth(req, res); if (!user) return;
     if (!isPineAdmin(user)) return res.status(403).json({ ok: false, error: 'Only the administrator can add or change indicator code.' });
     try {
+      if (req.body?.id && isSbt(await getScript(String(req.body.id)) ?? {name:''})) return res.status(403).json({error:'Use private SBT upload.'});
       const rec = await upsertScript(req.body || {}, user.username || user.id);
-      return res.json({ ok: true, script: rec });
+      return res.json({ ok: true, script: isSbt(rec) ? toPublic(rec) : rec });
     } catch (err: any) {
       return res.status(400).json({ ok: false, error: err?.message || 'Could not save the script.' });
     }
@@ -96,12 +90,11 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
 
   const loadAllowed = async (user: UserLike, id: string) => {
     const s = await getScript(String(id || ''));
-    if (!s) return null;
-    if (isPineAdmin(user)) return { script: s, expiresAt: 0 };
-    if (!user || user.subscriptionStatus === 'SUSPENDED') return null;
-    if (!isSbt(s)) return s.published ? { script: s, expiresAt: 0 } : null;
-    const access = await sbtAccess(user);
-    return access.permanent || access.expiresAt > Date.now() ? { script: s, expiresAt: access.expiresAt } : null;
+    if (!s || !user || user.subscriptionStatus === 'SUSPENDED') return null;
+    if (isSbt(s)) {
+      if (s.id !== current(await readScripts())?.id || (!isPineAdmin(user) && !await sbtAccess(user))) return null;
+    } else if (!isPineAdmin(user) && !s.published) return null;
+    return {script:s, expiresAt:0};
   };
 
   r.post('/prepare', async (req, res) => {
@@ -114,7 +107,7 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
       if (expiresAt && expiresAt <= Date.now()) return res.status(404).json({ ok: false, error: 'Indicator trial expired.' });
       return res.json({ ok: true, prepared, name: s.name, updatedAt: s.updatedAt, needs: needsFor(s.source) });
     } catch (err: any) {
-      return res.status(422).json({ ok: false, error: isPineAdmin(user) ? err?.message : studentError });
+      return res.status(422).json({ ok: false, error: isPineAdmin(user) && !isSbt(s) ? err?.message : studentError });
     }
   });
 
@@ -133,7 +126,8 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
       series: b.series,
     });
     if (expiresAt && expiresAt <= Date.now()) return res.status(404).json({ ok: false, error: 'Indicator trial expired.' });
-    if (!out.ok && !isPineAdmin(user)) { out.error = studentError; out.line = null; }
+    if (!out.ok && (!isPineAdmin(user) || isSbt(s))) return res.status(422).json({ok:false,error:studentError});
+    if (isSbt(s)) return res.json({...out,warnings:[],alerts:[]});
     return res.status(out.ok ? 200 : 422).json(out);
   });
 

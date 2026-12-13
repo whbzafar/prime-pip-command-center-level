@@ -8,6 +8,8 @@
  */
 import { Router, type Request, type Response } from 'express';
 import { H1, currentBar, instrument, resetSbtCache, sbtStatus, scanSymbol, type SbtFail } from '../sbt/sbtScanner.js';
+import { selectStrategy } from '../sbt/liveLevels.js';
+import { prepareScript, prewarmPine } from '../pine/pineRunner.js';
 import { upsertScript } from '../pine/pineStore.js';
 
 export const sbtRouter = Router();
@@ -43,7 +45,7 @@ sbtRouter.get('/scan', async (req: Request, res: Response) => {
 /** GET /api/sbt/status — is the level scanner running, and which strategy version (name only). */
 sbtRouter.get('/status', async (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
-  try { res.json({ ok: true, ...(await sbtStatus()) }); } catch (e: any) { res.json({ ok: false, configured: false, error: String(e?.message || e) }); }
+  try { res.json({ ok: true, ...(await sbtStatus()) }); } catch (e: any) { res.json({ ok: false, configured: false, error: 'Unable to save private strategy.' }); }
 });
 
 /**
@@ -57,8 +59,11 @@ export async function uploadStrategy(req: Request, res: Response) {
   try {
     const name = (source.match(/strategy\s*\(\s*"([^"]+)"/)?.[1] || 'Prime Pip SBT').slice(0, 70);
     const by = (req as any).currentUser?.username || 'admin';
+    await prepareScript(source,"ppfx_sbt_levels");
     await upsertScript({ id: 'ppfx_sbt_levels', source, name: /sbt/i.test(name) ? name : `${name} (SBT)`, published: false }, by);
     resetSbtCache();
+    selectStrategy(name);
+    void prewarmPine([source],1).catch(()=>{});
     const probe = String(req.body?.probe || 'EURUSD').toUpperCase().replace(/[^A-Z0-9]/g, '');
     const r = await scanSymbol(probe);
     return res.json({ ok: true, version: name, test: r.ok ? { symbol: probe, ok: true, armed: r.armed, dir: r.dir, level1: r.level1, level2: r.level2, signals: r.signals.length, ms: r.ms } : { symbol: probe, ok: false, error: (r as SbtFail).error } });

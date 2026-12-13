@@ -3,7 +3,7 @@ import { youtubeId } from '../../src/utils/primeVideo.js';
 import express, { Router, type Request, type Response } from 'express';
 import { conversations, listChats, changeChat, ConversationError, type PersonalSpace } from './conversations.js';
 import { GoogleGenAI } from '@google/genai';
-import { privateListGet, privateListUpdate } from '../durableStore.js';
+import { durableEnabled, sealedEnabled, privateListGet, privateListUpdate } from '../durableStore.js';
 
 /**
  * PRIME AGENT — multi-user backend.
@@ -74,8 +74,29 @@ const limited = (k: string, perMin: number) => {
 // ── personal space ──
 type Space = PersonalSpace;
 const EMPTY: Space = { history: [], memories: [] };
-async function readSpace(key: string): Promise<Space> { const l = await privateListGet(key); if (!l) throw new Error('storage unavailable'); return { ...EMPTY, ...(l[0] || {}) }; }
+// Do not overwrite a remote conversation on a transient storage outage.
+const temporary = !durableEnabled && !sealedEnabled;
+const sessions=new Map<string,{until:number,space:Space}>();
+function recent(key:string) {
+  const item=sessions.get(key);
+  if(item && item.until>Date.now())return item.space;
+  sessions.delete(key);return {...EMPTY};
+}
+async function readSpace(key:string):Promise<Space>{
+  if(temporary)return recent(key);
+  const l=await privateListGet(key);
+  if(!l)throw Error('storage unavailable');
+  const s=l[0]||{};
+  return {...EMPTY,...s,memories:Array.isArray(s.memories)?s.memories:[],history:Array.isArray(s.history)?s.history:[]};
+}
 async function writeSpace(key: string, fn: (s: Space) => Space): Promise<Space> {
+  if(temporary){
+    const space=fn(recent(key));
+    sessions.delete(key);
+    if(sessions.size>=64)sessions.delete(sessions.keys().next().value!);
+    sessions.set(key,{space,until:Date.now()+3600000});
+    return space;
+  }
   let out = EMPTY;
   for (let k = 0; k < 3; k++) { // the store can be cold for a moment: retry briefly
     try { await privateListUpdate(key, (l) => { out = fn({ ...EMPTY, ...(l[0] || {}) }); return [out]; }); return out; }
@@ -96,7 +117,7 @@ assistRouter.get('/me/state', async (req, res) => {
     const records = conversations(s);
     const chats = listChats(records);
     const active = records.find(chat => chat.id === (req.query.chat || chats[0]?.id));
-    res.json({ ok: true, chats, active: active?.id, history: active?.lines || [], memories: s.memories.slice(-60) });
+    res.json({ ok: true, temporary, chats, active: active?.id, history: active?.lines || [], memories: s.memories.slice(-60) });
   } catch { res.status(503).json({ ok: false, error: 'Chat history is temporarily unavailable.' }); }
 });
 assistRouter.post('/me/history', express.json({ limit: '1mb' }), async (req, res) => {

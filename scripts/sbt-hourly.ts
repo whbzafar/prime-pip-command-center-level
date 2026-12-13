@@ -19,6 +19,7 @@ const SITE = process.env.PPFX_SITE || 'https://primepipfx.site';
 const REPO = process.env.GITHUB_REPOSITORY || 'whbzafar/prime-pip-command-center-level';
 const TAG = 'sbt-levels';
 
+let strategyVersion = "";
 async function loadStrategy(attempt = 1): Promise<void> {
   try { await loadStrategyOnce(); } catch (e) {
     if (attempt >= 5) throw e;
@@ -34,6 +35,8 @@ async function loadStrategyOnce() {
   const r = await fetch(`${SITE}/api/sbt/source`, { method: 'POST', headers: { Authorization: `Bearer ${oidc.value}` }, signal: AbortSignal.timeout(90_000) }).then((x) => x.json());
   if (!r?.ok || !r.source) throw new Error(`Strategy not available: ${r?.error || 'unknown'}`);
   // The scanner reads its script from the local private-script store when no cloud store is configured.
+  strategyVersion = r.strategyVersion || r.source.match(/strategy\s*\(\s*"([^"]+)"/)?.[1];
+  if(!strategyVersion)throw Error("Missing SBT version");
   fs.mkdirSync('data', { recursive: true });
   fs.writeFileSync('data/pine_private_scripts.json', JSON.stringify([{ id: 'ppfx_sbt_levels', name: 'Prime Pip SBT (hourly job)', source: r.source, published: false, updatedAt: Date.now() }]));
 }
@@ -46,7 +49,8 @@ async function main() {
       redirect: 'follow', signal: AbortSignal.timeout(15_000),
     }).then(r => (r.ok ? r.json() : null));
   } catch { /* first run or the release is unavailable */ }
-  if (prev?.brokerInputs !== BROKER_H1_SOURCE) prev = null;
+  await loadStrategy();
+  if (prev?.strategyVersion !== strategyVersion || prev?.brokerInputs !== BROKER_H1_SOURCE) prev = null;
   const hour = currentBar(t0);
   if (process.env.GITHUB_EVENT_NAME === 'schedule' && prev?.bar === hour && Array.isArray(prev.pairs)) {
     const openPairs = (prev.pairs as PairState[]).filter(pair => pair.market === 'crypto' || fxOpen(t0));
@@ -55,7 +59,7 @@ async function main() {
       return;
     }
   }
-  await loadStrategy();
+
   const rk = await fetch(`${SITE}/api/macro/rankings`, { signal: AbortSignal.timeout(30_000) }).then((r) => r.json());
   const universe: MarketSetup[] = rk?.data?.tradeDesk ?? [];
   if (!universe.length) throw new Error('The live terminal has not published a trade desk universe.');
@@ -91,7 +95,7 @@ async function main() {
     }
   }
   const log = [...fresh, ...(prev?.events || [])].filter((e: LevelEvent) => Date.now() - e.time < 7 * 24 * 3_600_000).slice(0, 300);
-  const out = { version: 3, brokerInputs: BROKER_H1_SOURCE, generatedAt: new Date().toISOString(), bar, marketOpen: mk.open, ms: Date.now() - t0, pairs: finalStates.sort((a, b) => Math.abs(b.score) - Math.abs(a.score)), fresh: fresh.map((e) => e.id), events: log };
+  const out = { strategyVersion, version: 3, brokerInputs: BROKER_H1_SOURCE, generatedAt: new Date().toISOString(), bar, marketOpen: mk.open, ms: Date.now() - t0, pairs: finalStates.sort((a, b) => Math.abs(b.score) - Math.abs(a.score)), fresh: fresh.map((e) => e.id), events: log };
   fs.writeFileSync('levels.json', JSON.stringify(out));
   console.log(`\n${finalStates.length} pairs · ${fresh.length} new events: ${fresh.map((e) => `${e.kind} ${e.symbol}${e.level ? ` L${e.level}` : ''}`).join(', ') || 'none'} · ${Math.round((Date.now() - t0) / 1000)}s`);
   try { execFileSync('gh', ['release', 'view', TAG, '-R', REPO], { stdio: 'ignore' }); } catch { execFileSync('gh', ['release', 'create', TAG, '-R', REPO, '--title', 'SBT H1 levels (hourly, generated)', '--notes', 'Generated every hour by .github/workflows/sbt-levels.yml. Levels and events only — no strategy code.', '--latest=false'], { stdio: 'inherit' }); }

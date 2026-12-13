@@ -8,7 +8,19 @@ import { scanOnOracle } from './oracleHourly.js';
 
 export const BROKER_H1_SOURCE = 'forexcom-binance-h1';
 
+let revision = '';
+let invalidate: (()=>void) | undefined;
+export function selectStrategy(version:string) {
+  if (revision === version) return;
+  revision = version;
+  invalidate?.();
+}
+export function matchesStrategy(batch:{strategyVersion?:string}) {
+  return (batch.strategyVersion || '') === revision;
+}
+
 export interface PublishedLevels {
+  strategyVersion?:string;
   brokerInputs?: string;
   generatedAt: string;
   bar: number;
@@ -18,6 +30,7 @@ export interface PublishedLevels {
 }
 
 interface Snapshot {
+  strategyVersion?:string;
   generatedAt: string;
   confirmedAt?: string;
   lastOracleScanAt?: string;
@@ -62,8 +75,10 @@ const isFresh = (pair: PairState, hour: number) => pair.ok && !pair.stale && pai
 /** Follow prices and refresh missing H1 snapshots on Oracle when the published scan is late. */
 export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPublished: () => Promise<PublishedLevels | null>) {
   if (usePublished || process.env.VERCEL || process.env.PPFX_LIVE_SBT === '0') return;
-  const stored = safeReadJsonFile<Snapshot | null>(FILE, null);
-  let pairs = stored?.pairs ?? [];
+  const disk = safeReadJsonFile<Snapshot | null>(FILE, null);
+  const stored = disk && matchesStrategy(disk) ? disk : null;
+  const universe = (rows:PairState[]) => rows.map(({symbol,display,market,side,score})=>({symbol,display,market,side,score,ok:false,stale:true}));
+  let pairs:PairState[] = stored?.pairs ?? universe(disk?.pairs ?? []);
   let confirmedAt = stored?.confirmedAt;
   let lastOracleScanAt = stored?.lastOracleScanAt;
   let lastOracleAttemptAt = stored?.lastOracleAttemptAt;
@@ -88,7 +103,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
       events.clear();
       for (const event of log) events.set(event.id, event);
       snapshot = {
-        source: 'live-h1', generatedAt: new Date(now).toISOString(), confirmedAt, lastOracleScanAt,
+        source: 'live-h1', strategyVersion:revision, generatedAt: new Date(now).toISOString(), confirmedAt, lastOracleScanAt,
         oracleScanStatus, lastOracleAttemptAt,
         oracleFreshMarkets: pairs.filter(p => oracleMarkets.get(p.symbol) === hour && isFresh(p, hour)).length,
         bar: hour, marketOpen,
@@ -151,7 +166,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
   };
 
   usePublished = batch => {
-    if (batch.brokerInputs !== BROKER_H1_SOURCE || !Array.isArray(batch.pairs)) return false;
+    if (!matchesStrategy(batch) || batch.brokerInputs !== BROKER_H1_SOURCE || !Array.isArray(batch.pairs)) return false;
     const publishedAt = Date.parse(batch.generatedAt);
     if (!Number.isFinite(publishedAt) || publishedAt <= Date.parse(confirmedAt ?? '1970-01-01')) return true;
     confirmedAt = batch.generatedAt;
@@ -190,6 +205,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
     const status = (value: string) => {
       if (oracleScanStatus !== value) { oracleScanStatus = value; publish(); }
     };
+    const startedWith=revision;
     const pending = scanOnOracle(pair.symbol, hour);
     if (typeof pending === 'string') { status(pending); return; }
     inFlight = true;
@@ -198,6 +214,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
     status('scanning');
     try {
       const scan = await pending;
+      if(startedWith!==revision)return;
       if ('stopped' in scan) { status(scan.stopped); return; }
       const result = scan.result;
       if (result.ok === false) { status(result.code); return; }
@@ -221,6 +238,13 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
     } finally {
       inFlight = false;
     }
+  };
+  invalidate=()=>{
+    pairs=universe(pairs);
+    confirmedAt=undefined; lastOracleScanAt=undefined;
+    oracleMarkets.clear(); attempted.clear(); quotes.clear(); notices.clear(); events.clear();
+    waitingForPublication.length=0; snapshot=null;
+    subscribe(); publish();
   };
   if (pairs.length) { subscribe(); publish(); }
   setInterval(() => {

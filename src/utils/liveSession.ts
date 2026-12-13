@@ -261,7 +261,7 @@ class Session {
     try {
       const data = await agentApi('/me/state');
       if (epoch !== this.epoch) return;
-      this.set({ chats: data.chats, memories: data.memories.map((m: {text: string}) => m.text) });
+      this.set({ ...(data.temporary ? {err:"Temporary chat history. Save important notes before leaving."} : {}), chats: data.chats, memories: data.memories.map((m: {text: string}) => m.text) });
       if (resume && data.active && !this.snap.lines.length && !this.wanted && !this.snap.managing) this.select(data.active, data.history, data.chats);
     } catch (error) { if (epoch === this.epoch) this.set({ err: error instanceof Error ? error.message : 'History is unavailable.' }); }
   }

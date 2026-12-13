@@ -28,6 +28,7 @@ import { LoginModal } from './components/LoginModal';
 import { FirstOpenLoginScreen } from './components/FirstOpenLoginScreen';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { SubscriptionPage } from './components/SubscriptionPage';
+import {PrivateUpdate} from './components/pine/PrivateUpdate';
 import GuestPrime from './components/agent/GuestPrime';
 import { LiveDock } from './components/agent/LiveAgent';
 import { ChartStage } from './components/agent/ChartStage';
@@ -2075,6 +2076,7 @@ export default function App() {
       {(currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER' || currentUser?.isDeveloper)
         ? <LiveDock role="owner" userId={currentUser?.id} userName={currentUser?.name || currentUser?.username} hidden={activeTab === 'PRIME_AGENT'} onOpen={() => setActiveTab('PRIME_AGENT')} />
         : !hasPaidAccess(currentUser) ? <GuestPrime/> : (currentUser || isDemoMode) && <LiveDock role="student" userId={currentUser?.id} userName={currentUser?.name || currentUser?.username} locked={!hasFullAccess(currentUser)} onLocked={() => setIsSubscriptionModalOpen(true)} />}
+      {isUserAdmin(currentUser) && window.location.hash==='#sbt-update' && <aside className="fixed top-20 right-4 z-[2147483646] p-4 bg-slate-950 rounded-xl"><PrivateUpdate/></aside>}
       <ChartStage />
       <BuildStage key={currentUser?.id || 'signed-out'} />
 

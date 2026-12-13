@@ -128,14 +128,15 @@ export function loadLibrary(force = false): Promise<void> {
       // Drop indicators that were unpublished or deleted.
       const ids = new Set(state.scripts.map((s) => s.id));
       const kept = state.shown.filter((id) => ids.has(id) || (id === DRAFT_ID && state.isAdmin && state.draft));
-      if (firstTrialLoad) {
-        const sbt = state.scripts.filter(s => /\bSBT\b/i.test(s.name)).sort((a, b) => b.updatedAt - a.updatedAt)[0];
-        let applied = false;
-        const key = `ppfx_sbt_trial_opened:${nextViewer}`;
-        try { applied = localStorage.getItem(key) === '1'; if (sbt && !applied) localStorage.setItem(key, '1'); } catch { /* optional preferences */ }
-        if (sbt && !applied && !kept.includes(sbt.id)) kept.push(sbt.id);
+      if (j.sbtGranted || firstTrialLoad) {
+        const sbt = state.scripts.find(s => /\bSBT\b/i.test(s.name));
+        const key = 'ppfx_sbt_applied:'+nextViewer+':'+sbt?.id+':'+sbt?.updatedAt;
+        if(sbt) try {
+          if(!localStorage.getItem(key) && !kept.includes(sbt.id)) kept.push(sbt.id);
+          localStorage.setItem(key,'1');
+        } catch { /* preferences unavailable */ }
       }
-      if (kept.length !== state.shown.length) setShownList(kept, false);
+      if (kept.join() !== state.shown.join()) setShownList(kept, false);
     } catch (err: any) {
       if (!controller.signal.aborted) state.error = String(err?.message || err);
     } finally {
