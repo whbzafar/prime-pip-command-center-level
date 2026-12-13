@@ -25,7 +25,7 @@ import { VelaWorkspace } from '@luxalgo/vela/workspace';
 import { TvLeftToolbar } from './TvLeftToolbar';
 import { registerIcon, registerRendererLayer, registerWidgetAction } from '@luxalgo/vela/plugin';
 import { PineWorkerEngine } from '@luxalgo/vela-pinets';
-import { chartCatalogFor, makeProvider, makeTvProvider, normTf, prewarmBrokerTimeframes, prewarmPopular, velaTf, venueSymbol as dataVenueSymbol } from './pineData';
+import { chartCatalogFor, makeProvider, makeTvProvider, warmSelection, normTf, prewarmBrokerTimeframes, prewarmPopular, velaTf, venueSymbol as dataVenueSymbol } from './pineData';
 import { takePrimeChartAction } from '../../utils/primeChartAction';
 import { DRAFT_ID, hideIndicator, indicatorStatus, loadLibrary, pineLib, setIndicatorStatus, showIndicator, type LibraryScript } from './pineLibrary';
 import { RemotePineEngine, REMOTE_LANG, remoteRef, withoutStatsPanels } from './remoteEngine';
@@ -699,7 +699,7 @@ export const PineMainChart: React.FC<{
             {PRO_TF_LIST.map(([id, lab]) => {
               const cur = normTf(String(ws.current?.chart?.market?.timeframe || tf)) === id;
               return (
-                <button key={id} type="button" data-testid={`pro-tf-${id}`} onClick={() => { setTfMenu(null); try { ws.current?.chart?.setMarket({ timeframe: id, bars: HISTORY_BARS }); } catch { /* ignore */ } }}
+                <button key={id} type="button" onPointerEnter={()=>{if(!cur&&brokerSymbol)warmSelection(brokerSymbol,id)}} data-testid={`pro-tf-${id}`} onClick={() => { setTfMenu(null); try { ws.current?.chart?.setMarket({ timeframe: id, bars: HISTORY_BARS }); } catch { /* ignore */ } }}
                   className={`flex h-8 w-full items-center justify-between px-3 text-left hover:bg-slate-100 ${cur ? 'bg-blue-50 font-bold text-blue-700' : ''}`}><span>{lab}</span>{cur && <span>✓</span>}</button>
               );
             })}

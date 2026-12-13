@@ -10,6 +10,7 @@ import { authInit, pineLib, setIndicatorStatus } from './pineLibrary';
 import { getStoredUser } from '../../utils/authClient';
 import { executeSbt } from './sbtPreview';
 
+const recentSeries=new Map<string,{expires:number;rows:any[]}>();
 const isSbtIndicator = (id: string) => /\bSBT\b/i.test(pineLib.get().scripts.find((s) => s.id === id)?.name || '');
 /** Statistics panels (SBT model table, win-rate / trade-statistics box) are never shown on the chart; the small status box stays. */
 const STATS_TABLE = /WIN RATE|Total R\b|Avg R\b|\bSkipped\b|Zone R\b|TP\/Hurdle|\bTrades\b|\bBull\b[\s\S]*\bBear\b/i;
@@ -113,7 +114,7 @@ export class RemotePineEngine {
     if (!pending) {
       pending = this.loadPrepared(id, instanceId, scope).then(prepared => {
         // Retain a successful preload just long enough for the chart to attach.
-        setTimeout(() => this.preparing.delete(key), 10_000);
+        setTimeout(() => this.preparing.delete(key), 30_000);
         return prepared;
       }).catch(error => {
         this.preparing.delete(key);
@@ -159,12 +160,12 @@ export class RemotePineEngine {
     const chartSymbol = String(req.market.symbol).toUpperCase();
     const bareSymbol = chartSymbol.replace(/^[^:]+:/, '');
     const compact = (b: any) => [b.time, b.open, b.high, b.low, b.close, b.volume ?? 0];
-    const seriesCache = new Map<string, { expires: number; rows: any[] }>();
+    const seriesCache = recentSeries;
     const getSeries = async (need: SeriesHint, prefetch = false) => {
       const symbol = (need.symbol === '$SYM' ? bareSymbol : need.symbol).toUpperCase();
       const key = symbol + '|' + need.timeframe;
       const range = prefetch ? { limit: Math.min(MAX_BARS, Math.max(1500, need.range?.limit || 0)) } : (need.range || {});
-      const cacheKey = JSON.stringify([key, range]);
+      const cacheKey = JSON.stringify([this.scope(id), chartSymbol, key, range]);
       const cached = seriesCache.get(cacheKey);
       if (cached && cached.expires > Date.now()) return [key, cached.rows] as const;
       try {
@@ -172,7 +173,7 @@ export class RemotePineEngine {
         const rows = (await req.fetchSeries?.(feedSymbol, need.timeframe, range) || []).slice(-MAX_BARS).map(compact);
         if (rows.length) {
           seriesCache.set(cacheKey, { rows, expires: Date.now() + 15_000 });
-          if (seriesCache.size > 16) seriesCache.delete(seriesCache.keys().next().value!);
+          if (seriesCache.size > 32) seriesCache.delete(seriesCache.keys().next().value!);
         }
         return [key, rows] as const;
       } catch {

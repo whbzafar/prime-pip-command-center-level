@@ -1,3 +1,5 @@
+import {changedFrame,followFrames} from '../../utils/lessonWatch';
+import {youtubeId} from '../../utils/primeVideo';
 import React,{useEffect,useRef,useState} from 'react';
 import {agentApi} from '../../utils/agentCloud';
 import {getStoredUser} from '../../utils/authClient';
@@ -5,6 +7,7 @@ import {approvedRules,parseLessons,type Lesson} from '../../utils/courseMap';
 import {parseApp,previewDocument,previewSandbox} from '../../utils/projectFiles';
 import './CourseMap.css';
 
+const Movie=React.lazy(()=>import('./PrimeMotion'));
 const Voice=React.lazy(()=>import('./TeachingStudio').then(m=>({default:m.TeachingStudio})));
 const Docs=React.lazy(()=>import('./CourseStudio').then(m=>({default:m.CourseStudio})));
 
@@ -25,7 +28,8 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
   const [task,assign]=useState(/build|create|make/i.test(query)?query.replace(source,''):'');
   const [question,ask]=useState(query==='recap'?'':query),[discussion,reply]=useState<string[]>([]);
   const [busy,setBusy]=useState(''),[error,warn]=useState(''),[storageError,storageWarn]=useState(false);
-  const [draft,result]=useState<{code:string;app:boolean}|null>(null);
+  const [movie,film]=useState(false);
+  const [draft,result]=useState<{code:string;app:boolean;bot:boolean}|null>(null);
   const [live,share]=useState(false),[auto,watch]=useState(false);
   const video=useRef<HTMLVideoElement>(null),stream=useRef<MediaStream|null>(null),active=useRef(false);
   const last=useRef<Uint8ClampedArray|null>(null),pending=useRef(false);
@@ -50,23 +54,24 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
   const request=(body:any)=>agentApi('/course-bench',body);
   async function capture(force=true){
     const v=video.current,s=stream.current;
-    if(!s||!v?.videoWidth||pending.current)return;
+    if(!s||!v?.videoWidth||pending.current||items.length>=300)return false;
     const canvas=document.createElement('canvas');canvas.width=Math.min(1280,v.videoWidth);canvas.height=Math.min(1000,Math.round(canvas.width*v.videoHeight/v.videoWidth));
     const ctx=canvas.getContext('2d')!;
     ctx.drawImage(v,0,0,canvas.width,canvas.height);
     ctx.fillStyle='#080c16';ctx.fillRect(0,0,canvas.width,canvas.height*.09);ctx.fillRect(0,canvas.height*.94,canvas.width,canvas.height*.06);
-    const image=canvas.toDataURL('image/jpeg',.75);
-    ctx.drawImage(canvas,0,0,64,36);
-    const sample=ctx.getImageData(0,0,64,36).data;
-    if(!force&&last.current){
-      let diff=0;for(let i=0;i<sample.length;i+=4)diff+=Math.abs(last.current[i+1]-sample[i+1]);
-      if(diff<64*36*3)return;
-    }
+    const thumb=document.createElement('canvas');thumb.width=96;thumb.height=54;
+    const small=thumb.getContext('2d',{willReadFrequently:true})!;
+    small.drawImage(canvas,0,0,96,54);
+    const sample=small.getImageData(0,0,96,54).data;
+    if(!force&&!changedFrame(last.current,sample))return false;
+    const image=canvas.toDataURL('image/jpeg',.8);
     await run('Reading the shared frame…',async()=>{
-      const r=await request({mode:'study',image,question:'Identify this step and any visible parameters. Do not infer hidden settings.'});
+      const r=await request({mode:'study',image,question:'Identify only the current step and visible parameters. Do not infer hidden settings. Explain what changed relative to these prior observations, which are context only: '+items.slice(-2).map(x=>x.notes).join(' ').slice(-1500)});
       if(stream.current===s){add('Screen · '+new Date().toLocaleTimeString(),r.text);last.current=sample}
     });
+    return true;
   }
+  const latestCapture=useRef(capture);latestCapture.current=capture;
   async function start(){
     warn('');
     try{
@@ -75,23 +80,22 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
       if(!active.current||!video.current||stream.current){s.getTracks().forEach(t=>t.stop());return}
       stream.current=s;share(true);s.getVideoTracks()[0].onended=()=>{if(stream.current===s)stop()};
       video.current.srcObject=s;await video.current.play();
-      if(stream.current===s)void capture();
+      if(stream.current===s){if(video.current.videoWidth)void capture();else video.current.onloadeddata=()=>{if(stream.current===s)void capture()}}
     }catch(e:any){stop();warn(e.message)}
   }
   useEffect(()=>{
     if(!auto||!live)return;
-    const timer=setInterval(()=>void capture(false),15000);
-    return ()=>clearInterval(timer);
-  },[auto,live,items]);
+    return followFrames(()=>latestCapture.current(false));
+  },[auto,live]);
   function edit(i:number,patch:Partial<Lesson>){
     result(null);change(old=>old.map((x,j)=>j===i?{...x,...patch}:x));
   }
-  function build(app:boolean){
+  function build(app:boolean,bot=false,visual=false){
     void run('Checking approved lessons and drafting…',async()=>{
       result(null);approvedRules(items);
-      const r=await request({mode:app?'app':'pine',question:task,lessons:items.map(x=>({...x,notes:x.approved?x.notes:'',source:''}))});
+      const r=await request({mode:app?'app':bot?'bot':'pine',question:visual?'Visualize these approved rules as an interactive step-by-step SVG diagram with labels and a separate example for each rule. No invented prices. '+task:task,lessons:items.map(x=>({...x,notes:x.approved?x.notes:'',source:''}))});
       if(r.question)throw Error('Please clarify — '+r.question);
-      result({app,code:app?parseApp(r.text).html:r.text});
+      result({app,bot,code:app?parseApp(r.text).html:r.text});
     });
   }
   function transfer(text:string){
@@ -112,21 +116,29 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
     <h3>{count} approved · {items.length-count} to review</h3>
     <progress max={items.length||1} value={count} aria-label="Lessons approved"/>
     <p>Notes stay in this browser tab. Export before closing or switching accounts. Only share material you may send to AI. Keep private data off screen.</p>
-    <div className="pa-actions">{['Teach','Review','Discuss','Build'].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{if(t!=='Teach')watch(false);select(t);warn('')}}>{t}</button>)}</div></div>
-    {live&&tab!=='Teach'&&<div className="pa-actions"><span>Screen shared · study paused</span><button onClick={stop}>Stop sharing</button></div>}
+    <div className="pa-actions">{['Teach','Review','Discuss','Build'].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{if(t!=='Teach'&&t!=='Discuss')watch(false);select(t);warn('')}}>{t}</button>)}</div></div>
+    {live&&tab!=='Teach'&&<div className="pa-actions"><span>Screen shared · {auto?'following changes':'study paused'}</span><button onClick={stop}>Stop sharing</button></div>}
     {storageError&&<p role="alert">Tab storage unavailable. Export your map before leaving.</p>}
     {busy&&<p role="status">{busy}</p>}{error&&<p role="alert">{error}</p>}
     <div hidden={tab!=='Teach'}>
-      <p>Share a lesson window. The first frame goes to AI automatically. Top and bottom edges are masked. No audio is recorded. Add spoken rules as written notes.</p>
+      <p>Teach a rule by sharing one window. Prime reads the first frame, then use Follow changes for ongoing study. Review the notes, approve accurate lessons and choose Build. Top and bottom edges are masked. No audio is recorded. Add spoken rules as written notes.</p>
       <video ref={video} hidden={!live} playsInline muted style={{width:'100%',maxHeight:200}}/>
-      <div className="pa-actions">{live?<><button onClick={stop}>Stop sharing</button><button disabled={!!busy} onClick={()=>void capture()}>Study frame</button><button aria-pressed={auto} onClick={()=>watch(!auto)}>{auto?'Pause automatic study':'Study changes every 15s'}</button></>:<button disabled={!!busy} onClick={()=>void start()}>Share screen & study</button>}</div>
+      <div className="pa-actions">{live?<><button onClick={stop}>Stop sharing</button><button disabled={!!busy} onClick={()=>void capture()}>Study frame</button><button aria-pressed={auto} onClick={()=>watch(!auto)}>{auto?'Pause automatic study':'Follow changes · 5s'}</button></>:<button disabled={!!busy} onClick={()=>void start()}>Share screen & study</button>}</div>
       {items.length>0&&<article aria-live="polite"><small>Latest · L{items.length}</small><p>{items.at(-1)?.notes}</p></article>}
-      <label>Public YouTube lesson<input disabled={!!busy} value={url} onChange={e=>{link(e.target.value);allow(false)}} placeholder="One video per lesson"/></label>
+      <label>Public YouTube lessons<textarea rows={2} disabled={!!busy} value={url} onChange={e=>{link(e.target.value);allow(false)}} placeholder="One public video URL per line, up to 10"/></label>
       <label><input type="checkbox" checked={rights} onChange={e=>allow(e.target.checked)}/> I have permission to analyze this video.</label>
       <div className="pa-actions"><button disabled={!rights||!url.trim()||!!busy} onClick={()=>run('Studying the video…',async()=>{
-        const r=await request({mode:'study',url:url.trim(),rights,question:'Study the whole lesson, including demonstrations, and cite timestamps.'});
-        add(r.source||url.split('&')[0].slice(0,180),r.text);link('');allow(false)
-      })}>Study video</button></div>
+        const videos=url.trim().split(/\s+/);
+        if(videos.length>10||videos.length+items.length>300||videos.some(v=>!youtubeId(v)))throw Error('Use up to 10 public video links. For a private course or playlist use authorized lesson transcripts.');
+        for(const [i,videoUrl] of videos.entries()){
+          if(!active.current)return;
+          setBusy('Studying video '+(i+1)+' of '+videos.length+'…');
+          const r=await request({mode:'study',url:videoUrl,rights,question:'Study this whole lesson, including demonstrations. Include evidence from beginning, middle and end with timestamps. Identify skipped or unclear steps.'});
+          if(!active.current)return;
+          add(r.source||videoUrl.split('&')[0].slice(0,180),r.text);link(videos.slice(i+1).join('\n'));
+        }
+        allow(false)
+      })}>Study videos</button></div>
       {storage!=='prime-lessons-v1:guest'&&<div className="pa-actions"><button disabled={!!busy||!!notes} onClick={()=>run('Reading the current chat…',async()=>{
         const {liveSession}=await import('../../utils/liveSession');
         const {userId,lines}=liveSession.snap;
@@ -157,11 +169,11 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
       </article>)}
     </>}
     {tab==='Discuss'&&<>
-      <p>Discuss a project or ask about your notes. The latest six exchanges (up to 8,000 characters) and the first 12,000 characters of notes provide context.</p>
+      <p>Discuss a project or ask about your notes. The latest six exchanges (up to 8,000 characters) and the latest 12,000 characters of notes provide context.</p>
       {discussion.map((x,i)=><article key={i}><small>{i%2?'Prime':'You'}</small><p>{x}</p></article>)}
       <form ref={chatForm} onSubmit={e=>{e.preventDefault();if(/what (have you|did you) learn/i.test(question)){select('Review');ask('');return}
         void run('Thinking…',async()=>{
-          const context=items.map((x,i)=>'L'+(i+1)+(x.approved?' approved ':' draft ')+x.notes).join('\n').slice(0,12000);
+          const context=items.map((x,i)=>'L'+(i+1)+(x.approved?' approved ':' draft ')+x.notes).join('\n').slice(-12000);
           const r=await request({mode:'ask',question:'Notes\n'+context+'\nDiscussion\n'+discussion.slice(-12).join('\n').slice(-8000)+'\nQuestion\n'+question});
           reply(old=>[...old,question,r.text]);ask('');
         })}}>
@@ -172,11 +184,23 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
     {tab==='Build'&&<>
       <p>Only approved lessons are used. Check every reference and test output independently before use. Pine drafts are uncompiled and never place orders.</p>
       <label>Build goal<textarea value={task} disabled={!!busy} maxLength={1600} onChange={e=>{assign(e.target.value);result(null)}} placeholder="Turn the approved rules into an overlay"/></label>
-      <div className="pa-actions"><button disabled={!count||!!busy} onClick={()=>build(false)}>Pine indicator</button><button disabled={!count||!!busy} onClick={()=>build(true)}>Interactive app</button></div>
+      <div className="pa-actions"><button disabled={!count||!!busy} onClick={()=>build(false)}>Pine indicator</button><button disabled={!count||!!busy} onClick={()=>build(true)}>Interactive app</button>
+      <button disabled={!count||!!busy} onClick={()=>build(true,false,true)}>Visualize lessons</button>
+      <button disabled={!count||!!busy} onClick={()=>build(false,true)}>Backtest bot · Pine</button>
+      <button disabled={!count||!!busy} onClick={()=>film(!movie)}>Lesson video</button></div>
+      {movie&&count>0&&<React.Suspense fallback={<p>Opening…</p>}><Movie title={items.filter(x=>x.approved).map(x=>x.notes).join('\n').slice(0,3000)}/></React.Suspense>}
       {draft&&<><h3>Review draft</h3>
         {draft.app&&<iframe title="Course app preview" sandbox={previewSandbox} referrerPolicy="no-referrer" srcDoc={previewDocument(draft.code)} style={{width:'100%',height:370,background:'#fff'}}/>}
         {items.map((x,i)=>x.approved&&<details key={i}><summary>L{i+1} · {x.notes.slice(0,50)}</summary><p>{x.notes}</p><pre>{draft.code.split('\n').filter(l=>l.includes('[L'+(i+1)+']')).join('\n')}</pre></details>)}
-        <textarea readOnly rows={12} aria-label="Generated source" value={draft.code}/><div className="pa-actions"><button onClick={()=>download(draft.app?'course.html':'indicator.pine',draft.code)}>Download draft</button></div></>}
+        <textarea readOnly rows={12} aria-label="Generated source" value={draft.code}/><div className="pa-actions"><button onClick={()=>download(draft.app?'course.html':'indicator.pine',draft.code)}>Download draft</button>
+        {!draft.app&&!draft.bot&&storage!=='prime-lessons-v1:guest'&&<button onClick={()=>run('Opening chart…',async()=>{
+          const {pineLib,setDraft}=await import('../pine/pineLibrary');
+          if(!pineLib.get().isAdmin)throw Error('Private Pine drafts on this chart require editor privileges. Download for TradingView instead.');
+          let accepted=false;
+          window.dispatchEvent(new CustomEvent('ppfx-open-tab',{detail:{tab:'PRO_TRADING',result:(v:boolean)=>{accepted=v}}}));
+          if(!accepted)throw Error('Premium Trading is unavailable.');
+          setDraft(draft.code,'Prime lesson indicator');
+        })}>Preview on Premium · editor access</button>}</div></>}
     </>}
   </div>
 }

@@ -22,6 +22,7 @@ export function creatorIntent(text:string,url?:string):PrimeIntent|null{
       return {kind:'play',track:pickSong(q)};
     if(!/\b(?:game|chess|replay|simulation|backtest)\b/i.test(q))return {kind:'workspace',request:{page:'music',query:q.slice(0,180)}};
   }
+  if(/\b3d\b/i.test(t)&&!/\b(game|app|website|video|poster|title|motion|cover|animation)\b/i.test(t))return {kind:'workspace',request:{page:'car',query:t}};
   if(/^(?:sing|hum)(?: me)? (?:a |an |some )?(?:song|tune|melody|music)$/i.test(t))return {kind:'play',track:3};
   if(/^(?:create|generate|make|build|show|design|open|draw|render)\b.*\b(?:car|coupe|supercar|sports car)\b/i.test(t)&&!/\b(?:game|app|website)\b/i.test(t))return {kind:'workspace',request:{page:'car'}};
   if(/^(open|launch|start|go to|take me to|show)(?: the)? /i.test(t)){

@@ -35,7 +35,7 @@ class ProChartGuard extends React.Component<{ children: React.ReactNode; onFallb
 import { DRAFT_ID, pineLib, loadLibrary as loadPineLibrary, hideAll as hideAllPine } from './pine/pineLibrary';
 import { sbtFeed } from '../utils/sbtMarket';
 import { chooseChartSurface } from './pine/chartSurface';
-import { chartCatalogFor } from './pine/pineData';
+import { chartCatalogFor, warmSelection } from './pine/pineData';
 import { hasPrimeChartAction } from '../utils/primeChartAction';
 import { TvChartTools } from './pine/TvChartTools';
 import { PineIndicatorChips } from './pine/PineIndicatorChips';
@@ -3694,6 +3694,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
                 return (
                   <div
                     key={item.symbol}
+                    onPointerEnter={()=>{if(!isSelected&&brokerOnChart&&pineSelection.sbt)warmSelection(tradingViewFeed(item.symbol),selectedInterval)}}
                     className={`inline-flex items-center rounded-xl border text-xs font-bold transition shrink-0 shadow-sm ${
                       isSelected
                         ? 'bg-cyan-500 text-slate-950 border-cyan-300 shadow-cyan-500/20'

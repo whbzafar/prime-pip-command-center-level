@@ -1,3 +1,5 @@
+import {challenge,replayTf,venueFor} from './replayVenue';
+import {authInit} from '../pine/pineLibrary';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { canvasStyles, getCanvasColor, onCanvasColor } from '../../utils/chartCanvas';
 import { loadOverlays, restoreOverlays, startAutoSave } from '../../utils/chartPersist';
@@ -164,6 +166,8 @@ export const BarReplayPro: React.FC = () => {
   const [spreadPips, setSpreadPips] = useState(1);
   const [positions, setPositions] = useState<Position[]>([]);
   const [closed, setClosed] = useState<ClosedTrade[]>([]);
+  const [archive,setArchive]=useState(false);
+  const [practice,setPractice]=useState(false);
   const [source, setSource] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [coverage, setCoverage] = useState<{ minuteFrom: string | null; hourlyFrom: number | null; dailyFrom: number | null; building?: boolean } | null>(null);
@@ -260,6 +264,8 @@ export const BarReplayPro: React.FC = () => {
   }, [entry]);
 
   // ── data loading: context before the start date + future bars after it (hidden until replayed)
+  const venue=venueFor(ticker,entry.market||'',entry.binance);
+  const strict=!!venue&&!entry.binance&&!archive;
   const fetchBefore = useCallback(async (to: number) => (await feedRef.current!.getHistoryKLineData(entry, period, 0, to)) || [], [entry, period]);
   const fetchWith = useCallback(async (pText: string, to: number) => {
     const p = PRO_PERIODS.find((x) => x.text === pText) || period;
@@ -273,7 +279,7 @@ export const BarReplayPro: React.FC = () => {
     if (!feedRef.current) return;
     const my = ++loadSeq.current;
     const stale = () => my !== loadSeq.current;
-    setLoading(true); setError(null); setNotice(null); setPlaying(false);
+    setLoading(true); setError(null); setNotice(null); setPlaying(false);setSource('');barsRef.current=[];setBars([]);chartRef.current?.applyNewData([]);
     for (const p of posRef.current) p.overlays.forEach((id) => chartRef.current?.removeOverlay(id));
     setPos([]); closedRef.current = []; setClosed([]);
     try {
@@ -296,12 +302,23 @@ export const BarReplayPro: React.FC = () => {
         }
         return mergeBars(context, future);
       };
-      let all = await gather(periodText);
+      let all:KLineData[];
+      if(strict){
+        const q=new URLSearchParams({symbol:venue,tf:replayTf(periodText),count:'5000'});
+        const response=await fetch('/api/tv/bars?'+q,authInit({signal:AbortSignal.timeout(16000)}));
+        const data=await response.json();
+        if(stale())return;
+        if(!response.ok||!data.ok||!data.bars?.length)throw Error(data.error||'Selected broker returned no candles.');
+        all=data.bars.map((b:any)=>({...b,timestamp:b.time})).filter((b:KLineData)=>b.timestamp+PERIOD_MS[periodText]<=Date.now());
+        if(!all.length)throw Error('No closed bars for this timeframe.');
+        setSource(venue);
+      }else{
+      all = await gather(periodText);
       if (stale()) return;
       // Covers the start date? If this timeframe's history does not reach back that far yet, fall back
       // to the finest timeframe that does, so a replay can start from any date.
       const reaches = (bars: KLineData[]) => bars.length > 0 && bars[0].timestamp <= start + 3 * 864e5;
-      if (!reaches(all)) {
+      if (!entry.binance && !reaches(all)) {
         const order = ['1m', '3m', '5m', '15m', '30m', '1H', '2H', '4H', 'D', 'W', 'M'];
         for (const fb of order.slice(order.indexOf(periodText) + 1).filter((x) => ['1H', '4H', 'D', 'W'].includes(x))) {
           const alt = await gather(fb);
@@ -331,10 +348,11 @@ export const BarReplayPro: React.FC = () => {
           : `No ${periodText} bars for ${ticker} around that date. Pick a later date or a higher timeframe.${feedErr.current ? ` (Source: ${feedErr.current})` : ''}`);
       }
       if (stale()) return;
+      }
       const firstFuture = all.findIndex((b) => b.timestamp >= start);
       let cur: number;
       if (firstFuture === -1) { cur = all.length - 1; setNotice('No bars after that date yet — replay starts at the latest bar.'); }
-      else if (firstFuture === 0) { cur = 0; setNotice(`${ticker} ${periodText} history begins ${new Date(all[0].timestamp).toISOString().slice(0, 16).replace('T', ' ')} UTC (its first recorded bar) — replay starts there.`); }
+      else if (firstFuture === 0) { cur = 0; setNotice(`${ticker} ${periodText} history begins ${new Date(all[0].timestamp).toISOString().slice(0, 16).replace('T', ' ')} UTC (earliest loaded bar) — replay starts there.`); }
       else cur = firstFuture - 1;
       barsRef.current = all;
       setBars(all);
@@ -344,14 +362,14 @@ export const BarReplayPro: React.FC = () => {
       if (!stale()) { setError(e?.message || String(e)); barsRef.current = []; setBars([]); setCur(0); chartRef.current?.applyNewData([]); }
     } finally { if (!stale()) { loadDoneSeq.current = my; setLoading(false); } }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startDate, periodText, fetchWith, coverage, ticker]);
+  }, [startDate, periodText, fetchWith, coverage, ticker, strict, venue]);
 
   useEffect(() => { if (skipReload.current) { skipReload.current = false; return; } load(); /* reload when symbol/timeframe change */ // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ticker, periodText]);
+  }, [ticker, periodText, strict]);
 
   // Fetch more future bars when the replay approaches the end of what is loaded.
   useEffect(() => {
-    if (loadingMore.current || !bars.length || bars.length - cursor > 60) return;
+    if (strict || loadingMore.current || !bars.length || bars.length - cursor > 60) return;
     const last = bars[bars.length - 1].timestamp;
     if (last > Date.now() - PERIOD_MS[periodText]) return;
     loadingMore.current = true;
@@ -359,7 +377,7 @@ export const BarReplayPro: React.FC = () => {
     fetchBefore(Math.min(Date.now() + PERIOD_MS[periodText], last + 500 * PERIOD_MS[periodText]))
       .then((chunk) => { if (seqAtStart !== loadSeq.current) return; setBars((prev) => { const m = mergeBars(prev, chunk.filter((b) => b.timestamp > last)); barsRef.current = m; return m; }); })
       .finally(() => { loadingMore.current = false; });
-  }, [cursor, bars, periodText, fetchBefore]);
+  }, [cursor, bars, periodText, fetchBefore,strict]);
 
   // ── trading engine
   const lastBar = bars[cursor];
@@ -592,6 +610,7 @@ export const BarReplayPro: React.FC = () => {
   // Risk-based sizing: with Risk % > 0 the lot size is worked out from the balance and the SL distance.
   const refPrice = lastBar?.close ?? 0;
   const lossPerLot = refPrice && slPips > 0 ? Math.abs(calcPnl(entry, 1, refPrice, refPrice - slPips * pip, 1)) : 0;
+  const score=useMemo(()=>challenge(closed,startBalance),[closed,startBalance]);
   const balanceNow = startBalance + stats.net;
   const autoLots = riskPct > 0 && lossPerLot > 0 ? Math.max(0.01, Math.floor(((balanceNow * riskPct) / 100 / lossPerLot) * 100) / 100) : null;
   const tradeLots = autoLots ?? lots;
@@ -635,9 +654,16 @@ export const BarReplayPro: React.FC = () => {
             {SPEEDS.map((s) => <option key={s} value={s}>{s} bar/s</option>)}
           </select>
         </div>
+        <div className="basis-full flex flex-wrap items-center gap-3 text-xs text-cyan-200">
+          {venue&&!entry.binance&&<button type="button" className="border rounded-lg px-3 py-2" disabled={loading||!!positions.length||!!closed.length} onClick={()=>setArchive(!archive)}>{archive?'Switch to '+venue:'Use alternate archive'}</button>}
+          <button type="button" className="border rounded-lg px-3 py-2" aria-pressed={practice} onClick={()=>setPractice(!practice)}>Funded challenge · practice</button>
+          {practice&&<div className="basis-full rounded-lg bg-slate-900 p-3"><b>{score.status} · {score.progress.toFixed(2)}% / +8% · {score.days}/3 UTC days · worst day −{score.worst.toFixed(2)}%</b>
+          <p>Closed trades only. Fail at −5% in a UTC day or −10% total, relative to starting balance. New replay resets results. Simulation only, no funding.</p></div>}
+        </div>
         <div className="basis-full flex items-center gap-2 text-[10.5px] font-mono-code text-slate-500">
           <Info className="w-3 h-3" />
-          {entry.binance ? <span>History: every timeframe since the Binance listing.</span>
+          {entry.binance ? <span>{venue} · history depends on listing date and provider availability.</span>
+            : strict ? <span>{venue} · latest {bars.length} closed bars available. Older history requires a different source.</span>
             : coverage?.building ? <span>The full Dukascopy archive for {ticker} is still being built (it fills automatically within hours). Until then: daily bars from 2003, hourly for the last 2 years, minutes for the last 1–2 months — older dates replay on the finest timeframe available.</span>
             : coverage ? <span>History available — minutes (1m–30m) from <b className="text-slate-300">{coverage.minuteFrom || '—'}</b> · hourly from <b className="text-slate-300">{coverage.hourlyFrom ?? '—'}</b> · daily from <b className="text-slate-300">{coverage.dailyFrom ?? '—'}</b> (Dukascopy archive; minute depth grows daily)</span>
             : <span>Checking available history…</span>}
@@ -741,7 +767,7 @@ export const BarReplayPro: React.FC = () => {
           <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-3 space-y-2">
             <div className="flex items-center gap-2"><Target className="w-3.5 h-3.5 text-cyan-400" /><span className="text-[10px] font-mono-code uppercase tracking-widest text-cyan-400">Performance</span>
               <label className="ml-auto text-[10px] font-mono-code text-slate-500 flex items-center gap-1">Start balance
-                <input type="text" inputMode="decimal" value={balanceDraft} aria-label="Start balance"
+                <input type="text" inputMode="decimal" value={balanceDraft} disabled={practice&&(positions.length>0||closed.length>0)} aria-label="Start balance"
                   onChange={(e) => { const v = e.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1'); setBalanceDraft(v); const n = Number(v); if (v && Number.isFinite(n) && n > 0) setStartBalance(n); }}
                   onBlur={() => setBalanceDraft(String(startBalance))}
                   className="w-24 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-100 text-[11px]" />

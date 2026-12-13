@@ -19,16 +19,16 @@ const Motion = lazy(()=>import('./PrimeMotion'));
 const Courses = lazy(()=>import('./CourseStudio').then(m=>({default:m.CourseStudio})));
 const CourseMap=lazy(()=>import('./CourseMap').then(m=>({default:m.CourseMap})));
 const titles = {
-  car:'3D car studio',tools:'Tools', music:'Music player', projects:'Projects', launch:'Open an app', create:'Motion Studio', courses:'Courses & PDFs',
+  car:'3D object studio',tools:'Tools', music:'Music player', projects:'Projects', launch:'Open an app', create:'Motion Studio', courses:'Courses & PDFs',
   teach:'Screen lessons & course map', access:'Your terminal', video:'Video & study apps',
 };
 const cards = [
   ['projects',Blocks,'Make a website, game or app. Reopen projects and revise the code.'],
   ['music',Music2,'Play original tracks, audio files and YouTube videos.'],
   ['launch',AppWindow,'Open a supported web app or a terminal category.'],
-  ['car',Layers,'Orbit a coupe, change its finish and export a still.'],
+  ['car',Layers,'Describe an object, orbit the model and save a PNG.'],
   ['create',Layers,'Design a 3D cover and export video, PNG or sound.'],
-  ['teach',MonitorUp,'Share a window, explain a rule and review what Prime learned.'],
+  ['teach',MonitorUp,'Teach from a screen or course. Approve rules, then build an indicator or app.'],
   ['courses',BookOpen,'Study documents and transcripts, then take a quiz.'],
   ['video',Film,'Analyze a public YouTube video or turn notes into an app.'],
   ['access',GraduationCap,'Check your access and jump to a feature.'],
@@ -43,7 +43,7 @@ function Video({close,request}:{close:()=>void;request:StudioRequest}) {
     try {
       const r=await agentApi('/workspace/video',{url,question:studyPrompt});
       const lines=studyLines(String(r.answer||''));
-      if (!lines.length) throw new Error('No timestamped questions could be verified. Try another video or use your own notes.');
+      if(!lines.length){setNotes(String(r.answer||''));setError('Review the notes and add missing timestamps.');return}
       setNotes(n=>[...new Set([...n.split('\n'),...lines].filter(Boolean))].join('\n'));
     } catch(e:any){setError(e.message);}
     finally{setBusy(false);}
@@ -132,7 +132,7 @@ export default function PrimeWorkspace({request,owner,close}:{request:StudioRequ
           <div className="pa-grid">{Object.entries(launchers).filter(([name])=>!request.query||name===request.query).map(([name,url])=><a key={name} href={url} target="_blank" rel="noreferrer"><ArrowUpRight/>{name}</a>)}
           <button onClick={()=>setPage('access')}><AppWindow/>Terminal categories</button></div>
         </>}
-        {page==='car'&&<Car/>}
+        {page==='car'&&<Car initial={request.query}/>}
         {page==='create'&&<Motion {...request}/>}
         {page==='courses'&&<Courses initiallyOpen/>}
         {page==='teach'&&<CourseMap source={request.source} query={request.query}/>}

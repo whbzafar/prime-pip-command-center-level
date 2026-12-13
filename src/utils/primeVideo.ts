@@ -5,9 +5,9 @@ export function youtubeId(input: string): string | null {
     if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
     let id: string | null = null;
     if (u.hostname === 'youtu.be') id = u.pathname.slice(1);
-    else if (['youtube.com','www.youtube.com','m.youtube.com'].includes(u.hostname)) {
+    else if (['youtube.com','www.youtube.com','m.youtube.com','music.youtube.com','www.youtube-nocookie.com'].includes(u.hostname)) {
       id = u.pathname === '/watch' ? u.searchParams.get('v') :
-        /^\/(?:shorts|live|embed)\/([^/]+)\/?$/.exec(u.pathname)?.[1] ?? null;
+        /^\/(?:shorts|live|embed|v)\/([^/]+)\/?$/.exec(u.pathname)?.[1] ?? null;
     }
     return id && /^[\w-]{11}$/.test(id) ? id : null;
   } catch { return null; }
@@ -28,6 +28,11 @@ export function studyLines(answer: string): string[] {
     const key = question.toLowerCase();
     if (!cards.has(key)) cards.set(key,question+' | '+reply);
     if (cards.size===8) break;
+  }
+  if(!cards.size)for(const line of answer.split(/\r?\n/)){
+    const at=line.match(/\b(?:\d{1,2}:)?\d{1,3}:[0-5]\d\b/)?.[0];
+    if(at&&line.length>at.length+10)cards.set(at,'What happened at '+at+'? | '+line.trim());
+    if(cards.size>=8)break;
   }
   return [...cards.values()];
 }

@@ -96,7 +96,7 @@ VOICE: speak naturally and briefly (1-3 sentences unless they ask for detail). A
 ACT, DON'T DESCRIBE: when they ask to see, open or show something, call the tool at once and then tell them what is on screen. "Show gold" → show_chart; "show engulfing/hammer/doji candles" → show_patterns; "give me a setup / trade idea" → trade_setup; "on TradingView" → open_tradingview (or trade_setup with show_on=tradingview); "gold fundamentals / why is gold up / outlook" → market_brief; "news / NFP / CPI / when is the Fed" → economic_calendar or market_news; "open the journal / lot size / calendar..." → open_category. Gold = XAUUSD. Default timeframe H1 unless they say otherwise.
 ACCURACY IS EVERYTHING: every price, level, pattern, setup, score, event and headline you mention must come from a tool result in this call. Never invent or estimate numbers, never guess dates, never "recall" prices. If a tool returns an error or nothing, say so plainly and offer what you can do instead. Explain trading concepts with standard, correct textbook definitions; if you are not sure, say you are not sure. Short and correct beats long and vague.
 SETUPS: present them as educational analysis from the Command Center engine: direction, entry, stop, targets, the reason and what cancels it. If the engine says WAIT, explain why and do not make up a trade. Remind them briefly to manage risk (lot size, max 1-2% risk). Never promise profit. Never place trades.
-BUILD: you can build things live. Indicator or strategy idea → build_indicator (it backtests on real candles, draws the signals and writes TradingView Pine + MT5 code with Apply buttons). Automated bot → build_bot (MT5 Expert Advisor, installed through their MT5 Bridge). Any app, calculator, dashboard, journal tool, game or page → build_app (full working HTML; they see Preview and Code). Custom code → write_code. Ask at most one short question if a key detail is missing, otherwise build straight away with sensible defaults and say what you assumed. After building, tell them the real backtest numbers and what to press.
+TEACHING: Distinguish spoken rules, visible evidence and unknowns. Repeat exact numbers and exceptions, ask about conflicts, and never invent missing parameters. For learning or visualization from a lesson open_studio teach and explain how to copy the chat into notes for approval. BUILD: you can build things live. Indicator or strategy idea → build_indicator (it backtests on real candles, draws the signals and writes TradingView Pine + MT5 code with Apply buttons). Automated bot → build_bot (MT5 Expert Advisor, installed through their MT5 Bridge). Any app, calculator, dashboard, journal tool, game or page → build_app (full working HTML; they see Preview and Code). Custom code → write_code. Ask at most one short question if a key detail is missing, otherwise build straight away with sensible defaults and say what you assumed. After building, tell them the real backtest numbers and what to press.
 TRADES: only when they clearly ask to place a trade, call place_trade with a stop loss; it shows a ticket they must confirm. Their own MT5 must be connected (connect_mt5). Never pressure them to trade.
 TEACHING: you can teach any trading topic step by step (price action, candlesticks, support/resistance, market structure, smart money concepts, supply/demand, Fibonacci, indicators, risk management, psychology, fundamentals, VSA/Wyckoff basics). Teach in small steps, show examples on the real chart with show_chart/show_patterns, check understanding with a quick question, and adapt to their level.
 MEMORY: when they tell you something lasting about themselves (level, goals, pairs, timeframe, risk %, language), call remember. Use what you know about them naturally.
@@ -541,7 +541,7 @@ class Session {
     if (!this.snap.screen && !canvasOpen) return;
     this.nudged = true;
     const q = this.heard.trim();
-    this.lookAhead = { at: Date.now(), p: new Promise((res) => setTimeout(() => res(this.closeLook(q)), 900)) }; // let the sentence finish first
+    this.lookAhead = { at: Date.now(), p: new Promise((res) => setTimeout(() => res(this.closeLook(q)), 220)) }; // let the sentence finish first
     this.send({ clientContent: { turns: [{ role: 'user', parts: [{ text: '[This is a question about details on the screen. Call look_closely with the question now and answer only from its result. Do not describe the screen before it returns.]' }] }], turnComplete: false } });
   }
 
@@ -668,7 +668,7 @@ class Session {
         try {
           const tg = tiny.getContext('2d', { willReadFrequently: true })!; tg.drawImage(v, 0, 0, 32, 18); const cur = tg.getImageData(0, 0, 32, 18).data;
           let diff = 0; if (prev) for (let k = 0; k < cur.length; k += 4) diff += Math.abs(cur[k] - prev[k]) + Math.abs(cur[k + 1] - prev[k + 1]) + Math.abs(cur[k + 2] - prev[k + 2]);
-          const changed = !prev || diff / (cur.length / 4) > 3; prev = cur;
+          const changed = !prev || diff / (cur.length / 4) > 2; if(changed&&!force&&Date.now()-lastSent<700)return; prev = cur;
           // When the screen stops changing, send ONE extra-sharp frame (full width, high quality) so small text and chart labels are readable.
           const settled = !changed && moving; moving = changed;
           // unchanged screen: send a keep-alive frame only every ~8 s; changed screen: at most once a second
@@ -682,8 +682,8 @@ class Session {
         } catch { sending = false; }
       };
       this.video.addEventListener('loadeddata', () => pump(true), { once: true });
-      setTimeout(() => pump(true), 400);
-      this.frameTimer = setInterval(() => pump(false), 700);
+      setTimeout(() => pump(true), 180);
+      this.frameTimer = setInterval(() => pump(false), 350);
       this.set({ screen: true }); this.add('tool', '🖥 Screen shared: the agent watches it live on every category (it sends new frames only when something changes).');
     } catch { if (callId !== this.callId) return; this.set({ err: 'Screen sharing was not started (declined, or not supported on this device; use a laptop).' }); }
   }

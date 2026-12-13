@@ -3,7 +3,7 @@ import {approvedRules,parseLessons,checkDraft} from '../../src/utils/courseMap.j
 
 export function courseInput(body:any) {
   const {mode,question,image,url}=body||{};
-  if(!['study','ask','pine','app'].includes(mode)||typeof question!=='string'||question.length>24000)throw Error('Invalid lesson request.');
+  if(!['study','ask','pine','app','object','motion','bot'].includes(mode)||typeof question!=='string'||question.length>24000)throw Error('Invalid lesson request.');
   const parts:any[]=[];
   if(image!==undefined){
     if(url||mode!=='study'||typeof image!=='string'||image.length>1500000||!/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(image))throw Error('Select one small screen capture.');
@@ -14,9 +14,12 @@ export function courseInput(body:any) {
     if(mode!=='study'||!id||body.rights!==true)throw Error('Confirm permission to study a public YouTube lesson.');
     parts.push({fileData:{fileUri:'https://www.youtube.com/watch?v='+id,mimeType:'video/mp4'}});
   }
-  const building=mode==='pine'||mode==='app';
+  const building=mode==='pine'||mode==='app'||mode==='bot';
   const rules=building?approvedRules(parseLessons(body.lessons)):[];
   const instructions={
+    object:'Design a recognizable detailed 3D object matching the brief. Return ONLY a JSON array of 8-38 parts, no prose. Each item exactly {"kind":"box","color":"#rrggbb","size":[x,y,z],"at":[x,y,z],"rotation":[x,y,z]}. Kinds box sphere cylinder cone ring. Y up, rings face +Z, cylinders and cones point +Y. Full dimensions before rotation 0.01 to 10, centered positions from -5 to 5, degrees -180 to 180. Keep parts connected and use symmetry, contrasting colors and small detail parts.',
+    motion:'Produce a short storyboard for an animated explainer based on the brief. Return only 3 to 6 newline-separated captions of up to 55 characters. Start with a hook, end with a takeaway. Do not invent factual claims.',
+    bot:'Return ONLY a complete Pine v6 historical backtest strategy starting with //@version=6 and strategy(. Implement the approved entries, exits, sizing and stops. No external requests, alerts, live orders, imports or future data. Include comments with exact lesson IDs like [L1]. Ask for any missing execution assumptions.',
     study:'Extract only verifiable teaching from the supplied material. Write a concise lesson title then bullets for each exact rule, parameters, exceptions, sequence and evidence (timestamps for video). Separate open questions. No guesses or invented values. If media cannot be read return only UNAVAILABLE.',
     ask:'Discuss the project and answer the last question concisely. Distinguish proposed ideas from facts. Ask for missing requirements.',
     pine:'Return a complete standalone Pine v6 overlay or pane indicator starting with //@version=6 and indicator(. No orders, imports, alerts, requests or lookahead. Use only the taught rules. Comment each implemented rule with its exact bracketed ID e.g. [L1].',
@@ -31,6 +34,7 @@ export function courseOutput(input:ReturnType<typeof courseInput>,raw:string) {
   if(!text||text.includes('UNAVAILABLE'))throw Error('Source unavailable');
   if(input.building&&/^NEEDS:/i.test(text))return {question:text.slice(6).trim()};
   if(input.building)checkDraft(text,input.ids,input.mode==='pine');
+  if(input.mode==='bot'&&(!/^\/\/@version=6/.test(text)||!/^strategy\s*\(/m.test(text)||!/strategy\.entry\s*\(/.test(text)||!/strategy\.(?:exit|close)\s*\(/.test(text)||/lookahead_on|\balert\s*\(/.test(text)))throw Error('Incomplete strategy');
   if(input.mode==='app'&&!/<\/html>/i.test(text))throw Error('Incomplete');
   if(input.mode==='study'&&text.length>8000)throw Error('Too long');
   return {text};
