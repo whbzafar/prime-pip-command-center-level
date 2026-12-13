@@ -1,3 +1,5 @@
+import { ProjectFlow } from './ProjectFlow';
+import { suggest, webTarget } from './projectFlowEngine';
 import React, { useEffect, useRef, useState } from 'react';
 
 /**
@@ -17,7 +19,21 @@ export const PrimeAsk: React.FC = () => {
   const [auto, setAuto] = useState(() => { try { return localStorage.getItem(autoKey) !== '0'; } catch { return true; } }); const t = useRef<any>(null);
   useEffect(() => () => clearInterval(t.current), []);
   const setAutoP = (v: boolean) => { setAuto(v); try { localStorage.setItem(autoKey, v ? '1' : '0'); } catch { /* private mode */ } };
+  const [project,setProject]=useState<string|null>(null);
+  const [web,setWeb]=useState('');
   const go = async () => {
+    const clean=text.trim();
+    if(busy||clean.length<2)return;
+    setWeb('');setErr('');setRoute(null);setAnswer(null);setMath(null);setDoc(null);
+    const url=webTarget(clean);
+    if(url){setWeb(url);return}
+    if(/^(?:open|visit|go to)\s/i.test(clean)&&/https?:|www\./i.test(clean)){setErr('Enter a single HTTPS website address without login details.');return}
+    if(/^(?:create|make|build|generate|design|produce)\b/i.test(clean)&&/\b(?:and|plus|also)\b|[+,]/i.test(clean)&&suggest(clean).length>1&&!/\b(?:my computer|my files|delete|rename|pinescript|mql5|mt5)\b/i.test(clean)){
+      if(project!==null){setErr('Finish or close the open project before starting another.');return}setProject(clean);return;
+    }
+    try { await execute() } catch {setBusy(false);setErr('Connection interrupted. Check Work Center before retrying.')}
+  };
+  const execute = async () => {
     const q = text.trim(); if (q.length < 2 || busy) return; setBusy(true); setErr(''); setRoute(null); setAnswer(null); setDoc(null); setMath(null);
     const r = await j('/api/agent/core/route', 'POST', { text: q }); if (!r.ok) { setBusy(false); setErr(r.error || 'Could not understand that.'); return; } const rt = r.route; setRoute(rt);
     if (rt.intent === 'build') { handOff({ target: 'builder', text: q, autostart: true }); setBusy(false); return; }
@@ -41,6 +57,8 @@ export const PrimeAsk: React.FC = () => {
         <textarea id="ask-text" data-testid="ask-input" rows={2} className="flex-1 rounded-xl border border-white/10 bg-black/30 p-3 text-sm" maxLength={8000} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void go(); } }} placeholder="e.g. “How do I size a gold position with 1% risk?” · “Make a YouTube thumbnail: Gold breaks 2700” · “Build a trading journal app”" />
         <button type="button" data-testid="ask-go" disabled={busy || text.trim().length < 2} onClick={go} className="rounded-xl bg-amber-400 px-6 py-2 font-bold text-black disabled:opacity-50">{busy ? 'Working…' : 'Go'}</button>
       </div>
+      {web&&<a className="mt-3 block break-all text-sm text-cyan-200 underline" href={web} target="_blank" rel="noopener noreferrer">Open {web} in a new tab</a>}
+      {project===null?<button type="button" disabled={busy} className="mt-3 rounded-xl border border-cyan-300/40 bg-cyan-300/10 px-3 py-2 text-sm font-semibold text-cyan-200" onClick={()=>setProject(text)}>Project mode · Build multiple outputs</button>:<ProjectFlow text={project} close={()=>setProject(null)}/>}
       <label className="mt-2 flex items-center gap-2 text-xs text-slate-400"><input type="checkbox" checked={auto} onChange={(e) => setAutoP(e.target.checked)} data-testid="ask-auto" /> When a question could become a tool (a calculator, tracker, planner…), build it automatically too</label>
       {err && <p className="mt-2 rounded bg-rose-500/15 p-2 text-sm text-rose-200" role="alert">{err}</p>}
       {route && <p className="mt-2 text-sm" data-testid="ask-route"><span className="rounded-full bg-white/10 px-2 py-0.5">{LABEL[route.vocals ? 'song' : route.intent] || route.intent}</span> <span className="text-xs text-slate-500">({route.reason}; decided by {route.engine})</span></p>}
