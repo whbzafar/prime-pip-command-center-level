@@ -10,6 +10,7 @@ import { CourseStudio } from './agent/CourseStudio';
 import { OmniPanel } from './agent/OmniPanel';
 import { WorkCenter } from './agent/WorkCenter';
 import { PrimeBuilder } from './agent/PrimeBuilder';
+import { PrimeComputer } from './agent/PrimeComputer';
 import { pullMemory, queuePush, markDeleted } from '../utils/agentCloud';
 
 /**
@@ -193,6 +194,7 @@ export const PrimeAgent: React.FC = () => {
       <TeachingStudio />
       <CourseStudio />
       <PrimeBuilder />
+      <PrimeComputer />
       <OmniPanel />
       <WorkCenter />
       <AgentStudio />
