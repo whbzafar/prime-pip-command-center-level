@@ -1,4 +1,5 @@
 import type { PineWorkerEngine } from '@luxalgo/vela-pinets';
+import { chartWindow } from './sbtWindow';
 import { getStoredUser } from '../../utils/authClient';
 
 type Execute = PineWorkerEngine['execute'];
@@ -24,7 +25,7 @@ export function executeSbt(
   const viewer = getStoredUser()?.id;
   const latestBar = () => (req.getBars?.() ?? req.bars).at(-1)?.time;
   const key = (time: number) => JSON.stringify([
-    viewer, scope, req.market.symbol, req.market.timeframe, req.market.chartStyle,
+    viewer, scope, chartWindow(true,{}), req.market.symbol, req.market.timeframe, req.market.chartStyle,
     req.market.session, req.inputs, req.props, time,
   ]);
   const time = latestBar();
