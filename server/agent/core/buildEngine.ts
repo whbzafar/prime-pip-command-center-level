@@ -62,7 +62,7 @@ function threeRoot(): string | null {
   if (!threeDir) { const d = path.join(process.cwd(), 'node_modules', 'three'); if (fs.existsSync(path.join(d, 'build'))) threeDir = d; }
   return threeDir;
 }
-function vendorFile(url: string): string | null {
+export function vendorFile(url: string): string | null {
   const m = url.match(VENDOR); if (!m || m[1].includes('..')) return null;
   try { const root = threeRoot(); if (!root) return null; const f = path.join(root, m[1].split('?')[0]); return f.startsWith(root) && fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null; } catch { return null; }
 }

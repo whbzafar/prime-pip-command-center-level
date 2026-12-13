@@ -2,6 +2,8 @@ import express, { Router, type Request, type Response } from 'express';
 import { registerFreeProviders } from './providers.js';
 import { crossCheck } from './brain.js';
 import { buildProject } from './buildEngine.js';
+import { makeModel } from './model3d.js';
+import { makeVideo } from './videoMaker.js';
 import JSZip from 'jszip';
 import { CompanionHub, ACTIONS as COMPANION_ACTIONS, READ_ONLY as COMPANION_READ_ONLY, validateArgs as companionArgs, type Device as CompanionDevice, planWithoutModel } from './companion.js';
 import { MANIFEST } from './index.js';
@@ -219,6 +221,37 @@ coreRouter.post('/core/companion/plan', express.json({ limit: '16kb' }), async (
   const checked = steps.filter((s) => (COMPANION_ACTIONS as readonly string[]).includes(s.action)).map((s) => { const bad = companionArgs(s.action as any, s.args || {}); return { ...s, valid: !bad, problem: bad, asksOnComputer: !COMPANION_READ_ONLY.includes(s.action as any) }; });
   res.json({ ok: true, engine, steps: checked });
 });
+/* ── Media: real 3D files and server-rendered MP4 video, run as background jobs ── */
+type MediaTask = { user: string; at: number; state: 'running' | 'done' | 'failed'; steps: Array<{ name: string; detail: string }>; result?: unknown; error?: string };
+const media = new Map<string, MediaTask>(); let activeMedia = 0;
+const startMedia = async (u: string, kind: string, title: string, fn: (say: (n: string, d: string) => void, jc: any) => Promise<unknown>) => {
+  for (const [k, v] of media) if (v.at < Date.now() - 6 * 3_600_000 || media.size > 200) media.delete(k);
+  const a = aion(); return new Promise<string>((resolve) => { void a.jobCenter.run(u, kind, title, async (jc) => { const t: MediaTask = { user: u, at: Date.now(), state: 'running', steps: [] }; media.set(jc.id, t); resolve(jc.id); activeMedia++; let n = 0;
+    try { t.result = await fn((name, detail) => { n++; t.steps.push({ name, detail }); jc.step(n, name, 'done', detail); }, jc); t.state = 'done'; return t.result; } catch (e: any) { t.state = 'failed'; t.error = String(e?.message || e).slice(0, 400); jc.step(n + 1, 'Make', 'failed', t.error); throw e; } finally { activeMedia--; } }).catch(() => undefined); });
+};
+const saveTo = async (u: string, jc: any, saved: Record<string, string>, key: string, name: string, data: Buffer, desc: string) => { try { const m = await aion().artifacts.put(u, { name, data, kind: 'media', jobId: jc.id, description: desc }); saved[key] = m.id; jc.artifact(m.id, desc); } catch (e: any) { jc.warn(`could not save ${name}: ${String(e?.message || e).slice(0, 100)}`); } };
+const fileBase = (t: string) => t.replace(/[^A-Za-z0-9 _-]+/g, ' ').trim().slice(0, 50) || 'prime';
+coreRouter.post('/core/media/model', express.json({ limit: '8kb' }), async (req, res) => {
+  const u = await member(req, res); if (!u) return; if (limited(`m3d:${u}`, 6)) return fail(res, 'Too many requests in a minute.', 429); if (activeMedia >= 2) return fail(res, 'The media engine is busy; try again in a minute.', 429);
+  const q = String(req.body?.request || '').trim().slice(0, 2000); if (q.length < 3) return fail(res, 'Describe the object.');
+  const id = await startMedia(u, 'model3d', `3D model: ${q.slice(0, 60)}`, async (say, jc) => {
+    say('Design the model', 'building it from primitive shapes'); const r = await makeModel(q, { router: aion().router }); say('Export and check', r.checks.map((c) => `${c.ok ? 'PASS' : 'FAIL'} ${c.name}`).join('; '));
+    const saved: Record<string, string> = {}; const b = fileBase(r.title);
+    await saveTo(u, jc, saved, 'glb', `${b}.glb`, r.glb, 'GLB 3D model (apps, games, AR, Blender)'); await saveTo(u, jc, saved, 'stl', `${b}.stl`, r.stl, 'STL for 3D printing'); await saveTo(u, jc, saved, 'obj', `${b}.obj`, Buffer.from(r.obj), 'OBJ with vertex colours'); await saveTo(u, jc, saved, 'html', `${b} - 3D viewer.html`, Buffer.from(r.viewer), 'Interactive 3D viewer page'); if (r.preview) await saveTo(u, jc, saved, 'png', `${b}.png`, r.preview, 'Rendered preview');
+    return { title: r.title, engine: r.engine, parts: r.parts.length, checks: r.checks, ok: r.checks.every((c) => c.ok), artifacts: saved, viewer: r.viewer };
+  }); res.json({ ok: true, taskId: id });
+});
+coreRouter.post('/core/media/video', express.json({ limit: '24kb' }), async (req, res) => {
+  const u = await member(req, res); if (!u) return; if (limited(`vid:${u}`, 3)) return fail(res, 'Too many videos in a minute.', 429); if (activeMedia >= 2) return fail(res, 'The media engine is busy; try again in a minute.', 429);
+  const q = String(req.body?.request || '').trim().slice(0, 8000); if (q.length < 3) return fail(res, 'Describe the video.'); const seconds = Math.max(10, Math.min(120, Number(req.body?.seconds) || 30)); const aspect = ['16:9', '9:16', '1:1'].includes(req.body?.aspect) ? req.body.aspect : '16:9';
+  const id = await startMedia(u, 'video', `Video: ${q.slice(0, 60)}`, async (say, jc) => {
+    const r = await makeVideo(q, { router: aion().router, seconds, aspect, onStep: say }); const saved: Record<string, string> = {}; const b = fileBase(r.plan.title);
+    await saveTo(u, jc, saved, 'mp4', `${b}.mp4`, r.mp4, `MP4 video ${r.width}×${r.height}, ${r.seconds} s`); if (r.srt) await saveTo(u, jc, saved, 'srt', `${b}.srt`, Buffer.from(r.srt), 'Subtitles (SRT)'); if (r.thumb) await saveTo(u, jc, saved, 'png', `${b} - thumbnail.png`, r.thumb, 'Thumbnail');
+    await saveTo(u, jc, saved, 'md', `${b} - script.md`, Buffer.from(`# ${r.plan.title}\n\n${r.plan.scenes.map((s, i) => `## ${i + 1}. ${s.heading} (${s.seconds} s)\n${s.lines.map((l) => `- ${l}`).join('\n')}\n\n> ${s.caption}`).join('\n\n')}\n`), 'Script and scene list');
+    return { title: r.plan.title, engine: r.engine, narration: r.narration, seconds: r.seconds, width: r.width, height: r.height, scenes: r.plan.scenes.length, checks: r.checks, ok: r.checks.every((c) => c.ok), artifacts: saved };
+  }); res.json({ ok: true, taskId: id });
+});
+coreRouter.get('/core/media/:id', async (req, res) => { const u = await member(req, res); if (!u) return; const t = media.get(String(req.params.id)); if (!t || t.user !== u) return fail(res, 'Not found (kept for 6 hours; the files stay in your Files tab).', 404); res.json({ ok: true, state: t.state, steps: t.steps, result: t.result ?? null, error: t.error ?? null }); });
 coreRouter.get('/core/techreg', async (req, res) => { const u = await member(req, res); if (!u) return; try { const all = await aion().techRegistry.list(); const cap = typeof req.query.capability === 'string' ? req.query.capability : ''; res.json({ ok: true, entries: cap ? all.filter((e) => e.capabilities.includes(cap)) : all }); } catch (e) { fail(res, e, 500); } });
 coreRouter.get('/core/techreg/resolve', async (req, res) => { const u = await member(req, res); if (!u) return; try { const cap = String(req.query.capability || '').slice(0, 60); if (!cap) return fail(res, 'capability is required.'); const { resolveBlocker, hostProfile } = await import('./techRegistry.js'); const { hasGpu } = await import('./registry.js'); res.json({ ok: true, resolution: resolveBlocker(cap, await aion().techRegistry.list(), hostProfile(await hasGpu())) }); } catch (e) { fail(res, e, 500); } });
 coreRouter.post('/core/techreg/review', express.json({ limit: '2kb' }), async (req, res) => { if (!(await deps.requireStaff(req, res))) return; const u = await member(req, res); if (!u) return; try { const st = String(req.body?.status || ''); if (!['not_reviewed', 'metadata_screened', 'human_approved', 'rejected'].includes(st)) return fail(res, 'Invalid status.'); res.json({ ok: true, entry: await aion().techRegistry.setReview(String(req.body?.id || '').slice(0, 80), st as any, u) }); } catch (e) { fail(res, e); } });

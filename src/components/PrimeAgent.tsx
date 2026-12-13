@@ -11,6 +11,7 @@ import { OmniPanel } from './agent/OmniPanel';
 import { WorkCenter } from './agent/WorkCenter';
 import { PrimeBuilder } from './agent/PrimeBuilder';
 import { PrimeComputer } from './agent/PrimeComputer';
+import { PrimeMedia } from './agent/PrimeMedia';
 import { pullMemory, queuePush, markDeleted } from '../utils/agentCloud';
 
 /**
@@ -195,6 +196,7 @@ export const PrimeAgent: React.FC = () => {
       <CourseStudio />
       <PrimeBuilder />
       <PrimeComputer />
+      <PrimeMedia />
       <OmniPanel />
       <WorkCenter />
       <AgentStudio />
