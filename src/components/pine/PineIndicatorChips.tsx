@@ -1,3 +1,4 @@
+import {changeWindow,chartWindow} from './sbtWindow';
 import {PrivateUpdate} from './PrivateUpdate';
 /**
  * One-click indicator chips for every user: click applies the indicator on the main chart,
@@ -31,6 +32,10 @@ export const PineIndicatorChips: React.FC<{ paused?: boolean; onApply?: () => vo
   return (
     <div className="flex items-center gap-1.5 flex-wrap">
       <span className="text-[10px] uppercase tracking-wider text-slate-500 flex items-center gap-1"><Activity className="w-3 h-3 text-violet-300" />Indicators</span>
+      {list.some(x=>/\bSBT\b/i.test(x.name)&&s.shown.includes(x.id)) && <select aria-label="SBT calculation history" title="SBT history used for calculations. Older structure can differ with a longer history." className="rounded-md bg-slate-900 p-1 text-xs text-slate-200" defaultValue={chartWindow(true,{})} onChange={e=>changeWindow(e.target.value==='5000')}>
+        <option value="1200">SBT · 1,200 bars (H1 scan)</option>
+        <option value="5000">SBT · 5,000 bars</option>
+      </select>}
       {s.isAdmin && <PrivateUpdate/>}
       {s.sbtTrialDeadline && <SbtTrialClock deadline={s.sbtTrialDeadline} />}
       {s.error && (
