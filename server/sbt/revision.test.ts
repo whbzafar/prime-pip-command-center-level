@@ -1,5 +1,5 @@
 import {it,expect} from 'vitest';
-import {instrument} from './sbtScanner';
+import {instrument, scannerInputs} from './sbtScanner';
 import {matchesStrategy,selectStrategy} from './liveLevels';
 import {courseInput} from '../agent/courseBench';
 
@@ -21,4 +21,11 @@ it('accepts bounded guest attachments only for questions',()=>{
  expect(courseInput(request).parts[0].inlineData.mimeType).toBe('application/pdf');
  expect(()=>courseInput({...request,mode:'pine'})).toThrow();
  expect(()=>courseInput({...request,attachment:{mimeType:'application/pdf',data:'abcd'}})).toThrow();
+});
+
+it('enables the setup simulation without mutating chart settings',()=>{
+ const inputs=scannerInputs();
+ expect(inputs.trOn).toBe(true);
+ inputs.trOn=false;
+ expect(scannerInputs().trOn).toBe(true);
 });

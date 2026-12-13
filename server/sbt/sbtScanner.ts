@@ -366,6 +366,10 @@ export function captureH1Model(symbol: string, live: Omit<Bar, 'volume'> & { vol
   });
 }
 
+// The strategy defaults to drawing-only. Enable its internal simulation for scanner
+// jobs only. This never connects to a broker or submits an order.
+export function scannerInputs() { return {trOn:true}; }
+
 async function evaluateH1(symbol: string, bar: number, live?: Bar, deadline = Infinity, execute = runScript) {
   const t0 = Date.now();
   const e = CATALOG.find((c) => c.ticker === symbol) ??
@@ -405,7 +409,7 @@ async function evaluateH1(symbol: string, bar: number, live?: Bar, deadline = In
   for (const [ptf, tf] of Object.entries(PINE_TF)) if (byTf[tf]?.length) series[seriesKey(symbol, ptf)] = byTf[tf];
   const run = async (source: string) => {
     for (let round = 0; round < 4; round++) {
-      const out = await execute({ source, market, bars: h1, series });
+      const out = await execute({ source, market, bars: h1, series, inputs:scannerInputs() });
       if (!out.ok || !out.need?.length) return out;
       for (const n of out.need) {
         const tf = PINE_TF[String(n.timeframe).toUpperCase()];

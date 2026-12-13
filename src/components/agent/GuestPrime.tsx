@@ -25,12 +25,56 @@ export default function GuestPrime(){
  function go(p:Tab,b=''){stopMusic();assign(b);select(p)}
  const [thread,chat]=useState<string[]>([]),[busy,wait]=useState(false);
  const [file,attach]=useState<GuestFile|null>(null),[reading,readFile]=useState(false);
+ const [sharing,share]=useState(false);
+ const screen=React.useRef<HTMLVideoElement|null>(null);
+ const attempt=React.useRef(0);
+ function stopScreen(){
+   attempt.current++;
+   const video=screen.current;screen.current=null;
+   if(video){
+     (video.srcObject as MediaStream|null)?.getTracks().forEach(track=>track.stop());
+     video.srcObject=null;
+   }
+   share(false);
+ }
+ useEffect(()=>{if(!open||page!=='Chat')stopScreen();return ()=>stopScreen()},[open,page]);
+ async function startScreen(){
+   const current=++attempt.current;
+   respond('');
+   try{
+     const stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
+     if(attempt.current!==current){stream.getTracks().forEach(t=>t.stop());return}
+     const v=document.createElement('video');screen.current=v;
+     v.muted=true;v.playsInline=true;v.srcObject=stream;
+     stream.getVideoTracks()[0].onended=()=>{if(screen.current===v)stopScreen()};
+     await v.play();
+     if(screen.current===v)share(true)
+   }catch{
+     if(attempt.current===current){stopScreen();respond('Screen sharing was cancelled or unavailable in this browser.')}
+   }
+ }
+ function frame():GuestFile{
+   const video=screen.current;
+   if(!video?.videoWidth||video.readyState<2)throw Error('Screen unavailable. Try sharing the window again.');
+   const canvas=document.createElement('canvas');
+   const scale=Math.min(1,1440/video.videoWidth,960/video.videoHeight);
+   canvas.width=Math.round(video.videoWidth*scale);canvas.height=Math.round(video.videoHeight*scale);
+   const ctx=canvas.getContext('2d');if(!ctx)throw Error('Screen capture unavailable.');
+   ctx.drawImage(video,0,0,canvas.width,canvas.height);
+   const data=canvas.toDataURL('image/jpeg',.77).split(',')[1];
+   if(!data||data.length>1400000)throw Error('Choose a smaller window.');
+   return {data,mimeType:'image/jpeg',name:'Shared screen'}
+ }
  async function ask(t:string):Promise<string|undefined>{
    if(reading)return;
    t=t.trim().slice(0,2400);
    if(!t)return;
    if(busy)return;
-   if(!file || page!=="Chat"){
+   let shared=page==='Chat'?file:null;
+   if(!shared&&sharing&&page==='Chat'){
+     try{shared=frame()}catch(e:any){respond(e.message);return}
+   }
+   if(!shared){
    set('');detail('');respond('');
    if(courseCommand(t)){go('Lessons',t);return}
    if(youtubeId(t)){go('Lessons','Learn from this course '+t);return}
@@ -47,7 +91,7 @@ export default function GuestPrime(){
    if(match&&entries.some(([k])=>k===match)){detail(match);return}
    }
      wait(true);set('');detail('');respond('');
-     const shared=page==='Chat'?file:null;
+
      const text=shared?.mimeType.startsWith('text/');
      const question=JSON.stringify({dialogue:thread.slice(-10).join('\n').slice(-6000),question:t,document:text?shared?.data:undefined});
      chat(old=>[...old,shared?t+' · '+shared.name:t]);
@@ -70,6 +114,8 @@ export default function GuestPrime(){
    {busy&&<p role="status">Thinking…</p>}</div>}
  <form onSubmit={e=>{e.preventDefault();if(query.trim())ask(query.trim())}}><label>How can I help?<input value={query} maxLength={2400} disabled={busy} onChange={e=>set(e.target.value)} placeholder="Share my screen, discuss a task or build a game"/></label><div className="pa-actions"><button>Ask Prime</button></div></form>
  {page==='Chat'&&<div className="pa-actions"><GuestCall send={ask} busy={busy||reading}/>
+ <button type="button" aria-pressed={sharing} onClick={()=>sharing?stopScreen():void startScreen()}>{sharing?'Stop sharing':'Share screen'}</button>
+ <small className="w-full">{sharing?'Sharing · Each question sends a screenshot unless a file is attached.':'Share only a safe window. Each spoken or typed question will send a screenshot to AI. Keep passwords off screen.'}</small>
  <label className="cursor-pointer rounded-xl border border-slate-600 px-3 py-2 text-xs">Attach file<input type="file" className="sr-only" aria-label="Attach file" accept=".pdf,.jpg,.jpeg,.png,.txt,.csv" disabled={reading||busy} onChange={async e=>{
   const chosen=e.target.files?.[0];e.target.value='';if(!chosen)return;
   readFile(true);attach(null);respond('');
