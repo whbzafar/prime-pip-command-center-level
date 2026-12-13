@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changeChat, conversations, listChats, type PersonalSpace } from './conversations';
+import { editHistory,changeChat, conversations, listChats, type PersonalSpace } from './conversations';
 
 describe('account conversations', () => {
   const lines = [{ who: 'you', text: 'My original question', at: 1 }];
@@ -17,4 +17,14 @@ describe('account conversations', () => {
     expect(conversations(deleted)).toEqual([]);
     expect(() => changeChat(deleted, 'original', 2, lines)).toThrow(/changed/);
   });
+});
+
+it('retains custom titles, checks revisions and clears only chats',()=>{
+const s={history:[{who:'you',text:'hi',at:1}],memories:[{text:'keep',at:2}]};
+const renamed=editHistory(s,{id:'original',revision:1,title:'  My course  '});
+const next=changeChat(renamed,'original',2,s.history);
+expect(listChats(conversations(next))[0].title).toEqual('My course');
+expect(()=>editHistory(next,{clearAll:true,expected:[['original',2]]})).toThrow();
+const clear=editHistory(next,{clearAll:true,expected:[['original',3]]});
+expect(clear.memories).toEqual(s.memories);expect(conversations(clear)).toEqual([]);
 });

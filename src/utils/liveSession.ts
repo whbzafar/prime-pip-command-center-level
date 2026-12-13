@@ -1,3 +1,4 @@
+import {speechRate} from '../components/agent/SpeechSpeed';
 import { primeIntent } from './primeIntent';
 import { executePrimeIntent, openSimpleCategory, research, showWorkspace } from './primeActions';
 import { agentApi, queuePush } from './agentCloud';
@@ -157,7 +158,7 @@ class Session {
   private set(p: Partial<Snapshot>) { this.snap = { ...this.snap, ...p }; this.subs.forEach((f) => f(this.snap)); }
   add(who: Line['who'], text: string) {
     const x = this.snap.lines, last = x[x.length - 1];
-    const lines = last && last.who === who && who !== 'tool' && Date.now() - last.at < 4000 ? [...x.slice(0, -1), { ...last, text: last.text + text, at: Date.now() }] : [...x, { who, text, at: Date.now() }].slice(-120);
+    const lines = last && last.who === who && who !== 'tool' && Date.now() - last.at < 4000 ? [...x.slice(0, -1), { ...last, text: last.text + text, at: Date.now() }] : [...x, { who, text, at: Date.now() }];
     this.set({ lines });
   }
   setVoice(v: string) { this.set({ voice: v }); try { localStorage.setItem('ppfx_live_voice', v); } catch { /* */ } }
@@ -269,15 +270,22 @@ class Session {
     this.epoch++; this.chat = []; this.revision = chats.find(c => c.id === id)?.revision || 0; this.savedLines = lines;
     this.set({ chatId: id, lines, chats, managing: false, err: '' });
   }
-  async manageChat(action: 'new' | 'open' | 'delete', id = '') {
+  async manageChat(action: 'new' | 'open' | 'delete' | 'rename' | 'clear', id = '', title='') {
     if (this.snap.thinking || this.snap.managing || this.wanted) return false;
     const epoch = this.epoch;
     this.set({ managing: true, err: '' });
     try {
-      if (action === 'new' || id !== this.snap.chatId) await this.save();
+      if (action === 'rename' || action === 'new' || id !== this.snap.chatId) await this.save();
       await this.saveQueue;
       if (epoch !== this.epoch) return false;
-      if (action === 'new') this.select(crypto.randomUUID(), [], this.snap.chats);
+      if(action==='clear'||action==='rename'){
+        const chat=this.snap.chats.find(c=>c.id===id);
+        const data=await agentApi('/me/history',action==='clear'?{clearAll:true,expected:this.snap.chats.map(c=>[c.id,c.revision])}:{id,revision:chat?.revision,title});
+        if(epoch!==this.epoch)return false;
+        if(action==='clear')this.select(crypto.randomUUID(),[],data.chats);
+        else {if(id===this.snap.chatId)this.revision++;this.set({chats:data.chats});}
+      }
+      else if (action === 'new') this.select(crypto.randomUUID(), [], this.snap.chats);
       else if (action === 'open') {
         const data = await agentApi('/me/state?chat=' + encodeURIComponent(id));
         if (epoch !== this.epoch) return false;
@@ -301,12 +309,22 @@ class Session {
     const run = this.saveQueue.then(async () => {
       const { chatId, userId, lines } = this.snap;
       if (epoch !== this.epoch || !userId || !lines.length || lines === this.savedLines) return;
-      const data = await agentApi('/me/history', { id: chatId, revision: this.revision, lines: lines.slice(-80).map(l => ({ ...l, text: l.text.slice(0, 2000) })) });
+      let keep=0;
+      while(keep<lines.length && this.savedLines?.[keep]===lines[keep])keep++;
+      if(keep===lines.length)return;
+      const data=await agentApi('/me/history',{id:chatId,revision:this.revision,keep,lines:lines.slice(keep)});
       if (epoch !== this.epoch) return;
       this.revision++; this.savedLines = lines; this.set({ chats: data.chats });
     });
     this.saveQueue = run.catch(() => undefined);
     return run;
+  }
+  captureExchange(question:string) {
+    const epoch=this.epoch;
+    return (answer:string)=>{
+      if(epoch!==this.epoch||!this.snap.userId||this.snap.managing||this.busy||this.wanted||!answer)return;
+      this.add('you',question);this.add('agent',answer);this.chat=[];this.persist();
+    }
   }
   private persist() {
     const epoch = this.epoch;
@@ -336,7 +354,7 @@ class Session {
           j = await this.streamAssist(reqBody, (acc) => {
             const x = this.snap.lines.slice();
             if (!live) { live = true; x.push({ who: 'agent', text: acc, at: Date.now() }); } else x[x.length - 1] = { ...x[x.length - 1], text: acc, at: Date.now() };
-            this.set({ lines: x.slice(-120) });
+            this.set({ lines: x });
           }, { dead });
         } catch (e: any) {
           if (dead()) return;
@@ -394,7 +412,7 @@ class Session {
   }
   private speak(t: string) {
     if (!this.speakReplies || typeof speechSynthesis === 'undefined') return;
-    try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t.replace(/[*_#`]/g, '').slice(0, 900)); u.lang = /[\u0600-\u06FF]/.test(t) ? 'ur-PK' : /[\u0900-\u097F]/.test(t) ? 'hi-IN' : 'en-US'; speechSynthesis.speak(u); } catch { /* */ }
+    try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t.replace(/[*_#`]/g, '').slice(0, 900)); u.lang = /[\u0600-\u06FF]/.test(t) ? 'ur-PK' : /[\u0900-\u097F]/.test(t) ? 'hi-IN' : 'en-US'; u.rate=speechRate();speechSynthesis.speak(u); } catch { /* */ }
   }
 
   private flushPlayback() { this.sources.forEach((s) => { try { s.stop(); } catch { /* */ } }); this.sources = []; this.playHead = 0; this.set({ speaking: false }); }
@@ -403,7 +421,7 @@ class Session {
     const bin = atob(data); const n = bin.length / 2; const buf = ctx.createBuffer(1, n, 24000); const ch = buf.getChannelData(0);
     for (let i = 0; i < n; i++) { const v = bin.charCodeAt(i * 2) | (bin.charCodeAt(i * 2 + 1) << 8); ch[i] = (v >= 0x8000 ? v - 0x10000 : v) / 0x8000; }
     const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
-    const t = Math.max(ctx.currentTime + 0.02, this.playHead); src.start(t); this.playHead = t + buf.duration;
+    const t = Math.max(ctx.currentTime + 0.02, this.playHead); src.playbackRate.value=speechRate();src.start(t); this.playHead = t + buf.duration/src.playbackRate.value;
     this.sources.push(src); if (!this.snap.speaking) this.set({ speaking: true });
     src.onended = () => { this.sources = this.sources.filter((s) => s !== src); if (!this.sources.length) this.set({ speaking: false }); };
   }

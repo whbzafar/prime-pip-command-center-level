@@ -1,3 +1,4 @@
+import {SpeechSpeed} from './SpeechSpeed';
 import {stopMusic} from '../../utils/primeMusic';
 import React, { useEffect, useRef, useState } from 'react';
 import { SlidersHorizontal, Music2 } from 'lucide-react';
@@ -148,6 +149,9 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
     if (picker.current) picker.current.value = '';
   }
   function submit() { if ((!typed.trim() && !files.length) || s.thinking || s.managing) return; liveSession.sendText(typed.trim(), files); setTyped(''); setFiles([]); setFileErr(''); }
+  const [query,filterChats]=useState('');
+  const [editing,editTitle]=useState('');
+  const [draft,setDraft]=useState('');
   const [history, setHistory] = useState(false);
   const [deleting, setDeleting] = useState('');
   const [speak, setSpeak] = useState(() => { try { return localStorage.getItem('ppfx_agent_speak') === '1'; } catch { return false; } });
@@ -204,16 +208,20 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
       <div className="pa-shelf">
         <button aria-expanded={!!workspace} onClick={()=>setWorkspace(workspace?null:{page:'tools'})}><SlidersHorizontal size={14}/>Tools</button>
         <button aria-label="Music player" title="Music player" onClick={()=>setWorkspace({page:'music'})}><Music2 size={15}/></button>
-        <Soundscape duck={s.speaking || onCall || dictating || speak}/>
+        <SpeechSpeed/><Soundscape duck={s.speaking || onCall || dictating || speak}/>
       </div>
       {(s.err || dictError) && <p role="alert" className="prime-error">{s.err || dictError}</p>}
       {history ? <div className="prime-history">
         <div className="prime-history-title"><h3>Chat history</h3><button onClick={() => setHistory(false)}><ChevronLeft size={15}/> Back</button></div>
         {s.chats.length === 0 && <p>Your saved conversations will appear here.</p>}
-        {s.chats.map(c => <div className="prime-history-row" key={c.id}>
+        <input type="search" value={query} placeholder="Find a chat by title" aria-label="Search chat titles" onChange={e=>filterChats(e.target.value)} className="w-full rounded-lg bg-white/10 p-2 text-sm"/>
+        {!!s.chats.length&&<button disabled={busy} className="my-2 text-xs text-rose-300" onClick={()=>{if(window.confirm('Clear all saved Prime chats for this account? This cannot be undone. Learned notes are kept.'))void liveSession.manageChat('clear').then(ok=>{if(ok){filterChats('');editTitle('');setHistory(false)}})}}>Clear all chats</button>}
+        {s.chats.filter(c=>c.title.toLowerCase().includes(query.trim().toLowerCase())).map(c => <div className="prime-history-row" key={c.id}>
+          {editing===c.id?<form className="flex w-full items-center gap-2" onSubmit={e=>{e.preventDefault();if(draft.trim())void liveSession.manageChat('rename',c.id,draft).then(ok=>{if(ok){editTitle('');filterChats('')}})}}><input autoFocus aria-label="Chat title" value={draft} maxLength={100} onChange={e=>setDraft(e.target.value)} className="min-w-0 flex-1 rounded-lg bg-white/10 p-2"/><button disabled={busy||!draft.trim()}>Save</button><button type="button" onClick={()=>editTitle('')}>Cancel</button></form>:<>
           <button className="prime-chat-title" disabled={busy} onClick={() => void manage('open', c.id)}><b>{c.title}</b><small>{new Date(c.updated).toLocaleDateString()} {c.id === s.chatId ? ' · Current' : ''}</small></button>
-          {deleting === c.id ? <><button disabled={busy} onClick={() => void manage('delete', c.id)}>Delete</button><button aria-label="Cancel deletion" onClick={() => setDeleting('')}><X size={15}/></button></> :
-            <button disabled={busy} title="Delete conversation" aria-label={'Delete ' + c.title} onClick={() => setDeleting(c.id)}><Trash2 size={16}/></button>}
+          <button disabled={busy} aria-label={'Rename '+c.title} onClick={()=>{setDraft(c.title);editTitle(c.id);setDeleting('')}}>Edit</button></>}
+          {editing!==c.id&&(deleting === c.id ? <><button disabled={busy} onClick={() => void manage('delete', c.id)}>Delete</button><button aria-label="Cancel deletion" onClick={() => setDeleting('')}><X size={15}/></button></> :
+            <button disabled={busy} title="Delete conversation" aria-label={'Delete ' + c.title} onClick={() => setDeleting(c.id)}><Trash2 size={16}/></button>)}
         </div>)}
       </div> : <>
         <div ref={scroller} className="prime-thread">

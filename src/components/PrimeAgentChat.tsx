@@ -1,3 +1,4 @@
+import {SpeechSpeed,speechRate} from './agent/SpeechSpeed';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { loadNotes, saveNotes, retrieve, parseCommand, type Note } from '../utils/agentMemory';
 import { pullMemory, queuePush, markDeleted, mergeById, onSyncStatus } from '../utils/agentCloud';
@@ -93,7 +94,7 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
     blobs.forEach((b) => b.catch(() => undefined));
     const play = (blob: Blob) => new Promise<void>((resolve, reject) => {
       const url = URL.createObjectURL(blob); const a = audioEl.current || new Audio(); audioEl.current = a;
-      a.src = url; a.onended = () => { URL.revokeObjectURL(url); resolve(); }; a.onerror = () => { URL.revokeObjectURL(url); reject(new Error('audio')); };
+      a.src = url; a.playbackRate=speechRate(); a.onended = () => { URL.revokeObjectURL(url); resolve(); }; a.onerror = () => { URL.revokeObjectURL(url); reject(new Error('audio')); };
       a.play().catch(reject);
     });
     try {
@@ -104,7 +105,7 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
   const deviceSpeak = (text: string, id: number) => {
     const synth = window.speechSynthesis; const v = pickVoice();
     if (!synth || !v) { if (!noVoiceWarned.current) { noVoiceWarned.current = true; log('🔇', 'The voice service did not answer and no device voice exists for this language, so this reply is text only.'); } afterTurn(); return; }
-    const u = new SpeechSynthesisUtterance(text.slice(0, 700)); u.voice = v; u.lang = v.lang;
+    const u = new SpeechSynthesisUtterance(text.slice(0, 700)); u.voice = v; u.lang = v.lang; u.rate=speechRate();
     u.onend = () => { if (id === speakId.current) afterTurn(); }; u.onerror = () => { if (id === speakId.current) afterTurn(); };
     synth.cancel(); synth.speak(u);
   };
@@ -226,7 +227,7 @@ export const PrimeAgentChat: React.FC<Props> = ({ onRule, onRunBacktest }) => {
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-cyan-400/25 bg-cyan-500/[0.06] p-2.5 text-sm">
           <button data-testid="agent-live-talk" onClick={toggleConvo} className={`rounded-xl px-4 py-2 font-bold ${convo ? 'bg-rose-500 text-white' : 'bg-gradient-to-r from-cyan-400 to-emerald-400 text-black'}`}>{convo ? '■ End live talk' : '🎙 Start live talk'}</button>
           <label className="flex items-center gap-1.5 text-xs text-slate-300">Language
-            <select data-testid="agent-lang" value={lang} onChange={(e) => { setLang(e.target.value); try { localStorage.setItem(LANG_KEY, e.target.value); } catch { /* */ } noVoiceWarned.current = false; }} className="rounded-lg border border-white/15 bg-slate-900 px-2 py-1 text-sm text-white">
+            <SpeechSpeed/><select data-testid="agent-lang" value={lang} onChange={(e) => { setLang(e.target.value); try { localStorage.setItem(LANG_KEY, e.target.value); } catch { /* */ } noVoiceWarned.current = false; }} className="rounded-lg border border-white/15 bg-slate-900 px-2 py-1 text-sm text-white">
               {LANGS.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
             </select></label>
           <span data-testid="agent-status" className={`ml-auto rounded-full px-3 py-1 text-xs font-bold ${status === 'listening' ? 'bg-emerald-400/20 text-emerald-300' : status === 'thinking' ? 'bg-amber-400/20 text-amber-200' : status === 'speaking' ? 'bg-cyan-400/20 text-cyan-200' : 'bg-white/5 text-slate-400'}`}>

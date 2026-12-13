@@ -1,3 +1,4 @@
+import {TerminalThemes} from './TerminalThemes';
 import React, { useEffect, useRef, useState } from 'react';
 import { LevelAlertBanner, LevelAlertEnablePrompt } from './sbt/LevelAlerts';
 import { openChart } from './fundamentalAnalysis/LiveBiasStrip';
@@ -122,7 +123,7 @@ export const CommunicationNotifications: React.FC<CommunicationNotificationsProp
     // Guest / demo: only the Pakistan-news announcements are available.
     return (
       <div className="ppfx-global-float fixed top-[calc(env(safe-area-inset-top,0px)+0.75rem)] right-[calc(env(safe-area-inset-right,0px)+0.75rem)] z-[80] flex items-center gap-1.5">
-        <DemoAnnouncements onOpenSubscription={onOpenSubscription} />
+        <TerminalThemes/><DemoAnnouncements onOpenSubscription={onOpenSubscription} />
       </div>
     );
   }
@@ -146,7 +147,7 @@ export const CommunicationNotifications: React.FC<CommunicationNotificationsProp
       {isSubscriber && <LevelAlertBanner onOpen={openChart} />}
       {isSubscriber && <LevelAlertEnablePrompt />}
       <div className="ppfx-global-float fixed top-[calc(env(safe-area-inset-top,0px)+0.75rem)] right-[calc(env(safe-area-inset-right,0px)+0.75rem)] z-[80] flex items-center gap-1.5">
-        {isSubscriber ? <AnnouncementsCenter /> : <DemoAnnouncements onOpenSubscription={onOpenSubscription} />}
+        <TerminalThemes/>{isSubscriber ? <AnnouncementsCenter /> : <DemoAnnouncements onOpenSubscription={onOpenSubscription} />}
         {onOpenCommunication && (
           <div className="relative">
             <button type="button" onClick={() => setMsgOpen((open) => !open)} title="Messages" aria-label="Messages" aria-expanded={msgOpen} className="relative p-2 rounded-xl bg-slate-950/95 border border-slate-700 hover:border-cyan-500/50">

@@ -40,30 +40,31 @@ const SCAMS = [
 ];
 
 export default function WalletHub() {
-  const [tab, setTab] = useState<Tab>('DEALS');
-  return (
-    <div className="mx-auto max-w-5xl space-y-5 p-3 sm:p-6" data-testid="wallet-hub">
-      <header className="space-y-1">
-        <h1 className="flex items-center gap-2 text-2xl font-black tracking-tight text-white"><Wallet className="h-6 w-6 text-cyan-300" /> Wallet</h1>
-        <p className="text-sm text-slate-300">Check an address before you send, watch your own USDT balances, and work out a deal. Prime Pip FX never holds, buys, sells or transfers money or crypto for anyone.</p>
-      </header>
-      <div role="tablist" className="flex flex-wrap gap-2">
-        {TABS.map((t) => (
-          <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
-            className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold ${tab === t.id ? 'border-cyan-400 bg-cyan-400/15 text-cyan-200' : 'border-slate-700 bg-slate-900/60 text-slate-300 hover:border-slate-500'}`}>
-            <t.icon className="h-4 w-4" />{t.label}
-          </button>
-        ))}
-      </div>
-      {tab === 'DEALS' && <DealBoard />}
-      {tab === 'SAFETY' && <Safety />}
-      {tab === 'CHECK' && <Checker />}
-      {tab === 'WATCH' && <Watcher />}
-      {tab === 'CALC' && <DealCalc />}
-      {tab === 'LICENSED' && <Licensed />}
-      <p className="text-xs text-slate-500">Educational tool, not legal, tax or financial advice. Crypto rules change; confirm with a qualified adviser.</p>
-    </div>
-  );
+ const [tab,setTab]=useState<Tab>('DEALS');
+ const [mask,hide]=useState(false);
+ const [version,reset]=useState(0);
+ const [watch,setWatch]=useState(readWatch);
+ const nav:Tab[]=['DEALS','WATCH','CHECK','CALC','SAFETY','LICENSED'];
+ const panels={DEALS:<DealBoard/>,WATCH:<Watcher changed={setWatch}/>,CHECK:<Checker/>,CALC:<DealCalc/>,SAFETY:<Safety/>,LICENSED:<Licensed/>};
+ const nets=Object.keys(NET_INFO) as Net[];
+ return <div className="mx-auto max-w-6xl space-y-5 p-3 sm:p-6" data-testid="wallet-hub">
+ <header className="pp-wallet-panel relative overflow-hidden rounded-3xl border border-teal-300/20 bg-gradient-to-br from-teal-950 via-slate-900 to-indigo-950 p-5 sm:p-7">
+ <div className="flex flex-wrap items-center justify-between gap-4">
+ <div><p className="text-xs font-semibold uppercase tracking-[.22em] text-teal-200">Prime Pip FX / USDT</p>
+ <h1 className="mt-2 text-3xl font-bold text-white">Wallet</h1>
+ <p className="mt-2 text-sm text-slate-300">Read-only balances and simulated deals. Never send funds to an administrator.</p></div>
+ <div className="flex gap-2 text-xs">
+ <button className="rounded-lg border border-white/20 p-2" onClick={()=>hide(!mask)}>{mask?'Show details':'Privacy mode'}</button>
+ <button className="rounded-lg border border-white/20 p-2" onClick={()=>{if(window.confirm('Reset the Wallet view and discard unsaved inputs? Saved addresses and practice history will be kept.')){reset(n=>n+1);setTab('DEALS');hide(false)}}}>Reset view</button></div>
+ </div>
+ <div className="mt-6 grid grid-cols-3 gap-2">{nets.map(n=><button key={n} onClick={()=>setTab('WATCH')} className="rounded-xl border border-white/10 bg-black/20 p-3 text-left"><span className="text-xs text-slate-300">{n}</span><strong className="mt-1 block text-lg text-white">{mask?'••':watch.filter(w=>w.net===n).length}</strong><span className="text-xs text-slate-400">Watched</span></button>)}</div>
+ </header>
+ <div className="grid items-start gap-4 lg:grid-cols-[190px_minmax(0,1fr)]">
+ <nav aria-label="Wallet tools" className="pp-wallet-panel grid grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-slate-950/60 p-2 sm:grid-cols-3 lg:grid-cols-1">
+ {nav.map(id=>{const t=TABS.find(x=>x.id===id)!;return <button key={id} aria-pressed={id===tab} onClick={()=>setTab(id)} className={'flex items-center gap-2 rounded-xl px-3 py-3 text-left text-xs font-bold '+(tab===id?'bg-teal-300 text-slate-950':'text-slate-300 hover:bg-white/10')}><t.icon className="h-4 w-4"/>{t.label}</button>})}
+ </nav>
+ <div key={version} className="min-w-0">{mask?<div className={card}><Lock className="mb-3 text-teal-200"/>Wallet hidden on this screen. <button className="underline" onClick={()=>hide(false)}>Show details</button></div>:panels[tab]}</div>
+ </div></div>
 }
 
 function Safety() {
@@ -122,10 +123,10 @@ function Checker() {
   );
 }
 
-function Watcher() {
+function Watcher({changed}:{changed:(n:Watch[])=>void}) {
   const [list, setList] = useState<Watch[]>(readWatch); const [label, setLabel] = useState(''); const [addr, setAddr] = useState(''); const [net, setNet] = useState<Net>('TRC20');
   const [err, setErr] = useState(''); const [bal, setBal] = useState<Record<string, Balance | string>>({}); const [busy, setBusy] = useState(false);
-  const save = (n: Watch[]) => { setList(n); try { localStorage.setItem(KEY, JSON.stringify(n)); } catch { /* storage full or blocked */ } };
+  const save = (n: Watch[]) => { setList(n); changed(n); try { localStorage.setItem(KEY, JSON.stringify(n)); } catch { /* storage full or blocked */ } };
   const add = async () => {
     setErr(''); const r = await checkAddress(addr);
     if (r.kind === 'secret') return setErr(r.why + ' Never paste it. Clear the box.');

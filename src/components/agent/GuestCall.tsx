@@ -1,3 +1,4 @@
+import {SpeechSpeed,speechRate} from './SpeechSpeed';
 import React,{useEffect,useRef,useState} from 'react';
 
 export type GuestFile={name:string,mimeType:string,data:string};
@@ -49,7 +50,7 @@ export function GuestCall({send,busy}:{send:(s:string)=>Promise<string|undefined
     const answer=await latest.current(e.results[0][0].transcript);
     if(key!==session.current)return;
     if(!answer){stop('See the chat for the result.');return}
-    const line=new SpeechSynthesisUtterance(answer.slice(0,900));line.lang=lang;
+    const line=new SpeechSynthesisUtterance(answer.slice(0,900));line.lang=lang;line.rate=speechRate();
     line.onend=()=>{if(key===session.current){speaking.current=false;listen()}};
     line.onerror=()=>{if(key===session.current)stop('Playback failed. The reply is in chat.')};
     speaking.current=true;setStatus('Speaking…');window.speechSynthesis.speak(line);
@@ -59,6 +60,6 @@ export function GuestCall({send,busy}:{send:(s:string)=>Promise<string|undefined
   listen()
  }
  return <><button type="button" disabled={busy&&!calling} onClick={()=>calling?stop():start()}>{calling?'End call':'Voice call'}</button>
- <select aria-label="Call language" disabled={calling} value={lang} onChange={e=>setLang(e.target.value)} className="rounded-lg bg-slate-900 text-xs p-2"><option value="en-US">English</option><option value="ur-PK">اردو</option><option value="hi-IN">हिन्दी</option></select>
+ <SpeechSpeed/><select aria-label="Call language" disabled={calling} value={lang} onChange={e=>setLang(e.target.value)} className="rounded-lg bg-slate-900 text-xs p-2"><option value="en-US">English</option><option value="ur-PK">اردو</option><option value="hi-IN">हिन्दी</option></select>
  <small role="status">{status}</small></>
 }

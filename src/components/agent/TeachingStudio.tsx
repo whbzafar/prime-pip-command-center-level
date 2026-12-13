@@ -137,6 +137,7 @@ export const TeachingStudio: React.FC<{initiallyOpen?:boolean;onMap?:(text:strin
           {out && (
             <div className="space-y-3">
               {!out.usedModel && <div className="rounded-lg bg-amber-500/10 p-2 text-amber-300">No AI model answered, so this is only a list of your own sentences, not an understanding.</div>}
+              {out.concepts.length>0&&<button type="button" className="mr-3 text-cyan-300 underline" onClick={()=>window.dispatchEvent(new CustomEvent('prime-lesson-brief',{detail:'Build an interactive web app demonstrating these lesson rules. Include a visual example, a counterexample and checks. Flag missing rules. Use sample data only.\n'+[...out.concepts.map(k=>k.title+' — '+k.text),...out.steps].join('\n')}))}>Turn lesson into a project</button>}
               {onMap&&<button type="button" className="text-cyan-300 underline" onClick={()=>onMap([...out.concepts.map(k=>k.title+' — '+k.text),...out.steps,...out.rules.map(x=>JSON.stringify(x))].join('\n'))}>Add to course map for review</button>}
               {out.concepts.length > 0 && <div><div className="mb-1 font-semibold">What I understood</div><ul className="list-disc space-y-1 pl-5">{out.concepts.map((k, i) => <li key={i}><b>{k.title}.</b> {k.text}</li>)}</ul></div>}
               {out.steps.length > 0 && <div><div className="mb-1 font-semibold">Procedure</div><ol className="list-decimal space-y-1 pl-5">{out.steps.map((s, i) => <li key={i}>{s}</li>)}</ol></div>}
