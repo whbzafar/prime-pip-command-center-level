@@ -1,0 +1,86 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { buildEvent, type BuildFile } from './BuildStage';
+
+/**
+ * PRIME BUILDER — "build anything": apps, websites, games, tools, 3D scenes.
+ * The server writes the project, runs it in a real headless browser with the network off, repairs what fails,
+ * and returns the files, a preview, screenshots and every check result. Nothing here is simulated: the numbers
+ * shown are the server's real test results.
+ */
+const j = (url: string, method = 'GET', body?: unknown) => fetch(url, { method, credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined }).then(async (r) => { try { return await r.json(); } catch { return { ok: false, error: `HTTP ${r.status}` }; } });
+const EXAMPLES = [
+  'A gold (XAUUSD) position-size calculator with account balance, risk %, stop-loss in pips and a lot-size result',
+  'A neon snake game with levels, touch controls and a high score',
+  'A landing page for a trading academy with pricing, FAQ and a contact form',
+  'A 3D rotating solar system with orbit controls (three.js)',
+];
+const lang = (p: string): BuildFile['lang'] => (/\.html$/i.test(p) ? 'html' : /\.js$/i.test(p) ? 'js' : 'text');
+const fileUrl = (id?: string) => (id ? `/api/agent/core/artifacts/${id}/file` : '');
+
+export const PrimeBuilder: React.FC = () => {
+  const [open, setOpen] = useState(false); const [text, setText] = useState(''); const [change, setChange] = useState('');
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [id, setId] = useState(''); const [steps, setSteps] = useState<any[]>([]); const [res, setRes] = useState<any>(null);
+  const [brain, setBrain] = useState<any>(null); const timer = useRef<any>(null);
+  useEffect(() => { if (open && !brain) void j('/api/agent/core/brain/status').then((r) => r.ok && setBrain(r)); }, [open, brain]);
+  useEffect(() => () => clearInterval(timer.current), []);
+  const poll = (bid: string) => {
+    clearInterval(timer.current);
+    timer.current = setInterval(async () => {
+      const r = await j(`/api/agent/core/build/${bid}`); if (!r.ok) { clearInterval(timer.current); setBusy(false); setErr(r.error || 'Lost track of the build.'); return; }
+      setSteps(r.steps || []); if (r.state !== 'running') { clearInterval(timer.current); setBusy(false); if (r.state === 'done') setRes(r.result); else setErr(r.error || 'The build failed.'); }
+    }, 1500);
+  };
+  const start = async (request: string, baseBuildId?: string) => {
+    setErr(''); setRes(null); setSteps([]); setBusy(true);
+    const r = await j('/api/agent/core/build', 'POST', { request, baseBuildId }); if (!r.ok) { setBusy(false); setErr(r.error || 'Could not start the build.'); return; }
+    setId(r.buildId); poll(r.buildId);
+  };
+  const toStudio = () => res && buildEvent({ id, title: res.title, kind: 'app', view: 'preview', preview: res.bundled, summary: [res.summary, `${res.passed}/${res.total} checks passed`], steps: steps.map((s) => ({ text: `${s.name}: ${s.detail}`, state: 'ok' as const })), files: [{ name: 'index.html (single file)', lang: 'html', content: res.bundled }, ...res.files.map((f: any) => ({ name: f.path, lang: lang(f.path), content: f.content }))] });
+  const models = brain?.models?.length || 0;
+
+  return (
+    <section className="rounded-2xl border border-amber-400/20 bg-gradient-to-br from-amber-500/[0.06] to-transparent p-4" data-testid="prime-builder">
+      <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span><b className="text-amber-200">Prime Builder</b> <span className="text-sm text-slate-400">— build an app, website, game, tool or 3D scene, tested in a real browser</span></span>
+        <span className="text-slate-400">{open ? '▲' : '▼'}</span>
+      </button>
+      {open && (
+        <div className="mt-3 space-y-3">
+          {brain && <p className="text-xs text-slate-400" data-testid="brain-line">{models ? `${models} AI model${models > 1 ? 's' : ''} connected${brain.crossCheckPossible ? ' (answers can be cross-checked across providers)' : ''}.` : 'No AI model is connected on this server, so builds use built-in templates.'}{brain.missing?.length ? ` More free providers can be added: ${brain.missing.map((m: any) => m.provider).join(', ')}.` : ''}</p>}
+          <label className="block text-sm font-semibold" htmlFor="pb-text">What should I build?</label>
+          <textarea id="pb-text" data-testid="pb-input" className="h-24 w-full rounded-xl border border-white/10 bg-black/30 p-3 text-sm" maxLength={6000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Describe it the way you would to a developer: what it does, who it is for, any must-have features." />
+          <div className="flex flex-wrap gap-2">{EXAMPLES.map((x) => <button key={x} type="button" className="rounded-full border border-white/10 px-3 py-1 text-xs text-slate-300 hover:border-amber-300/50" onClick={() => setText(x)}>{x.length > 46 ? `${x.slice(0, 44)}…` : x}</button>)}</div>
+          <button type="button" data-testid="pb-build" disabled={busy || text.trim().length < 4} onClick={() => start(text.trim())} className="rounded-xl bg-amber-400 px-5 py-2 font-bold text-black disabled:opacity-50">{busy ? 'Building…' : 'Build it'}</button>
+          {err && <p className="rounded-lg bg-rose-500/15 p-2 text-sm text-rose-200" role="alert" data-testid="pb-error">{err}</p>}
+          {steps.length > 0 && <ol className="space-y-1 text-sm" data-testid="pb-steps">{steps.map((s, i) => <li key={i} className="text-slate-300"><span className="text-emerald-300">✓</span> <b>{s.name}</b> — {s.detail}</li>)}{busy && <li className="text-sky-300">… working</li>}</ol>}
+          {res && (
+            <div className="space-y-3" data-testid="pb-result">
+              <div className="flex flex-wrap items-center gap-2">
+                <b className="text-lg">{res.title}</b>
+                <span className={`rounded-full px-2 py-0.5 text-xs ${res.ok ? 'bg-emerald-500/20 text-emerald-300' : 'bg-orange-500/20 text-orange-300'}`} data-testid="pb-score">{res.passed}/{res.total} checks passed</span>
+                <span className="text-xs text-slate-500">engine: {res.engine} · repairs: {res.rounds}</span>
+              </div>
+              {res.summary && <p className="text-sm text-slate-300">{res.summary}</p>}
+              <iframe title={`Preview of ${res.title}`} sandbox="allow-scripts allow-forms" srcDoc={res.bundled} className="h-[460px] w-full rounded-xl border border-white/10 bg-white" data-testid="pb-preview" />
+              <div className="flex flex-wrap gap-2 text-sm">
+                <button type="button" className="rounded-lg bg-white/10 px-3 py-1.5" onClick={toStudio} data-testid="pb-studio">Open in Build Studio</button>
+                {res.artifacts?.html && <a className="rounded-lg bg-white/10 px-3 py-1.5" href={fileUrl(res.artifacts.html)} download>Download single file</a>}
+                {res.artifacts?.zip && <a className="rounded-lg bg-white/10 px-3 py-1.5" href={fileUrl(res.artifacts.zip)} download data-testid="pb-zip">Download project (.zip)</a>}
+              </div>
+              <details className="rounded-xl border border-white/10 p-3" open={!res.ok}>
+                <summary className="cursor-pointer text-sm font-semibold">Test report ({res.checks.length} checks{res.errors?.length ? `, ${res.errors.length} errors` : ''})</summary>
+                <ul className="mt-2 space-y-1 text-sm" data-testid="pb-checks">{res.checks.map((c: any, i: number) => <li key={i}><span className={c.ok ? 'text-emerald-300' : 'text-rose-300'}>{c.ok ? 'PASS' : 'FAIL'}</span> {c.name} <span className="text-xs text-slate-500">({c.source === 'engine' ? 'engine check' : 'behaviour check'}: {c.detail})</span></li>)}</ul>
+                {res.errors?.length > 0 && <pre className="mt-2 whitespace-pre-wrap text-xs text-rose-200">{res.errors.join('\n')}</pre>}
+              </details>
+              {(res.artifacts?.desktop || res.artifacts?.mobile) && <div className="flex flex-wrap gap-3">{res.artifacts.desktop && <img alt="Desktop screenshot taken during testing" src={fileUrl(res.artifacts.desktop)} className="h-40 rounded-lg border border-white/10" />}{res.artifacts.mobile && <img alt="Phone screenshot taken during testing" src={fileUrl(res.artifacts.mobile)} className="h-40 rounded-lg border border-white/10" />}</div>}
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input aria-label="Describe a change" data-testid="pb-change" className="flex-1 rounded-xl border border-white/10 bg-black/30 p-2 text-sm" value={change} onChange={(e) => setChange(e.target.value)} placeholder="Change something: “make it dark blue”, “add a reset button”…" />
+                <button type="button" disabled={busy || change.trim().length < 3} className="rounded-xl bg-white/10 px-4 py-2 text-sm disabled:opacity-50" onClick={() => { const c = change.trim(); setChange(''); void start(c, id); }}>Apply change</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+};

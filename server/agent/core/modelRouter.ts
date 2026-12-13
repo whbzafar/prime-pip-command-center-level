@@ -1,12 +1,12 @@
 import { validate, type Schema } from './schema.js';
 
-export interface ModelRequest { prompt: string; images?: string[]; /* base64 JPEG */ system?: string; needs?: Array<'vision' | 'json' | 'long'>; difficulty?: 'easy' | 'normal' | 'hard'; schema?: Schema; maxCostUsd?: number }
+export interface ModelRequest { prompt: string; images?: string[]; /* base64 JPEG */ system?: string; needs?: Array<'vision' | 'json' | 'long'>; difficulty?: 'easy' | 'normal' | 'hard'; schema?: Schema; maxCostUsd?: number; /** model ids / providers to skip (used for independent cross-checks) */ exclude?: string[]; excludeProviders?: string[]; temperature?: number }
 export interface ModelAdapter {
   id: string; provider: string; tier: 1 | 2 | 3; local: boolean; contextTokens: number;
   vision: boolean; json: boolean; costPer1kUsd: number;
   complete: (req: ModelRequest) => Promise<string>;
 }
-export interface RouteResult { text: string; json?: unknown; model: string; attempts: Array<{ model: string; ok: boolean; error?: string; ms: number }>; costUsd: number }
+export interface RouteResult { text: string; json?: unknown; model: string; provider?: string; attempts: Array<{ model: string; ok: boolean; error?: string; ms: number }>; costUsd: number }
 
 const approxTokens = (s: string) => Math.ceil(s.length / 4);
 
@@ -24,6 +24,7 @@ export class ModelRouter {
     const want: 1 | 2 | 3 = req.difficulty === 'hard' ? 3 : req.difficulty === 'easy' ? 1 : 2;
     const now = Date.now();
     return this.adapters
+      .filter((a) => !(req.exclude || []).includes(a.id) && !(req.excludeProviders || []).includes(a.provider))
       .filter((a) => (!need.has('vision') || a.vision) && a.contextTokens >= tok + 500 && (this.cooldown.get(a.id) || 0) <= now)
       .filter((a) => req.maxCostUsd === undefined || (tok / 1000) * a.costPer1kUsd <= req.maxCostUsd)
       // prefer free/local, then a tier close to the wanted difficulty, then cheaper
@@ -44,7 +45,7 @@ export class ModelRouter {
           const bad = validate(req.schema, json); if (bad.length) throw new Error(`structured output invalid: ${bad[0]}`);
         }
         attempts.push({ model: a.id, ok: true, ms });
-        return { text, json, model: a.id, attempts, costUsd: cost };
+        return { text, json, model: a.id, provider: a.provider, attempts, costUsd: cost };
       } catch (e: any) {
         st.fails++; attempts.push({ model: a.id, ok: false, error: String(e?.message || e).slice(0, 160), ms: Date.now() - t0 });
         if (st.fails >= 3 && st.fails / st.calls > 0.5) this.cooldown.set(a.id, Date.now() + 60_000);

@@ -9,6 +9,7 @@ import { TeachingStudio } from './agent/TeachingStudio';
 import { CourseStudio } from './agent/CourseStudio';
 import { OmniPanel } from './agent/OmniPanel';
 import { WorkCenter } from './agent/WorkCenter';
+import { PrimeBuilder } from './agent/PrimeBuilder';
 import { pullMemory, queuePush, markDeleted } from '../utils/agentCloud';
 
 /**
@@ -191,6 +192,7 @@ export const PrimeAgent: React.FC = () => {
       <MarketWatch rules={watchRules} />
       <TeachingStudio />
       <CourseStudio />
+      <PrimeBuilder />
       <OmniPanel />
       <WorkCenter />
       <AgentStudio />

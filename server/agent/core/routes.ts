@@ -1,4 +1,8 @@
 import express, { Router, type Request, type Response } from 'express';
+import { registerFreeProviders } from './providers.js';
+import { crossCheck } from './brain.js';
+import { buildProject } from './buildEngine.js';
+import JSZip from 'jszip';
 import { MANIFEST } from './index.js';
 import { verifyArithmetic, buildReport } from './verify.js';
 import { scanInjection } from './guard.js';
@@ -15,6 +19,7 @@ export const coreRouter = Router();
 type Deps = { requireStaff: (req: any, res: any) => Promise<boolean>; requireMember: (req: any, res: any) => Promise<boolean>; getAi: () => any | null };
 let deps: Deps = { requireStaff: async () => false, requireMember: async () => false, getAi: () => null };
 let booted = false;
+let brainProviders: { registered: string[]; missing: Array<{ provider: string; needs: string; signup: string }> } = { registered: [], missing: [] };
 export const setCoreDeps = (d: Deps) => { deps = d; };
 
 function aion() {
@@ -22,6 +27,7 @@ function aion() {
   if (!booted) {
     booted = true;
     for (const [m, t] of [['gemini-2.5-flash-lite', 1], ['gemini-2.5-flash', 2]] as const) { try { a.router.register(geminiAdapter(() => deps.getAi(), m, t)); } catch { /* already registered */ } }
+    brainProviders = registerFreeProviders(a.router);
     void recoverJobs(a).catch(() => undefined);
     setInterval(() => { void a.teaching.purgeExpired().catch(() => undefined); }, 3_600_000).unref?.();
   }
@@ -152,6 +158,42 @@ coreRouter.get('/core/discover/sources', async (req, res) => { const u = await m
 // Real network probes of every source; staff only, one at a time, because it spends other people's rate limits.
 let verifying = false;
 coreRouter.post('/core/discover/verify', express.json({ limit: '1kb' }), async (req, res) => { if (!(await deps.requireStaff(req, res))) return; const u2 = await member(req, res); if (!u2) return; if (verifying) return fail(res, 'A verification is already running.', 429); verifying = true; try { const only = Array.isArray(req.body?.sources) ? req.body.sources.map(String) : undefined; const { value: results } = await aion().jobCenter.run(u2, 'discovery-verify', 'Live check of discovery sources', async (jc) => { const rs = await aion().discovery.verifyLive(only as any); rs.forEach((r, i) => jc.step(i + 1, r.source, r.ok ? 'done' : 'failed', `${r.status}: ${r.detail}`)); return rs; }); res.json({ ok: true, results, sources: await aion().discovery.sourceStatus() }); } catch (e) { fail(res, e); } finally { verifying = false; } });
+coreRouter.get('/core/brain/status', async (req, res) => { const u = await member(req, res); if (!u) return; const a = aion(); const live = a.router.capabilities().filter((m) => m.provider !== 'google' || !!deps.getAi()); res.json({ ok: true, models: live.map((m) => ({ id: m.id, provider: m.provider, tier: m.tier, local: m.local, vision: m.vision, stats: m.stats })), missing: [...(deps.getAi() ? [] : [{ provider: 'Google Gemini', needs: 'GEMINI_API_KEY', signup: 'https://aistudio.google.com/apikey (free)' }]), ...brainProviders.missing], crossCheckPossible: new Set(live.map((m) => m.provider)).size > 1 }); });
+coreRouter.post('/core/brain/ask', express.json({ limit: '24kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`brain:${u}`, 12)) return fail(res, 'Too many questions in a minute; wait a moment.', 429); const q = String(req.body?.question || '').trim().slice(0, 8000); if (q.length < 2) return fail(res, 'Ask a question.');
+  try { const a = aion(); const r = req.body?.check === false ? await a.router.route({ prompt: q, difficulty: 'normal' }).then((x) => ({ text: x.text, agreement: 'single_model' as const, models: [x.model], issues: [], ms: 0 })) : await crossCheck(a.router, { prompt: q, difficulty: 'hard', system: 'Answer accurately and completely. State uncertainty plainly. Never invent sources, numbers or quotes.' }); res.json({ ok: true, ...r }); } catch (e) { fail(res, e, 503); } });
+/* ── Universal Build Engine: request → working, browser-tested project (runs as a background job) ── */
+type BuildState = { user: string; at: number; state: 'running' | 'done' | 'failed'; steps: Array<{ name: string; detail: string; at: number }>; result?: unknown; error?: string };
+const builds = new Map<string, BuildState>(); let activeBuilds = 0;
+const pruneBuilds = () => { const cut = Date.now() - 6 * 3_600_000; for (const [k, v] of builds) if (v.at < cut || builds.size > 200) builds.delete(k); };
+coreRouter.post('/core/build', express.json({ limit: '16kb' }), async (req, res) => {
+  const u = await member(req, res); if (!u) return; if (limited(`build:${u}`, 4)) return fail(res, 'Too many builds in a minute; wait a moment.', 429);
+  const request = String(req.body?.request || '').trim().slice(0, 6000); if (request.length < 4) return fail(res, 'Describe what to build.');
+  if ([...builds.values()].some((b) => b.user === u && b.state === 'running')) return fail(res, 'You already have a build running. It will finish first.', 429);
+  if (activeBuilds >= 2) return fail(res, 'The build engine is busy with other builds. Try again in a minute.', 429);
+  const a = aion(); pruneBuilds();
+  let base: any; const bid = String(req.body?.baseBuildId || ''); if (bid) { const b = builds.get(bid); const r: any = b?.result; if (!b || b.user !== u || !r) return fail(res, 'The build to change was not found (builds are kept for 6 hours).', 404); base = { title: r.title, kind: r.kind, summary: r.summary, files: r.files, checks: r.authorChecks || [] }; }
+  const id = await new Promise<string>((resolve) => {
+    void a.jobCenter.run(u, 'build', `Build: ${request.slice(0, 70)}`, async (jc) => {
+      const st: BuildState = { user: u, at: Date.now(), state: 'running', steps: [] }; builds.set(jc.id, st); resolve(jc.id); activeBuilds++; let n = 0;
+      try {
+        const out = await buildProject(request, { router: a.router, base, onStep: (name, detail) => { n++; st.steps.push({ name, detail, at: Date.now() }); jc.step(n, name, 'done', detail); } });
+        const v = out.verification; const p = out.project; const fname = (p.title || 'project').replace(/[^A-Za-z0-9 _-]+/g, ' ').trim().slice(0, 50) || 'project';
+        v.results.forEach((r) => jc.info(`${r.ok ? 'PASS' : 'FAIL'}: ${r.name} (${r.detail})`)); v.errors.slice(0, 5).forEach((e) => jc.warn(e));
+        const zip = new JSZip(); for (const f of p.files) zip.file(f.path, f.content); zip.file('PRIME-BUILD-REPORT.json', JSON.stringify({ request, engine: out.engine, rounds: out.rounds, checks: v.results, errors: v.errors, history: out.history }, null, 2));
+        const saved: Record<string, string> = {};
+        const put = async (key: string, name: string, data: Buffer, desc: string) => { try { const m = await a.artifacts.put(u, { name, data, kind: 'build', jobId: jc.id, description: desc }); saved[key] = m.id; jc.artifact(m.id, desc); } catch (e: any) { jc.warn(`could not save ${name}: ${String(e?.message || e).slice(0, 100)}`); } };
+        await put('html', `${fname}.html`, Buffer.from(out.bundled, 'utf8'), 'Single-file version (open in any browser)');
+        await put('zip', `${fname}.zip`, await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }), 'Project source files + test report');
+        if (v.desktop) await put('desktop', `${fname} - desktop.png`, v.desktop, 'Screenshot at 1280 px'); if (v.mobile) await put('mobile', `${fname} - phone.png`, v.mobile, 'Screenshot at 390 px');
+        const passed = v.results.filter((r) => r.ok).length;
+        st.result = { ok: v.ok, title: p.title, kind: p.kind, summary: p.summary, engine: out.engine, rounds: out.rounds, history: out.history, checks: v.results, errors: v.errors.slice(0, 10), files: p.files.map((f) => ({ path: f.path, content: f.content })), authorChecks: p.checks, bundled: out.bundled, artifacts: saved, passed, total: v.results.length, ms: v.ms };
+        st.state = 'done'; jc.step(n + 1, 'Deliver', v.ok ? 'done' : 'failed', `${passed}/${v.results.length} checks passed after ${out.rounds} repair round(s)`); return st.result;
+      } catch (e: any) { st.state = 'failed'; st.error = String(e?.message || e).slice(0, 400); jc.step(n + 1, 'Build', 'failed', st.error); throw e; } finally { activeBuilds--; }
+    }).catch(() => undefined);
+  });
+  res.json({ ok: true, buildId: id });
+});
+coreRouter.get('/core/build/:id', async (req, res) => { const u = await member(req, res); if (!u) return; const b = builds.get(String(req.params.id)); if (!b || b.user !== u) return fail(res, 'Not found (builds are kept for 6 hours; the files stay in your Files tab).', 404); res.json({ ok: true, state: b.state, steps: b.steps, result: b.result ?? null, error: b.error ?? null }); });
 coreRouter.get('/core/techreg', async (req, res) => { const u = await member(req, res); if (!u) return; try { const all = await aion().techRegistry.list(); const cap = typeof req.query.capability === 'string' ? req.query.capability : ''; res.json({ ok: true, entries: cap ? all.filter((e) => e.capabilities.includes(cap)) : all }); } catch (e) { fail(res, e, 500); } });
 coreRouter.get('/core/techreg/resolve', async (req, res) => { const u = await member(req, res); if (!u) return; try { const cap = String(req.query.capability || '').slice(0, 60); if (!cap) return fail(res, 'capability is required.'); const { resolveBlocker, hostProfile } = await import('./techRegistry.js'); const { hasGpu } = await import('./registry.js'); res.json({ ok: true, resolution: resolveBlocker(cap, await aion().techRegistry.list(), hostProfile(await hasGpu())) }); } catch (e) { fail(res, e, 500); } });
 coreRouter.post('/core/techreg/review', express.json({ limit: '2kb' }), async (req, res) => { if (!(await deps.requireStaff(req, res))) return; const u = await member(req, res); if (!u) return; try { const st = String(req.body?.status || ''); if (!['not_reviewed', 'metadata_screened', 'human_approved', 'rejected'].includes(st)) return fail(res, 'Invalid status.'); res.json({ ok: true, entry: await aion().techRegistry.setReview(String(req.body?.id || '').slice(0, 80), st as any, u) }); } catch (e) { fail(res, e); } });
