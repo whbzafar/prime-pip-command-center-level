@@ -14,3 +14,4 @@ data/calendar_seed.json
 
 # Playwright output
 e2e/out/
+/data/wallet-practice.sqlite*
