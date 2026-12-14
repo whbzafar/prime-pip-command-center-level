@@ -6,7 +6,7 @@ it('reuses a successful encrypted upload only for identical bytes on the same se
   const upload=vi.fn(async()=>({mediaUrl:'https://example.invalid/chart',directPath:'/chart'}));
   const mediaCache=chartUploadCache();
   const send=(caption:string,bytes:string)=>prepareWAMessageMedia({
-    image:chartMedia(Buffer.from(bytes)),caption,jpegThumbnail:Buffer.from('thumb'),width:800,height:600
+    image:chartMedia(Buffer.from(bytes)),caption,jpegThumbnail:'dGh1bWI=',width:800,height:600
   },{upload,mediaCache} as any);
   await send('first','chart A');
   const second=await send('second','chart A');
