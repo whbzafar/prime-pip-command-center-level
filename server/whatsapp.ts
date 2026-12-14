@@ -1,3 +1,4 @@
+import {chartMedia,chartUploadCache} from './waChartMedia.js';
 import {withCustom,enabled,readDelivery,saveDelivery,recipientId} from './whatsappPreferences.js';
 /** Linked WhatsApp delivery for H1 SBT level notices. */
 import type { Express, RequestHandler } from 'express';
@@ -186,7 +187,7 @@ async function startSocket(): Promise<void> {
         retryConnection(10_000);
         return;
       }
-      const s = makeWASocket({ auth: auth.state, ...(version ? { version } : {}), logger: pino({ level: 'silent' }), browser: Browsers?.appropriate ? Browsers.appropriate('Chrome') : ['PrimePipFX', 'Chrome', '1.0'], markOnlineOnConnect: false, syncFullHistory: false, generateHighQualityLinkPreview: false, connectTimeoutMs: 60_000 });
+      const s = makeWASocket({ mediaCache: chartUploadCache(), auth: auth.state, ...(version ? { version } : {}), logger: pino({ level: 'silent' }), browser: Browsers?.appropriate ? Browsers.appropriate('Chrome') : ['PrimePipFX', 'Chrome', '1.0'], markOnlineOnConnect: false, syncFullHistory: false, generateHighQualityLinkPreview: false, connectTimeoutMs: 60_000 });
       sock = s;
       s.ev.on('messages.update', (updates: Array<{ key: ReceiptKey; update: { status?: number | null } }>) => {
         if (sock !== s) return;
@@ -358,7 +359,7 @@ async function pump() {
         const messageId = j.messageId ??= j.claim ? createHash('sha256').update(`${j.claim}|${j.number}|chart`).digest('hex').slice(0, 30).toUpperCase() : randomBytes(15).toString('hex').toUpperCase();
         const to = mask(j.number);
         trackReceipt(messageId, { to, what: j.label, at: Date.now() });
-        await sock.sendMessage(jid, { image: j.image, caption: j.text }, { messageId });
+        await sock.sendMessage(jid, { image: chartMedia(j.image), caption: j.text }, { messageId });
         await finishClaim(j, true);
         queue.shift(); stats.sent++; stats.lastSentAt = Date.now();
         if (awaitingDelivery.has(messageId)) await logLine({ to, what: j.label, messageId, ok: true, delivery: 'submitted', note: 'Submitted · awaiting receipt' });
