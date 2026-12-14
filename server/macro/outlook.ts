@@ -37,9 +37,9 @@ interface Used { id: string; name: string; score: number; w: number }
 function pillarsUsed(a: AssetResult, h: Horizon): Used[] {
   const out: Used[] = [];
   for (const p of a.pillars as PillarResult[]) {
-    if (p.score === null || p.weight <= 0) continue;
+    if (p.score === null || p.weight <= 0 || p.coverage<=0) continue;
     if (h === 'long' && SHORT_TERM_PILLARS.has(p.id)) continue;
-    out.push({ id: p.id, name: p.name, score: p.score, w: p.weight * (h === 'daily' ? dayFactor(p.id) : 1) });
+    out.push({ id: p.id, name: p.name, score: p.score, w: p.weight * (h==='short' ? 0.5+0.5*Math.min(1,p.coverage):1) * (h === 'daily' ? dayFactor(p.id) : 1) });
   }
   return out;
 }
@@ -47,6 +47,7 @@ const blend = (u: Used[]): number | null => { const tw = u.reduce((s, x) => s + 
 
 /** Score of one asset for a horizon. "short" is the engine score itself so the number never disagrees with the lists. */
 export function assetHorizon(a: AssetResult, h: Horizon): { score: number | null; used: Used[] } {
+  if(a.score===null||a.confidence<25)return {score:null,used:[]};
   const used = pillarsUsed(a, h);
   if (h === 'short') return { score: a.score, used };
   return { score: blend(used), used };
@@ -73,7 +74,7 @@ function driverLines(a: AssetResult, used: Used[], sign: 1 | -1, who: string, pa
   const tw = used.reduce((s, u) => s + u.w, 0) || 1;
   return used.slice().sort((x, y) => Math.abs(y.score * y.w) - Math.abs(x.score * x.w)).slice(0, n).map((u) => {
     const eff = u.score * sign; const flat = Math.abs(u.score) < 5; const share = Math.round((u.w / tw) * 100);
-    const best = a.pillars.find((p) => p.id === u.id)?.indicators.filter((i) => i.score !== null && i.observation).sort((x, y) => Math.abs((y.score as number) * y.effectiveWeight) - Math.abs((x.score as number) * x.effectiveWeight))[0];
+    const best = a.pillars.find((p) => p.id === u.id)?.indicators?.filter((i) => i.score !== null && i.observation).sort((x, y) => Math.abs((y.score as number) * y.effectiveWeight) - Math.abs((x.score as number) * x.effectiveWeight))[0];
     const obs = best?.observation ? ` ${best.name}: ${Math.round(best.observation.actual * 100) / 100}${best.observation.unit || ''}.` : '';
     const tgt = pair || who;
     return { tone: flat ? 'neutral' : eff > 0 ? 'bull' : 'bear',
@@ -141,6 +142,7 @@ export function buildOutlook(s: MacroSnapshot, symRaw: string, now = Date.now())
       if (h === 'short' && pair) score = pair.score; // includes the small retail-crowd overlay, exactly as the lists show
       parts = [...B.used, ...(Q?.used || []).map((u) => ({ ...u, score: -u.score }))];
     } else { score = h==='short' && pair ? pair.score : B.score; parts = B.used; }
+    if(conf<25 || (pair && pair.score===null) || base!.score===null || quote?.score===null){score=null;parts=[]}
     const cv = conviction(score, parts, conf); const bias = score === null ? null : biasOf(score);
     const lean = bias ? LEAN[bias] : { en: 'No call', ur: 'کوئی رائے نہیں' }; const W = WINDOWS[h];
     const headline: L = score === null ? CONV.none : { en: `${display} ${W.title.en}: ${lean.en} (${sg(score)} on a -100…+100 scale). ${CONV[cv].en}`, ur: `${display} ${W.title.ur}: ${lean.ur} (${sg(score)}، پیمانہ -100…+100)۔ ${CONV[cv].ur}` };

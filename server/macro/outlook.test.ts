@@ -63,3 +63,12 @@ describe('gex overlay', () => {
   });
   it('hides levels for mirrored ETFs', () => { expect(gexOverlay({ ...base, convert: { to: 'USDJPY', inverse: true } }, 'USDJPY')[1].en).toContain('not shown'); });
 });
+
+it('does not infer a directional outlook from sparse stock inputs',()=>{
+ const stock=asset('ABC','STOCKS',[pil('rates',80)],null,18);
+ expect(buildOutlook(snap([stock],[]),'ABC')?.horizons.map(h=>h.score)).toEqual([null,null,null]);
+});
+it('keeps signed decimal values in headlines',()=>{
+ const gold=asset('XAU','COMMODITIES',[pil('rates',-10.5)],-10.5);
+ expect(buildOutlook(snap([gold],[]),'XAU')?.horizons.every(h=>h.headline.en.includes('-10.5'))).toBe(true);
+});
