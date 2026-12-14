@@ -262,7 +262,7 @@ export const WhatsAppPanel: React.FC = () => {
                               : 'bg-slate-700 text-white flex-row-reverse')
                           }
                         >
-                          <span>{r.enabled ? 'ON' : 'OFF'}</span>
+                          <span>{r.enabled === null ? 'Unknown' : r.enabled ? 'ON' : 'OFF'}</span>
                           <span className="h-4 w-4 rounded-full bg-current" />
                         </span>
                       </button>
@@ -283,7 +283,7 @@ export const WhatsAppPanel: React.FC = () => {
             {(st?.log || []).map((l, i) => (
               <div key={i} className="flex justify-between gap-2 border-b border-slate-800 py-1">
                 <span>
-                  {l.ok ? '✅' : '❌'} {l.what}
+                  {l.delivery === 'submitted' ? '⏳' : l.ok ? '✅' : '❌'} {l.what}
                 </span>
                 <span className="font-mono text-slate-400">
                   {l.to} · {new Date(l.at).toLocaleTimeString()}
