@@ -112,7 +112,13 @@ self.addEventListener('fetch', event => {
         const cached = await caches.match(req, { cacheName: name });
         if (isBuildAsset(cached, url.pathname)) return cached;
       }
-      const response = await network(req);
+      // Retry only immutable public chunks. A transient failure otherwise poisons
+      // the browser's module cache until the user reloads the entire terminal.
+      let response;
+      try { response = await network(req); } catch { /* retry below */ }
+      if (!response || response.status >= 500) {
+        response = await fetch(req, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
+      }
       if (isBuildAsset(response, url.pathname)) {
         const copy = response.clone();
         event.waitUntil((async () => {

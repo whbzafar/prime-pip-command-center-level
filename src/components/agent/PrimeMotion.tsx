@@ -1,3 +1,4 @@
+import WanStudio from './WanStudio';
 import {assemble} from '../../utils/assemble';
 import {modelFilm} from './modelFilm';
 import { agentApi } from '../../utils/agentCloud';
@@ -452,6 +453,7 @@ export default function PrimeMotion({ title, theme }: { title?: string; theme?: 
         maxLength={3000}
         onChange={(e) => brief(e.target.value)}
       />
+      <WanStudio brief={prompt} portrait={height>width} disabled={recording||pending}/>
       <div className="pa-actions">
         <button
           disabled={recording||pending||!prompt.trim()} onClick={async()=>{wait(true);setError('');try{

@@ -12,7 +12,7 @@ import { startGovernor } from './utils/perfGovernor';
 import { startNetBar } from './utils/netBar';
 import { applyInterfaceTemplate } from './data/interfaceTemplates';
 import './utils/installApp';
-import { CHUNK_ERROR, hardRefresh, recoverFromChunkError } from './utils/hardRefresh';
+import { CHUNK_ERROR, hardRefresh } from './utils/hardRefresh';
 import { TabErrorBoundary } from './components/common/TabErrorBoundary';
 
 if (typeof window !== 'undefined') {
@@ -90,10 +90,10 @@ if (typeof window !== 'undefined') {
       window.location.reload();
     } catch { /* Stay on this page when the current deployment cannot be verified. */ }
   };
-  window.addEventListener('vite:preloadError', (e) => { e.preventDefault(); if (!recoverFromChunkError('Failed to fetch dynamically imported module')) void reloadOnce(); });
+  window.addEventListener('vite:preloadError', () => { void reloadOnce(); });
   window.addEventListener('unhandledrejection', (e) => {
     const msg = String((e as PromiseRejectionEvent).reason?.message || (e as PromiseRejectionEvent).reason || '');
-    if (CHUNK_ERROR.test(msg) && !recoverFromChunkError(msg)) void reloadOnce();
+    if (CHUNK_ERROR.test(msg)) void reloadOnce();
   });
 }
 

@@ -1,9 +1,30 @@
 {$SITE_DOMAIN} {
 	encode zstd gzip
-	reverse_proxy app:3000 {
-		health_uri /api/health
-		health_interval 15s
-		flush_interval -1
+	# Keep the login page and studio bundles available during app restarts.
+	root * /data/prime-public
+	@publicFiles {
+		method GET HEAD
+		path / /index.html /assets/* /version.json
+		file {path} {path}index.html
+	}
+	handle @publicFiles {
+		header Cache-Control "no-cache"
+		header X-Prime-Shell independent-v1
+		file_server {
+			precompressed br gzip
+		}
+	}
+	handle {
+		reverse_proxy app:3000 {
+			# Never eject the only backend after one missed probe.
+			lb_try_duration 8s
+			lb_try_interval 400ms
+			lb_retry_match {
+				method GET HEAD
+			}
+			header_down X-Prime-Proxy recovery-v1
+			flush_interval -1
+		}
 	}
 }
 www.{$SITE_DOMAIN} {

@@ -1,5 +1,5 @@
 import { it, expect, vi } from 'vitest';
-import { mkdtempSync, unlinkSync, rmdirSync } from 'node:fs';
+import { writeFileSync, mkdtempSync, unlinkSync, rmdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import express from 'express';
@@ -42,6 +42,11 @@ it('checks admin access and persists only the selected switches across status re
         body: JSON.stringify({ target, revision, enabled }),
       });
     expect((await fetch(url + 'delivery', { method: 'POST' })).status).toBe(403);
+    const receiptFile = join(sandbox.dir, 'wa-receipts.json');
+    writeFileSync(receiptFile, JSON.stringify([{at:10,delivery:'submitted',messageId:'a'},{at:12,delivery:'delivered',messageId:'a'}]));
+    try {
+      expect((await read()).log.map((x:any)=>x.delivery)).toEqual(['delivered','submitted']);
+    } finally { unlinkSync(receiptFile); }
     const initial = await read();
     const [first, second] = initial.recipients;
     expect(first.number).toEqual(second.number);

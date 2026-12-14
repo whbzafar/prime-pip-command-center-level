@@ -17,7 +17,7 @@ interface St {
   storage: string;
   linked: boolean;
   recipients: { id: string; enabled: boolean | null; name: string; number: string; kind: string }[];
-  log: { at: number; to: string; what: string; ok: boolean; note?: string }[];
+  log: { delivery?: 'delivered'|'submitted'; messageId?: string; at: number; to: string; what: string; ok: boolean; note?: string }[];
 }
 const H = (): Record<string, string> => {
   const t = getStoredToken();
@@ -181,7 +181,7 @@ export const WhatsAppPanel: React.FC = () => {
         )}
         {st && (
           <div className="text-xs text-slate-400">
-            Sent {st.sent} · failed {st.failed} · not on WhatsApp {st.skipped} · waiting {st.queue} · login
+            Submitted this session {st.sent} · failed {st.failed} · not on WhatsApp {st.skipped} · waiting {st.queue} · login
             kept in the {st.storage}
           </div>
         )}
@@ -275,6 +275,10 @@ export const WhatsAppPanel: React.FC = () => {
         </div>
         <div className="rounded-xl border border-slate-700 bg-slate-950/70 p-4">
           <h4 className="mb-2 text-sm font-bold">Delivery log</h4>
+          <p className="mb-3 text-xs text-slate-300">
+            Confirmed in recent history · {new Set(st?.log.filter(l=>l.delivery==='delivered' && l.what.startsWith('TOUCHED ') && l.messageId).map(l=>l.messageId)).size} automatic alerts · {new Set(st?.log.filter(l=>l.delivery==='delivered' && l.what.startsWith('TEST ') && l.messageId).map(l=>l.messageId)).size} tests.
+            Only a WhatsApp receipt confirms delivery.
+          </p>
           <div className="max-h-72 overflow-auto text-xs">
             {(st?.log || []).map((l, i) => (
               <div key={i} className="flex justify-between gap-2 border-b border-slate-800 py-1">

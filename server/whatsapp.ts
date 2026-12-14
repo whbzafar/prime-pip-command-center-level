@@ -268,8 +268,37 @@ export async function initWhatsApp() { try { if (await hasSession()) { void star
 interface Job { number: string; text: string; image: Buffer; deadline?: number; tries: number; claim?: string; label: string; at?: number; messageId?: string }
 const queue: Job[] = []; let pumping = false; const exists = new Map<string, boolean>();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function logLine(line: Record<string, unknown>) { try { await redisCmd(['LPUSH', K_LOG, JSON.stringify({ at: Date.now(), ...line })]); await redisCmd(['LTRIM', K_LOG, 0, 99]); } catch { /* optional */ } }
-export async function waLog(): Promise<any[]> { const r = await redisCmd(['LRANGE', K_LOG, 0, 59]).catch(() => null); return Array.isArray(r) ? r.map((x: string) => { try { return JSON.parse(x); } catch { return null; } }).filter(Boolean) : []; }
+// Keep receipt evidence on the persistent volume even without Redis.
+function localReceipts(): any[] {
+  try {
+    const rows = JSON.parse(fs.readFileSync(path.join(getDataDir(), 'wa-receipts.json'), 'utf8'));
+    return Array.isArray(rows) ? rows.filter(row=>row?.at).slice(0,300) : [];
+  } catch { return []; }
+}
+async function logLine(line: Record<string, unknown>) {
+  const row = { at: Date.now(), ...line };
+  try {
+    const file = path.join(getDataDir(), 'wa-receipts.json');
+    fs.writeFileSync(file+'.tmp',JSON.stringify([row,...localReceipts().slice(0,299)]),{mode:0o600});
+    fs.renameSync(file+'.tmp',file);
+  } catch { console.warn('[WhatsApp] Local delivery journal unavailable'); }
+  if (!durableEnabled) return;
+  try {
+    await redisCmd(['LPUSH', K_LOG, JSON.stringify(row)]);
+    await redisCmd(['LTRIM', K_LOG, 0, 299]);
+  } catch { /* local journal remains available */ }
+}
+export async function waLog(): Promise<any[]> {
+  const rows = localReceipts();
+  if (durableEnabled) {
+    const remote = await redisCmd(['LRANGE', K_LOG, 0, 299]).catch(()=>null);
+    if(Array.isArray(remote)) for(const entry of remote) {
+      try { const item=JSON.parse(entry); if(item?.at) rows.push(item); } catch { /* skip corrupt entry */ }
+    }
+  }
+  return Array.from(new Map(rows.map(row=>[JSON.stringify(row),row])).values())
+    .sort((a,b)=>b.at-a.at).slice(0,300);
+}
 
 type ReceiptKey = { fromMe?: boolean | null; id?: string | null };
 type Delivery = { what: string; to: string; at: number };
