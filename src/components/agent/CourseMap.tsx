@@ -25,6 +25,8 @@ export function CourseMap({guest=false,source='',query=''}:{guest?:boolean;sourc
 function Notebook({storage,source,query}:{key?:string;storage:string;source:string;query:string}){
   const [items,change]=useState(()=>load(storage)),[tab,select]=useState(query==='recap'?'Review':query&&!source&&!/screen|teach|course map/i.test(query)?(/build|create|make/i.test(query)?'Build':'Discuss'):'Teach');
   const [notes,write]=useState(''),[url,link]=useState(source),[rights,allow]=useState(false);
+  const [minutes,duration]=useState(0);
+  const pause=useRef(false);
   const [task,assign]=useState(/build|create|make/i.test(query)?query.replace(source,''):'');
   const [question,ask]=useState(query==='recap'?'':query),[discussion,reply]=useState<string[]>([]);
   const [busy,setBusy]=useState(''),[error,warn]=useState(''),[storageError,storageWarn]=useState(false);
@@ -135,11 +137,32 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
       chunks.push({source:f.name.slice(0,100)+' · '+(chunks.length+1),notes:raw.slice(pos,n),approved:false});pos=n}
       change(parseLessons([...items,...chunks]));result(null);select('Review')
       })}}/></details>
+      <label>Lecture length in minutes · optional<input type="number" min="0" max="720" step="1" value={minutes||''} disabled={!!busy} onChange={e=>duration(Number(e.target.value))} placeholder="360 for six hours"/></label>
+      <small>For a long public video, enter its length. Prime requests 20-minute sections and saves each draft in this tab. Reuse the same link and length to resume. Check coverage against the recording before approval.</small>
+      {busy.startsWith('Studying section')&&<button type="button" onClick={()=>{pause.current=true;setBusy('Pausing after this section…')}}>Pause after section</button>}
       <label>Public YouTube lessons<textarea rows={2} disabled={!!busy} value={url} onChange={e=>{link(e.target.value);allow(false)}} placeholder="One public video URL per line, up to 10"/></label>
       <label><input type="checkbox" checked={rights} onChange={e=>allow(e.target.checked)}/> I have permission to analyze this video.</label>
       <div className="pa-actions"><button disabled={!rights||!url.trim()||!!busy} onClick={()=>run('Studying the video…',async()=>{
         const videos=url.trim().split(/\s+/);
         if(videos.length>10||videos.length+items.length>300||videos.some(v=>!youtubeId(v)))throw Error('Use up to 10 public video links. For a private course or playlist use authorized lesson transcripts.');
+        if(minutes){
+          if(!Number.isInteger(minutes)||minutes<1||minutes>720||videos.length!==1)throw Error('Choose one video and enter 1–720 minutes.');
+          const id=youtubeId(videos[0]),length=minutes*60;
+          const sections=Array.from({length:Math.ceil(minutes/20)},(_,i)=>{
+            const start=i*1200,end=Math.min(length,start+1200);
+            return {start,end,label:'YouTube '+id+' · '+start/60+'–'+end/60+' min'};
+          }).filter(c=>!items.some(x=>x.source===c.label&&x.notes.trim()));
+          if(sections.length+items.length>300)throw Error('Export your notes and start a fresh map before continuing.');
+          pause.current=false;
+          for(const {start,end,label} of sections){
+            if(!active.current||pause.current)return;
+            setBusy('Studying section '+(start/1200+1)+' of '+Math.ceil(minutes/20)+'…');
+            const r=await request({mode:'study',url:videos[0],rights,segment:{start,end},question:'Analyze only seconds '+start+' to '+end+'. Check spoken and visual steps. Provide timestamped evidence, conditions, exceptions and gaps in under 1000 characters. If the segment cannot be accessed return UNAVAILABLE.'});
+            if(!active.current)return;
+            add(label,r.text);
+          }
+          link('');allow(false);select('Review');return;
+        }
         for(const [i,videoUrl] of videos.entries()){
           if(!active.current)return;
           setBusy('Studying video '+(i+1)+' of '+videos.length+'…');

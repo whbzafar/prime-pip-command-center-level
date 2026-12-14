@@ -37,3 +37,13 @@ it('rejects unconfirmed crossover markers even if a comment or title says confir
  expect(()=>courseOutput(input,base+'plotshape(barstate.isconfirmed and a)\nplotchar(a)')).toThrow('Missing close');
  expect(courseOutput(input,base+'plotshape(barstate.isconfirmed and a)').text).toContain('and a');
 });
+
+it('passes 18 consecutive 20-minute sections for a six-hour video and rejects invalid ranges',()=>{
+ const params={mode:'study',rights:true,url:'https://www.youtube.com/watch?v=abcdefghijk',question:'teach'}
+ for(let i=0;i<18;i++){
+   const start=i*1200,end=start+1200
+   expect(courseInput({...params,segment:{start,end}}).parts[0].videoMetadata).toEqual({startOffset:start+'s',endOffset:end+'s'})
+ }
+ expect(()=>courseInput({...params,segment:{start:0,end:21600}})).toThrow()
+ expect(()=>courseInput({...params,segment:{start:1,end:0}})).toThrow()
+})

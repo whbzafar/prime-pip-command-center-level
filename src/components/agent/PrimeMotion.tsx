@@ -39,7 +39,13 @@ export function motionObj(shape: number) {
   source.dispose();
   return lines.join('\n') + '\n';
 }
-function draw(canvas: HTMLCanvasElement, title: string, theme: Theme, shape: number) {
+function draw(
+  canvas: HTMLCanvasElement,
+  title: string,
+  theme: Theme,
+  shape: number,
+  footage?: HTMLVideoElement | HTMLImageElement,
+) {
   const ctx = canvas.getContext('2d')!;
   const [dark, mid, light] = palettes[theme];
   const geom = geometry(shape);
@@ -68,39 +74,52 @@ function draw(canvas: HTMLCanvasElement, title: string, theme: Theme, shape: num
     ctx.fillRect(0, 0, 1280, 720);
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, 1280, 720);
-    ctx.fillStyle = light + '30';
-    for (let x = 40; x < 1280; x += 40) for (let y = 40; y < 720; y += 40) ctx.fillRect(x, y, 1.6, 1.6);
-    ctx.setTransform(
-      w / 1280,
-      0,
-      0,
-      w / 1280,
-      0,
-      tall ? h * 0.28 - (360 * w) / 1280 : (h - (720 * w) / 1280) / 2,
-    );
-    if (tall) ctx.translate(-298, 0);
-    const euler = new Euler(0.36 * Math.sin(a) + 0.2, a, 0.28 * Math.cos(a));
-    for (let i = 0; i < p.count; i++) {
-      v.fromBufferAttribute(p, i).applyEuler(euler);
-      const k = 835 / (4.8 - v.z);
-      projection[i * 3] = 938 + v.x * k;
-      projection[i * 3 + 1] = 360 + v.y * k;
-      projection[i * 3 + 2] = v.z;
-    }
-    for (let layer = 0; layer < 6; layer++) {
-      ctx.beginPath();
-      for (let i = 0; i < projection.length; i += 6) {
-        if (Math.max(0, Math.min(5, Math.floor(projection[i + 2] + projection[i + 5] + 3))) !== layer)
-          continue;
-        ctx.moveTo(projection[i], projection[i + 1]);
-        ctx.lineTo(projection[i + 3], projection[i + 4]);
+    const iw = footage instanceof HTMLVideoElement ? footage.videoWidth : footage?.naturalWidth;
+    const ih = footage instanceof HTMLVideoElement ? footage.videoHeight : footage?.naturalHeight;
+    if (footage && iw && ih) {
+      const k = Math.max(w / iw, h / ih) * (footage instanceof HTMLVideoElement ? 1 : 1 + 0.12 * phase);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(footage, (w - iw * k) / 2, (h - ih * k) / 2, iw * k, ih * k);
+      const shade = ctx.createLinearGradient(0, 0, tall ? 0 : w, tall ? h : 0);
+      shade.addColorStop(0, tall ? '#02061008' : '#020610bc');
+      shade.addColorStop(1, tall ? '#020610d9' : '#02061012');
+      ctx.fillStyle = shade;
+      ctx.fillRect(0, 0, w, h);
+    } else {
+      ctx.fillStyle = light + '30';
+      for (let x = 40; x < 1280; x += 40) for (let y = 40; y < 720; y += 40) ctx.fillRect(x, y, 1.6, 1.6);
+      ctx.setTransform(
+        w / 1280,
+        0,
+        0,
+        w / 1280,
+        0,
+        tall ? h * 0.28 - (360 * w) / 1280 : (h - (720 * w) / 1280) / 2,
+      );
+      if (tall) ctx.translate(-298, 0);
+      const euler = new Euler(0.36 * Math.sin(a) + 0.2, a, 0.28 * Math.cos(a));
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyEuler(euler);
+        const k = 835 / (4.8 - v.z);
+        projection[i * 3] = 938 + v.x * k;
+        projection[i * 3 + 1] = 360 + v.y * k;
+        projection[i * 3 + 2] = v.z;
       }
-      ctx.strokeStyle = layer < 3 ? mid : light;
-      ctx.lineWidth = 0.8 + layer * 0.23;
-      ctx.globalAlpha = 0.1 + layer * 0.15;
-      ctx.stroke();
+      for (let layer = 0; layer < 6; layer++) {
+        ctx.beginPath();
+        for (let i = 0; i < projection.length; i += 6) {
+          if (Math.max(0, Math.min(5, Math.floor(projection[i + 2] + projection[i + 5] + 3))) !== layer)
+            continue;
+          ctx.moveTo(projection[i], projection[i + 1]);
+          ctx.lineTo(projection[i + 3], projection[i + 4]);
+        }
+        ctx.strokeStyle = layer < 3 ? mid : light;
+        ctx.lineWidth = 0.8 + layer * 0.23;
+        ctx.globalAlpha = 0.1 + layer * 0.15;
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
     }
-    ctx.globalAlpha = 1;
     ctx.setTransform(
       w / 1280,
       0,
@@ -156,6 +175,36 @@ export default function PrimeMotion({ title, theme }: { title?: string; theme?: 
     [voice, upload] = useState<File>(),
     [lang, language] = useState('Auto');
   const [width, height] = format.split('x').map(Number);
+  const [backdrop, choose] = useState('mesh'),
+    [media, setMedia] = useState<File>();
+  const [footage, ready] = useState<HTMLVideoElement | HTMLImageElement>();
+  useEffect(() => {
+    ready(undefined);
+    if (backdrop === 'mesh' || (backdrop === 'local' && !media)) return;
+    const src = backdrop === 'local' ? URL.createObjectURL(media!) : '/scenes/' + backdrop + '.webp';
+    const node =
+      backdrop === 'local' && media?.type.startsWith('video/')
+        ? document.createElement('video')
+        : new Image();
+    node.onerror = () => setError('Cannot decode background. Pick a supported image or video.');
+    if (node instanceof HTMLVideoElement) {
+      node.muted = true;
+      node.loop = true;
+      node.playsInline = true;
+      node.onloadeddata = () => ready(node);
+    } else node.onload = () => ready(node);
+    node.src = src;
+    return () => {
+      node.onerror = node.onload = null;
+      if (node instanceof HTMLVideoElement) {
+        node.onloadeddata = null;
+        node.pause();
+        node.removeAttribute('src');
+        node.load();
+      }
+      if (backdrop === 'local') URL.revokeObjectURL(src);
+    };
+  }, [media, backdrop]);
   const finish = useRef<() => void>(() => {});
   const length =
     total !== '0'
@@ -185,7 +234,16 @@ export default function PrimeMotion({ title, theme }: { title?: string; theme?: 
     [],
   );
   useEffect(() => {
-    const render = draw(ref.current!, text, palette, shape);
+    if (footage instanceof HTMLVideoElement) {
+      if (recording) footage.currentTime = 0;
+      if (moving || recording) void footage.play().catch(() => setError('Background playback was blocked.'));
+      else {
+        footage.pause();
+        if (Number.isFinite(footage.duration))
+          footage.currentTime = ((frame * length) / 1000) % footage.duration;
+      }
+    }
+    const render = draw(ref.current!, text, palette, shape, footage);
     let id = 0,
       last = -100;
     const start = performance.now();
@@ -201,7 +259,7 @@ export default function PrimeMotion({ title, theme }: { title?: string; theme?: 
       cancelAnimationFrame(id);
       render.dispose();
     };
-  }, [text, palette, shape, moving, recording, length, frame, format]);
+  }, [text, palette, shape, moving, recording, length, frame, format, footage]);
   const clip = async () => {
     const canvas = ref.current;
     if (!canvas || recording) return;
@@ -280,6 +338,49 @@ export default function PrimeMotion({ title, theme }: { title?: string; theme?: 
         track. Export runs in real time. Keep this panel open.
       </p>
       <fieldset disabled={recording} className="flex flex-wrap gap-2">
+        <label>
+          Background{' '}
+          <select value={backdrop} onChange={(e) => choose(e.target.value)}>
+            <option value="mesh">3D graphics</option>
+            <option value="local">My footage or photo</option>
+            {[
+              'Mountain',
+              'Sunrise',
+              'Lake',
+              'Forest',
+              'Dawn',
+              'Space',
+              'Night',
+              'Valley',
+              'Road',
+              'City',
+              'Stars',
+              'Pines',
+              'Sea',
+              'Garden',
+              'Milky Way',
+              'Hills',
+              'Flowers',
+              'Dunes',
+              'Highlands',
+              'Desert',
+            ].map((name, i) => (
+              <option key={i} value={i}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {backdrop === 'local' && (
+          <label>
+            Local media · loops muted, use a separate audio track
+            <input
+              type="file"
+              accept="video/*,image/jpeg,image/webp,image/png"
+              onChange={(e) => setMedia(e.target.files?.[0])}
+            />
+          </label>
+        )}
         <label>
           Length{' '}
           <select value={total} onChange={(e) => change(e.target.value)}>
@@ -444,7 +545,7 @@ export default function PrimeMotion({ title, theme }: { title?: string; theme?: 
           PNG
         </button>
         {recording && <button onClick={() => finish.current()}>Finish now</button>}
-        <button disabled={recording} onClick={clip}>
+        <button disabled={recording || (backdrop !== 'mesh' && !footage)} onClick={clip}>
           <Film />
           {recording ? 'Recording…' : length / 1000 + 's video'}
         </button>
