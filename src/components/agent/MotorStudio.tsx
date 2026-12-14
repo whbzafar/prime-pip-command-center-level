@@ -8,6 +8,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 export default function MotorStudio({ initial = '' }: { initial?: string }) {
+  const [reference,setReference]=useState<string>();
   const [prompt, describe] = useState(initial),
     [parts, setParts] = useState<Part[]>([]),
     [busy, wait] = useState(false),
@@ -27,7 +28,7 @@ export default function MotorStudio({ initial = '' }: { initial?: string }) {
     wait(true);
     report('');
     try {
-      setParts(await assemble(prompt));
+      setParts(await assemble(prompt,reference));
     } catch (e: any) {
       report(e.message || 'Could not assemble this model.');
     } finally {
@@ -397,6 +398,18 @@ export default function MotorStudio({ initial = '' }: { initial?: string }) {
         placeholder="A brass telescope on a walnut tripod"
         maxLength={600}
       />
+      <label>Reference photo (optional) · shared with the model when you build
+        <input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={async e=>{
+        const file=e.target.files?.[0];setReference(undefined);e.target.value='';report('');if(!file)return;
+        wait(true);try{
+         if(file.size>10000000||!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error();
+         const img=await createImageBitmap(file), canvas=document.createElement('canvas'),k=Math.min(1,960/Math.max(img.width,img.height));
+         canvas.width=Math.max(1,Math.round(img.width*k));canvas.height=Math.max(1,Math.round(img.height*k));
+         canvas.getContext('2d')!.drawImage(img,0,0,canvas.width,canvas.height);img.close();
+         const data=canvas.toDataURL('image/jpeg',.78);if(data.length>1450000)throw Error();setReference(data);
+        }catch{report('Choose a smaller PNG, JPEG or WebP under 10 MB.')}finally{wait(false)}
+        }}/></label>
+        {reference&&<div><img width="90" src={reference} alt="Model reference"/><button disabled={busy} onClick={()=>setReference(undefined)}>Remove reference</button></div>}
       <div className="pa-actions">
         <button disabled={busy || !prompt.trim()} onClick={create}>
           {busy ? 'Modeling…' : 'Build 3D object'}

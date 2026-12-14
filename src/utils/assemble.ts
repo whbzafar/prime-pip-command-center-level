@@ -30,9 +30,9 @@ export function telescope(brief:string){
  for(let j=0;j<12;j++)axial('Retaining screw',metal,.025,.024,1.436,2.3+.334*Math.sin(j*Math.PI/6),.334*Math.cos(j*Math.PI/6));
  return parts;
 }
-export async function assemble(prompt:string){
- if(/\btelescope\b/i.test(prompt)&&prompt.length<85&&!/space telescope|hubble|webb|radio|observatory|reflector|satellite/i.test(prompt))return telescope(prompt);
- const get=async(question:string)=>(await agentApi('/course-bench',{mode:'object',question})).text;
+export async function assemble(prompt:string,image?:string){
+ if(!image&&/\btelescope\b/i.test(prompt)&&prompt.length<85&&!/space telescope|hubble|webb|radio|observatory|reflector|satellite/i.test(prompt))return telescope(prompt);
+ const get=async(question:string)=>(await agentApi('/course-bench',{mode:'object',question,image})).text;
  const first=await get(prompt);
  try{return sceneParts(first)}catch{
  return sceneParts(await get('Regenerate as compact valid JSON with 14-20 named parts. Include rotation [0,0,0] where unrotated. Object '+prompt.slice(0,1600)))}

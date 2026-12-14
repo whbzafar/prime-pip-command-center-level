@@ -5804,7 +5804,7 @@ interface ReviewsStoreData {
 app.get('/api/reviews', (_req, res) => {
   try {
     const data = safeReadJsonFile<ReviewsStoreData>('reviews_store.json', { reviews: [] });
-    return res.json({ ok: true, reviews: data.reviews || [] });
+    return res.json({ ok: true, reviews: (data.reviews || []).filter(r=>!/^rev-[1-4]$/.test(r.id)) });
   } catch (err: any) {
     console.error('[REVIEWS GET] Error:', err);
     return res.status(500).json({ ok: false, error: err?.message || 'Failed to load reviews' });
@@ -5850,14 +5850,22 @@ app.post('/api/reviews', (req, res) => {
     };
 
     if(photo)fs.writeFileSync(reviewPath(newReview.id+'.jpg'),Buffer.from(photo.split(',')[1],'base64'),{flag:'wx'});
-    reviewTimes.set(ip,now);
     store.reviews = [newReview, ...(store.reviews || [])];
-    safeWriteJsonFile('reviews_store.json', store);
+    const target=reviewPath('reviews_store.json'), temp=target+'.'+newReview.id;
+    try{
+      fs.writeFileSync(temp,JSON.stringify(store),{flag:'wx'});
+      fs.renameSync(temp,target);
+    }catch(error){
+      if(photo)fs.rmSync(reviewPath(newReview.id+'.jpg'),{force:true});
+      fs.rmSync(temp,{force:true});
+      throw error;
+    }
+    reviewTimes.set(ip,now);
 
     return res.json({ ok: true, review: newReview });
   } catch (err: any) {
     console.error('[REVIEWS POST] Error:', err);
-    return res.status(500).json({ ok: false, error: err?.message || 'Failed to save review' });
+    return res.status(500).json({ ok: false, error: 'Failed to save review' });
   }
 });
 

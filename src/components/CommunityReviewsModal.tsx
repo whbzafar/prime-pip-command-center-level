@@ -79,7 +79,7 @@ export const CommunityReviewsModal: React.FC<CommunityReviewsModalProps> = ({
     fetch('/api/reviews')
       .then((r) => r.json())
       .then((data) => {
-        if (data?.ok && Array.isArray(data.reviews)) setReviews(data.reviews);
+        if (data?.ok && Array.isArray(data.reviews)) setReviews(prev=>[...prev.filter(r=>!data.reviews.some((v:TraderReview)=>v.id===r.id)),...data.reviews]);
         else notify('Could not load reviews.');
       }).catch(()=>notify('Could not load reviews.'));
   },[isOpen]);
@@ -89,6 +89,7 @@ export const CommunityReviewsModal: React.FC<CommunityReviewsModalProps> = ({
     e.preventDefault();
     if (!name.trim() || !feedback.trim()) return;
 
+    if(name.trim().length>80||role.trim().length>60||feedback.trim().length>3000||suggestions.trim().length>1500){notify('Shorten your name (80), role (60), review (3000) or suggestion (1500).');return;}
     setIsSubmitting(true);
     const newRevPayload = {
       photo,
@@ -208,7 +209,7 @@ export const CommunityReviewsModal: React.FC<CommunityReviewsModalProps> = ({
                   Community Reviews & Feedback
                 </h3>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[10px] font-mono-code font-bold flex items-center gap-1">
-                  <ShieldCheck className="w-3 h-3" /> RATING {averageRating}
+                  <ShieldCheck className="w-3 h-3" /> {totalReviews?'RATING '+averageRating:'PUBLIC'}
                 </span>
               </div>
               <p className="text-xs font-mono-code text-slate-400 mt-0.5">
@@ -229,7 +230,7 @@ export const CommunityReviewsModal: React.FC<CommunityReviewsModalProps> = ({
         <div className="px-5 py-3.5 bg-slate-900/50 border-b border-slate-800/70 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="text-3xl font-black font-military text-amber-400 flex items-center gap-1.5">
-              {notice&&<span role="alert" className="text-rose-300 text-xs">{notice}</span>}<span>{averageRating.toFixed(1)}</span>
+              {notice&&<span role="alert" className="text-rose-300 text-xs">{notice}</span>}<span>{totalReviews?averageRating.toFixed(1):'—'}</span>
               <div className="flex text-amber-400 text-sm">
                 {[1, 2, 3, 4, 5].map((s) => (
                   <Star
@@ -245,7 +246,7 @@ export const CommunityReviewsModal: React.FC<CommunityReviewsModalProps> = ({
             </div>
             <div className="text-xs font-mono-code text-slate-400">
               <span className="text-slate-200 font-bold">{totalReviews} reviews</span>
-              <span className="block text-[11px] text-emerald-400">5-Star Institutional Rating</span>
+              <span className="block text-[11px] text-emerald-400">Community ratings out of 5</span>
             </div>
           </div>
 
