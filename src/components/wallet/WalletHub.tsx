@@ -1,3 +1,4 @@
+import {getStoredToken} from '../../utils/authClient';
 import { DealBoard } from './DealBoard';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Wallet, ShieldCheck, Search, Calculator, Scale, AlertTriangle, ExternalLink, Trash2, Plus, RefreshCw, CheckCircle2, XCircle, Lock } from 'lucide-react';
@@ -8,8 +9,9 @@ import { fetchBalance, NET_INFO, type Net, type Balance } from '../../utils/wall
  * WALLET — a safe USDT hub. It never holds, sends, buys or sells money or crypto for anyone and never asks for a seed phrase or key.
  * It helps members check an address before they send, watch their own public balances, work out a deal, and understand the licensed route.
  */
-type Tab = 'DEALS' | 'SAFETY' | 'CHECK' | 'WATCH' | 'CALC' | 'LICENSED';
+type Tab = 'BUY' | 'DEALS' | 'SAFETY' | 'CHECK' | 'WATCH' | 'CALC' | 'LICENSED';
 const TABS: { id: Tab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  {id:'BUY',label:'Buy USDT',icon:Wallet},
   { id: 'DEALS', label: 'USDT Deals', icon: Wallet },
   { id: 'SAFETY', label: 'Safety first', icon: ShieldCheck }, { id: 'CHECK', label: 'Address checker', icon: Search }, { id: 'WATCH', label: 'My balances', icon: Wallet },
   { id: 'CALC', label: 'Deal calculator', icon: Calculator }, { id: 'LICENSED', label: 'Licensed route', icon: Scale },
@@ -44,8 +46,8 @@ export default function WalletHub() {
  const [mask,hide]=useState(false);
  const [version,reset]=useState(0);
  const [watch,setWatch]=useState(readWatch);
- const nav:Tab[]=['DEALS','WATCH','CHECK','CALC','SAFETY','LICENSED'];
- const panels={DEALS:<DealBoard/>,WATCH:<Watcher changed={setWatch}/>,CHECK:<Checker/>,CALC:<DealCalc/>,SAFETY:<Safety/>,LICENSED:<Licensed/>};
+ const nav:Tab[]=['BUY','DEALS','WATCH','CHECK','CALC','SAFETY','LICENSED'];
+ const panels={BUY:<Purchase/>,DEALS:<DealBoard/>,WATCH:<Watcher changed={setWatch}/>,CHECK:<Checker/>,CALC:<DealCalc/>,SAFETY:<Safety/>,LICENSED:<Licensed/>};
  const nets=Object.keys(NET_INFO) as Net[];
  return <div className="mx-auto max-w-6xl space-y-5 p-3 sm:p-6" data-testid="wallet-hub">
  <header className="pp-wallet-panel relative overflow-hidden rounded-3xl border border-teal-300/20 bg-gradient-to-br from-teal-950 via-slate-900 to-indigo-950 p-5 sm:p-7">
@@ -218,4 +220,28 @@ function Licensed() {
       </section>
     </div>
   );
+}
+
+function Purchase(){
+ const [mode,status]=useState('checking'),[currency,pick]=useState('PKR'),[amount,enter]=useState(''),[url,show]=useState(''),[error,report]=useState(''),[busy,wait]=useState(false)
+ const endpoint='/api/wallet-practice/checkout'
+ const headers=()=>({Authorization:'Bearer '+getStoredToken(),'Content-Type':'application/json'})
+ useEffect(()=>{fetch(endpoint,{headers:headers()}).then(r=>r.json()).then(d=>status(d.mode)).catch(()=>status('offline'))},[])
+ const ready=mode==='production'||mode==='sandbox'
+ return <div className={card+' space-y-4'}>
+ <h2 className="text-xl font-bold">Buy USDT · provider checkout</h2>
+ <p>USDT is a digital token, not a US dollar bank balance. Its price can change. PrimePipFX does not hold your funds. Practice deals never move money.</p>
+ <ol className="list-decimal pl-5 space-y-2 text-sm">
+ <li>Check local eligibility and the provider’s authorization. Currency selection alone does not establish availability.</li>
+ <li>Enter your spending amount. Review identity checks, fees, exchange rate and final USDT amount with the provider.</li>
+ <li>Use your own receiving address. Confirm the exact USDT network on both sides. The address checker cannot verify ownership.</li>
+ <li>Only confirm payment after reviewing all details. Save your receipt and verify arrival using My balances. Never share recovery words or transfer money to someone in chat.</li>
+ </ol>
+ <div className="flex gap-2"><select className={input} aria-label="Pay currency" value={currency} disabled={busy||!!url} onChange={e=>pick(e.target.value)}>{['PKR','INR','USD','EUR','GBP','AED','CAD','AUD'].map(x=><option key={x}>{x}</option>)}</select>
+ <input className={input} aria-label="Spend amount" placeholder="Spend amount" inputMode="decimal" value={amount} disabled={busy||!!url} onChange={e=>enter(e.target.value)}/></div>
+ {!ready?<p className="text-amber-300">{mode==='checking'?'Checking provider…':'Purchases are offline. Do not send funds.'}</p>:url?<><button className={btn} onClick={()=>show('')}>Close checkout</button><iframe className="w-full h-[650px]" title="Transak checkout" src={url} allow="camera; microphone; payment"/></>:<button className={btn} disabled={busy||!Number(amount)} onClick={async()=>{
+ wait(true);report('')
+ try{const r=await fetch(endpoint,{method:'POST',headers:headers(),body:JSON.stringify({amount,currency})});if(!r.ok)throw Error();show((await r.json()).url)}catch{report('Checkout unavailable. Check the amount and currency and retry later.')}finally{wait(false)}
+ }}>{mode==='sandbox'?'Open sandbox · test only':'Review with Transak'}</button>}
+ {error&&<p role="alert">{error}</p>}</div>
 }

@@ -29,7 +29,7 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
   const [question,ask]=useState(query==='recap'?'':query),[discussion,reply]=useState<string[]>([]);
   const [busy,setBusy]=useState(''),[error,warn]=useState(''),[storageError,storageWarn]=useState(false);
   const [movie,film]=useState(false);
-  const [draft,result]=useState<{code:string;app:boolean;bot:boolean}|null>(null);
+  const [draft,result]=useState<{code:string;app:boolean;bot:boolean;mt5:boolean}|null>(null);
   const [live,share]=useState(false),[auto,watch]=useState(false);
   const video=useRef<HTMLVideoElement>(null),stream=useRef<MediaStream|null>(null),active=useRef(false);
   const last=useRef<Uint8ClampedArray|null>(null),pending=useRef(false);
@@ -85,17 +85,17 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
   }
   useEffect(()=>{
     if(!auto||!live)return;
-    return followFrames(()=>latestCapture.current(false));
+    return followFrames(()=>latestCapture.current(false),Date.now,2500);
   },[auto,live]);
   function edit(i:number,patch:Partial<Lesson>){
     result(null);change(old=>old.map((x,j)=>j===i?{...x,...patch}:x));
   }
-  function build(app:boolean,bot=false,visual=false){
+  function build(app:boolean,bot=false,visual=false,mt5=false){
     void run('Checking approved lessons and drafting…',async()=>{
       result(null);approvedRules(items);
-      const r=await request({mode:app?'app':bot?'bot':'pine',question:visual?'Visualize these approved rules as an interactive step-by-step SVG diagram with labels and a separate example for each rule. No invented prices. '+task:task,lessons:items.map(x=>({...x,notes:x.approved?x.notes:'',source:''}))});
+      const r=await request({mode:mt5?'mt5':app?'app':bot?'bot':'pine',question:visual?'Visualize these approved rules as an interactive step-by-step SVG diagram with labels and a separate example for each rule. No invented prices. '+task:task,lessons:items.map(x=>({...x,notes:x.approved?x.notes:'',source:''}))});
       if(r.question)throw Error('Please clarify — '+r.question);
-      result({app,bot,code:app?parseApp(r.text).html:r.text});
+      result({app,bot,mt5,code:app?parseApp(r.text).html:r.text});
     });
   }
   function transfer(text:string){
@@ -123,8 +123,18 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
     <div hidden={tab!=='Teach'}>
       <p>Teach a rule by sharing one window. Prime reads the first frame, then use Follow changes for ongoing study. Review the notes, approve accurate lessons and choose Build. Top and bottom edges are masked. No audio is recorded. Add spoken rules as written notes.</p>
       <video ref={video} hidden={!live} playsInline muted style={{width:'100%',maxHeight:200}}/>
-      <div className="pa-actions">{live?<><button onClick={stop}>Stop sharing</button><button disabled={!!busy} onClick={()=>void capture()}>Study frame</button><button aria-pressed={auto} onClick={()=>watch(!auto)}>{auto?'Pause automatic study':'Follow changes · 5s'}</button></>:<button disabled={!!busy} onClick={()=>void start()}>Share screen & study</button>}</div>
+      <div className="pa-actions">{live?<><button onClick={stop}>Stop sharing</button><button disabled={!!busy} onClick={()=>void capture()}>Study frame</button><button aria-pressed={auto} onClick={()=>watch(!auto)}>{auto?'Pause automatic study':'Follow changes · 2.5s'}</button></>:<button disabled={!!busy} onClick={()=>void start()}>Share screen & study</button>}</div>
       {items.length>0&&<article aria-live="polite"><small>Latest · L{items.length}</small><p>{items.at(-1)?.notes}</p></article>}
+      <p>1. Add a lecture or share your screen. 2. Review and approve each rule. 3. Open Build to create editable source.</p>
+      <details><summary>Course website or Drive · import transcript</summary>
+      <p>Export the authorized captions or transcript as TXT, SRT or VTT. This imports the text, without audio or video.</p>
+      <input type="file" accept=".txt,.srt,.vtt" disabled={!!busy} onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';if(!f)return;void run('Importing transcript…',async()=>{
+      if(f.size>2400000)throw Error('Split into smaller transcripts of up to 2.4 MB.');
+      const raw=(await f.text()).trim();if(!raw)throw Error('Empty transcript.');
+      const chunks=[];let pos=0;while(pos<raw.length){let n=Math.min(raw.length,pos+7800);if(n<raw.length){const line=raw.lastIndexOf('\n',n);if(line>pos+3900)n=line+1}
+      chunks.push({source:f.name.slice(0,100)+' · '+(chunks.length+1),notes:raw.slice(pos,n),approved:false});pos=n}
+      change(parseLessons([...items,...chunks]));result(null);select('Review')
+      })}}/></details>
       <label>Public YouTube lessons<textarea rows={2} disabled={!!busy} value={url} onChange={e=>{link(e.target.value);allow(false)}} placeholder="One public video URL per line, up to 10"/></label>
       <label><input type="checkbox" checked={rights} onChange={e=>allow(e.target.checked)}/> I have permission to analyze this video.</label>
       <div className="pa-actions"><button disabled={!rights||!url.trim()||!!busy} onClick={()=>run('Studying the video…',async()=>{
@@ -184,15 +194,17 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
     {tab==='Build'&&<>
       <p>Only approved lessons are used. Check every reference and test output independently before use. Pine drafts are uncompiled and never place orders.</p>
       <label>Build goal<textarea value={task} disabled={!!busy} maxLength={1600} onChange={e=>{assign(e.target.value);result(null)}} placeholder="Turn the approved rules into an overlay"/></label>
-      <div className="pa-actions"><button disabled={!count||!!busy} onClick={()=>build(false)}>Pine indicator</button><button disabled={!count||!!busy} onClick={()=>build(true)}>Interactive app</button>
+      <div className="pa-actions"><button disabled={!count||!!busy} onClick={()=>build(false)}>Indicator Builder · Pine</button><button disabled={!count||!!busy} onClick={()=>build(true)}>Website Builder</button>
       <button disabled={!count||!!busy} onClick={()=>build(true,false,true)}>Visualize lessons</button>
       <button disabled={!count||!!busy} onClick={()=>build(false,true)}>Backtest bot · Pine</button>
+      <button disabled={!count||!!busy} onClick={()=>build(false,true,false,true)}>Bot Builder · MT5 Tester</button>
       <button disabled={!count||!!busy} onClick={()=>film(!movie)}>Lesson video</button></div>
       {movie&&count>0&&<React.Suspense fallback={<p>Opening…</p>}><Movie title={items.filter(x=>x.approved).map(x=>x.notes).join('\n').slice(0,3000)}/></React.Suspense>}
       {draft&&<><h3>Review draft</h3>
         {draft.app&&<iframe title="Course app preview" sandbox={previewSandbox} referrerPolicy="no-referrer" srcDoc={previewDocument(draft.code)} style={{width:'100%',height:370,background:'#fff'}}/>}
         {items.map((x,i)=>x.approved&&<details key={i}><summary>L{i+1} · {x.notes.slice(0,50)}</summary><p>{x.notes}</p><pre>{draft.code.split('\n').filter(l=>l.includes('[L'+(i+1)+']')).join('\n')}</pre></details>)}
-        <textarea readOnly rows={12} aria-label="Generated source" value={draft.code}/><div className="pa-actions"><button onClick={()=>download(draft.app?'course.html':'indicator.pine',draft.code)}>Download draft</button>
+        {draft.mt5&&<p>Uncompiled MQL5 for Strategy Tester. Review and compile in MetaEditor. Do not attach to a live account.</p>}
+        <textarea onChange={e=>result({...draft,code:e.target.value})} rows={12} aria-label="Generated source" value={draft.code}/><div className="pa-actions"><button onClick={()=>download(draft.mt5?'lesson.mq5':draft.app?'course.html':draft.bot?'strategy.pine':'indicator.pine',draft.code)}>Download draft</button><button onClick={async()=>{try{await navigator.clipboard.writeText(draft.code);warn('Source copied.')}catch{warn('Select the source and copy manually.')}}}>Copy code</button>
         {!draft.app&&!draft.bot&&storage!=='prime-lessons-v1:guest'&&<button onClick={()=>run('Opening chart…',async()=>{
           const {pineLib,setDraft}=await import('../pine/pineLibrary');
           if(!pineLib.get().isAdmin)throw Error('Private Pine drafts on this chart require editor privileges. Download for TradingView instead.');

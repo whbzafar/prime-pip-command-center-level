@@ -1,3 +1,5 @@
+import {brokerBars} from './brokerBars';
+import {venueFor,replayTf} from '../backtest/replayVenue';
 /**
  * FULL-HISTORY DATAFEED for KLineChart Pro.
  *
@@ -150,7 +152,7 @@ export class FullHistoryDatafeed implements Datafeed {
   private timers = new Map<string, ReturnType<typeof setInterval>>();
   private dukaList: Array<{ id: string; name: string; description: string }> | null = null;
   private oldest = Infinity;
-  constructor(private onStatus?: (s: FeedStatus) => void) {}
+  constructor(private onStatus?: (s: FeedStatus) => void,private primary=false) {}
   private report(s: FeedStatus) { try { this.onStatus?.(s); } catch { /* ignore */ } }
 
   /** Exposed so the UI can show where each pane's data comes from. */
@@ -199,6 +201,11 @@ export class FullHistoryDatafeed implements Datafeed {
     };
     this.report({ state: 'loading', source: '' });
     try {
+      const venue=this.primary&&!e.binance&&venueFor(e.ticker,e.market||'');
+      if(venue){
+        const rows=await brokerBars(venue,replayTf(period.text));
+        return done(rows.filter(b=>b.timestamp<before).map(b=>({...b})),venue,true);
+      }
       if (e.binance) {
         const url = `https://data-api.binance.vision/api/v3/klines?symbol=${encodeURIComponent(e.binance)}&interval=${binance}&endTime=${Math.floor(before - 1)}&limit=1000`;
         const res = await fetch(url);
@@ -229,6 +236,17 @@ export class FullHistoryDatafeed implements Datafeed {
     const key = `${symbol.ticker}|${period.text}`;
     this.unsubscribe(symbol, period);
     const e = entryFor(symbol);
+    const venue=this.primary&&!e.binance&&venueFor(e.ticker,e.market||'');
+    if(venue){
+      const tick=setInterval(async()=>{
+        if(document.hidden)return;
+        try{
+          const bars=await brokerBars(venue,replayTf(period.text),300);
+          if(this.timers.get(key)===tick&&bars.length)callback({...bars[bars.length-1]});
+        }catch{if(this.timers.get(key)===tick)this.report({state:'error',source:venue,message:'Feed unavailable. Retrying…'})}
+      },12000);
+      this.timers.set(key,tick);return;
+    }
     const { base, mult, binance } = periodToTf(period);
 
     if (e.binance) {

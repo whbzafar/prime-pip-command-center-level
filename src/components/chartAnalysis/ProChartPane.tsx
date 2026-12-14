@@ -1,3 +1,4 @@
+import {OverlayEditor} from './OverlayEditor';
 import React, { useCallback, useEffect, useRef } from 'react';
 import { KLineChartPro } from '@klinecharts/pro';
 import { ProDrawingToolbar } from './ProDrawingToolbar';
@@ -32,6 +33,7 @@ export const ProChartPane: React.FC<{
 }> = ({ state, onStateChange, onStatus, onToggleFullscreen }) => {
   const hostRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<KLineChartPro | null>(null);
+  const [archive,chooseArchive]=React.useState(false);
   const feedRef = useRef<FullHistoryDatafeed | null>(null);
   const lastReported = useRef<ProPaneState>(state);
   const cbRef = useRef(onStateChange);
@@ -45,7 +47,7 @@ export const ProChartPane: React.FC<{
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    const feed = new FullHistoryDatafeed((st) => statusRef.current?.(st));
+    const feed = new FullHistoryDatafeed((st) => statusRef.current?.(st),!archive);
     feedRef.current = feed;
     const bg0 = getCanvasColor();
     const savedInd = loadIndicators(); // indicators the user had on the chart last time
@@ -131,7 +133,7 @@ export const ProChartPane: React.FC<{
       host.innerHTML = '';
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [archive]);
 
   // Auto-save: drawings and indicators come back exactly as left.
   const liveTicker = useCallback(() => chartRef.current?.getSymbol().ticker ?? null, []);
@@ -154,6 +156,7 @@ export const ProChartPane: React.FC<{
   return (
     <div className="relative w-full h-full min-h-[360px]">
       <ProDrawingToolbar getChart={getInner} />
+      <div className="absolute bottom-24 right-4 z-20 flex flex-wrap justify-end gap-1 text-xs"><button type="button" className="rounded-lg bg-slate-950 p-1 text-white" onClick={()=>chooseArchive(!archive)}>{archive?'Use primary feed':'Use archive'}</button><OverlayEditor chart={getInner}/></div>
       <div ref={hostRef} className="ppfx-pro-chart absolute top-0 bottom-0" style={{ left: 48, top: 0, width: "calc(100% - 48px)", height: "100%", margin: 0 }} />
       <CanvasColorControl className="absolute bottom-12 right-32 z-20" />
       <div className="absolute bottom-12 right-20 z-20 flex items-center gap-1.5" data-testid="unl-zoom-controls">

@@ -1,3 +1,4 @@
+import {walletOnramp} from './walletOnramp.js';
 import { Router, type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -165,6 +166,7 @@ export function walletPractice(
     res.locals.actor = { id: user.id, admin };
     next();
   });
+  walletOnramp(router);
   router.get('/events', (req, res) => {
     res.set({
       'Content-Type': 'text/event-stream',

@@ -1,3 +1,5 @@
+import {OverlayEditor} from '../chartAnalysis/OverlayEditor';
+import {brokerBars} from '../chartAnalysis/brokerBars';
 import {challenge,replayTf,venueFor} from './replayVenue';
 import {authInit} from '../pine/pineLibrary';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -116,11 +118,8 @@ const IndicatorPicker: React.FC<{ list: string[]; active: Record<string, string>
   const on = Object.keys(active);
   return (
     <div ref={ref} className="relative inline-flex items-center gap-1 flex-wrap" data-testid="bt-indicator-picker">
-      {on.map((n) => (
-        <button key={n} type="button" onClick={() => onToggle(n)} title={`Remove ${IND_NAMES[n] || n}`} className="px-1.5 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/50 text-cyan-200 cursor-pointer">{n} ×</button>
-      ))}
       <button ref={btn} type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-testid="bt-indicator-open"
-        className={`${compact ? 'px-1.5 py-0.5' : 'px-2 py-1'} rounded-md border border-slate-700 bg-slate-900 text-slate-200 hover:border-cyan-500/50 cursor-pointer`}>+ Add indicator</button>
+        className={`${compact ? 'px-1.5 py-0.5' : 'px-2 py-1'} rounded-md border border-slate-700 bg-slate-900 text-slate-200 hover:border-cyan-500/50 cursor-pointer`}>Indicators {on.length?`(${on.length})`:""}</button>
       {open && (
         <div style={pos ? { position: 'fixed', top: pos.top, left: pos.left, width: pos.width } : { position: 'fixed', visibility: 'hidden' }} className="z-[10000] rounded-xl border border-slate-700 bg-[#0d1220] shadow-2xl p-2 space-y-2 font-sans normal-case">
           <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="Search — e.g. RSI, Bollinger, volume" aria-label="Search indicators" data-testid="bt-indicator-search"
@@ -304,12 +303,9 @@ export const BarReplayPro: React.FC = () => {
       };
       let all:KLineData[];
       if(strict){
-        const q=new URLSearchParams({symbol:venue,tf:replayTf(periodText),count:'5000'});
-        const response=await fetch('/api/tv/bars?'+q,authInit({signal:AbortSignal.timeout(16000)}));
-        const data=await response.json();
+        const feed=await brokerBars(venue,replayTf(periodText));
         if(stale())return;
-        if(!response.ok||!data.ok||!data.bars?.length)throw Error(data.error||'Selected broker returned no candles.');
-        all=data.bars.map((b:any)=>({...b,timestamp:b.time})).filter((b:KLineData)=>b.timestamp+PERIOD_MS[periodText]<=Date.now());
+        all=feed.map(b=>({...b})).filter((b:KLineData)=>b.timestamp+PERIOD_MS[periodText]<=Date.now());
         if(!all.length)throw Error('No closed bars for this timeframe.');
         setSource(venue);
       }else{
@@ -648,7 +644,7 @@ export const BarReplayPro: React.FC = () => {
         <div className="flex items-center gap-1.5 ml-auto">
           <button type="button" onClick={() => setPlaying((p) => !p)} disabled={!bars.length} title="Play / pause (Space)" className="p-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 hover:border-cyan-500/50 disabled:opacity-40 cursor-pointer">{playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}</button>
           <button type="button" onClick={step} disabled={!bars.length} title="Next bar (→)" className="p-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 hover:border-cyan-500/50 disabled:opacity-40 cursor-pointer"><StepForward className="w-4 h-4" /></button>
-          <button type="button" onClick={() => { for (let i = 0; i < 10; i++) step(); }} disabled={!bars.length} title="Forward 10 bars" className="p-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 hover:border-cyan-500/50 disabled:opacity-40 cursor-pointer"><ChevronsRight className="w-4 h-4" /></button>
+          <button type="button" onClick={() => { for (let i = 0; i < 10; i++) step(); }} disabled={!bars.length} title="Forward 10 bars" className="p-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 hover:border-cyan-500/50 disabled:opacity-40 cursor-pointer">↺</button>
           <button type="button" onClick={() => { for (let i = 0; i < 100; i++) step(); }} disabled={!bars.length} title="Forward 100 bars" className="p-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 hover:border-cyan-500/50 disabled:opacity-40 cursor-pointer"><SkipForward className="w-4 h-4" /></button>
           <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} aria-label="Replay speed" className="px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-[12px] text-slate-100">
             {SPEEDS.map((s) => <option key={s} value={s}>{s} bar/s</option>)}
@@ -657,7 +653,7 @@ export const BarReplayPro: React.FC = () => {
         <div className="basis-full flex flex-wrap items-center gap-3 text-xs text-cyan-200">
           {venue&&!entry.binance&&<button type="button" className="border rounded-lg px-3 py-2" disabled={loading||!!positions.length||!!closed.length} onClick={()=>setArchive(!archive)}>{archive?'Switch to '+venue:'Use alternate archive'}</button>}
           <button type="button" className="border rounded-lg px-3 py-2" aria-pressed={practice} onClick={()=>setPractice(!practice)}>Funded challenge · practice</button>
-          {practice&&<div className="basis-full rounded-lg bg-slate-900 p-3"><b>{score.status} · {score.progress.toFixed(2)}% / +8% · {score.days}/3 UTC days · worst day −{score.worst.toFixed(2)}%</b>
+          {practice&&<div className="basis-full rounded-lg bg-slate-900 p-3"><p>Practice only · 8% profit over at least three UTC days. A 5% daily or 10% total realized loss fails the challenge. No funding or payout.</p><b>{score.status} · {score.progress.toFixed(2)}% / +8% · {score.days}/3 UTC days · worst day −{score.worst.toFixed(2)}%</b>
           <p>Closed trades only. Fail at −5% in a UTC day or −10% total, relative to starting balance. New replay resets results. Simulation only, no funding.</p></div>}
         </div>
         <div className="basis-full flex items-center gap-2 text-[10.5px] font-mono-code text-slate-500">
@@ -676,8 +672,7 @@ export const BarReplayPro: React.FC = () => {
         <button type="button" onClick={undoDrawing} disabled={!drawings.length} title="Undo last drawing (Ctrl+Z)" className="px-2 py-1 rounded-md bg-slate-900 border border-slate-800 text-slate-300 hover:border-cyan-500/40 disabled:opacity-40 cursor-pointer flex items-center gap-1"><Undo2 className="w-3 h-3" />Undo</button>
         <button type="button" onClick={() => selectedDrawing && removeDrawing(selectedDrawing)} disabled={!selectedDrawing} title="Delete selected drawing (Delete key · or right-click a drawing)" className="px-2 py-1 rounded-md bg-slate-900 border border-slate-800 text-amber-300 hover:border-amber-500/40 disabled:opacity-40 cursor-pointer">Delete selected</button>
         <button type="button" onClick={clearDrawings} disabled={!drawings.length} className="px-2 py-1 rounded-md bg-slate-900 border border-slate-800 text-rose-300 hover:border-rose-500/40 disabled:opacity-40 cursor-pointer flex items-center gap-1"><Trash2 className="w-3 h-3" />Clear all ({drawings.length})</button>
-        <span className="text-slate-500 uppercase mx-1">Indicators</span>
-        <IndicatorPicker list={indicators} active={activeInd} onToggle={toggleIndicator} />
+        <OverlayEditor chart={()=>chartRef.current}/><IndicatorPicker list={indicators} active={activeInd} onToggle={toggleIndicator} />
       </div>
 
       <div className="grid xl:grid-cols-[minmax(0,1fr)_320px] gap-3">
@@ -705,7 +700,7 @@ export const BarReplayPro: React.FC = () => {
             <div className="flex items-center gap-1.5 px-2.5 py-1 border-b border-slate-800 text-[10px] font-mono-code overflow-x-auto">
               {drawTools.map(([n, l]) => <button key={n} type="button" onClick={() => startDrawing(n)} className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300 hover:text-white cursor-pointer whitespace-nowrap">{l}</button>)}
               <span className="text-slate-600 mx-1">|</span>
-              <IndicatorPicker list={indicators} active={activeInd} onToggle={toggleIndicator} compact />
+              <OverlayEditor chart={()=>chartRef.current}/><IndicatorPicker list={indicators} active={activeInd} onToggle={toggleIndicator} compact />
               {positions.length > 0 && <button type="button" onClick={() => { const b = barsRef.current[cursorRef.current]; if (!b) return; for (const p of posRef.current) closePos(p, b.close, 'Manual', b.timestamp); setPos([]); }} className="ml-2 px-1.5 py-0.5 rounded border border-amber-500/50 text-amber-200 cursor-pointer whitespace-nowrap">Close all ({positions.length})</button>}
               <span className="ml-auto text-slate-400 whitespace-nowrap">Equity <b className={stats.net + floating >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{fmtMoney(startBalance + stats.net + floating)} {ccy}</b> · open {positions.length} · trades {stats.trades}</span>
             </div>
@@ -715,8 +710,8 @@ export const BarReplayPro: React.FC = () => {
           <div className={`relative ${fullscreen ? 'flex-1 min-h-0' : 'h-[420px] md:h-[560px]'}`}>
             <div ref={chartHost} className="absolute inset-0" />
             <CanvasColorControl className="absolute bottom-10 right-28 z-10" />
-            <button type="button" onClick={() => { try { chartRef.current?.scrollToRealTime(250); } catch { /* ignore */ } }}
-              title="Back to the latest bar" aria-label="Back to the latest bar"
+            <button type="button" onClick={() => { try { chartRef.current?.setBarSpace(8);chartRef.current?.scrollToRealTime(0); } catch { /* ignore */ } }}
+              title="Reset chart" aria-label="Reset chart"
               className="absolute bottom-10 right-16 z-10 w-9 h-9 rounded-full bg-slate-900/90 border border-slate-600 text-slate-200 hover:text-white hover:border-cyan-400 shadow-lg flex items-center justify-center cursor-pointer">
               <ChevronsRight className="w-4 h-4" />
             </button>
