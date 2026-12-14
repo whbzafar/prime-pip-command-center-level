@@ -4,8 +4,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { getDataDir } from './dataPath.js';
 import { durableEnabled, redisCmd } from './durableStore.js';
 
-type Target = { number: string; kind: 'member' | 'owner' };
-export type Preferences = { revision: string; students: boolean; overrides: Record<string, boolean> };
+type Target = { number: string; kind: 'member' | 'owner' | 'custom' };
+export type Preferences = { custom?: string[]; revision: string; students: boolean; overrides: Record<string, boolean> };
 const key = 'ppfx:wa:delivery:v1';
 export function recipientId(number: string) {
   return createHash('sha256')
@@ -13,7 +13,7 @@ export function recipientId(number: string) {
     .digest('hex');
 }
 export function enabled(p: Preferences, target: Target) {
-  return p.overrides[recipientId(target.number)] ?? (target.kind === 'owner' || p.students);
+  return p.overrides[recipientId(target.number)] ?? (target.kind !== 'member' || p.students);
 }
 export function decode(raw: unknown): Preferences {
   if (raw === null) return { revision: 'initial', students: true, overrides: {} };
@@ -23,6 +23,7 @@ export function decode(raw: unknown): Preferences {
     !p ||
     typeof p.revision !== 'string' ||
     typeof p.students !== 'boolean' ||
+    (p.custom!==undefined && (!Array.isArray(p.custom)||p.custom.some((n:unknown)=>typeof n!=='string'||! /^[1-9]\d{7,14}$/.test(n)))) ||
     !p.overrides ||
     typeof p.overrides !== 'object' ||
     Array.isArray(p.overrides) ||
@@ -31,19 +32,34 @@ export function decode(raw: unknown): Preferences {
     throw Error('Invalid settings');
   return p;
 }
+export function withCustom<T extends Target>(people:T[],p?:Preferences|null){
+  const extra=(p?.custom??[]).filter(n=>!people.some(r=>r.number===n)).map(number=>({number,kind:'custom' as const,name:'Additional recipient'}));
+  return [...people,...extra];
+}
 export function update(p: Preferences, people: Target[], body: any): Preferences {
   if (typeof body?.enabled !== 'boolean' || typeof body.target !== 'string') throw Error('Invalid switch');
   if (body.revision !== p.revision) throw Error('Conflict');
   const next = { ...p, overrides: { ...p.overrides }, revision: randomUUID() };
-  if (body.target === 'students') {
+  const all=withCustom(people,p);
+  if(body.target==='add'){
+    const n=typeof body.number==='string'?body.number.replace(/[ ()-]/g,'').replace(/^\+/,''):'';
+    if(!/^[1-9]\d{7,14}$/.test(n)||all.some(x=>x.number===n)||(p.custom?.length??0)>=50||body.enabled!==true)throw Error('Invalid switch');
+    next.custom=[...(p.custom??[]),n];
+    delete next.overrides[recipientId(n)];
+  }else if(body.target==='remove'){
+    const number=p.custom?.find(n=>recipientId(n)===body.id);
+    if(!number||body.enabled!==false)throw Error('Unknown recipient');
+    next.custom=p.custom!.filter(n=>n!==number);
+    if(!people.some(x=>x.number===number))delete next.overrides[body.id];
+  }else if (body.target === 'students') {
     next.students = body.enabled;
     next.overrides = {};
-    for (const owner of people.filter((x) => x.kind === 'owner'))
+    for (const owner of all.filter((x) => x.kind !== 'member'))
       if (!enabled(p, owner)) next.overrides[recipientId(owner.number)] = false;
   } else {
-    const person = people.find((x) => recipientId(x.number) === body.target);
+    const person = all.find((x) => recipientId(x.number) === body.target);
     if (!person) throw Error('Unknown recipient');
-    if (body.enabled === (person.kind === 'owner' || p.students)) delete next.overrides[body.target];
+    if (body.enabled === (person.kind !== 'member' || p.students)) delete next.overrides[body.target];
     else next.overrides[body.target] = body.enabled;
   }
   return next;

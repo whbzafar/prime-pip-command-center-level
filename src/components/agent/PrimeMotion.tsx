@@ -1,3 +1,5 @@
+import {assemble} from '../../utils/assemble';
+import {modelFilm} from './modelFilm';
 import { agentApi } from '../../utils/agentCloud';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -45,6 +47,7 @@ function draw(
   theme: Theme,
   shape: number,
   footage?: HTMLVideoElement | HTMLImageElement,
+  film?:ReturnType<typeof modelFilm>,
 ) {
   const ctx = canvas.getContext('2d')!;
   const [dark, mid, light] = palettes[theme];
@@ -74,6 +77,7 @@ function draw(
     ctx.fillRect(0, 0, 1280, 720);
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, 1280, 720);
+    if(film){film.paint(ctx,w,h,phase);return;}
     const iw = footage instanceof HTMLVideoElement ? footage.videoWidth : footage?.naturalWidth;
     const ih = footage instanceof HTMLVideoElement ? footage.videoHeight : footage?.naturalHeight;
     if (footage && iw && ih) {
@@ -164,6 +168,8 @@ function draw(
 
 export default function PrimeMotion({ title, theme }: { title?: string; theme?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const [film,setFilm]=useState<ReturnType<typeof modelFilm>>();
+  useEffect(()=>()=>film?.dispose(),[film]);
   const [text, setText] = useState(title || 'A different perspective');
   const [prompt, brief] = useState(title || ''),
     [pending, wait] = useState(false);
@@ -243,7 +249,7 @@ export default function PrimeMotion({ title, theme }: { title?: string; theme?: 
           footage.currentTime = ((frame * length) / 1000) % footage.duration;
       }
     }
-    const render = draw(ref.current!, text, palette, shape, footage);
+    const render = draw(ref.current!, text, palette, shape, footage,film);
     let id = 0,
       last = -100;
     const start = performance.now();
@@ -259,7 +265,7 @@ export default function PrimeMotion({ title, theme }: { title?: string; theme?: 
       cancelAnimationFrame(id);
       render.dispose();
     };
-  }, [text, palette, shape, moving, recording, length, frame, format, footage]);
+  }, [text, palette, shape, moving, recording, length, frame, format, footage,film]);
   const clip = async () => {
     const canvas = ref.current;
     if (!canvas || recording) return;
@@ -334,13 +340,13 @@ export default function PrimeMotion({ title, theme }: { title?: string; theme?: 
     <div className="prime-motion">
       <h3>Motion Studio</h3>
       <p>
-        Turn a brief into an animated storyboard. Edit the captions, then add a recording or instrumental
+        Generate a rotating 3D assembly or draft an animated storyboard. Use the video button below to export. Add a recording or instrumental
         track. Export runs in real time. Keep this panel open.
       </p>
       <fieldset disabled={recording} className="flex flex-wrap gap-2">
         <label>
           Background{' '}
-          <select value={backdrop} onChange={(e) => choose(e.target.value)}>
+          <select value={backdrop} onChange={(e) => {setFilm(undefined);choose(e.target.value)}}>
             <option value="mesh">3D graphics</option>
             <option value="local">My footage or photo</option>
             {[
@@ -441,14 +447,19 @@ export default function PrimeMotion({ title, theme }: { title?: string; theme?: 
       </fieldset>
       <textarea
         aria-label="Video brief"
-        placeholder="Explain my course in four scenes"
+        placeholder="Describe a 3D subject such as a blue telescope, or draft a caption sequence"
         value={prompt}
         maxLength={3000}
         onChange={(e) => brief(e.target.value)}
       />
       <div className="pa-actions">
         <button
-          disabled={recording || pending || !prompt.trim()}
+          disabled={recording||pending||!prompt.trim()} onClick={async()=>{wait(true);setError('');try{
+ const built=modelFilm(await assemble(prompt));choose('mesh');setFilm(built);setText('Orbit');setMoving(true);scrub(0);
+ }catch(e:any){setError(e.message||'3D rendering unavailable')}finally{wait(false)}}}>
+ {pending?'Preparing…':'Generate 3D video preview'}</button>
+ {film&&<button disabled={recording} onClick={()=>setFilm(undefined)}>Return to captions</button>}
+ <button disabled={recording || pending || !prompt.trim()}
           onClick={async () => {
             wait(true);
             setError('');
@@ -458,7 +469,7 @@ export default function PrimeMotion({ title, theme }: { title?: string; theme?: 
                 question:
                   lang === 'Auto' ? prompt : 'Caption language ' + lang + '. ' + prompt.slice(0, 2900),
               });
-              setText(r.text.split('\n').filter(Boolean).slice(0, 8).join('\n'));
+              setFilm(undefined);setText(r.text.split('\n').filter(Boolean).slice(0, 8).join('\n'));
               setMoving(true);
             } catch (e: any) {
               setError(e.message);

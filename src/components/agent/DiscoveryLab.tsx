@@ -1,3 +1,4 @@
+import { agentApi } from '../../utils/agentCloud';
 import React, { useState, useEffect, useRef } from 'react';
 import { request } from './projectFlowEngine';
 import { FlaskConical } from 'lucide-react';
@@ -6,7 +7,7 @@ type Plan = { goal: string; hypothesis: string; steps: string[]; prototype: stri
 const select = 'min-w-0 rounded-lg bg-slate-950 border border-white/15 p-2 text-sm';
 const button =
   'rounded-lg bg-cyan-300/10 border border-cyan-300/25 p-2 text-xs text-cyan-100 disabled:opacity-40';
-export function DiscoveryLab({ initial, build }: { initial: string; build: (text: string) => void }) {
+export function DiscoveryLab({ initial, build, guest=false }: { guest?:boolean; initial: string; build: (text: string) => void }) {
   const [goal, write] = useState(initial.slice(0, 800)),
     [list, set] = useState<Profile[]>([]),
     [id, pick] = useState(0),
@@ -24,22 +25,23 @@ export function DiscoveryLab({ initial, build }: { initial: string; build: (text
     warn('');
     try {
       if (mode === 'init') {
-        const data = await request('discovery-lab', c.signal);
+        const data = guest?await import('../../../server/agent/core/discoveryLab'):await request('discovery-lab', c.signal);
         set(data.profiles);
       }
       if (mode === 'plan') {
-        const data = await request('discovery-lab', c.signal, { goal, id: index });
+        const data = guest?{plan:(await import('../../../server/agent/core/discoveryLab')).experiment(goal,index)}:await request('discovery-lab', c.signal, { goal, id: index });
         pick(index);
         show(data.plan);
         collect(old=>[data.plan,...old.filter(p=>p.hypothesis!==data.plan.hypothesis)].slice(0,10));
         explain('');
       }
       if (mode === 'review' && plan) {
-        const r = await request('brain/ask', c.signal, {
+        const review = {
           question:
             'Treat the following observations as user reports, check for confounders and design a falsification test: '+notes.slice(0,600)+'\nAct as a skeptical design reviewer. Given this hypothesis and test design, propose three concrete, distinct implementations specific to the goal. Give a failure case and measurable test for each, identify prior art search terms, then select the cheapest falsifiable experiment. Do not claim novelty or invented results. Limit to 250 words. ' +
             JSON.stringify(plan),
-        });
+        };
+        const r=guest?await agentApi('/course-bench',{mode:'ask',question:review.question}):await request('brain/ask',c.signal,review);
         explain(r.text);
       }
     } catch (e) {

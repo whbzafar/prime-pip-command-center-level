@@ -23,7 +23,7 @@ const LEAN: Record<Bias, L> = {
   STRONG_BULLISH: { en: 'Strongly bullish', ur: 'مضبوط تیزی' }, BULLISH: { en: 'Bullish', ur: 'تیزی' }, MILD_BULLISH: { en: 'Slightly bullish', ur: 'ہلکی تیزی' },
   NEUTRAL: { en: 'Neutral / no edge', ur: 'غیر جانبدار' }, MILD_BEARISH: { en: 'Slightly bearish', ur: 'ہلکی مندی' }, BEARISH: { en: 'Bearish', ur: 'مندی' }, STRONG_BEARISH: { en: 'Strongly bearish', ur: 'مضبوط مندی' },
 };
-const sg = (n: number) => (n > 0 ? `+${Math.round(n)}` : `${Math.round(n)}`);
+const sg = (n: number) => (n > 0 ? `+${n.toFixed(1)}` : `${n.toFixed(1)}`);
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pkt = (at: number) => { const d = new Date(at + 5 * 3600_000); const h = d.getUTCHours(); return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}, ${h % 12 || 12}:${String(d.getUTCMinutes()).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`; };
 
@@ -92,7 +92,7 @@ function eventLines(s: MacroSnapshot, assets: string[], now: number, toMs: numbe
     return { tone: 'info' as const, at, en: `${u.title} (${u.asset}) — ${pkt(at)} Pakistan time.${fe} A surprise can move ${target} within minutes.`, ur: `${u.title} (${u.asset}) — ${pkt(at)} پاکستانی وقت۔${fu} غیر متوقع نتیجہ ${target} کو منٹوں میں ہلا سکتا ہے۔` }; });
 }
 function recentLines(s: MacroSnapshot, assets: string[], now: number): OutlookLine[] {
-  return s.releases.filter((r) => (assets.includes(r.asset) || r.impacts.some((i) => assets.includes(i.asset))) && now - Date.parse(r.detectedAt) < 36 * 3600_000).slice(0, 3).map((r) => ({
+  return s.releases.filter((r) => (assets.includes(r.asset) || r.impacts.some((i) => assets.includes(i.asset))) && Date.parse(r.detectedAt)<=now && now - Date.parse(r.detectedAt) <= outlookWindows(now).elapsed).slice(0, 3).map((r) => ({
     tone: (r.indicatorScore ?? 0) > 0 ? 'bull' as const : (r.indicatorScore ?? 0) < 0 ? 'bear' as const : 'neutral' as const,
     en: `Just released: ${r.indicatorName} came in at ${r.actual}${r.forecast !== null ? ` vs ${r.forecast} expected` : ''}. ${r.verdict}`, ur: `ابھی جاری ہوا: ${r.indicatorName} ${r.actual}${r.forecast !== null ? ` رہا، توقع ${r.forecast}` : ''}۔ ${r.verdict}` }));
 }
@@ -104,10 +104,15 @@ function riskLines(score: number | null, parts: Used[]): OutlookLine[] {
   return out;
 }
 
+export function outlookWindows(now:number){
+ const day=86400000, local=now+5*3600000, elapsed=local%day;
+ const weekday=(new Date(local).getUTCDay()+6)%7;
+ return {elapsed,daily:day-elapsed-1,short:(7-weekday)*day-elapsed-1,long:30*day};
+}
 const WINDOWS: Record<Horizon, { title: L; window: L; ms: number; max: number; method: L }> = {
-  daily: { title: { en: 'Today', ur: 'آج' }, window: { en: 'Next 24 hours', ur: 'اگلے 24 گھنٹے' }, ms: 24 * 3600_000, max: 4,
+  daily: { title: { en: 'Today', ur: 'آج' }, window: { en: 'Until midnight PKT', ur: 'آدھی رات تک (پاکستان)' }, ms: 24 * 3600_000, max: 4,
     method: { en: 'Same pillars and weights as the live score, but fast drivers (fear, dollar momentum, crowd, derivatives) count double and weekly positioning counts half.', ur: 'وہی عوامل اور وزن جو لائیو اسکور میں ہیں، مگر تیز عوامل (خوف، ڈالر کا رجحان، بھیڑ، ڈیریویٹوز) دگنے اور ہفتہ وار پوزیشننگ آدھی گنی جاتی ہے۔' } },
-  short: { title: { en: 'This week', ur: 'اس ہفتے' }, window: { en: 'Next 7 days', ur: 'اگلے 7 دن' }, ms: 7 * 24 * 3600_000, max: 8,
+  short: { title: { en: 'This week', ur: 'اس ہفتے' }, window: { en: 'Through Sunday PKT', ur: 'اتوار تک (پاکستان)' }, ms: 7 * 24 * 3600_000, max: 8,
     method: { en: 'The full live fundamental score — identical to the number shown in the pair lists.', ur: 'مکمل لائیو بنیادی اسکور — بالکل وہی نمبر جو پیئر لسٹ میں دکھایا جاتا ہے۔' } },
   long: { title: { en: 'Long-term', ur: 'طویل مدتی' }, window: { en: 'Weeks to months', ur: 'ہفتے سے مہینے' }, ms: 30 * 24 * 3600_000, max: 5,
     method: { en: 'Structural pillars only (monetary policy, inflation, labour, growth, real rates, supply/demand, institutional positioning). Fear, crowd and derivatives are excluded — identical to the rankings long-term score.', ur: 'صرف ساختی عوامل (مانیٹری پالیسی، مہنگائی، روزگار، نمو، حقیقی ریٹس، سپلائی/ڈیمانڈ، ادارہ جاتی پوزیشننگ)۔ خوف، بھیڑ اور ڈیریویٹوز شامل نہیں — ریَنکنگ کے طویل مدتی اسکور کے عین مطابق۔' } },
@@ -135,14 +140,14 @@ export function buildOutlook(s: MacroSnapshot, symRaw: string, now = Date.now())
       score = B.score !== null && Q?.score != null ? r1((B.score - Q.score) / 2) : null;
       if (h === 'short' && pair) score = pair.score; // includes the small retail-crowd overlay, exactly as the lists show
       parts = [...B.used, ...(Q?.used || []).map((u) => ({ ...u, score: -u.score }))];
-    } else { score = B.score; parts = B.used; }
+    } else { score = h==='short' && pair ? pair.score : B.score; parts = B.used; }
     const cv = conviction(score, parts, conf); const bias = score === null ? null : biasOf(score);
     const lean = bias ? LEAN[bias] : { en: 'No call', ur: 'کوئی رائے نہیں' }; const W = WINDOWS[h];
     const headline: L = score === null ? CONV.none : { en: `${display} ${W.title.en}: ${lean.en} (${sg(score)} on a -100…+100 scale). ${CONV[cv].en}`, ur: `${display} ${W.title.ur}: ${lean.ur} (${sg(score)}، پیمانہ -100…+100)۔ ${CONV[cv].ur}` };
     const drivers = quote
       ? [...driverLines(base!, B.used, 1, base!.symbol, display, 3), ...driverLines(quote, Q!.used, -1, quote.symbol, display, 3)]
       : driverLines(base!, B.used, 1, base!.symbol, null, h === 'long' ? 4 : 5);
-    const events = eventLines(s, involved, now, W.ms, W.max, display); if (h === 'daily') events.unshift(...recentLines(s, involved, now));
+    const events = eventLines(s, involved, now, outlookWindows(now)[h], W.max, display); if (h === 'daily') events.unshift(...recentLines(s, involved, now));
     return { horizon: h, title: W.title, window: W.window, score, bias, lean, conviction: cv, headline, drivers, events, risks: riskLines(score, parts), method: W.method };
   });
   return { symbol: sym, display, generatedAt: s.generatedAt, dataConfidence: conf, horizons, overlay: [], disclaimer: DISCLAIMER };

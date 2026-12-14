@@ -347,7 +347,7 @@ class Session {
     const decls = (this.role === 'student' ? STUDENT_TOOLS : TOOLS)[0].functionDeclarations;
     try {
       for (let round = 0; round < 8; round++) {
-        const reqBody = { role: this.role, system: this.sysText() + '\nThis is TEXT chat: answer clearly and concisely; short paragraphs or bullets are fine. The user may attach images, PDFs or documents: study them carefully and answer their question about them (for chart screenshots describe the instrument, timeframe, trend/structure, key levels and patterns actually visible, and say what you cannot read; never invent values that are not in the file).', tools: decls, contents: this.lightHistory() };
+        const reqBody = { chatId:this.snap.chatId,role: this.role, system: this.sysText() + '\nThis is TEXT chat: answer clearly and concisely; short paragraphs or bullets are fine. The user may attach images, PDFs or documents: study them carefully and answer their question about them (for chart screenshots describe the instrument, timeframe, trend/structure, key levels and patterns actually visible, and say what you cannot read; never invent values that are not in the file).', tools: decls, contents: this.lightHistory() };
         let j: any; let live = false;
         const dead = () => epoch !== this.epoch;
         try {

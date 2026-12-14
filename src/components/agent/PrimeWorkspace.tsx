@@ -1,3 +1,4 @@
+import {DiscoveryLab} from './DiscoveryLab';
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, BookOpen, Check, Code2, Film, GraduationCap, Layers, MonitorUp, Music2, AppWindow, Blocks, Radio, Sparkles, X } from 'lucide-react';
 import type { StudioRequest, Workspace } from '../../utils/primeIntent';
@@ -19,10 +20,11 @@ const Motion = lazy(()=>import('./PrimeMotion'));
 const Courses = lazy(()=>import('./CourseStudio').then(m=>({default:m.CourseStudio})));
 const CourseMap=lazy(()=>import('./CourseMap').then(m=>({default:m.CourseMap})));
 const titles = {
-  car:'3D object studio',tools:'Tools', music:'Music player', projects:'Projects', launch:'Open an app', create:'Motion Studio', courses:'PDF & transcript quizzes',
+  discovery:'Discovery Lab',car:'3D object studio',tools:'Tools', music:'Music player', projects:'Projects', launch:'Open an app', create:'Motion Studio', courses:'PDF & transcript quizzes',
   teach:'Teach & build', access:'Your terminal', video:'Video study & strategy builder',
 };
 const cards = [
+  ['discovery',Sparkles,'Turn a question into hypotheses, experiments and a prototype.'],
   ['projects',Blocks,'Make a website, game or app. Reopen projects and revise the code.'],
   ['music',Music2,'Play original tracks, audio files and YouTube videos.'],
   ['launch',AppWindow,'Open a supported web app or a terminal category.'],
@@ -111,7 +113,7 @@ export default function PrimeWorkspace({request,owner,close}:{request:StudioRequ
     }catch(e:any){setStatus(e.message);}
     finally{setSaving(false);}
   };
-  return <section className={page==='projects'?'pa-workspace pa-projects':'pa-workspace'} role="dialog" aria-label={'Prime · '+titles[page]} onKeyDown={e=>{if(e.key==='Escape')close();}}>
+  const [discovery,setDiscovery]=useState('');return <section className={page==='projects'?'pa-workspace pa-projects':'pa-workspace'} role="dialog" aria-label={'Prime · '+titles[page]} onKeyDown={e=>{if(e.key==='Escape')close();}}>
     <header>{page!=='tools'?<button aria-label="All tools" onClick={()=>setPage('tools')}><ArrowLeft/></button>:<Sparkles/>}
       <div><small>PRIME AGENT</small><h2>{titles[page]}</h2></div><button aria-label="Close tools" onClick={close}><X/></button>
     </header>
@@ -126,12 +128,13 @@ export default function PrimeWorkspace({request,owner,close}:{request:StudioRequ
           {status && <p role="status">{status}</p>}
         </>}
         {page==='music'&&<div className="pa-player"><Player query={request.query} source={request.source}/></div>}
-        {page==='projects'&&<Projects request={request}/>}
+        {page==='projects'&&<Projects request={discovery?{page:"projects",query:discovery,mode:"new"}:request}/>}
         {page==='launch'&&<>
           <p>Choose a web app to open in a new tab. Prime does not sign in or operate other accounts.</p>
           <div className="pa-grid">{Object.entries(launchers).filter(([name])=>!request.query||name===request.query).map(([name,url])=><a key={name} href={url} target="_blank" rel="noreferrer"><ArrowUpRight/>{name}</a>)}
           <button onClick={()=>setPage('access')}><AppWindow/>Terminal categories</button></div>
         </>}
+        {page==='discovery'&&<DiscoveryLab initial={request.query||''} build={v=>{setPage('projects');setDiscovery(v)}}/>}
         {page==='car'&&<Car initial={request.query}/>}
         {page==='create'&&<Motion {...request}/>}
         {page==='courses'&&<Courses initiallyOpen/>}

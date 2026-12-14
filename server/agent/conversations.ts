@@ -48,3 +48,13 @@ export function editHistory(space:PersonalSpace, action:{title?:unknown;id?:stri
  if(!chat||chat.revision!==action.revision)throw new ConversationError(409,'Refresh history before renaming.');
  return {...space,history:[],conversations:records.map(c=>c===chat?{...c,title,revision:c.revision+1}:c)};
 }
+
+export function recall(space:PersonalSpace,active:string,query:string){
+ const words=new Set(query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)?.filter(w=>!['the','and','you','how','what','did','our','about','remember','previous','chat','last','earlier','that','from','was'].includes(w))??[]);
+ const explicit=/remember|previous|last (chat|time)|earlier|discussed|یاد|پچھلی/i.test(query);
+ return conversations(space).filter(c=>c.id!==active).flatMap(c=>c.lines.filter(l=>l.who==='you'||l.who==='agent').map(l=>{
+  const line=l.text.slice(0,1000).toLowerCase();
+  const hits=[...words].slice(0,16).filter(w=>line.includes(w)).length;
+  return {hits,at:l.at,role:l.who,text:l.text.slice(0,450)}
+ })).filter(l=>explicit||l.hits>=2).sort((a,b)=>b.hits-a.hits||b.at-a.at).slice(0,5)
+}

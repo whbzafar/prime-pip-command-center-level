@@ -80,7 +80,7 @@ import { waitUntil as vercelWaitUntil } from "@vercel/functions";
 import { getCustomerData, saveCustomerData } from "./server/customerDataService.js";
 import { startFundamentalAutoRefresh, getLiveFeedStatus } from './server/fundamentalLiveFeed.js';
 import { startMarketFundamentalsRefresh, getMarketFundamentals, refreshMarketFundamentals, debugMarketUrl } from './server/marketFundamentalsFeed.js';
-import { safeReadJsonFile, safeWriteJsonFile } from "./server/dataPath.js";
+import { getDataFilePath as reviewPath, safeReadJsonFile, safeWriteJsonFile } from "./server/dataPath.js";
 import type { StoredUser } from "./server/authService.js";
 import {
   readCommunityMessages,
@@ -5811,9 +5811,20 @@ app.get('/api/reviews', (_req, res) => {
   }
 });
 
+const reviewTimes=new Map<string,number>();
+app.get('/api/reviews/:id/photo',(req,res)=>{
+ if(!/^rev_[0-9]+_[a-z0-9]{1,4}$/.test(req.params.id))return res.sendStatus(404);
+ res.set('X-Content-Type-Options','nosniff').type('jpeg').sendFile(reviewPath(req.params.id+'.jpg'));
+});
 app.post('/api/reviews', (req, res) => {
   try {
-    const { name, role, rating, feedback, suggestions } = req.body || {};
+    const { name, role, rating, feedback, suggestions,photo } = req.body || {};
+    const ip=req.ip||'unknown', now=Date.now();
+    for(const [k,t] of reviewTimes)if(now-t>60000)reviewTimes.delete(k);
+    if(reviewTimes.has(ip))return res.status(429).json({error:'Please wait a minute before posting again.'});
+    if(!Number.isInteger(rating)||rating<1||rating>5||name?.length>80||role?.length>60||feedback?.length>3000||suggestions?.length>1500)
+      return res.status(400).json({error:'Check rating and review length.'});
+    if(photo!==undefined&&(typeof photo!=='string'||photo.length>120000||!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(photo)))return res.status(400).json({error:'Invalid review photo.'});
     if (!name || typeof name !== 'string' || !name.trim()) {
       return res.status(400).json({ ok: false, error: 'Name is required' });
     }
@@ -5833,10 +5844,13 @@ app.post('/api/reviews', (req, res) => {
       date: nowStr,
       feedback: feedback.trim(),
       suggestions: (suggestions && typeof suggestions === 'string') ? suggestions.trim() : undefined,
-      verified: true,
-      likes: 1,
+      verified: false,
+      likes: 0,
+      hasPhoto: !!photo,
     };
 
+    if(photo)fs.writeFileSync(reviewPath(newReview.id+'.jpg'),Buffer.from(photo.split(',')[1],'base64'),{flag:'wx'});
+    reviewTimes.set(ip,now);
     store.reviews = [newReview, ...(store.reviews || [])];
     safeWriteJsonFile('reviews_store.json', store);
 

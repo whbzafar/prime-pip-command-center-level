@@ -2,7 +2,7 @@ import {courseCommand} from './courseMap';
 import {creatorIntent} from './creatorIntent';
 import { youtubeId } from './primeVideo';
 
-export type Workspace = 'car' | 'tools' | 'create' | 'teach' | 'courses' | 'music' | 'projects' | 'launch' | 'access' | 'video';
+export type Workspace = 'discovery' | 'car' | 'tools' | 'create' | 'teach' | 'courses' | 'music' | 'projects' | 'launch' | 'access' | 'video';
 export type StudioRequest = { page: Workspace; cards?: string; title?: string; theme?: string; symbol?: string; query?: string; source?: string; html?: string; mode?:'new'|'edit'|'ideas'|'library' };
 export type PrimeIntent =
   | { kind: 'workspace'; request: StudioRequest }

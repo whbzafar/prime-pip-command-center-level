@@ -44,7 +44,7 @@ import { PostTradeImpactSummary } from './types';
 import { calculatePostTradeImpact } from './utils/fundedRiskEngine';
 import { apiRecordTelemetrySignal } from './utils/evolutionClient';
 import { getCurrentUser, logoutUser, verifyCurrentSession, getStoredToken, isUserAdmin, hasPaidAccess, hasFullAccess, isTrialActive } from './utils/authClient';
-import { TrialBanner, TrialReviewModal } from './components/subscription/TrialExperience';
+import { TrialBanner } from './components/subscription/TrialExperience';
 import {
   getAllAccounts,
   saveAccount,
@@ -264,6 +264,7 @@ export default function App() {
   const [postTradeImpactSummary, setPostTradeImpactSummary] = useState<PostTradeImpactSummary | null>(null);
   const [isPostTradeModalOpen, setIsPostTradeModalOpen] = useState<boolean>(false);
   const [isCreateAccountWizardOpen, setIsCreateAccountWizardOpen] = useState<boolean>(false);
+  const [askReview,ask]=useState(false);
   const [isReviewsOpen, setIsReviewsOpen] = useState<boolean>(false);
 
   // Authentication State
@@ -474,7 +475,19 @@ export default function App() {
 
   // ── 30-minute free trial (self sign-ups) ──
   const [trialTick, setTrialTick] = useState(0);
-  const [showTrialReview, setShowTrialReview] = useState(false);
+  useEffect(()=>{
+    if(!isDemoMode&&(!currentUser||!hasFullAccess(currentUser)))return;
+    const k='ppfx:review14:'+(currentUser?.id||'demo');
+    function check(){try{
+      const stored=localStorage.getItem(k);
+      if(stored==='shown')return;
+      if(!stored){localStorage.setItem(k,String(Date.now()));return}
+      if(Date.now()-Number(stored)>=14*86400000 && !document.hidden){
+        localStorage.setItem(k,'shown');ask(true);setIsReviewsOpen(true);
+      }
+    }catch{}}
+    check(); const timer=setInterval(check,60000);return()=>clearInterval(timer);
+  },[currentUser,isDemoMode]);
   const trialActive = isTrialActive(currentUser); // eslint-disable-line @typescript-eslint/no-unused-vars
   void trialTick;
   // Trial users follow the normal flow: after sign-in they pick their account type in the standard
@@ -489,19 +502,7 @@ export default function App() {
     { const id = getCurrentUser()?.id; if (id) markPopup(`gate:${id}`); }
     try { localStorage.setItem('primepipfx_demo_mode', 'true'); } catch {}
     setActiveTab('DASHBOARD');
-    const key = `ppfx_trial_review_${currentUser?.id || 'anon'}`;
-    try { if (!localStorage.getItem(key)) setShowTrialReview(true); } catch { setShowTrialReview(true); }
-  }, [currentUser?.id]);
-  // Someone returning after their trial ended (e.g. closed the tab) also gets the review prompt once.
-  useEffect(() => {
-    if (!currentUser?.trialEndsAt || trialActive || hasFullAccess(currentUser)) return;
-    const key = `ppfx_trial_review_${currentUser.id}`;
-    try { if (!localStorage.getItem(key)) setShowTrialReview(true); } catch { /* ignore */ }
-  }, [currentUser, trialActive]);
-  const closeTrialReview = useCallback(() => {
-    try { localStorage.setItem(`ppfx_trial_review_${currentUser?.id || 'anon'}`, '1'); } catch {}
-    setShowTrialReview(false);
-  }, [currentUser?.id]);
+  }, []);
 
   // Tab Selection with strict subscription guard
   const handleSelectTab = useCallback(
@@ -1387,6 +1388,8 @@ export default function App() {
     return (
       <>
         <GuestPrime/>
+        <button className="fixed bottom-4 left-4 z-[100001] rounded-full bg-slate-950 text-amber-300 border border-amber-300/40 px-4 py-2 text-sm" onClick={()=>setIsReviewsOpen(true)}>★ Read or write reviews</button>
+        {isReviewsOpen&&<CommunityReviewsModal isOpen onClose={()=>setIsReviewsOpen(false)}/>}
         <FirstOpenLoginScreen
           onLoginSuccess={handleAuthenticatedUser}
           onExploreDemo={handleEnterDemoMode}
@@ -1507,7 +1510,7 @@ export default function App() {
       {/* Early-bird lifetime offer ($50 until 1 Dec 2026) with a live countdown — shown after sign-in to anyone without full access */}
       {currentUser && !hasFullAccess(currentUser) && isLifetimeOfferActive() && <LifetimeOfferCountdown variant="bar" />}
 
-      {/* 30-minute free trial countdown, then a one-time review prompt */}
+      {/* 30-minute free trial countdown */}
       {trialActive && (
         <TrialBanner user={currentUser} onExpire={handleTrialExpired} onSubscribe={() => setIsSubscriptionModalOpen(true)} />
       )}
@@ -1517,9 +1520,7 @@ export default function App() {
           <button type="button" onClick={() => setIsSubscriptionModalOpen(true)} className="font-bold underline cursor-pointer">Subscribe to unlock everything</button>
         </div>
       )}
-      {showTrialReview && (
-        <TrialReviewModal user={currentUser} onClose={closeTrialReview} onSubscribe={() => { closeTrialReview(); setIsSubscriptionModalOpen(true); }} />
-      )}
+
 
       {/* Demo notice: the demo is limited; the only way to unlock everything is the subscription */}
       {isDemoMode && (
@@ -2152,8 +2153,8 @@ export default function App() {
 
       {/* Community Ratings & Reviews Modal */}
       {isReviewsOpen && <CommunityReviewsModal
-        isOpen={isReviewsOpen}
-        onClose={() => setIsReviewsOpen(false)}
+        isOpen={isReviewsOpen} startWriting={askReview}
+        onClose={() => {ask(false);setIsReviewsOpen(false)}}
         currentUser={currentUser}
       />}
 

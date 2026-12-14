@@ -23,7 +23,7 @@ export interface TraderReview {
   rating: number;
   date: string;
   feedback: string;
-  suggestions?: string;
+  hasPhoto?:boolean; suggestions?: string;
   verified: boolean;
   likes: number;
   adminReply?: {
@@ -33,77 +33,14 @@ export interface TraderReview {
   };
 }
 
-const INITIAL_REVIEWS: TraderReview[] = [
-  {
-    id: 'rev-1',
-    name: 'Alexander M.',
-    role: 'Institutional Macro Trader (Zurich)',
-    rating: 5,
-    date: '2025-02-14',
-    feedback:
-      'PrimePipFX is easily the world\'s best trading platform. Having real-time deterministic fundamental intelligence, COT metrics, and automated risk armor all under one single roof has completely transformed my trading. The Liquid Glass interface is breathtakingly fast.',
-    suggestions: 'Keep adding more multi-asset correlations like Treasury yield curves.',
-    verified: true,
-    likes: 42,
-    adminReply: {
-      text: 'Thank you Alexander! Real-time 10Y/2Y sovereign yield curves and swap spreads are now integrated across all 28 major pairs.',
-      author: 'Chief Administrator',
-      date: '2025-02-15',
-    },
-  },
-  {
-    id: 'rev-2',
-    name: 'Sarah Jenkins',
-    role: 'Full-Time FX & Gold Specialist (London)',
-    rating: 5,
-    date: '2025-02-10',
-    feedback:
-      'I canceled four subscriptions after finding PrimePipFX. The bullish/bearish fundamental sentiment meter for XAU/USD and major pairs is 100% accurate. The psychological center keeps my emotions disciplined.',
-    suggestions: 'Would love to see an audio alert for COT weekly releases.',
-    verified: true,
-    likes: 38,
-  },
-  {
-    id: 'rev-3',
-    name: 'Tariq Al-Mansoor',
-    role: 'Prop Firm Funded Trader ($200k)',
-    rating: 5,
-    date: '2025-02-02',
-    feedback:
-      'Everything under one roof is not an exaggeration. The dynamic daily trade limits and loss guardrails protected my prop account during high-impact NFP volatility. Simply unmatched quality.',
-    suggestions: 'Add optional Discord webhook dispatch for journal backups.',
-    verified: true,
-    likes: 29,
-    adminReply: {
-      text: 'Great to hear Tariq! We are proud to support your funded journey with institutional discipline guards.',
-      author: 'PrimePipFX Lead Analyst',
-      date: '2025-02-03',
-    },
-  },
-  {
-    id: 'rev-4',
-    name: 'David Chen',
-    role: 'Algorithmic & Discretionary Trader (Singapore)',
-    rating: 5,
-    date: '2025-01-28',
-    feedback:
-      'Five stars without question. The deterministic macro engine gives hedge-fund-level insight without any black-box nonsense. Clean, responsive, and gorgeous design on both PC and mobile.',
-    suggestions: 'Continue keeping all calculations deterministic.',
-    verified: true,
-    likes: 24,
-  },
-];
-
-const LOCAL_STORAGE_REVIEWS_KEY = 'primepipfx_community_reviews_v1';
-
 interface CommunityReviewsModalProps {
-  isOpen: boolean;
+  startWriting?:boolean; isOpen: boolean;
   onClose: () => void;
   currentUser?: UserAccount | null;
 }
 
 export const CommunityReviewsModal: React.FC<CommunityReviewsModalProps> = ({
-  isOpen,
+  startWriting=false,isOpen,
   onClose,
   currentUser,
 }) => {
@@ -112,16 +49,13 @@ export const CommunityReviewsModal: React.FC<CommunityReviewsModalProps> = ({
     currentUser?.role === 'DEVELOPER' ||
     Boolean(currentUser?.isDeveloper);
 
-  const [reviews, setReviews] = useState<TraderReview[]>(() => {
-    try {
-      const saved = localStorage.getItem(LOCAL_STORAGE_REVIEWS_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return INITIAL_REVIEWS;
-  });
+  const [reviews, setReviews] = useState<TraderReview[]>([]);
+  const [photo,setPhoto]=useState<string>();
+  const [notice,notify]=useState('');
+  const [processing,processPhoto]=useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [showSubmitForm, setShowSubmitForm] = useState(false);
+  const [showSubmitForm, setShowSubmitForm] = useState(startWriting);
   const [submitSuccess, setSubmitSuccess] = useState(false);
 
   // Form State
@@ -145,22 +79,10 @@ export const CommunityReviewsModal: React.FC<CommunityReviewsModalProps> = ({
     fetch('/api/reviews')
       .then((r) => r.json())
       .then((data) => {
-        if (data?.ok && Array.isArray(data.reviews) && data.reviews.length > 0) {
-          setReviews(data.reviews);
-          try {
-            localStorage.setItem(LOCAL_STORAGE_REVIEWS_KEY, JSON.stringify(data.reviews));
-          } catch {}
-        }
-      })
-      .catch(() => {});
-  }, [isOpen]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(LOCAL_STORAGE_REVIEWS_KEY, JSON.stringify(reviews));
-    } catch {}
-  }, [reviews]);
-
+        if (data?.ok && Array.isArray(data.reviews)) setReviews(data.reviews);
+        else notify('Could not load reviews.');
+      }).catch(()=>notify('Could not load reviews.'));
+  },[isOpen]);
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -169,6 +91,7 @@ export const CommunityReviewsModal: React.FC<CommunityReviewsModalProps> = ({
 
     setIsSubmitting(true);
     const newRevPayload = {
+      photo,
       name: name.trim(),
       role: role.trim() || 'Active Trader',
       rating,
@@ -187,36 +110,11 @@ export const CommunityReviewsModal: React.FC<CommunityReviewsModalProps> = ({
       if (data?.ok && data.review) {
         setReviews((prev) => [data.review, ...prev.filter((r) => r.id !== data.review.id)]);
       } else {
-        const fallbackRev: TraderReview = {
-          id: `rev-${Date.now()}`,
-          name: newRevPayload.name,
-          role: newRevPayload.role,
-          rating: newRevPayload.rating,
-          date: new Date().toISOString().slice(0, 10),
-          feedback: newRevPayload.feedback,
-          suggestions: newRevPayload.suggestions,
-          verified: true,
-          likes: 1,
-        };
-        setReviews((prev) => [fallbackRev, ...prev]);
+        throw new Error(data.error||'Review was not saved.');
       }
-    } catch {
-      const fallbackRev: TraderReview = {
-        id: `rev-${Date.now()}`,
-        name: newRevPayload.name,
-        role: newRevPayload.role,
-        rating: newRevPayload.rating,
-        date: new Date().toISOString().slice(0, 10),
-        feedback: newRevPayload.feedback,
-        suggestions: newRevPayload.suggestions,
-        verified: true,
-        likes: 1,
-      };
-      setReviews((prev) => [fallbackRev, ...prev]);
-    }
-
-    setIsSubmitting(false);
-    setSubmitSuccess(true);
+    } catch(e:any){notify(e.message);setIsSubmitting(false);return}
+    notify('');setPhoto(undefined);
+    setIsSubmitting(false);setSubmitSuccess(true);
     setFeedback('');
     setSuggestions('');
     setTimeout(() => {
@@ -289,11 +187,11 @@ export const CommunityReviewsModal: React.FC<CommunityReviewsModalProps> = ({
   const averageRating =
     reviews.length > 0
       ? Number((reviews.reduce((acc, r) => acc + (r.rating || 5), 0) / reviews.length).toFixed(1))
-      : 5.0;
+      : 0;
   const totalReviews = reviews.length;
 
   return (
-    <div className="fixed inset-0 z-[250] flex items-center justify-center p-3 sm:p-6 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[2147483646] flex items-center justify-center p-3 sm:p-6 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-200">
       <div
         className="relative w-full max-w-2xl max-h-[92vh] bg-slate-950 border border-cyan-500/30 rounded-3xl shadow-2xl flex flex-col overflow-hidden text-slate-100"
         onClick={(e) => e.stopPropagation()}
@@ -310,7 +208,7 @@ export const CommunityReviewsModal: React.FC<CommunityReviewsModalProps> = ({
                   Community Reviews & Feedback
                 </h3>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[10px] font-mono-code font-bold flex items-center gap-1">
-                  <ShieldCheck className="w-3 h-3" /> VERIFIED {averageRating}
+                  <ShieldCheck className="w-3 h-3" /> RATING {averageRating}
                 </span>
               </div>
               <p className="text-xs font-mono-code text-slate-400 mt-0.5">
@@ -331,7 +229,7 @@ export const CommunityReviewsModal: React.FC<CommunityReviewsModalProps> = ({
         <div className="px-5 py-3.5 bg-slate-900/50 border-b border-slate-800/70 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="text-3xl font-black font-military text-amber-400 flex items-center gap-1.5">
-              <span>{averageRating.toFixed(1)}</span>
+              {notice&&<span role="alert" className="text-rose-300 text-xs">{notice}</span>}<span>{averageRating.toFixed(1)}</span>
               <div className="flex text-amber-400 text-sm">
                 {[1, 2, 3, 4, 5].map((s) => (
                   <Star
@@ -346,7 +244,7 @@ export const CommunityReviewsModal: React.FC<CommunityReviewsModalProps> = ({
               </div>
             </div>
             <div className="text-xs font-mono-code text-slate-400">
-              <span className="text-slate-200 font-bold">{totalReviews} Verified Traders</span>
+              <span className="text-slate-200 font-bold">{totalReviews} reviews</span>
               <span className="block text-[11px] text-emerald-400">5-Star Institutional Rating</span>
             </div>
           </div>
@@ -476,7 +374,21 @@ export const CommunityReviewsModal: React.FC<CommunityReviewsModalProps> = ({
                     />
                   </div>
 
-                  <div className="flex items-center justify-end gap-2 pt-1">
+                  <label className="block text-sm">Optional public photo · Your name and review will be visible to everyone.
+<input type="file" accept="image/png,image/jpeg,image/webp" disabled={processing||isSubmitting} onChange={async e=>{
+ const file=e.target.files?.[0];setPhoto(undefined);notify('');if(!file)return;
+ processPhoto(true);
+ try{
+ if(file.size>8000000||!/^image\/(png|jpeg|webp)$/.test(file.type))throw Error();
+ const img=await createImageBitmap(file);
+ const canvas=document.createElement('canvas'),scale=Math.min(1,480/Math.max(img.width,img.height));
+ canvas.width=Math.max(1,img.width*scale);canvas.height=Math.max(1,img.height*scale);
+ canvas.getContext('2d')!.drawImage(img,0,0,canvas.width,canvas.height);img.close();
+ const data=canvas.toDataURL('image/jpeg',.72);if(data.length>120000)throw Error();setPhoto(data);
+ }catch{notify('Choose a smaller JPG, PNG or WebP under 8 MB.')}finally{processPhoto(false)}
+}}/></label>
+{photo&&<img alt="Photo preview" className="max-h-32" src={photo}/>}
+<div className="flex items-center justify-end gap-2 pt-1">
                     <button
                       type="button"
                       onClick={() => setShowSubmitForm(false)}
@@ -486,7 +398,7 @@ export const CommunityReviewsModal: React.FC<CommunityReviewsModalProps> = ({
                     </button>
                     <button
                       type="submit"
-                      disabled={isSubmitting}
+                      disabled={isSubmitting||processing}
                       className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:from-cyan-300 hover:to-blue-400 text-slate-950 font-military font-bold text-xs flex items-center gap-1.5 shadow-md shadow-cyan-500/20 cursor-pointer disabled:opacity-50"
                     >
                       <Send className="w-3.5 h-3.5" />
@@ -537,6 +449,7 @@ export const CommunityReviewsModal: React.FC<CommunityReviewsModalProps> = ({
                   "{rev.feedback}"
                 </p>
 
+                {rev.hasPhoto&&<img loading="lazy" className="rounded-xl max-h-72 object-contain" alt="Review attachment" src={'/api/reviews/'+encodeURIComponent(rev.id)+'/photo'}/>}
                 {rev.suggestions && (
                   <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-200/90 font-mono-code flex items-start gap-2">
                     <Lightbulb className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
