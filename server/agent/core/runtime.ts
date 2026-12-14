@@ -36,11 +36,19 @@ export function getAion(dataDir: string): Aion {
 export async function recoverJobs(a: Aion) { const r = await a.ready; r.recovered = await a.jobs.recover(a.engine); return r; }
 
 /** Gemini through the app's existing free key pool. Registered by the server; never called without a configured client. */
+export const primeModels = [
+  ['gemini-3.1-flash-lite', 2],
+  ['gemini-flash-latest', 2],
+  ['gemini-flash-lite-latest', 1],
+] as const;
+
 export function geminiAdapter(getAi: () => any, model: string, tier: 1 | 2 | 3): ModelAdapter {
   return { id: `gemini:${model}`, provider: 'google', tier, local: false, contextTokens: 100_000, vision: true, json: true, costPer1kUsd: 0,
     complete: async (req) => {
       const ai = getAi(); if (!ai) throw new Error('Gemini is not configured');
       const r = await ai.models.generateContent({ model, contents: req.images?.length ? [{ role: 'user', parts: [{ text: req.prompt }, ...req.images.map((d) => ({ inlineData: { mimeType: 'image/jpeg', data: d } }))] }] : req.prompt, config: { temperature: 0.2, ...(req.system ? { systemInstruction: req.system } : {}), ...(req.schema ? { responseMimeType: 'application/json' } : {}) } });
-      return String(r?.text || '');
+      const text = String(r?.text || '').trim();
+      if (!text) throw Error('Empty model response');
+      return text;
     } };
 }
