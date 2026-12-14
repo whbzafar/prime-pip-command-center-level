@@ -14,6 +14,7 @@ import { executeSbt } from './sbtPreview';
 
 // Broker switches recreate the chart. Reuse safe schemas only within the same account and release.
 const preparedByScope = new Map<string, Promise<any>>();
+const loadingSeries=new Map<string,Promise<any[]>>();
 const recentSeries=new Map<string,{expires:number;rows:any[]}>();
 const isSbtIndicator = (id: string) => /\bSBT\b/i.test(pineLib.get().scripts.find((s) => s.id === id)?.name || '');
 /** Statistics panels (SBT model table, win-rate / trade-statistics box) are never shown on the chart; the small status box stays. */
@@ -167,7 +168,7 @@ export class RemotePineEngine {
     const bareSymbol = chartSymbol.replace(/^[^:]+:/, '');
     const compact = (b: any) => [b.time, b.open, b.high, b.low, b.close, b.volume ?? 0];
     const seriesCache = recentSeries;
-    const getSeries = async (need: SeriesHint, prefetch = false) => {
+    const getSeries = async (need: SeriesHint, prefetch = false):Promise<readonly [string,any[]]> => {
       const symbol = (need.symbol === '$SYM' ? bareSymbol : need.symbol).toUpperCase();
       const key = symbol + '|' + need.timeframe;
       const range = prefetch ? { limit: Math.min(MAX_BARS, Math.max(1500, need.range?.limit || 0)) } : (need.range || {});
@@ -176,7 +177,14 @@ export class RemotePineEngine {
       if (cached && cached.expires > Date.now()) return [key, cached.rows] as const;
       try {
         const feedSymbol = symbol === bareSymbol ? chartSymbol : symbol;
-        const rows = (await req.fetchSeries?.(feedSymbol, need.timeframe, range) || []).slice(-MAX_BARS).map(compact);
+        let work=loadingSeries.get(cacheKey);
+        if(!work){
+          work=Promise.resolve(req.fetchSeries?.(feedSymbol,need.timeframe,range)).then(rows=>(rows||[]).slice(-MAX_BARS).map(compact));
+          loadingSeries.set(cacheKey,work);
+          const clear=()=>loadingSeries.delete(cacheKey);
+          work.then(clear,clear);
+        }
+        const rows=await work;
         if (rows.length) {
           seriesCache.set(cacheKey, { rows, expires: Date.now() + 15_000 });
           if (seriesCache.size > 32) seriesCache.delete(seriesCache.keys().next().value!);

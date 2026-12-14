@@ -1,3 +1,4 @@
+import {importBars} from './importBars';
 import {OverlayEditor} from '../chartAnalysis/OverlayEditor';
 import {brokerBars} from '../chartAnalysis/brokerBars';
 import {challenge,replayTf,venueFor} from './replayVenue';
@@ -264,7 +265,10 @@ export const BarReplayPro: React.FC = () => {
 
   // ── data loading: context before the start date + future bars after it (hidden until replayed)
   const venue=venueFor(ticker,entry.market||'',entry.binance);
-  const strict=!!venue&&!entry.binance&&!archive;
+  const [csv,setCsv]=useState<{key:string;rows:KLineData[];name:string}>();
+  const csvKey=ticker+'|'+periodText;
+  const local=csv?.key===csvKey?csv:undefined;
+  const strict=!local&&!!venue&&!entry.binance&&!archive;
   const fetchBefore = useCallback(async (to: number) => (await feedRef.current!.getHistoryKLineData(entry, period, 0, to)) || [], [entry, period]);
   const fetchWith = useCallback(async (pText: string, to: number) => {
     const p = PRO_PERIODS.find((x) => x.text === pText) || period;
@@ -302,7 +306,10 @@ export const BarReplayPro: React.FC = () => {
         return mergeBars(context, future);
       };
       let all:KLineData[];
-      if(strict){
+      if(local){
+        all=local.rows;
+        setSource('Imported CSV · '+local.name);
+      }else if(strict){
         const feed=await brokerBars(venue,replayTf(periodText));
         if(stale())return;
         all=feed.map(b=>({...b})).filter((b:KLineData)=>b.timestamp+PERIOD_MS[periodText]<=Date.now());
@@ -358,10 +365,10 @@ export const BarReplayPro: React.FC = () => {
       if (!stale()) { setError(e?.message || String(e)); barsRef.current = []; setBars([]); setCur(0); chartRef.current?.applyNewData([]); }
     } finally { if (!stale()) { loadDoneSeq.current = my; setLoading(false); } }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startDate, periodText, fetchWith, coverage, ticker, strict, venue]);
+  }, [startDate, periodText, fetchWith, coverage, ticker, strict, venue, local]);
 
   useEffect(() => { if (skipReload.current) { skipReload.current = false; return; } load(); /* reload when symbol/timeframe change */ // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ticker, periodText, strict]);
+  }, [ticker, periodText, strict,local]);
 
   // Fetch more future bars when the replay approaches the end of what is loaded.
   useEffect(() => {
@@ -651,14 +658,26 @@ export const BarReplayPro: React.FC = () => {
           </select>
         </div>
         <div className="basis-full flex flex-wrap items-center gap-3 text-xs text-cyan-200">
-          {venue&&!entry.binance&&<button type="button" className="border rounded-lg px-3 py-2" disabled={loading||!!positions.length||!!closed.length} onClick={()=>setArchive(!archive)}>{archive?'Switch to '+venue:'Use alternate archive'}</button>}
+          <details className="basis-full"><summary className="cursor-pointer text-cyan-300">Import older candles · {ticker} {periodText}</summary>
+          <p>Use your own matching OHLC data. Header time,open,high,low,close,volume (volume optional). Use UTC ISO times or Unix seconds / milliseconds, oldest first. Local only, up to 250,000 rows. Confirm the pair and interval before importing.</p>
+          <input type="file" accept=".csv" disabled={loading||!!positions.length||!!closed.length} onChange={async e=>{
+            const file=e.target.files?.[0];e.target.value='';if(!file)return;
+            try{
+              if(file.size>32000000)throw Error('Split into files under 32 MB.');
+              const rows=importBars(await file.text(),PERIOD_MS[periodText]);
+              if(!window.confirm('Use '+rows.length+' local bars as '+ticker+' '+periodText+'?'))return;
+              setStartDate(new Date(rows[0].timestamp).toISOString().slice(0,16));setCsv({rows,key:csvKey,name:file.name});
+            }catch(e:any){setNotice(e.message)}
+          }}/></details>
+          {local&&<button type="button" disabled={loading||!!positions.length||!!closed.length} onClick={()=>setCsv(undefined)}>Return to provider</button>}
+          {!local&&venue&&!entry.binance&&<button type="button" className="border rounded-lg px-3 py-2" disabled={loading||!!positions.length||!!closed.length} onClick={()=>setArchive(!archive)}>{archive?'Switch to '+venue:'Use alternate archive'}</button>}
           <button type="button" className="border rounded-lg px-3 py-2" aria-pressed={practice} onClick={()=>setPractice(!practice)}>Funded challenge · practice</button>
           {practice&&<div className="basis-full rounded-lg bg-slate-900 p-3"><p>Practice only · 8% profit over at least three UTC days. A 5% daily or 10% total realized loss fails the challenge. No funding or payout.</p><b>{score.status} · {score.progress.toFixed(2)}% / +8% · {score.days}/3 UTC days · worst day −{score.worst.toFixed(2)}%</b>
           <p>Closed trades only. Fail at −5% in a UTC day or −10% total, relative to starting balance. New replay resets results. Simulation only, no funding.</p></div>}
         </div>
         <div className="basis-full flex items-center gap-2 text-[10.5px] font-mono-code text-slate-500">
           <Info className="w-3 h-3" />
-          {entry.binance ? <span>{venue} · history depends on listing date and provider availability.</span>
+          {local?<span>Local CSV · {local.rows.length} bars · unverified source</span>:entry.binance ? <span>{venue} · history depends on listing date and provider availability.</span>
             : strict ? <span>{venue} · latest {bars.length} closed bars available. Older history requires a different source.</span>
             : coverage?.building ? <span>The full Dukascopy archive for {ticker} is still being built (it fills automatically within hours). Until then: daily bars from 2003, hourly for the last 2 years, minutes for the last 1–2 months — older dates replay on the finest timeframe available.</span>
             : coverage ? <span>History available — minutes (1m–30m) from <b className="text-slate-300">{coverage.minuteFrom || '—'}</b> · hourly from <b className="text-slate-300">{coverage.hourlyFrom ?? '—'}</b> · daily from <b className="text-slate-300">{coverage.dailyFrom ?? '—'}</b> (Dukascopy archive; minute depth grows daily)</span>

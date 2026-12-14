@@ -20,7 +20,13 @@ export function courseInput(body:any) {
   if(url){
     const id=typeof url==='string'&&youtubeId(url);
     if(mode!=='study'||!id||body.rights!==true)throw Error('Confirm permission to study a public YouTube lesson.');
-    parts.push({fileData:{fileUri:'https://www.youtube.com/watch?v='+id,mimeType:'video/mp4'}});
+    const part:any={fileData:{fileUri:'https://www.youtube.com/watch?v='+id,mimeType:'video/mp4'}};
+    if(body.segment!==undefined){
+      const {start,end}=body.segment||{};
+      if(!Number.isInteger(start)||!Number.isInteger(end)||start<0||end<=start||end>43200||end-start>1200)throw Error('Invalid lecture segment.');
+      part.videoMetadata={startOffset:start+'s',endOffset:end+'s'};
+    }
+    parts.push(part);
   }
   const building=mode==='pine'||mode==='app'||mode==='bot'||mode==='mt5';
   const rules=building?approvedRules(parseLessons(body.lessons)):[];

@@ -1,3 +1,4 @@
+import {enabled,readDelivery,saveDelivery,recipientId} from './whatsappPreferences.js';
 /** Linked WhatsApp delivery for H1 SBT level notices. */
 import type { Express, RequestHandler } from 'express';
 import QRCode from 'qrcode';
@@ -37,6 +38,7 @@ export function collectRecipients(): Recipient[] {
   for (const u of readUsers()) {
     const n = normalizePhone((u as any).whatsapp, (u as any).country); if (!n) continue;
     if (!isActiveCommunityMember(u)) continue;
+    if(out.get(n)?.kind==='owner')continue;
     out.set(n, { number: n, name: String((u as any).name || (u as any).username || ''), kind: (u as any).role === 'ADMIN' || (u as any).role === 'DEVELOPER' || (u as any).isDeveloper ? 'owner' : 'member' });
   }
   const owners = [process.env.WHATSAPP_ADMIN_NUMBERS || '', (() => { try { return getSessionConfig().ownerWhatsApp; } catch { return ''; } })(), '923406671495'].join(',').split(',');
@@ -317,6 +319,13 @@ async function pump() {
           queue.shift(); stats.skipped++; await logLine({ to: mask(j.number), what: j.label, ok: false, note: 'not on WhatsApp' }); continue;
         }
         if (j.deadline && Date.now() >= j.deadline) continue;
+        // Check again after network lookups and on retries, just before submission.
+        const preferences=await readDelivery();
+        const current=collectRecipients().find(p=>p.number===j.number);
+        if((j.claim&&!current)||!enabled(preferences,current??{number:j.number,kind:'member'})||(j.deadline&&Date.now()>=j.deadline)){
+          queue.shift();stats.skipped++;await finishClaim(j,false);
+          await logLine({to:mask(j.number),what:j.label,ok:false,note:'Skipped · disabled, ineligible or expired'});continue;
+        }
         const messageId = j.messageId ??= j.claim ? createHash('sha256').update(`${j.claim}|${j.number}|chart`).digest('hex').slice(0, 30).toUpperCase() : randomBytes(15).toString('hex').toUpperCase();
         const to = mask(j.number);
         trackReceipt(messageId, { to, what: j.label, at: Date.now() });
@@ -411,7 +420,8 @@ async function broadcastSetups(events: LevelEvent[], now = Date.now()) {
   const todo = events.filter(event => eligible.has(event));
   if (!todo.length || state !== 'open') return { events: todo.length, queued: 0 };
   await syncUsersFromDurable().catch(() => null);
-  const people = collectRecipients().sort((x, y) => Number(y.kind === 'owner') - Number(x.kind === 'owner'));
+  const preferences=await readDelivery();
+  const people = collectRecipients().filter(p=>enabled(preferences,p)).sort((x, y) => Number(y.kind === 'owner') - Number(x.kind === 'owner'));
   let queued = 0;
   for (const ev of todo) {
     const deadline = ev.liveBar!.time + H1;
@@ -465,8 +475,19 @@ async function sendSample(number: string, ev: LevelEvent) {
 export function registerWhatsAppRoutes(app: Express, requireDeveloper: RequestHandler, latestEvents: () => Promise<{ events: LevelEvent[]; pairs: any[] } | null>) {
   app.get('/api/admin/whatsapp/status', requireDeveloper, async (_req, res) => {
     res.set('Cache-Control', 'no-store');
+    const prefs=await readDelivery().catch(()=>null);
     const people = collectRecipients(); const hasLogin = await hasSession();
-    res.json({ ok: true, ...waStatus(), linked: hasLogin, recipients: people.map((p) => ({ name: p.name, number: mask(p.number), kind: p.kind })), log: await waLog() });
+    res.json({ ok: true, ...waStatus(), linked: hasLogin,revision:prefs?.revision,students:prefs?.students, recipients: people.map((p) => ({ id:recipientId(p.number),enabled:prefs?enabled(prefs,p):null,name: p.name, number: mask(p.number), kind: p.kind })), log: await waLog() });
+  });
+  app.post('/api/admin/whatsapp/delivery',requireDeveloper,async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    try{
+      await saveDelivery(collectRecipients(),req.body);
+      res.json({ok:true});
+    }catch(e:any){
+      const status=e.message==='Conflict'?409:['Invalid switch','Unknown recipient'].includes(e.message)?400:503;
+      res.status(status).json({ok:false,error:status===409?'Settings changed elsewhere. Review the refreshed list.':status===400?'Invalid switch or recipient.':'Settings unavailable. Please refresh before retrying.'});
+    }
   });
   app.post('/api/admin/whatsapp/connect', requireDeveloper, (_req, res) => {
     if (waDisabled()) return res.status(409).json({ ok: false, error: 'WhatsApp sending is disabled on this server.' });
@@ -492,6 +513,9 @@ export function registerWhatsAppRoutes(app: Express, requireDeveloper: RequestHa
     const n = normalizePhone(req.body?.number || '923406671495', 'pakistan'); if (!n) return res.status(400).json({ ok: false, error: 'Enter a valid WhatsApp number.' });
     if (state !== 'open') return res.status(409).json({ ok: false, error: 'WhatsApp is not linked yet. Scan the QR code first.' });
     const lv = await latestEvents(); const ev = pickSample(lv); if (!ev) return res.status(503).json({ ok: false, error: 'No setup data is available yet.' });
+    const prefs=await readDelivery().catch(()=>null);
+    const person=collectRecipients().find(p=>p.number===n);
+    if(!prefs||!enabled(prefs,person??{number:n,kind:'member'}))return res.status(409).json({ok:false,error:'Delivery disabled for this number or settings unavailable.'});
     const error = await sendSample(n, ev);
     if (error) return res.status(503).json({ ok: false, error });
     res.json({ ok: true, to: mask(n), sample: `${ev.kind} ${ev.display} L${ev.level}` });
