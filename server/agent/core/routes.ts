@@ -15,7 +15,7 @@ import { CompanionHub, ACTIONS as COMPANION_ACTIONS, READ_ONLY as COMPANION_READ
 import { MANIFEST } from './index.js';
 import { verifyArithmetic, buildReport } from './verify.js';
 import { scanInjection } from './guard.js';
-import { getAion, recoverJobs, geminiAdapter } from './runtime.js';
+import { getAion, recoverJobs, geminiAdapter, primeModels } from './runtime.js';
 import { orchestrate } from './orchestrator.js';
 import { userScope } from './skillVault.js';
 import { genesis } from './genesis.js';
@@ -35,7 +35,7 @@ function aion() {
   const a = getAion(getDataDir());
   if (!booted) {
     booted = true;
-    for (const [m, t] of [['gemini-2.5-flash-lite', 1], ['gemini-2.5-flash', 2]] as const) { try { a.router.register(geminiAdapter(() => deps.getAi(), m, t)); } catch { /* already registered */ } }
+    for (const [m, t] of primeModels) { try { a.router.register(geminiAdapter(() => deps.getAi(), m, t)); } catch { /* already registered */ } }
     brainProviders = registerFreeProviders(a.router);
     void recoverJobs(a).catch(() => undefined);
     setInterval(() => { void a.teaching.purgeExpired().catch(() => undefined); }, 3_600_000).unref?.();
@@ -170,7 +170,7 @@ coreRouter.post('/core/discover/verify', express.json({ limit: '1kb' }), async (
 coreRouter.get('/core/brain/status', async (req, res) => { const u = await member(req, res); if (!u) return; const a = aion(); const live = a.router.capabilities().filter((m) => m.provider !== 'google' || !!deps.getAi()); res.json({ ok: true, models: live.map((m) => ({ id: m.id, provider: m.provider, tier: m.tier, local: m.local, vision: m.vision, stats: m.stats })), missing: [...(deps.getAi() ? [] : [{ provider: 'Google Gemini', needs: 'GEMINI_API_KEY', signup: 'https://aistudio.google.com/apikey (free)' }]), ...brainProviders.missing], crossCheckPossible: new Set(live.map((m) => m.provider)).size > 1 }); });
 coreRouter.post('/core/brain/ask', express.json({ limit: '24kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`brain:${u}`, 12)) return fail(res, 'Too many questions in a minute; wait a moment.', 429); const q = String(req.body?.question || '').trim().slice(0, 8000); if (q.length < 2) return fail(res, 'Ask a question.');
   const a0 = aion(); if (!a0.router.capabilities().some((m) => m.provider !== 'google' || !!deps.getAi())) return fail(res, 'No AI model is configured on this server yet, so questions cannot be answered in words. Add any free key (GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY…). Maths, images, music, video, 3D and app building still work.', 424);
-  try { const a = aion(); const r = req.body?.check === false ? await a.router.route({ prompt: q, difficulty: 'normal' }).then((x) => ({ text: x.text, agreement: 'single_model' as const, models: [x.model], issues: [], ms: 0 })) : await crossCheck(a.router, { prompt: q, difficulty: 'hard', system: 'Answer accurately and completely. State uncertainty plainly. Never invent sources, numbers or quotes.' }); res.json({ ok: true, ...r }); } catch (e) { fail(res, e, 503); } });
+  try { const a = aion(); const r = req.body?.check === false ? await a.router.route({ prompt: q, difficulty: 'normal' }).then((x) => ({ text: x.text, agreement: 'single_model' as const, models: [x.model], issues: [], ms: 0 })) : await crossCheck(a.router, { prompt: q, difficulty: 'hard', system: 'Answer accurately and completely. State uncertainty plainly. Never invent sources, numbers or quotes.' }); res.json({ ok: true, ...r }); } catch { fail(res, 'AI review is temporarily unavailable. Please retry.', 503); } });
 /* ── Universal Build Engine: request → working, browser-tested project (runs as a background job) ── */
 let learner: LearningLoop | null = null; const learning = () => (learner ||= new LearningLoop(aion().kv));
 type BuildState = { user: string; at: number; state: 'running' | 'done' | 'failed'; steps: Array<{ name: string; detail: string; at: number }>; result?: unknown; error?: string };

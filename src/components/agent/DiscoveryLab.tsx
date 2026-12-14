@@ -1,15 +1,15 @@
 import { agentApi } from '../../utils/agentCloud';
 import React, { useState, useEffect, useRef } from 'react';
 import { request } from './projectFlowEngine';
+import { profiles, experiment, localChallenge } from '../../../server/agent/core/discoveryLab';
 import { FlaskConical } from 'lucide-react';
-type Profile = { field: string; method: string; id: number };
-type Plan = { goal: string; hypothesis: string; steps: string[]; prototype: string; metric: string };
+const list = profiles;
+type Plan = ReturnType<typeof experiment>;
 const select = 'min-w-0 rounded-lg bg-slate-950 border border-white/15 p-2 text-sm';
 const button =
   'rounded-lg bg-cyan-300/10 border border-cyan-300/25 p-2 text-xs text-cyan-100 disabled:opacity-40';
 export function DiscoveryLab({ initial, build, guest=false }: { guest?:boolean; initial: string; build: (text: string) => void }) {
   const [goal, write] = useState(initial.slice(0, 800)),
-    [list, set] = useState<Profile[]>([]),
     [id, pick] = useState(0),
     [plan, show] = useState<Plan>(),
     [detail, explain] = useState(''),
@@ -17,19 +17,15 @@ export function DiscoveryLab({ initial, build, guest=false }: { guest?:boolean; 
     [busy, wait] = useState(false);
   const [notes,record]=useState(''),[ideas,collect]=useState<Plan[]>([]);
   const ctrl = useRef<AbortController | null>(null);
-  async function run(mode: 'init' | 'plan' | 'review', index = id) {
+  async function run(mode: 'plan' | 'review', index = id) {
     ctrl.current?.abort();
     const c = new AbortController();
     ctrl.current = c;
     wait(true);
     warn('');
     try {
-      if (mode === 'init') {
-        const data = guest?await import('../../../server/agent/core/discoveryLab'):await request('discovery-lab', c.signal);
-        set(data.profiles);
-      }
       if (mode === 'plan') {
-        const data = guest?{plan:(await import('../../../server/agent/core/discoveryLab')).experiment(goal,index)}:await request('discovery-lab', c.signal, { goal, id: index });
+        const data = {plan:experiment(goal,index)};
         pick(index);
         show(data.plan);
         collect(old=>[data.plan,...old.filter(p=>p.hypothesis!==data.plan.hypothesis)].slice(0,10));
@@ -37,24 +33,28 @@ export function DiscoveryLab({ initial, build, guest=false }: { guest?:boolean; 
       }
       if (mode === 'review' && plan) {
         const review = {
+          check: false,
           question:
             'Treat the following observations as user reports, check for confounders and design a falsification test: '+notes.slice(0,600)+'\nAct as a skeptical design reviewer. Given this hypothesis and test design, propose three concrete, distinct implementations specific to the goal. Give a failure case and measurable test for each, identify prior art search terms, then select the cheapest falsifiable experiment. Do not claim novelty or invented results. Limit to 250 words. ' +
             JSON.stringify(plan),
         };
         const r=guest?await agentApi('/course-bench',{mode:'ask',question:review.question}):await request('brain/ask',c.signal,review);
-        explain(r.text);
+        if (typeof r?.text !== 'string' || !r.text.trim()) throw Error('Empty review');
+        if (!c.signal.aborted) explain(r.text);
       }
-    } catch (e) {
-      if (!c.signal.aborted) warn(String(e));
+    } catch {
+      if (c.signal.aborted) return;
+      if (mode === 'review' && plan) explain(localChallenge(plan));
+      else warn('Enter a goal of 4 to 800 characters and choose a subject.');
     } finally {
       if (!c.signal.aborted) wait(false);
     }
   }
   useEffect(() => {
-    void run('init');
     return () => ctrl.current?.abort();
   }, []);
   function reset(n: number) {
+    warn('');
     pick(n);
     show(undefined);
     explain('');
@@ -112,10 +112,10 @@ export function DiscoveryLab({ initial, build, guest=false }: { guest?:boolean; 
       </div>
       <button
         className={button}
-        disabled={busy || (!!list.length && goal.trim().length < 4)}
-        onClick={() => void run(list.length ? 'plan' : 'init')}
+        disabled={busy || goal.trim().length < 4}
+        onClick={() => void run('plan')}
       >
-        {busy ? 'Working…' : list.length ? 'Design experiment' : 'Reload profiles'}
+        {busy ? 'Working…' : 'Design experiment'}
       </button>
       {error && (
         <p role="alert" className="text-amber-200">
@@ -168,7 +168,7 @@ export function DiscoveryLab({ initial, build, guest=false }: { guest?:boolean; 
               Build prototype
             </button>
           </div>
-          {detail && <p className="whitespace-pre-wrap">{detail}</p>}
+          {detail && <p role="status" className="whitespace-pre-wrap">{detail}</p>}
         </>
       )}
     </div>

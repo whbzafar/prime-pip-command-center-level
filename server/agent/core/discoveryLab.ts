@@ -79,3 +79,18 @@ export function experiment(goal: string, id: number) {
     prototype,
   };
 }
+
+export function localChallenge(plan: ReturnType<typeof experiment>) {
+  const test = plan.field === 'Trading'
+    ? 'Freeze the rules before replay. Compare unseen periods in trending and ranging markets, include spreads and slippage, and reject results that rely on future prices.'
+    : plan.field === 'Education'
+      ? 'Compare two groups with similar prior knowledge. Give both the same time, then test new examples after a delay without hints.'
+      : 'Randomize the order of the baseline and prototype. Hold the inputs and testing conditions constant and repeat on unseen examples.';
+  return [
+    'Local checklist · AI review unavailable. Retry when connected.',
+    plan.method + ' test for “' + plan.goal + '”',
+    '1. Set a baseline and a minimum improvement for ' + plan.metric + '.',
+    '2. ' + test,
+    '3. Reject the hypothesis if the improvement disappears on the new cases. Record failures in the notebook.',
+  ].join('\n');
+}
