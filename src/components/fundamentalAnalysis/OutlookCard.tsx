@@ -32,17 +32,18 @@ export const OutlookCard: React.FC<{ symbol: string }> = ({ symbol }) => {
     document.addEventListener('visibilitychange', vis);
     return () => { dead = true; window.clearInterval(t); document.removeEventListener('visibilitychange', vis); };
   }, [URL_]);
-  if (!d) return <div className="rounded-2xl border border-amber-500/30 bg-slate-950/60 p-4 text-[12px] text-slate-400">{err || 'Loading outlook…'}</div>;
+  if (!d || d.symbol!==symbol.toUpperCase().replace('/','')) return <div className="rounded-2xl border border-amber-500/30 bg-slate-950/60 p-4 text-[12px] text-slate-400">{err || 'Loading outlook…'}</div>;
   const cur = d.horizons.find((h) => h.horizon === open) || d.horizons[0];
   return (
     <div className="rounded-2xl border border-amber-500/40 bg-gradient-to-b from-amber-500/[0.06] to-slate-950/60 p-4 space-y-3" dir={ur ? 'rtl' : 'ltr'}>
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div>
           <div className="text-[13px] font-bold text-amber-300">{d.display} — {ur ? 'آج، اس ہفتے، طویل مدتی' : 'Today, This Week, Long-term'}</div>
-          <div className="text-[10.5px] font-mono-code text-slate-500">{ur ? 'ہر منٹ خودکار اپڈیٹ' : 'Auto-updates every minute'} · {new Date(d.generatedAt).toLocaleTimeString()} · {ur ? 'ڈیٹا اعتماد' : 'data confidence'} {Math.round(d.dataConfidence)}%</div>
+          <div className="text-[10.5px] font-mono-code text-slate-500">{ur ? 'ہر منٹ خودکار اپڈیٹ' : 'Checks every minute · Snapshot'} · {new Date(d.generatedAt).toLocaleString('en-GB',{timeZone:'Asia/Karachi'})+' PKT'} · {ur ? 'ڈیٹا اعتماد' : 'data confidence, not probability'} {Math.round(d.dataConfidence)}%</div>
         </div>
         <button type="button" onClick={() => setUr((v) => !v)} className="px-2.5 py-1 rounded-lg border border-slate-700 text-[11px] text-slate-300 hover:text-white cursor-pointer">{ur ? 'English' : 'اردو'}</button>
       </div>
+      {(err||Date.now()-Date.parse(d.generatedAt)>15*60000)&&<p role="status" className="text-xs text-amber-200">Snapshot may be stale. Check its timestamp before relying on this outlook.</p>}
       <div className="grid grid-cols-3 gap-2">
         {d.horizons.map((h) => (
           <button key={h.horizon} type="button" onClick={() => setOpen(h.horizon)} aria-pressed={open === h.horizon}
@@ -57,6 +58,7 @@ export const OutlookCard: React.FC<{ symbol: string }> = ({ symbol }) => {
       <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 space-y-3">
         <div className="text-[13.5px] font-semibold text-white">{ur ? cur.headline.ur : cur.headline.en}</div>
         <Block title={ur ? 'اہم عوامل' : 'What is driving it'} lines={cur.drivers} ur={ur} />
+        {!cur.events.length&&<p className="text-xs text-slate-300">{ur?'اس مدت میں کوئی ایونٹ دستیاب نہیں':'No matching events in the available calendar for this period.'}</p>}
         <Block title={ur ? 'آنے والے ایونٹس / حالیہ ریلیز' : 'Events to watch'} lines={cur.events} ur={ur} />
         <Block title={ur ? 'گیما ایکسپوژر (GEX) — مارکیٹ اسٹرکچر، اسکور کا حصہ نہیں' : 'Gamma exposure (GEX) — market structure, not part of the score'} lines={d.overlay || []} ur={ur} />
         <Block title={ur ? 'خطرات اور مخالف عوامل' : 'Risks & counter-signals'} lines={cur.risks} ur={ur} />

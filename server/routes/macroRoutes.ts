@@ -252,7 +252,7 @@ async function outlookHandler(symbol: string, res: Response) {
   const gs = gexSymbolFor(GEX_SYMBOLS, data.symbol);
   if (gs) {
     try {
-      const g = await Promise.race([gexFor(gs), new Promise<never>((_, rej) => setTimeout(() => rej(new Error('gex timeout')), 3500))]);
+      const g = await Promise.race([gexFor(gs), new Promise<never>((_, rej) => setTimeout(() => rej(new Error('gex timeout')), 650))]);
       data.overlay = gexOverlay(g as any, data.display);
     } catch { data.overlay = [{ tone: 'neutral', en: 'Gamma exposure (GEX) is temporarily unavailable for this market — nothing is shown rather than made-up numbers.', ur: 'اس مارکیٹ کے لیے گیما ایکسپوژر (GEX) عارضی طور پر دستیاب نہیں — من گھڑت نمبر دکھانے کے بجائے کچھ نہیں دکھایا جاتا۔' }]; }
   }

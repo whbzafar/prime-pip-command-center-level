@@ -24,8 +24,9 @@ export const palettes = [
   ['Espresso', '19110e', '493022', 'efcea9'],
   ['Dusk', '171027', '613462', 'ffbe9b'],
   ['Copper', '1d1513', '59372c', 'fabb94'],
+  ['March 23', '031815','00664b','a6ffda'],
 ];
-const scenes=['Alpine rise','Beyond the horizon','Still waters','Canopy','First light','Cosmic dust','Nightfall','Mist valley','Open road','City pulse','Starlight','Pine trails','Ocean swell','Wild garden','Milky Way','Rolling hills','In bloom','Silk dunes','Highlands','Desert sun'];
+const scenes=['Alpine rise','Beyond the horizon','Still waters','Canopy','First light','Cosmic dust','Nightfall','Mist valley','Open road','City pulse','Starlight','Pine trails','Ocean swell','Wild garden','Milky Way','Rolling hills','In bloom','Silk dunes','Highlands','Desert sun','Winds of Pakistan'];
 export function TerminalThemes() {
   const key = 'prime:palette:' + (getStoredUser()?.id || 'guest');
   const [name, set] = useState(() => {
@@ -43,8 +44,8 @@ export function TerminalThemes() {
     if (p) {
       const i=palettes.indexOf(p);
       h.dataset.primePalette = name;
-      h.dataset.sceneStyle=['editorial','neon','natural','cinema'][Math.floor(i/5)];
-      h.style.setProperty('--pp-landscape','url("/scenes/'+i+'.webp")');
+      h.dataset.sceneStyle=['editorial','neon','natural','cinema','breeze'][Math.floor(i/5)];
+      h.style.setProperty('--pp-landscape','url("/scenes/'+(i===20?15:i)+'.webp")');
       h.style.setProperty('--pp-radius',[12,22,16,26,9][i%5]+'px');
       ['--pp-base', '--pp-tint', '--pp-focus'].forEach((v, i) => h.style.setProperty(v, '#' + p[i + 1]));
     }
@@ -91,7 +92,7 @@ export function TerminalThemes() {
                   <X />
                 </button>
               </div>
-              {['Professional', 'Neon', 'Elements', 'Warm tones'].map((group, i) => (
+              {['Professional', 'Neon', 'Elements', 'Warm tones','Pakistan Day'].map((group, i) => (
                 <section className="mt-4" key={group}>
                   <h3 className="mb-2 text-xs font-bold uppercase tracking-widest text-slate-400">{group}</h3>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
@@ -101,7 +102,7 @@ export function TerminalThemes() {
                         aria-pressed={name === label}
                         onClick={() => pick(label)}
                         style={{
-                          background: 'linear-gradient(transparent,#'+a+'ed),url(/scenes/'+(i*5+j)+'.webp) center/cover,#'+b,minHeight:108,boxShadow:name===label?'0 0 0 2px #'+c:'',
+                          background: 'linear-gradient(transparent,#'+a+'ed),url(/scenes/'+(i===4?15:i*5+j)+'.webp) center/cover,#'+b,minHeight:108,boxShadow:name===label?'0 0 0 2px #'+c:'',
                           borderColor: name === label ? '#' + c : '#ffffff26',
                         }}
                         className="rounded-xl border p-3 text-left text-xs text-white"

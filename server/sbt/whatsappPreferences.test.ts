@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { decode, enabled, recipientId, update } from '../whatsappPreferences';
+import { withCustom, decode, enabled, recipientId, update } from '../whatsappPreferences';
 const a = { number: '910000000111', kind: 'member' as const },
   b = { ...a, number: '910000001111' },
   owner = { number: '910000002222', kind: 'owner' as const };
@@ -42,4 +42,18 @@ describe('WhatsApp delivery policy', () => {
     ])
       expect(() => decode(value)).toThrow();
   });
+});
+
+it('manages opted-in custom recipients independently without duplicate delivery',()=>{
+ const number='447700900001',id=recipientId(number);
+ const add={revision:initial.revision,target:'add',enabled:true,number:'+44 7700 900001'};
+ const p=update(initial,people,add);
+ const recipient=withCustom(people,p).at(-1)!;
+ expect(enabled(p,recipient)).toBe(true);
+ expect(()=>update(p,people,{...add,revision:p.revision})).toThrow();
+ expect(withCustom([...people,{...a,number}],p)).toHaveLength(4);
+ const muted=set(set(p,id,false),'students',true);
+ expect(enabled(muted,recipient)).toBe(false);
+ const removed=update(muted,people,{target:'remove',id,enabled:false,revision:muted.revision});
+ expect(withCustom(people,removed)).toEqual(people);
 });

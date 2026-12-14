@@ -36,13 +36,12 @@ export const AppFooter: React.FC<AppFooterProps> = ({ onOpenReviews }) => (
           <button
             type="button"
             onClick={onOpenReviews}
-            title="Read Verified Trader Reviews & Submit Your Own (5.0 ★★★★★)"
+            title="Read or write a review"
             className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-[10px] font-mono-code font-bold transition cursor-pointer shrink-0 ml-1 shadow-xs active:scale-95"
           >
             <div className="flex text-amber-400">
               <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
             </div>
-            <span>5.0</span>
             <span className="hidden sm:inline">REVIEWS</span>
           </button>
         )}

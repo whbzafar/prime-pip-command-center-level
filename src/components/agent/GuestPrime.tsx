@@ -1,3 +1,4 @@
+import { DiscoveryLab } from './DiscoveryLab';
 import '../TerminalThemes.css';
 import { GuestCall, guestFile, type GuestFile } from './GuestCall';
 import { agentApi } from '../../utils/agentCloud';
@@ -20,7 +21,7 @@ const Motion = lazy(() => import('./PrimeMotion'));
 const entries = Object.entries(CATEGORY_SUMMARIES).filter(
   ([id, c]) => !['ADMIN', 'EVOLUTION'].includes(id) && !/(admin|developer|owner)/i.test(c.roleRequired || ''),
 );
-const tabs = ['Chat', 'Guide', 'Lessons', 'Projects', 'Music', '3D studio', 'Motion'] as const;
+const tabs = ['Chat', 'Guide', 'Lessons', 'Projects', 'Music', '3D studio', 'Motion','Discovery Lab'] as const;
 type Tab = (typeof tabs)[number];
 export default function GuestPrime() {
   const [open, show] = useState(false),
@@ -474,7 +475,9 @@ export default function GuestPrime() {
                   />
                 ) : page === '3D studio' ? (
                   <Car initial={brief} />
-                ) : page === 'Motion' ? (
+                ) : page==='Discovery Lab'?(
+                    <DiscoveryLab guest initial={brief} build={v=>go('Projects',v)}/>
+                  ) : page === 'Motion' ? (
                   <Motion title={brief} />
                 ) : (
                   <Music query={brief} />

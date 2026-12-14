@@ -33,7 +33,7 @@ export const WhatsAppPanel: React.FC = () => {
   const [img, setImg] = useState('');
   const sequence = React.useRef(0);
   const [search, filter] = useState('');
-  const students = st?.recipients.filter((r) => r.kind === 'member') || [];
+  const [extra,setExtra]=React.useState(''); const students = st?.recipients.filter((r) => r.kind === 'member') || [];
   const active = students.filter((r) => r.enabled).length;
   const toggle = (target: string, enabled: boolean) =>
     void post('delivery', { target, enabled, revision: st?.revision });
@@ -65,7 +65,7 @@ export const WhatsAppPanel: React.FC = () => {
       if (!r.ok || !j.ok) setMsg(`❌ ${j.error || 'WhatsApp did not respond. Please try again.'}`);
       else if (path === 'test')
         setMsg(`✅ Test queued for ${j.to} (${j.sample}). Check the delivery log for the send result.`);
-      else if (path === 'delivery') setMsg('Delivery preference saved.');
+      else if (path === 'delivery'){ setExtra('');setMsg('Delivery preference saved.');}
       else if (path === 'logout') setMsg('WhatsApp unlinked.');
       await load();
     } catch {
@@ -189,6 +189,10 @@ export const WhatsAppPanel: React.FC = () => {
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="rounded-xl border border-slate-700 bg-slate-950/70 p-4">
           <h4 className="text-sm font-bold">WhatsApp recipients</h4>
+<form className="my-3 flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();if(window.confirm('Send automatic WhatsApp alerts to '+extra+'? Confirm this person opted in.'))void post('delivery',{target:'add',number:extra,enabled:true,revision:st?.revision})}}>
+<input aria-label="Additional WhatsApp number" type="tel" required maxLength={24} placeholder="+92 300 1234567" className="min-w-0 rounded-lg bg-slate-900 p-2 text-white" value={extra} onChange={e=>setExtra(e.target.value)}/>
+<button className="rounded-lg bg-teal-700 px-3 py-2 text-white" disabled={busy||!st?.revision}>Add number</button>
+<small className="w-full">Include country code. Only add people who agreed to receive alerts.</small></form>
           {!st?.revision ? (
             <p role="status" className="text-xs text-amber-300">
               Waiting for delivery settings…
@@ -218,7 +222,7 @@ export const WhatsAppPanel: React.FC = () => {
               </div>
               <p className="mb-3 text-xs text-slate-400">
                 Bulk changes reset individual student switches and apply to future signups. New numbers
-                default to <b>{st.students ? 'ON' : 'OFF'}</b>. Owner controls are separate.
+                default to <b>{st.students ? 'ON' : 'OFF'}</b>. Owner and additional numbers are separate.
               </p>
               <input
                 type="search"
@@ -237,7 +241,7 @@ export const WhatsAppPanel: React.FC = () => {
                     <div key={r.id} className="flex items-center gap-2 border-b border-slate-800 py-1">
                       <div className="min-w-0 flex-1">
                         <div className="truncate">
-                          {r.name || 'Member'} {r.kind === 'owner' && <b className="text-amber-300">Owner</b>}
+                          {r.name || 'Member'} {r.kind==='custom'&&<button type="button" disabled={busy} className="text-rose-300 underline" onClick={()=>{if(confirm('Remove '+r.number+' from automatic alerts?'))void post('delivery',{target:'remove',enabled:false,id:r.id,revision:st?.revision})}}>Remove</button>} {r.kind === 'owner' && <b className="text-amber-300">Owner</b>}
                         </div>
                         <span className="font-mono text-slate-400">{r.number}</span>
                       </div>

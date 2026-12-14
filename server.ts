@@ -80,7 +80,7 @@ import { waitUntil as vercelWaitUntil } from "@vercel/functions";
 import { getCustomerData, saveCustomerData } from "./server/customerDataService.js";
 import { startFundamentalAutoRefresh, getLiveFeedStatus } from './server/fundamentalLiveFeed.js';
 import { startMarketFundamentalsRefresh, getMarketFundamentals, refreshMarketFundamentals, debugMarketUrl } from './server/marketFundamentalsFeed.js';
-import { safeReadJsonFile, safeWriteJsonFile } from "./server/dataPath.js";
+import { getDataFilePath as reviewPath, safeReadJsonFile, safeWriteJsonFile } from "./server/dataPath.js";
 import type { StoredUser } from "./server/authService.js";
 import {
   readCommunityMessages,
@@ -5804,16 +5804,27 @@ interface ReviewsStoreData {
 app.get('/api/reviews', (_req, res) => {
   try {
     const data = safeReadJsonFile<ReviewsStoreData>('reviews_store.json', { reviews: [] });
-    return res.json({ ok: true, reviews: data.reviews || [] });
+    return res.json({ ok: true, reviews: (data.reviews || []).filter(r=>!/^rev-[1-4]$/.test(r.id)) });
   } catch (err: any) {
     console.error('[REVIEWS GET] Error:', err);
     return res.status(500).json({ ok: false, error: err?.message || 'Failed to load reviews' });
   }
 });
 
+const reviewTimes=new Map<string,number>();
+app.get('/api/reviews/:id/photo',(req,res)=>{
+ if(!/^rev_[0-9]+_[a-z0-9]{1,4}$/.test(req.params.id))return res.sendStatus(404);
+ res.set('X-Content-Type-Options','nosniff').type('jpeg').sendFile(reviewPath(req.params.id+'.jpg'));
+});
 app.post('/api/reviews', (req, res) => {
   try {
-    const { name, role, rating, feedback, suggestions } = req.body || {};
+    const { name, role, rating, feedback, suggestions,photo } = req.body || {};
+    const ip=req.ip||'unknown', now=Date.now();
+    for(const [k,t] of reviewTimes)if(now-t>60000)reviewTimes.delete(k);
+    if(reviewTimes.has(ip))return res.status(429).json({error:'Please wait a minute before posting again.'});
+    if(!Number.isInteger(rating)||rating<1||rating>5||name?.length>80||role?.length>60||feedback?.length>3000||suggestions?.length>1500)
+      return res.status(400).json({error:'Check rating and review length.'});
+    if(photo!==undefined&&(typeof photo!=='string'||photo.length>120000||!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(photo)))return res.status(400).json({error:'Invalid review photo.'});
     if (!name || typeof name !== 'string' || !name.trim()) {
       return res.status(400).json({ ok: false, error: 'Name is required' });
     }
@@ -5833,17 +5844,28 @@ app.post('/api/reviews', (req, res) => {
       date: nowStr,
       feedback: feedback.trim(),
       suggestions: (suggestions && typeof suggestions === 'string') ? suggestions.trim() : undefined,
-      verified: true,
-      likes: 1,
+      verified: false,
+      likes: 0,
+      hasPhoto: !!photo,
     };
 
+    if(photo)fs.writeFileSync(reviewPath(newReview.id+'.jpg'),Buffer.from(photo.split(',')[1],'base64'),{flag:'wx'});
     store.reviews = [newReview, ...(store.reviews || [])];
-    safeWriteJsonFile('reviews_store.json', store);
+    const target=reviewPath('reviews_store.json'), temp=target+'.'+newReview.id;
+    try{
+      fs.writeFileSync(temp,JSON.stringify(store),{flag:'wx'});
+      fs.renameSync(temp,target);
+    }catch(error){
+      if(photo)fs.rmSync(reviewPath(newReview.id+'.jpg'),{force:true});
+      fs.rmSync(temp,{force:true});
+      throw error;
+    }
+    reviewTimes.set(ip,now);
 
     return res.json({ ok: true, review: newReview });
   } catch (err: any) {
     console.error('[REVIEWS POST] Error:', err);
-    return res.status(500).json({ ok: false, error: err?.message || 'Failed to save review' });
+    return res.status(500).json({ ok: false, error: 'Failed to save review' });
   }
 });
 

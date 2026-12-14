@@ -1,5 +1,6 @@
-import { sceneParts, type Part } from '../../utils/sceneParts';
-import { agentApi } from '../../utils/agentCloud';
+import {assemble} from '../../utils/assemble';
+import { type Part } from '../../utils/sceneParts';
+
 
 import React, { useEffect, useRef, useState } from 'react';
 import * as T from 'three';
@@ -7,6 +8,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 export default function MotorStudio({ initial = '' }: { initial?: string }) {
+  const [reference,setReference]=useState<string>();
   const [prompt, describe] = useState(initial),
     [parts, setParts] = useState<Part[]>([]),
     [busy, wait] = useState(false),
@@ -14,6 +16,8 @@ export default function MotorStudio({ initial = '' }: { initial?: string }) {
   const view = useRef<HTMLDivElement>(null),
     exporter = useRef<() => Promise<void>>(async () => {}),
     reset = useRef(() => {});
+  const [cut,cutaway]=useState(false);
+  const section=useRef(false);section.current=cut;
   const [part, inspect] = useState(''),
     [time, setTime] = useState(0),
     [animated, animate] = useState(false),
@@ -24,8 +28,7 @@ export default function MotorStudio({ initial = '' }: { initial?: string }) {
     wait(true);
     report('');
     try {
-      const r = await agentApi('/course-bench', { mode: 'object', question: prompt });
-      setParts(sceneParts(r.text));
+      setParts(await assemble(prompt,reference));
     } catch (e: any) {
       report(e.message || 'Could not assemble this model.');
     } finally {
@@ -251,6 +254,8 @@ export default function MotorStudio({ initial = '' }: { initial?: string }) {
       model.position.y += (d.y * k) / 2;
       controls.target.y = (d.y * k) / 2;
     }
+    const plane=new T.Plane(new T.Vector3(-1,0,0),0); const planes=[plane];
+    renderer.localClippingEnabled=true;
     const models: T.Mesh[] = [];
     scene.traverseVisible((o) => {
       if (o instanceof T.Mesh) models.push(o);
@@ -265,7 +270,7 @@ export default function MotorStudio({ initial = '' }: { initial?: string }) {
     isolate(false);
     setTime(0);
     animate(false);
-    reset.current = () => {
+    reset.current = () => {cutaway(false);
       selected = undefined;
       inspect('');
       isolate(false);
@@ -340,6 +345,7 @@ export default function MotorStudio({ initial = '' }: { initial?: string }) {
       const { time, animated, solo } = state.current;
       const amount = animated ? (1 - Math.cos(performance.now() / 1250)) / 2 : time / 100;
       models.forEach((m, i) => {
+        if(parts.length){const mat=m.material as T.Material;mat.side=T.DoubleSide;mat.clippingPlanes=section.current&&!solo?planes:null;}
         const base = starts[i],
           door = m.name.endsWith('door');
         m.visible = solo ? m === selected : parts.length > 0 || !skin.includes(m) || amount < 0.03;
@@ -347,7 +353,7 @@ export default function MotorStudio({ initial = '' }: { initial?: string }) {
         if (door) {
           m.position.z += Math.sign(base.z) * amount * 0.75;
           m.rotation.y = Math.sign(base.z) * amount * 1.3;
-        } else if (parts.length) m.position.multiplyScalar(1 + amount);
+        } else if (parts.length) {m.position.multiplyScalar(1 + amount);m.position.x+=((i%3)-1)*amount*.45;}
         else if (m.name.startsWith('Piston')) m.position.y += amount * 0.55;
       });
       floor.visible = cam.position.y > 0 && !solo;
@@ -392,6 +398,18 @@ export default function MotorStudio({ initial = '' }: { initial?: string }) {
         placeholder="A brass telescope on a walnut tripod"
         maxLength={600}
       />
+      <label>Reference photo (optional) · shared with the model when you build
+        <input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={async e=>{
+        const file=e.target.files?.[0];setReference(undefined);e.target.value='';report('');if(!file)return;
+        wait(true);try{
+         if(file.size>10000000||!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error();
+         const img=await createImageBitmap(file), canvas=document.createElement('canvas'),k=Math.min(1,960/Math.max(img.width,img.height));
+         canvas.width=Math.max(1,Math.round(img.width*k));canvas.height=Math.max(1,Math.round(img.height*k));
+         canvas.getContext('2d')!.drawImage(img,0,0,canvas.width,canvas.height);img.close();
+         const data=canvas.toDataURL('image/jpeg',.78);if(data.length>1450000)throw Error();setReference(data);
+        }catch{report('Choose a smaller PNG, JPEG or WebP under 10 MB.')}finally{wait(false)}
+        }}/></label>
+        {reference&&<div><img width="90" src={reference} alt="Model reference"/><button disabled={busy} onClick={()=>setReference(undefined)}>Remove reference</button></div>}
       <div className="pa-actions">
         <button disabled={busy || !prompt.trim()} onClick={create}>
           {busy ? 'Modeling…' : 'Build 3D object'}
@@ -443,7 +461,8 @@ export default function MotorStudio({ initial = '' }: { initial?: string }) {
           }}
         />
       </label>
-      <p>Drag to orbit, scroll or pinch to zoom. Tap a part to inspect it. Export saves the visible pose.</p>
+      {parts.length>0&&<button aria-pressed={cut} onClick={()=>cutaway(!cut)}>{cut?'Show exterior':'Cutaway view'} · {parts.length} parts</button>}
+      <p>Drag to orbit, scroll or pinch to zoom. Tap a part to inspect it, tap again to isolate. Cutaway is preview only. Export saves the visible pose.</p>
       {part && (
         <button onClick={() => isolate(!solo)}>
           {part} · {solo ? 'Show assembly' : 'Isolate'}

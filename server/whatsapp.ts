@@ -1,4 +1,4 @@
-import {enabled,readDelivery,saveDelivery,recipientId} from './whatsappPreferences.js';
+import {withCustom,enabled,readDelivery,saveDelivery,recipientId} from './whatsappPreferences.js';
 /** Linked WhatsApp delivery for H1 SBT level notices. */
 import type { Express, RequestHandler } from 'express';
 import QRCode from 'qrcode';
@@ -321,7 +321,7 @@ async function pump() {
         if (j.deadline && Date.now() >= j.deadline) continue;
         // Check again after network lookups and on retries, just before submission.
         const preferences=await readDelivery();
-        const current=collectRecipients().find(p=>p.number===j.number);
+        const current=withCustom(collectRecipients(),preferences).find(p=>p.number===j.number);
         if((j.claim&&!current)||!enabled(preferences,current??{number:j.number,kind:'member'})||(j.deadline&&Date.now()>=j.deadline)){
           queue.shift();stats.skipped++;await finishClaim(j,false);
           await logLine({to:mask(j.number),what:j.label,ok:false,note:'Skipped · disabled, ineligible or expired'});continue;
@@ -421,7 +421,7 @@ async function broadcastSetups(events: LevelEvent[], now = Date.now()) {
   if (!todo.length || state !== 'open') return { events: todo.length, queued: 0 };
   await syncUsersFromDurable().catch(() => null);
   const preferences=await readDelivery();
-  const people = collectRecipients().filter(p=>enabled(preferences,p)).sort((x, y) => Number(y.kind === 'owner') - Number(x.kind === 'owner'));
+  const people = withCustom(collectRecipients(),preferences).filter(p=>enabled(preferences,p)).sort((x, y) => Number(y.kind === 'owner') - Number(x.kind === 'owner'));
   let queued = 0;
   for (const ev of todo) {
     const deadline = ev.liveBar!.time + H1;
@@ -476,7 +476,7 @@ export function registerWhatsAppRoutes(app: Express, requireDeveloper: RequestHa
   app.get('/api/admin/whatsapp/status', requireDeveloper, async (_req, res) => {
     res.set('Cache-Control', 'no-store');
     const prefs=await readDelivery().catch(()=>null);
-    const people = collectRecipients(); const hasLogin = await hasSession();
+    const people = withCustom(collectRecipients(),prefs); const hasLogin = await hasSession();
     res.json({ ok: true, ...waStatus(), linked: hasLogin,revision:prefs?.revision,students:prefs?.students, recipients: people.map((p) => ({ id:recipientId(p.number),enabled:prefs?enabled(prefs,p):null,name: p.name, number: mask(p.number), kind: p.kind })), log: await waLog() });
   });
   app.post('/api/admin/whatsapp/delivery',requireDeveloper,async(req,res)=>{
@@ -486,7 +486,7 @@ export function registerWhatsAppRoutes(app: Express, requireDeveloper: RequestHa
       res.json({ok:true});
     }catch(e:any){
       const status=e.message==='Conflict'?409:['Invalid switch','Unknown recipient'].includes(e.message)?400:503;
-      res.status(status).json({ok:false,error:status===409?'Settings changed elsewhere. Review the refreshed list.':status===400?'Invalid switch or recipient.':'Settings unavailable. Please refresh before retrying.'});
+      res.status(status).json({ok:false,error:status===409?'Settings changed elsewhere. Review the refreshed list.':status===400?'Check country code, duplicates and the limit of 50 additional numbers.':'Settings unavailable. Please refresh before retrying.'});
     }
   });
   app.post('/api/admin/whatsapp/connect', requireDeveloper, (_req, res) => {
@@ -514,7 +514,7 @@ export function registerWhatsAppRoutes(app: Express, requireDeveloper: RequestHa
     if (state !== 'open') return res.status(409).json({ ok: false, error: 'WhatsApp is not linked yet. Scan the QR code first.' });
     const lv = await latestEvents(); const ev = pickSample(lv); if (!ev) return res.status(503).json({ ok: false, error: 'No setup data is available yet.' });
     const prefs=await readDelivery().catch(()=>null);
-    const person=collectRecipients().find(p=>p.number===n);
+    const person=withCustom(collectRecipients(),prefs).find(p=>p.number===n);
     if(!prefs||!enabled(prefs,person??{number:n,kind:'member'}))return res.status(409).json({ok:false,error:'Delivery disabled for this number or settings unavailable.'});
     const error = await sendSample(n, ev);
     if (error) return res.status(503).json({ ok: false, error });
