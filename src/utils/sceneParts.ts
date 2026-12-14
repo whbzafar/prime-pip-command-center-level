@@ -1,4 +1,4 @@
-export type Part={kind:string;color:string;size:number[];at:number[];rotation:number[]};
+export type Part={name?:string;kind:string;color:string;size:number[];at:number[];rotation:number[]};
 export function sceneParts(text:string):Part[]{
   const list=JSON.parse(text.replace(/^\s*`{3}(?:json)?|\s*`{3}\s*$/gi,''));
   const vector=(a:any,lo:number,hi:number)=>Array.isArray(a)&&a.length===3&&a.every(n=>Number.isFinite(n)&&n>=lo&&n<=hi);

@@ -45,3 +45,95 @@ html[data-prime-palette] #root .prime-command-shell :focus-visible {
   outline: 2px solid var(--pp-focus);
   outline-offset: 2px;
 }
+
+html[data-prime-palette] #root .prime-command-shell {
+  background: transparent !important;
+  isolation: isolate;
+  --pp-font: system-ui;
+}
+html[data-prime-palette] #root .prime-command-shell::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      165deg,
+      color-mix(in srgb, var(--pp-base) 32%, transparent),
+      color-mix(in srgb, var(--pp-base) 78%, transparent)
+    ),
+    var(--pp-landscape) center/cover,
+    var(--pp-base);
+}
+html[data-prime-palette]
+  #root
+  .prime-command-shell
+  :is(
+    header,
+    nav,
+    .glass-panel,
+    .glass-card,
+    .pp-wallet-panel,
+    main .bg-slate-900,
+    main .bg-slate-950,
+    main div.rounded-2xl.border,
+    main section.rounded-xl.border
+  ) {
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--pp-tint) 20%, transparent), transparent 58%),
+    color-mix(in srgb, var(--pp-base) 84%, transparent) !important;
+  border-color: color-mix(in srgb, var(--pp-focus) 28%, transparent) !important;
+  border-radius: var(--pp-radius);
+  box-shadow:
+    0 8px 26px #0002,
+    inset 0 1px #ffffff0d;
+}
+html[data-scene-style] .prime-command-shell :is(h1, h2, h3) {
+  font-family: var(--pp-heading, inherit);
+  letter-spacing: var(--pp-tracking, -0.02em);
+}
+html[data-scene-style='neon'] {
+  --pp-heading: monospace;
+  --pp-tracking: 0.06em;
+}
+html[data-scene-style='neon'] .prime-command-shell :is(h1, h2, h3) {
+  text-shadow: 0 0 16px var(--pp-focus);
+}
+html[data-scene-style='natural'] {
+  --pp-heading: Georgia, serif;
+  --pp-tracking: 0.015em;
+}
+html[data-scene-style='cinema'] {
+  --pp-heading: Georgia, serif;
+  --pp-tracking: 0.055em;
+}
+html[data-scene-style='cinema'] .prime-command-shell :is(h1, h2) {
+  font-style: italic;
+}
+html[data-scene-style] .prime-command-shell button.rounded-lg {
+  border-radius: var(--pp-radius);
+}
+@media (max-width: 640px) {
+  html[data-prime-palette] #root .prime-command-shell::before {
+    background-position: 50% 40%;
+  }
+  .pp-pal button {
+    min-height: 40px;
+  }
+}
+.prime-guest.pa-workspace {
+  background: linear-gradient(160deg, #0c162d, #050519 66%, #0d0922);
+  border-color: #4094cf;
+  box-shadow:
+    -2px 0 16px #bb44ff52,
+    2px 0 20px #22dfff33;
+}
+.prime-guest.pa-workspace .pa-actions button {
+  padding: 6px 9px;
+  font-size: 12px;
+}
+.prime-guest.pa-workspace .pa-body small {
+  font-size: 10px;
+  line-height: 1.4;
+}

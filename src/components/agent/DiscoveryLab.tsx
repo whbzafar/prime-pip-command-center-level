@@ -14,6 +14,7 @@ export function DiscoveryLab({ initial, build }: { initial: string; build: (text
     [detail, explain] = useState(''),
     [error, warn] = useState(''),
     [busy, wait] = useState(false);
+  const [notes,record]=useState(''),[ideas,collect]=useState<Plan[]>([]);
   const ctrl = useRef<AbortController | null>(null);
   async function run(mode: 'init' | 'plan' | 'review', index = id) {
     ctrl.current?.abort();
@@ -30,12 +31,13 @@ export function DiscoveryLab({ initial, build }: { initial: string; build: (text
         const data = await request('discovery-lab', c.signal, { goal, id: index });
         pick(index);
         show(data.plan);
+        collect(old=>[data.plan,...old.filter(p=>p.hypothesis!==data.plan.hypothesis)].slice(0,10));
         explain('');
       }
       if (mode === 'review' && plan) {
         const r = await request('brain/ask', c.signal, {
           question:
-            'Act as a skeptical design reviewer. Given this hypothesis and test design, propose three concrete, distinct implementations specific to the goal. Give a failure case and measurable test for each, identify prior art search terms, then select the cheapest falsifiable experiment. Do not claim novelty or invented results. Limit to 250 words. ' +
+            'Treat the following observations as user reports, check for confounders and design a falsification test: '+notes.slice(0,600)+'\nAct as a skeptical design reviewer. Given this hypothesis and test design, propose three concrete, distinct implementations specific to the goal. Give a failure case and measurable test for each, identify prior art search terms, then select the cheapest falsifiable experiment. Do not claim novelty or invented results. Limit to 250 words. ' +
             JSON.stringify(plan),
         });
         explain(r.text);
@@ -121,6 +123,13 @@ export function DiscoveryLab({ initial, build }: { initial: string; build: (text
       {plan && (
         <>
           <p className="font-semibold">{plan.hypothesis}</p>
+          <p>Measure · {plan.metric}</p>
+          <textarea className={select+' w-full'} placeholder="Lab notebook · baseline, measurements, surprises" aria-label="Experiment observations" maxLength={600} value={notes} onChange={e=>record(e.target.value)}/>
+          <details><summary>Compare approaches ({ideas.length})</summary>
+          {ideas.map(p=><article className="my-2 border-l border-cyan-400 pl-2" key={p.hypothesis}>{p.hypothesis}<p>{p.metric}</p></article>)}
+          <button className={button} onClick={()=>{
+          const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({ideas,notes,review:detail},null,2)],{type:'application/json'}));a.download='Discovery-notebook.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+          }}>Download notebook</button></details>
           <ol className="list-decimal space-y-1 pl-5">
             {plan.steps.map((s) => (
               <li key={s}>{s}</li>

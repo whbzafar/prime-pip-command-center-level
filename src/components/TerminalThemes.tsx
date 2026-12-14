@@ -25,6 +25,7 @@ export const palettes = [
   ['Dusk', '171027', '613462', 'ffbe9b'],
   ['Copper', '1d1513', '59372c', 'fabb94'],
 ];
+const scenes=['Alpine rise','Beyond the horizon','Still waters','Canopy','First light','Cosmic dust','Nightfall','Mist valley','Open road','City pulse','Starlight','Pine trails','Ocean swell','Wild garden','Milky Way','Rolling hills','In bloom','Silk dunes','Highlands','Desert sun'];
 export function TerminalThemes() {
   const key = 'prime:palette:' + (getStoredUser()?.id || 'guest');
   const [name, set] = useState(() => {
@@ -40,11 +41,15 @@ export function TerminalThemes() {
     const h = document.documentElement,
       p = palettes.find((t) => t[0] === name);
     if (p) {
+      const i=palettes.indexOf(p);
       h.dataset.primePalette = name;
+      h.dataset.sceneStyle=['editorial','neon','natural','cinema'][Math.floor(i/5)];
+      h.style.setProperty('--pp-landscape','url("/scenes/'+i+'.webp")');
+      h.style.setProperty('--pp-radius',[12,22,16,26,9][i%5]+'px');
       ['--pp-base', '--pp-tint', '--pp-focus'].forEach((v, i) => h.style.setProperty(v, '#' + p[i + 1]));
     }
     return () => {
-      delete h.dataset.primePalette;
+      delete h.dataset.primePalette; delete h.dataset.sceneStyle;h.style.removeProperty('--pp-landscape');h.style.removeProperty('--pp-radius');
       ['--pp-base', '--pp-tint', '--pp-focus'].forEach((v) => h.style.removeProperty(v));
     };
   }, [name]);
@@ -90,13 +95,13 @@ export function TerminalThemes() {
                 <section className="mt-4" key={group}>
                   <h3 className="mb-2 text-xs font-bold uppercase tracking-widest text-slate-400">{group}</h3>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                    {palettes.slice(i * 5, i * 5 + 5).map(([label, a, b, c]) => (
+                    {palettes.slice(i * 5, i * 5 + 5).map(([label, a, b, c], j) => (
                       <button
                         key={label}
                         aria-pressed={name === label}
                         onClick={() => pick(label)}
                         style={{
-                          background: 'linear-gradient(130deg,#' + a + ',#' + b + ')',
+                          background: 'linear-gradient(transparent,#'+a+'ed),url(/scenes/'+(i*5+j)+'.webp) center/cover,#'+b,minHeight:108,boxShadow:name===label?'0 0 0 2px #'+c:'',
                           borderColor: name === label ? '#' + c : '#ffffff26',
                         }}
                         className="rounded-xl border p-3 text-left text-xs text-white"
@@ -105,7 +110,7 @@ export function TerminalThemes() {
                           <i className="h-1.5 w-7 rounded-full bg-current" />
                           {name === label && <Check size={12} />}
                         </span>
-                        {label}
+                        <b>{scenes[i*5+j]}</b><br/>{label}
                       </button>
                     ))}
                   </div>

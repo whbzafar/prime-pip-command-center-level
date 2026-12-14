@@ -19,8 +19,8 @@ const Motion = lazy(()=>import('./PrimeMotion'));
 const Courses = lazy(()=>import('./CourseStudio').then(m=>({default:m.CourseStudio})));
 const CourseMap=lazy(()=>import('./CourseMap').then(m=>({default:m.CourseMap})));
 const titles = {
-  car:'3D object studio',tools:'Tools', music:'Music player', projects:'Projects', launch:'Open an app', create:'Motion Studio', courses:'Courses & PDFs',
-  teach:'Screen lessons & course map', access:'Your terminal', video:'Video & study apps',
+  car:'3D object studio',tools:'Tools', music:'Music player', projects:'Projects', launch:'Open an app', create:'Motion Studio', courses:'PDF & transcript quizzes',
+  teach:'Teach & build', access:'Your terminal', video:'Video study & strategy builder',
 };
 const cards = [
   ['projects',Blocks,'Make a website, game or app. Reopen projects and revise the code.'],
@@ -136,7 +136,7 @@ export default function PrimeWorkspace({request,owner,close}:{request:StudioRequ
         {page==='create'&&<Motion {...request}/>}
         {page==='courses'&&<Courses initiallyOpen/>}
         {page==='teach'&&<CourseMap source={request.source} query={request.query}/>}
-        {page==='video'&&<Video request={request} close={close}/>}
+        {page==='video'&&<><CourseMap source={request.source||request.query?.match(/https?:\/\/\S+/)?.[0]} query=""/><details><summary>Optional · build flashcards</summary><Video request={request} close={close}/></details></>}
         {page==='access'&&<Directory close={close}/>}
       </Suspense>
     </div>

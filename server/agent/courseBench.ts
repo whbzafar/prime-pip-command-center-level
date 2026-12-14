@@ -3,7 +3,7 @@ import {approvedRules,parseLessons,checkDraft} from '../../src/utils/courseMap.j
 
 export function courseInput(body:any) {
   const {mode,question,image,url}=body||{};
-  if(!['study','ask','pine','app','object','motion','bot'].includes(mode)||typeof question!=='string'||question.length>24000)throw Error('Invalid lesson request.');
+  if(!['study','ask','pine','app','object','motion','bot','mt5'].includes(mode)||typeof question!=='string'||question.length>24000)throw Error('Invalid lesson request.');
   const parts:any[]=[];
   if(body.attachment!==undefined){
     const file=body.attachment;
@@ -22,11 +22,12 @@ export function courseInput(body:any) {
     if(mode!=='study'||!id||body.rights!==true)throw Error('Confirm permission to study a public YouTube lesson.');
     parts.push({fileData:{fileUri:'https://www.youtube.com/watch?v='+id,mimeType:'video/mp4'}});
   }
-  const building=mode==='pine'||mode==='app'||mode==='bot';
+  const building=mode==='pine'||mode==='app'||mode==='bot'||mode==='mt5';
   const rules=building?approvedRules(parseLessons(body.lessons)):[];
   const instructions={
-    object:'Design a recognizable detailed 3D object matching the brief. Return ONLY a JSON array of 8-38 parts, no prose. Each item exactly {"kind":"box","color":"#rrggbb","size":[x,y,z],"at":[x,y,z],"rotation":[x,y,z]}. Kinds box sphere cylinder cone ring. Y up, rings face +Z, cylinders and cones point +Y. Full dimensions before rotation 0.01 to 10, centered positions from -5 to 5, degrees -180 to 180. Keep parts connected and use symmetry, contrasting colors and small detail parts.',
+    object:'Design a recognizable detailed 3D object matching the brief. Return ONLY a JSON array of 8-38 parts, no prose. Each item exactly {"name":"part name","kind":"box","color":"#rrggbb","size":[x,y,z],"at":[x,y,z],"rotation":[x,y,z]}. Kinds box sphere cylinder cone ring. Y up, rings face +Z, cylinders and cones point +Y. Full dimensions before rotation 0.01 to 10, centered positions from -5 to 5, degrees -180 to 180. Keep parts connected and use symmetry, contrasting colors and small detail parts.',
     motion:'Produce a short storyboard for an animated explainer based on the brief. Return only 3 to 6 newline-separated captions of up to 55 characters. Start with a hook, end with a takeaway. Do not invent factual claims.',
+    mt5:'Return only one complete MQL5 Expert Advisor for Strategy Tester. Include #property strict, OnInit, OnTick and lesson citations in comments. Refuse live operation with if(!MQLInfoInteger(MQL_TESTER)) return INIT_FAILED; in OnInit. Use CTrade for simulated entries and exits with approved risk constraints. Never use files, network, DLLs or external programs. Ask for missing rules instead of guessing.',
     bot:'Return ONLY a complete Pine v6 historical backtest strategy starting with //@version=6 and strategy(. Implement the approved entries, exits, sizing and stops. No external requests, alerts, live orders, imports or future data. Include comments with exact lesson IDs like [L1]. Ask for any missing execution assumptions.',
     study:'Extract only verifiable teaching from the supplied material. Write a concise lesson title then bullets for each exact rule, parameters, exceptions, sequence and evidence (timestamps for video). Separate open questions. No guesses or invented values. If media cannot be read return only UNAVAILABLE.',
     ask:'Discuss the project and answer the last question concisely. Distinguish proposed ideas from facts. Ask for missing requirements.',
@@ -50,6 +51,7 @@ export function courseOutput(input:ReturnType<typeof courseInput>,raw:string) {
       throw Error('Missing close confirmation');
   }
   if(input.building)checkDraft(text,input.ids,input.mode==='pine');
+  if(input.mode==='mt5'&&(!/int\s+OnInit\s*\(\s*\)\s*\{\s*if\s*\(\s*!MQLInfoInteger\(MQL_TESTER\)\s*\)\s*return\s+INIT_FAILED\s*;/.test(text)||!/void\s+OnTick\s*\(/.test(text)||!/CTrade/.test(text)||/WebRequest|FileOpen|#import|SocketCreate/i.test(text)))throw Error('Incomplete tester draft. Please retry.');
   if(input.mode==='bot'&&(!/^\/\/@version=6/.test(text)||!/^strategy\s*\(/m.test(text)||!/strategy\.entry\s*\(/.test(text)||!/strategy\.(?:exit|close)\s*\(/.test(text)||/lookahead_on|\balert\s*\(/.test(text)))throw Error('Incomplete strategy');
   if(input.mode==='app'&&!/<\/html>/i.test(text))throw Error('Incomplete');
   if(input.mode==='study'&&text.length>8000)throw Error('Too long');

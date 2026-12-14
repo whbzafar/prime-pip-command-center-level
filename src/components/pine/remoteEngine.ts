@@ -140,7 +140,7 @@ export class RemotePineEngine {
   execute(req: any, handlers: Handlers) {
     const { id, instanceId, scope } = req.prepared.token as { id: string; instanceId: string; scope: string };
     return executeSbt((request, callbacks) => this.runSession(request, callbacks), req, handlers, {
-      scope, instanceId, currentMarket: this.currentMarket,
+      scope, instanceId, currentMarket: this.currentMarket,startWorkerEarly:isSbtIndicator(id),
       onFirstModel: isSbtIndicator(id) ? this.onFirstSbtModel : undefined,
     });
   }
@@ -194,7 +194,7 @@ export class RemotePineEngine {
       try {
         const all = (req.getBars?.() || req.bars || []) as any[];
         const limit=chartWindow(isSbtIndicator(id),inputs);
-        const quick=limit===MAX_BARS && firstRound && all.length>QUICK_BARS;
+        const quick=isSbtIndicator(id)&&!inputs.useDR&&inputs.visWin!==false&&limit>QUICK_BARS&&firstRound&&all.length>QUICK_BARS;
         const bars = all.slice(quick ? -QUICK_BARS : -limit).map(compact);
         if (!bars.length) return;
         lastAttemptAt = Date.now();
@@ -244,13 +244,13 @@ export class RemotePineEngine {
         // Avoid queuing an expensive history pass for a chart the user just left.
         if (dirty && !stopped) {
           const deferred=refine;refine=false;
-          setTimeout(()=>{if(dirty&&!running&&!stopped)void run()},deferred?350:50);
+          setTimeout(()=>{if(dirty&&!running&&!stopped)void run()},deferred?120:35);
         }
       }
     };
 
     // Run at once on the bars already on screen (fast first paint), then again when the full history lands.
-    setTimeout(run, 0);
+    queueMicrotask(()=>void run());
     const resize=()=>{if(!stopped){firstRound=false;void run()}};
     if(isSbtIndicator(id))window.addEventListener(historyChanged,resize);
 
