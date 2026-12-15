@@ -105,7 +105,7 @@
         list();commit([before],past,true);return
       }
       for(const part of input.trim().replace(/[.!?]+$/,'').split(/\s+and\s+|[,;]/i)){
-        const q=part.toLowerCase().trim()
+        const q=part.toLowerCase().trim().replace(/\b(?:this one|this here|that one|that|here|this element)\b/g,'it')
         const matches=layers.filter(el=>{
           const n=name(el).toLowerCase()
           return n && (' '+q+' ').includes(' '+n+' ')
@@ -178,6 +178,19 @@
     if(action==='place'&&selected){placing=!placing;report(placing?'Tap a destination.':'')}
     if(action==='undo')step(past,future)
     if(action==='redo')step(future,past)
+    if(action==='style'&&selected){
+      const before=snapshot(selected)
+      const svg=selected instanceof SVGElement
+      const map={color:'fill','background-color':'fill','border-color':'stroke','border-width':'stroke-width'}
+      const entries=Object.entries(value)
+      for(const [key,val] of entries){
+        if(svg&&key==='background-color'&&value.color)continue
+        if(key==='background-color'&&!svg)style(selected,'background-image','none')
+        if(key==='border-width'&&!svg)style(selected,'border-style','solid')
+        style(selected,svg&&map[key]||key,val)
+      }
+      commit([before],past,true)
+    }
     if(action==='command')command(value)
   })
 })()

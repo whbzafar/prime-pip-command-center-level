@@ -17,6 +17,7 @@ function warmTool(key:string){
   const load=key==='teach'||key==='video'?import('./CourseMap'):key==='projects'?import('./PrimeProjects'):key==='create'?import('./PrimeMotion'):key==='car'?import('./MotorStudio'):null
   void load?.catch(()=>{})
 }
+const Computer=lazy(()=>import('./PrimeComputer').then(m=>({default:m.PrimeComputer})))
 const Player=lazy(()=>import('./PrimePlayer'));
 const Projects=lazy(()=>import('./PrimeProjects'));
 import { launchers } from '../../utils/creatorIntent';
@@ -33,7 +34,7 @@ const cards = [
   ['discovery',Sparkles,'Turn a question into hypotheses, experiments and a prototype.'],
   ['projects',Blocks,'Make a website, game or app. Reopen projects and revise the code.'],
   ['music',Music2,'Play original tracks, audio files and YouTube videos.'],
-  ['launch',AppWindow,'Open a supported web app or a terminal category.'],
+  ['launch',AppWindow,'Launch Google, open web apps or connect a paired computer.'],
   ['car',Layers,'Describe an object, orbit the model and save a PNG.'],
   ['create',Layers,'Design a 3D cover and export video, PNG or sound.'],
   ['teach',MonitorUp,'Teach from a screen or course. Approve rules, then build an indicator or app.'],
@@ -146,6 +147,7 @@ export default function PrimeWorkspace({request,owner,close}:{request:StudioRequ
         {page==='music'&&<div className="pa-player"><Player query={request.query} source={request.source}/></div>}
         {page==='projects'&&<Projects request={discovery?{page:"projects",query:discovery,mode:"new"}:request}/>}
         {page==='launch'&&<>
+          {isUserAdmin(getStoredUser())&&<Computer/>}
           <p>Choose a web app to open in a new tab. Prime does not sign in or operate other accounts.</p>
           <div className="pa-grid">{Object.entries(launchers).filter(([name])=>!request.query||name===request.query).map(([name,url])=><a key={name} href={url} target="_blank" rel="noreferrer"><ArrowUpRight/>{name}</a>)}
           <button onClick={()=>setPage('access')}><AppWindow/>Terminal categories</button></div>

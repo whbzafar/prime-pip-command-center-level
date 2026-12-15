@@ -4,11 +4,22 @@ import {pickSong} from './primeMusic';
 import {youtubeId} from './primeVideo';
 
 export const launchers={
+  Google:'https://www.google.com/',
   Canva:'https://www.canva.com/',YouTube:'https://www.youtube.com/',TradingView:'https://www.tradingview.com/chart/',
   'Google Docs':'https://docs.google.com/', 'Google Sheets':'https://sheets.google.com/', 'Google Meet':'https://meet.google.com/',
   Gmail:'https://mail.google.com/', Spotify:'https://open.spotify.com/', GitHub:'https://github.com/', Figma:'https://www.figma.com/',
   'WhatsApp Web':'https://web.whatsapp.com/', 'Google Maps':'https://maps.google.com/',
 } as const;
+
+// Only explicit, fixed launcher destinations may be opened from chat.
+export function openLauncher(name:string){
+  if(!Object.hasOwn(launchers,name)||!navigator.userActivation?.isActive)return false
+  const tab=window.open('about:blank','_blank')
+  if(!tab)return false
+  tab.opener=null
+  tab.location.replace(launchers[name as keyof typeof launchers])
+  return true
+}
 
 export function creatorIntent(text:string,url?:string):PrimeIntent|null{
   const t=text.replace(/^(?:(?:hey prime|please|prime|can you|could you|i want you to)[, ]+)+/i,'').replace(/[.!?]+$/,'').trim();

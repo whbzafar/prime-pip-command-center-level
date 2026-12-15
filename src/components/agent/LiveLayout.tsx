@@ -1,3 +1,4 @@
+import {ReferenceEdit} from './ReferenceEdit'
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react'
 import source from './liveFrame.js?raw'
 import {Mic,Undo2,Redo2,MapPin,ArrowRight} from 'lucide-react'
@@ -24,13 +25,14 @@ function shell(){
   return `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'"><script nonce="${nonce}">${source}</script>`
 }
 
-type Props={key?:number;html:string;change:(html:string)=>void;revise:(brief:string)=>void}
+type Props={key?:number;html:string;change:(html:string)=>void;revise:(brief:string,now?:boolean)=>void}
 export default function LiveLayout({html,change,revise}:Props){
   const [page]=useState(shell), frame=useRef<HTMLIFrameElement>(null)
   const [names,list]=useState<string[]>([]),[status,set]=useState({undo:false,redo:false,selected:-1,placing:false,message:''})
   const [brief,type]=useState(''),[listening,listen]=useState(false)
+  const instruction=(names[status.selected]?'Change the layer named '+names[status.selected]+'. Preserve the other layers. ':'')+brief
   const mic=useRef<any>(null)
-  const post=(action:string,value?:string|number)=>frame.current?.contentWindow?.postMessage({action,value},'*')
+  const post=(action:string,value?:string|number|Record<string,string>)=>frame.current?.contentWindow?.postMessage({action,value},'*')
   const note=(message:string)=>set(s=>({...s,message}))
   useLayoutEffect(()=>{
     function receive(e:MessageEvent){
@@ -79,8 +81,10 @@ export default function LiveLayout({html,change,revise}:Props){
         <input aria-label="Layout command" placeholder="Move Moon left and Mountain right" value={brief} maxLength={400} onChange={e=>type(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')apply(brief)}}/>
         <button title="Speak a command in English" aria-label="Voice command" aria-pressed={listening} onClick={speak}><Mic/>{listening?'Stop':''}</button>
         <button aria-label="Apply command" disabled={!brief.trim()} onClick={()=>apply(brief)}><ArrowRight/></button>
-        <button title="Copy this instruction into the AI revision brief" disabled={!brief.trim()} onClick={()=>revise(brief)}>To brief</button>
+        <button title="Copy this instruction into the AI revision brief" disabled={!brief.trim()} onClick={()=>revise(instruction)}>To brief</button>
+        <button disabled={!brief.trim()} title="Send project source and the instruction for a revised copy" onClick={()=>revise(instruction,true)}>AI revision</button>
       </div>
+      <ReferenceEdit target={names[status.selected]||''} brief={brief} apply={patch=>post('style',patch)}/>
       <details><summary>Commands &amp; tips</summary><small>Drag or pick a layer and tap Place, then its destination. Try “move Moon left and Mountain right”, “up 20 pixels”, “make it larger”, “paint it gold” or select text and say “set text to Welcome”. Voice uses browser speech recognition. For other changes, use To brief then Revise with AI. Scripts pause during editing. Canvas and photos move as one layer.</small></details>
       <small role="status">{listening?'Listening…':status.message||'Select and drag · Preview to run scripts'}</small>
     </div>
