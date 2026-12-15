@@ -12,7 +12,60 @@ const riskCls = (r: number) => r >= 50 ? 'bg-red-500/20 text-red-300 border-red-
 
 type Pt = { accuracy?: number; lat: number; lon: number; label: string; state: 'active' | 'idle' | 'offline'; key: string };
 const STYLE = { active: { color: '#22c55e', fill: '#22c55e', r: 10, op: 0.9, w: 3 }, idle: { color: '#64748b', fill: '#64748b', r: 7, op: 0.55, w: 2 }, offline: { color: '#475569', fill: '#334155', r: 4, op: 0.35, w: 1 } } as const;
-const MapView: React.FC<{ points: Pt[]; fitKey: string }> = ({ points, fitKey }) => {
+const Buildings: React.FC<{points:Pt[];fitKey:string;back:()=>void}> = ({points,fitKey,back}) => {
+  const host=useRef<HTMLDivElement>(null);
+  const [failed,setFailed]=useState(false);
+  const latest=useRef(points);
+  latest.current=points;
+  const refresh=useRef(()=>{});
+  useEffect(()=>{
+    let dead=false;
+    let map:import('maplibre-gl').Map|undefined;
+    let pins=new Map<string,import('maplibre-gl').Marker>();
+    Promise.all([import('maplibre-gl'),import('maplibre-gl/dist/maplibre-gl.css')]).then(([lib])=>{
+      if(dead||!host.current)return;
+      const view=map=new lib.Map({container:host.current,style:'https://tiles.openfreemap.org/styles/liberty',
+        center:[40,25],zoom:2,pitch:50,maxZoom:21,scrollZoom:true});
+      view.addControl(new lib.NavigationControl());
+      view.on('error',()=>{if(!dead&&!view.isStyleLoaded())setFailed(true)});
+      let fitted=false;
+      refresh.current=()=>{
+        const pts=latest.current;
+        for(const [id,pin] of pins)if(!pts.some(p=>p.key===id)){pin.remove();pins.delete(id)}
+        for(const p of pts){
+          let pin=pins.get(p.key);
+          if(!pin){
+            pin=new lib.Marker({color:STYLE[p.state].color}).setLngLat([p.lon,p.lat]).addTo(view);
+            pins.set(p.key,pin);
+          }
+          pin.setLngLat([p.lon,p.lat]);
+          const label=p.label.replaceAll('<br/>','\n');
+          if(!pin.getPopup()) pin.setPopup(new lib.Popup().setText(label));
+          else pin.getPopup()!.setText(label);
+          pin.getElement().title=label;
+          pin.getElement().style.opacity=String(STYLE[p.state].op);
+        }
+        if(!pts.length)return;
+        if(!fitted){
+          const bounds=new lib.LngLatBounds();
+          pts.forEach(p=>bounds.extend([p.lon,p.lat]));
+          view.fitBounds(bounds,{padding:55,pitch:50,maxZoom:pts.length===1&&pts[0].accuracy?18:11,duration:0});
+          fitted=true;
+        }else if(pts.length===1&&pts[0].accuracy&&!view.getBounds().contains([pts[0].lon,pts[0].lat]))view.panTo([pts[0].lon,pts[0].lat]);
+      };
+      refresh.current();
+    }).catch(()=>{if(!dead)setFailed(true)});
+    return ()=>{dead=true;refresh.current=()=>{};pins.forEach(p=>p.remove());map?.remove()};
+  },[fitKey]);
+  useEffect(()=>refresh.current(),[points]);
+  return <>
+    {failed&&<button onClick={back} className="my-2 text-amber-300">Buildings unavailable here · Return to streets</button>}
+    <div ref={host} className="h-[clamp(320px,52vh,640px)] overflow-hidden rounded-xl bg-slate-900 text-slate-950"/>
+    <p className="pt-2 text-xs text-slate-400">Scroll to zoom. Right-drag to rotate. Building shapes are approximate where mapped. Switch to Streets for the accuracy circle.</p>
+  </>;
+};
+
+const StreetMap: React.FC<{ points: Pt[]; fitKey: string }> = ({ points, fitKey }) => {
   const ref = useRef<HTMLDivElement>(null);
   const st = useRef<{ L: any; map: any; layer: any; fit: string } | null>(null);
   const ptsRef = useRef(points); ptsRef.current = points;
@@ -39,7 +92,7 @@ const MapView: React.FC<{ points: Pt[]; fitKey: string }> = ({ points, fitKey })
     (async () => {
       const L = (await import('leaflet')).default; await import('leaflet/dist/leaflet.css');
       if (dead || !ref.current) return;
-      const map = L.map(ref.current, { worldCopyJump: true, scrollWheelZoom: false }).setView([25, 40], 2);
+      const map = L.map(ref.current, { worldCopyJump: true, scrollWheelZoom: true }).setView([25, 40], 2);
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxNativeZoom: 19, maxZoom: 21 }).addTo(map);
       st.current = { L, map, layer: L.layerGroup().addTo(map), fit: '' }; draw();
     })();
@@ -49,7 +102,7 @@ const MapView: React.FC<{ points: Pt[]; fitKey: string }> = ({ points, fitKey })
   return (
     <div className="relative">
       <style>{'@keyframes ppfxPulse{0%{stroke-opacity:.9;stroke-width:3}100%{stroke-opacity:0;stroke-width:14}} .ppfx-pulse{animation:ppfxPulse 1.8s ease-out infinite}'}</style>
-      <div id="login-map" ref={ref} className="h-[clamp(320px,52vh,640px)] w-full overflow-hidden rounded-xl border border-slate-700/60 bg-slate-900" />
+      <div ref={ref} className="h-[clamp(320px,52vh,640px)] w-full overflow-hidden rounded-xl border border-slate-700/60 bg-slate-900" />
       <div className="pointer-events-none absolute bottom-2 left-2 z-[500] flex gap-3 rounded-lg bg-slate-950/85 px-2.5 py-1.5 text-[10.5px] text-slate-200">
         <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-2.5 rounded-full bg-emerald-500" />Active now</span>
         <span className="flex items-center gap-1"><i className="inline-block h-2 w-2 rounded-full bg-slate-500" />Idle (signed in)</span>
@@ -65,6 +118,7 @@ const presCls = (p: string) => (p === 'active' ? 'bg-emerald-500/20 text-emerald
 export const LoginSecurityPanel: React.FC = () => {
   const [d, setD] = useState<Data | null>(null);
   const [err, setErr] = useState('');
+  const [buildings,setBuildings]=useState(false);
   const [sel, setSel] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -113,7 +167,14 @@ export const LoginSecurityPanel: React.FC = () => {
         {live && <a className="rounded-lg bg-cyan-300 px-3 py-2 font-semibold text-slate-950" target="_blank" rel="noopener noreferrer"
           href={`https://www.google.com/maps/@?api=1&map_action=map&center=${live.lat},${live.lon}&zoom=20&basemap=satellite`}>Satellite imagery ↗ Google Maps</a>}
       </div>}
-      <MapView points={pts} fitKey={(sel || 'all') + (live ? '-device' : '-city')} />
+      <div id="login-map">
+        <div className="mb-2 flex gap-2 text-xs">
+          {['Streets','3D buildings'].map((name,i)=><button key={name} aria-pressed={buildings===!!i}
+            onClick={()=>setBuildings(!!i)} className={buildings===!!i?'rounded-lg bg-cyan-300 px-3 py-2 font-bold text-slate-950':'rounded-lg bg-slate-800 px-3 py-2 text-slate-200'}>{name}</button>)}
+        </div>
+        {buildings?<Buildings points={pts} fitKey={(sel||'all')+(live?'-device':'-city')} back={()=>setBuildings(false)}/>:
+          <StreetMap points={pts} fitKey={(sel||'all')+(live?'-device':'-city')}/>}
+      </div>
       {sel && <button onClick={() => setSel(null)} className="text-xs text-cyan-300 underline">Show all users on map</button>}
       <div className="space-y-2">
         {users.map((u) => (

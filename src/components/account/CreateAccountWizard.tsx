@@ -1,3 +1,4 @@
+import {PlanFields,objectiveError,type Objectives} from './PlanFields';
 import React, { useState, useMemo } from 'react';
 import { AccountGuide } from '../AccountGuide';
 import {
@@ -87,6 +88,8 @@ export const CreateAccountWizard: React.FC<CreateAccountWizardProps> = ({
   //   Step 4: Screen D - Creating Account / Success
   // When Demo or Personal:
   //   Step 1: Configure & Confirm
+  const [objectives,setObjectives] = useState<Objectives>({});
+  const [dailyCap,setDailyCap] = useState(4);
   const [currentStep, setCurrentStep] = useState<number>(initialKind ? 1 : 0);
   const [selectedKind, setSelectedKind] = useState<AccountKind>(initialKind || 'FUNDED');
 
@@ -262,6 +265,9 @@ export const CreateAccountWizard: React.FC<CreateAccountWizardProps> = ({
 
   // Handle creation of Demo Account
   const handleCreateDemoAccount = () => {
+    const issue = objectiveError("DEMO", objectives,demoStartingBalance);
+    if(issue) {setValidationError(issue);return;}
+
     if (!demoNickname.trim()) {
       setValidationError('Please enter an account nickname.');
       return;
@@ -274,6 +280,7 @@ export const CreateAccountWizard: React.FC<CreateAccountWizardProps> = ({
       accountType: 'DEMO',
       accountKind: 'DEMO',
       accountCategory: 'DEMO',
+      practiceTrades: objectives.practiceTrades ?? 20,
       isDemo: true,
       isManual: true,
       initialBalance: demoStartingBalance,
@@ -297,6 +304,9 @@ export const CreateAccountWizard: React.FC<CreateAccountWizardProps> = ({
 
   // Handle creation of Personal Account
   const handleCreatePersonalAccount = () => {
+    const issue = objectiveError("PERSONAL", objectives,personalStartingCapital);
+    if(issue) {setValidationError(issue);return;}
+
     if (!personalNickname.trim()) {
       setValidationError('Please enter an account nickname.');
       return;
@@ -315,6 +325,7 @@ export const CreateAccountWizard: React.FC<CreateAccountWizardProps> = ({
       accountType: isCent ? 'CENT_ACCOUNT' : 'PERSONAL_LIVE',
       accountKind: isCent ? 'CENT' : 'PERSONAL',
       accountCategory: 'PERSONAL',
+      targetBalance: objectives.targetBalance,
       isCentAccount: isCent,
       isDemo: false,
       isManual: true,
@@ -340,6 +351,10 @@ export const CreateAccountWizard: React.FC<CreateAccountWizardProps> = ({
 
   // Handle creation of Funded Account (Final Confirmation Step)
   const handleCreateFundedAccount = () => {
+    const issue = objectiveError("FUNDED", objectives,effectiveAccountSize);
+    if(issue) {setValidationError(issue);return;}
+    if(!Number.isSafeInteger(dailyCap)||dailyCap<1){setValidationError("Enter a positive daily trade limit.");return;}
+
     if (!userConfirmedRules) {
       setValidationError('Please review and check the confirmation box before creating this account.');
       return;
@@ -379,6 +394,7 @@ export const CreateAccountWizard: React.FC<CreateAccountWizardProps> = ({
         activationLevelProfitDollars: 0,
       },
       profitTargets: {
+        fundedMilestoneTargetDollars: 0,
         phase1TargetPercent: profitTargetPhase1Pct,
         phase1TargetDollars: Number(phase1TargetDollars.toFixed(2)),
         phase2TargetPercent: evaluationModel === 'ONE_STEP' || evaluationModel === 'INSTANT_FUNDED' ? 0 : profitTargetPhase2Pct,
@@ -390,8 +406,8 @@ export const CreateAccountWizard: React.FC<CreateAccountWizardProps> = ({
       accountName: accountNickname.trim(),
       currency,
       startingBalance: effectiveAccountSize,
-      phase: fundedPhase === 'FUNDED_LIVE' ? 'Funded' : fundedPhase === 'PHASE_2' ? 'Phase 2' : 'Phase 1',
-      profitTargetValue: profitTargetPhase1Pct,
+      phase: fundedPhase === 'FUNDED_LIVE'||fundedPhase==='INSTANT_FUNDED' ? 'Funded' : fundedPhase === 'PHASE_2' ? 'Phase 2' : 'Phase 1',
+      profitTargetValue: fundedPhase==='PHASE_2'?profitTargetPhase2Pct:fundedPhase==='FUNDED_LIVE'||fundedPhase==='INSTANT_FUNDED'?0:profitTargetPhase1Pct,
       profitTargetType: 'PERCENT',
       minimumTradingDays,
       dailyLossValue: dailyLossLimitPct,
@@ -404,7 +420,7 @@ export const CreateAccountWizard: React.FC<CreateAccountWizardProps> = ({
       lockFloorAtStartBalanceOnceInProfit: lockAtStartingBalance,
       consistencyRuleEnabled,
       maxProfitSharePercentFromSingleDay: maxProfitShareSingleDay,
-      maxTradesPerDay: 4,
+      maxTradesPerDay: dailyCap,
       maxLots,
       newsTradingRestricted,
       weekendHoldingRestricted,
@@ -419,6 +435,7 @@ export const CreateAccountWizard: React.FC<CreateAccountWizardProps> = ({
       accountType: fundedPhase === 'FUNDED_LIVE' ? 'PROP_FIRM_FUNDED' : 'PROP_FIRM_EVALUATION',
       accountKind: 'FUNDED',
       accountCategory: 'FUNDED',
+      evaluationFee: objectives.evaluationFee, minimumPhaseTrades: objectives.minimumPhaseTrades, phaseStartedOn: objectives.phaseStartedOn, phaseDeadline: objectives.phaseDeadline,
       isDemo: false,
       isManual: true,
       initialBalance: effectiveAccountSize,
@@ -428,7 +445,7 @@ export const CreateAccountWizard: React.FC<CreateAccountWizardProps> = ({
       currency,
       maxDailyLossPercent: dailyLossLimitPct,
       maxDrawdownPercent: maxOverallDrawdownPct,
-      maxDailyTrades: 4,
+      maxDailyTrades: dailyCap,
       targetRiskPerTradePercent: maxRiskPerTradePct,
       maxRiskPerTradePercent: maxRiskPerTradePct,
       rulesConfig: rulesConfig as RulesConfig,
@@ -662,7 +679,8 @@ export const CreateAccountWizard: React.FC<CreateAccountWizardProps> = ({
               </span>
             </div>
 
-            <div className="pt-4 flex items-center justify-between">
+            <PlanFields kind="DEMO" value={objectives} change={setObjectives} />
+<div className="pt-4 flex items-center justify-between">
               <button
                 type="button"
                 onClick={() => setCurrentStep(0)}
@@ -818,7 +836,8 @@ export const CreateAccountWizard: React.FC<CreateAccountWizardProps> = ({
               </div>
             </div>
 
-            <div className="pt-4 flex items-center justify-between">
+            <PlanFields kind="PERSONAL" value={objectives} change={setObjectives} />
+<div className="pt-4 flex items-center justify-between">
               <button
                 type="button"
                 onClick={() => setCurrentStep(0)}
@@ -1477,7 +1496,9 @@ export const CreateAccountWizard: React.FC<CreateAccountWizardProps> = ({
           </div>
 
           {/* Navigation Buttons (Screen D action) */}
-          <div className="pt-4 border-t border-slate-800 flex items-center justify-between">
+          <PlanFields kind="FUNDED" value={objectives} change={setObjectives} />
+<label className="block text-xs text-slate-300">Maximum trades per day<input type="number" min="1" step="1" value={dailyCap} onChange={e=>setDailyCap(Number(e.target.value))} className="ml-3 w-20 rounded-lg bg-slate-900 p-2" /></label>
+<div className="pt-4 border-t border-slate-800 flex items-center justify-between">
             <button
               type="button"
               onClick={() => setCurrentStep(2)}

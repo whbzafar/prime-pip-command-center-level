@@ -120,15 +120,16 @@ export function calculateDashboardMetrics(
     0
   );
 
-  const accountBalance = startingBalance + totalClosedProfitLoss;
-  const currentEquity = accountBalance + floatingPnL;
+  const account = typeof initialBalanceOrAccount==='object'?initialBalanceOrAccount:undefined;
+  const accountBalance = account?.currentBalance ?? (startingBalance + totalClosedProfitLoss);
+  const currentEquity = account?.currentEquity ?? (accountBalance + floatingPnL);
   const totalProfitLoss = totalClosedProfitLoss;
   const returnPercent = startingBalance > 0 ? (totalProfitLoss / startingBalance) * 100 : 0;
 
   if (totalTrades === 0) {
     return {
-      accountBalance: startingBalance,
-      currentEquity: startingBalance,
+      accountBalance,
+      currentEquity,
       totalProfitLoss: 0,
       returnPercent: 0,
       winRate: 0,
@@ -251,7 +252,7 @@ export function calculateDashboardMetrics(
     .filter((t) => getKarachiEpoch(t.date, t.time) >= monthAgo)
     .reduce((acc, t) => acc + t.profitLoss, 0);
 
-  const maxRiskViolations = trades.filter((t) => (t.riskAmount / startingBalance) > 0.015).length;
+  const maxRiskViolations = trades.filter((t) => (t.riskAmount / startingBalance) > (account?.maxRiskPerTradePercent ?? 1.5)/100).length;
   const ddPenalty = Math.min(40, maxDrawdownPercent * 5);
   const rrBonus = Math.min(30, (riskRewardRatio / 2) * 30);
   const riskScore = Math.max(10, Math.min(100, Math.round(90 - maxRiskViolations * 15 - ddPenalty + rrBonus * 0.3)));
@@ -557,4 +558,19 @@ export function calculateGradeMetrics(trades: Trade[]): GradeMetric[] {
       profitContributionPercent: Math.round(profitContribution),
     };
   }).filter((gm) => gm.count > 0);
+}
+
+/** Apply only the change to a journal. An imported balance can include earlier activity. */
+export function journalChange(account: AccountSettings, before: Trade[], after: Trade[]) {
+  const sums=(rows:Trade[])=>rows.reduce((v,t)=>{
+    if(t.status==='OPEN')v.floating+=t.floatingPnL??t.profitLoss??0;
+    else v.realized+=t.profitLoss??(t as Trade & {netProfitLoss?:number}).netProfitLoss??0;
+    return v;
+  },{realized:0,floating:0});
+  const old=sums(before), next=sums(after);
+  const delta=next.realized-old.realized;
+  const balance=account.currentBalance??account.initialBalance;
+  return {...account,currentBalance:Number((balance+delta).toFixed(2)),
+    currentEquity:Number(((account.currentEquity??balance)+delta+next.floating-old.floating).toFixed(2)),
+    updatedAt:new Date().toISOString()};
 }

@@ -2,6 +2,19 @@
 	encode zstd gzip
 	# Keep the login page and studio bundles available during app restarts.
 	root * /data/prime-public
+	# Only content-hashed public assets can skip revalidation. Keep HTML and version.json fresh.
+	@versionedAssets {
+		method GET HEAD
+		path_regexp built ^/assets/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8,}[.](js|css|woff2?|webp|png|svg|jpg|jpeg|wasm)$
+		file {path}
+	}
+	handle @versionedAssets {
+		header Cache-Control "public, max-age=31536000, immutable"
+		header X-Prime-Shell independent-v1
+		file_server {
+			precompressed br gzip
+		}
+	}
 	@publicFiles {
 		method GET HEAD
 		path / /index.html /assets/* /version.json

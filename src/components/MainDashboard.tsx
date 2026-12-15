@@ -181,7 +181,7 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
           ? `Rule adherence was marked ${trade.ruleViolation}.`
           : `This losing entry reduced the recent win/loss consistency ratio (${formatCurrency(trade.profitLoss, account.currency, { showSign: true })}).`;
         const fix = selectedScoreKey === 'riskManagement'
-          ? 'Keep risk at or below 1% and recalculate size before submitting the ticket.'
+          ? 'Respect the account risk cap and recalculate size before submitting the ticket.'
           : selectedScoreKey === 'psychology'
           ? 'Complete a pre-trade grounding check and pause after an emotional trigger.'
           : selectedScoreKey === 'strategyExecution'
@@ -210,17 +210,7 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
   const readiness = calculateNextTradeReadiness(trades, account);
   const isLimitReached = metrics.tradesToday >= account.maxDailyTrades;
 
-  // Master 1% Risk Calculations (Strictly 1% per trade and 2% daily limit standard)
-  const standardRiskPercent = 1.0;
-  const master1PercentRiskDollars = (metrics.accountBalance * 1.0) / 100;
-  const dailyRiskLimitPercent = 2.0;
-  const dailyRiskLimitDollars = (metrics.accountBalance * 2.0) / 100;
-  const dailyRiskUsed = readiness.dailyRiskUsed || 0;
-  const remainingDailyRisk = Math.max(0, dailyRiskLimitDollars - dailyRiskUsed);
-  const recommendedMaxRisk = (readiness.status === 'RED' || remainingDailyRisk <= 0)
-    ? 0
-    : Math.min(master1PercentRiskDollars, remainingDailyRisk);
-
+  const {dailyRiskLimitDollars,dailyRiskUsed,remainingDailyRiskDollars:remainingDailyRisk,recommendedRiskDollars:recommendedMaxRisk} = readiness;
   // Streak & Last trade detection
   const closedChronological = [...trades]
     .filter((t) => t.status === 'CLOSED' || typeof t.netProfitLoss === 'number')
@@ -228,42 +218,11 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
 
   const lastClosedTrade = closedChronological[closedChronological.length - 1];
 
-  let streakType: 'WIN' | 'LOSS' | 'NONE' = 'NONE';
-  let streakCount = 0;
-  if (closedChronological.length > 0) {
-    const rev = [...closedChronological].reverse();
-    const firstIsWin = (rev[0].netProfitLoss ?? rev[0].profitLoss ?? 0) > 0;
-    streakType = firstIsWin ? 'WIN' : 'LOSS';
-    for (const t of rev) {
-      const isWin = (t.netProfitLoss ?? t.profitLoss ?? 0) > 0;
-      if (isWin === firstIsWin) streakCount++;
-      else break;
-    }
-  }
-
-  // Dynamic Suggestion based on trade history
-  let dynamicRiskSuggestion = '';
-  if (streakType === 'LOSS' && streakCount >= 2) {
-    dynamicRiskSuggestion = `You have recorded ${streakCount} consecutive losses. Do not increase risk to recover. Review your recent setups and psychology before the next decision. Next standard risk is ${formatCurrency(master1PercentRiskDollars, account.currency)} (1%).`;
-  } else if (streakType === 'WIN' && streakCount >= 3) {
-    dynamicRiskSuggestion = `You are on a winning streak (${streakCount} wins). Avoid increasing risk because of recent profits. Continue following your 1% plan (${formatCurrency(master1PercentRiskDollars, account.currency)}).`;
-  } else if (lastClosedTrade) {
-    const lastPnl = lastClosedTrade.netProfitLoss ?? lastClosedTrade.profitLoss ?? 0;
-    if (lastPnl < 0) {
-      dynamicRiskSuggestion = `Your next standard risk based on the current balance is ${formatCurrency(master1PercentRiskDollars, account.currency)} at 1%. Review whether the setup followed your strategy, whether the stop loss was respected, and whether the loss stayed within your risk plan. Do not increase risk to recover the loss.`;
-    } else if (lastPnl > 0) {
-      dynamicRiskSuggestion = `Your execution produced a winning result. Keep the same 1% risk discipline (${formatCurrency(master1PercentRiskDollars, account.currency)}) and review what made the setup valid. Do not increase risk simply because the previous trade won.`;
-    } else {
-      dynamicRiskSuggestion = `Trade closed at break-even. Capital preserved. Maintain 1% disciplined risk (${formatCurrency(master1PercentRiskDollars, account.currency)}) on valid setups.`;
-    }
-  } else {
-    dynamicRiskSuggestion = `Account balance is ${formatCurrency(metrics.accountBalance, account.currency)}. Planned maximum risk on your next trade setup is 1% (${formatCurrency(master1PercentRiskDollars, account.currency)}). Standard daily risk limit is 2% (${formatCurrency(dailyRiskLimitDollars, account.currency)}).`;
-  }
-
+  const dynamicRiskSuggestion = readiness.adaptiveRiskGuidance;
   const isLossToReview = lastClosedTrade && (lastClosedTrade.netProfitLoss ?? lastClosedTrade.profitLoss ?? 0) < 0;
   const isDailyRiskHit = readiness.riskStatus === 'LIMIT REACHED' || metrics.tradesToday >= account.maxDailyTrades;
   const riskStatusLabel = isDailyRiskHit
-    ? 'DAILY LIMIT REACHED'
+    ? readiness.headline
     : isLossToReview
     ? 'REVIEW BEFORE NEXT TRADE'
     : 'WITHIN PLAN';
@@ -375,7 +334,7 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
       {/* Phase 1/2, Funded, Personal, Demo), Starting Capital vs Current Equity,  */}
       {/* Profit Target progress, Max Trailing Drawdown, and Daily Loss Buffer.    */}
       {/* ========================================================================= */}
-      <AccountCommandCenter
+      <AccountCommandCenter readiness={readiness} onUpdateAccount={onUpdateAccount}
         account={account}
         trades={trades}
         currentUser={currentUser}
@@ -738,7 +697,7 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
                 </h3>
               </div>
               <span className={`text-[10px] font-mono-code font-bold uppercase px-2 py-0.5 rounded border ${
-                riskStatusLabel === 'DAILY LIMIT REACHED'
+                isDailyRiskHit
                   ? 'bg-rose-500/20 text-rose-400 border-rose-500/30'
                   : riskStatusLabel === 'REVIEW BEFORE NEXT TRADE'
                   ? 'bg-blue-500/20 text-cyan-400 border-blue-500/30'
@@ -759,14 +718,14 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
               <div className="flex items-center justify-between py-1 border-b border-slate-800/60">
                 <span className="text-slate-400 uppercase">MAX RISK PER TRADE:</span>
                 <span className="font-bold text-cyan-400">
-                  1% ({formatCurrency(master1PercentRiskDollars, account.currency)})
+                  {readiness.maxRiskPerTradePercent}% ({formatCurrency(readiness.maxRiskPerTradeDollars, account.currency)})
                 </span>
               </div>
 
               <div className="flex items-center justify-between py-1 border-b border-slate-800/60">
                 <span className="text-slate-400 uppercase">DAILY RISK LIMIT:</span>
                 <span className="font-bold text-slate-200">
-                  2% ({formatCurrency(dailyRiskLimitDollars, account.currency)})
+                  {account.maxDailyRiskPercent ?? account.maxDailyLossPercent ?? account.dailyMaxLossPercent ?? 2}% ({formatCurrency(dailyRiskLimitDollars, account.currency)})
                 </span>
               </div>
 
@@ -794,9 +753,9 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
 
             {/* Dynamic Contextual Suggestion Callout */}
             <div className={`mt-3.5 p-3 rounded-lg border text-xs font-mono-code leading-relaxed ${
-              streakType === 'LOSS'
+              readiness.status === 'RED'
                 ? 'bg-rose-950/25 border-rose-500/30 text-rose-300'
-                : streakType === 'WIN'
+                : readiness.status === 'GREEN'
                 ? 'bg-emerald-950/25 border-emerald-500/30 text-emerald-300'
                 : 'bg-slate-950 border-slate-800 text-slate-300'
             }`}>
@@ -809,7 +768,7 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
           </div>
 
           <div className="mt-3 text-[10px] font-mono-code text-slate-500 leading-tight">
-            *Recommended risk is calculated dynamically from your Master Account Balance ({formatCurrency(metrics.accountBalance, account.currency)}) at 1% standard per trade.
+            The next risk cap uses your selected account rules and remaining loss room.
           </div>
         </div>
       </div>
@@ -865,9 +824,9 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
             </div>
 
             <div className="bg-slate-950/70 p-3 rounded-lg border border-slate-800/60">
-              <span className="text-[10px] text-slate-500 block uppercase mb-1">Next 1% Risk Amount</span>
+              <span className="text-[10px] text-slate-500 block uppercase mb-1">Next risk cap</span>
               <span className="font-bold text-sm text-cyan-400">
-                {formatCurrency(master1PercentRiskDollars, account.currency)}
+                {formatCurrency(recommendedMaxRisk, account.currency)}
               </span>
             </div>
 
@@ -891,22 +850,7 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
               <Info className="w-3.5 h-3.5" />
               PROFESSIONAL DEVELOPMENT SUGGESTION:
             </span>
-            {(lastClosedTrade.netProfitLoss ?? lastClosedTrade.profitLoss ?? 0) < 0 ? (
-              <span>
-                Your next standard risk based on the current balance is <strong className="text-cyan-400">{formatCurrency(master1PercentRiskDollars, account.currency)}</strong> at 1%.
-                Review whether the setup followed your strategy, whether the stop loss was respected, and whether the loss stayed within your risk plan.
-                Do not increase risk to recover the loss.
-              </span>
-            ) : (lastClosedTrade.netProfitLoss ?? lastClosedTrade.profitLoss ?? 0) > 0 ? (
-              <span>
-                Your execution produced a winning result. Keep the same 1% risk discipline (<strong className="text-emerald-400">{formatCurrency(master1PercentRiskDollars, account.currency)}</strong>) and review what made the setup valid.
-                Do not increase risk simply because the previous trade won.
-              </span>
-            ) : (
-              <span>
-                Trade closed at break-even. Capital preserved. Maintain 1% disciplined risk (<strong className="text-slate-200">{formatCurrency(master1PercentRiskDollars, account.currency)}</strong>) on valid setups with clean confluence.
-              </span>
-            )}
+            {dynamicRiskSuggestion} Review execution against your plan before the next entry.
           </div>
         </div>
       )}
