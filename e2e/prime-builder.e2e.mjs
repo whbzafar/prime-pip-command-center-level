@@ -7,7 +7,8 @@ async function run(tag, viewport, request, expectInPreview) {
   const { page, problems, close } = await launch({ viewport, label: `pb-${tag}` });
   try {
     await login(page); await openPrimeAgent(page);
-    const R = page.getByTestId('prime-builder'); await R.scrollIntoViewIfNeeded(); await R.getByRole('button', { name: /Prime Builder/ }).click();
+    const R = page.getByTestId('prime-builder'); await R.scrollIntoViewIfNeeded(); const warmed = page.waitForResponse((r) => r.url().endsWith('/api/agent/core/warm') && r.request().method() === 'POST', { timeout: 10000 }).then((r) => r.status()).catch(() => 0); await R.getByRole('button', { name: /Prime Builder/ }).click();
+    check(`${tag} pb: opening the builder starts the browser in the background`, (await warmed) === 200);
     await R.getByTestId('brain-line').waitFor({ timeout: 15000 }); check(`${tag} pb: shows which AI models are connected`, (await R.getByTestId('brain-line').innerText()).length > 10);
     check(`${tag} pb: Build is disabled with no text`, await R.getByTestId('pb-build').isDisabled());
     await R.getByTestId('pb-input').fill(request); await R.getByTestId('pb-build').click();

@@ -5,13 +5,14 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
-const run = (cmd: string, args: string[], ms = 20000) => new Promise<{ ok: boolean; out: string }>((res) => {
-  try { execFile(cmd, args, { timeout: ms, maxBuffer: 4 << 20 }, (e, so, se) => res({ ok: !e, out: String(so || se || '') })); } catch { res({ ok: false, out: '' }); }
+/** Runs a tool and says why it failed: not installed (ENOENT) is different from too slow to answer (overloaded server). */
+const run = (cmd: string, args: string[], ms = 20000) => new Promise<{ ok: boolean; out: string; missing?: boolean; timedOut?: boolean }>((res) => {
+  try { execFile(cmd, args, { timeout: ms, maxBuffer: 4 << 20 }, (e: any, so, se) => res({ ok: !e, out: String(so || se || ''), missing: e?.code === 'ENOENT', timedOut: !!e && (e.killed || e.signal === 'SIGTERM') && e.code !== 'ENOENT' })); } catch { res({ ok: false, out: '', missing: true }); }
 });
 
 export interface MediaHealth {
   ok: boolean; checkedAt: string; ms: number;
-  ffmpeg: { present: boolean; version: string }; ffprobe: { present: boolean; version: string };
+  ffmpeg: { present: boolean; version: string; timedOut?: boolean }; ffprobe: { present: boolean; version: string; timedOut?: boolean };
   encoders: { libx264: boolean; aac: boolean; mp3: boolean };
   speech: { engine: string | null; english: boolean; urdu: boolean };
   smoke: { ok: boolean; detail: string; durationSec?: number; width?: number; height?: number; frames?: number; hasAudio?: boolean };
@@ -21,12 +22,13 @@ const first = (s: string) => (s.split('\n')[0] || '').trim().slice(0, 120);
 
 export async function mediaHealth(): Promise<MediaHealth> {
   const t0 = Date.now();
-  const ff = await run('ffmpeg', ['-hide_banner', '-version'], 8000); const fp = await run('ffprobe', ['-hide_banner', '-version'], 8000);
+  const toolMs = Number(process.env.PRIME_MEDIA_TOOL_TIMEOUT_MS) || 25000;
+  const ff = await run('ffmpeg', ['-hide_banner', '-version'], toolMs); const fp = await run('ffprobe', ['-hide_banner', '-version'], toolMs);
   const enc = ff.ok ? await run('ffmpeg', ['-hide_banner', '-encoders'], 8000) : { ok: false, out: '' };
   const encoders = { libx264: /\blibx264\b/.test(enc.out), aac: /\baac\b/.test(enc.out), mp3: /\blibmp3lame\b/.test(enc.out) };
   const speech = await speechHealth();
-  const base = { checkedAt: new Date().toISOString(), ffmpeg: { present: ff.ok, version: ff.ok ? first(ff.out) : '' }, ffprobe: { present: fp.ok, version: fp.ok ? first(fp.out) : '' }, encoders, speech };
-  if (!ff.ok || !fp.ok) return { ok: false, ms: Date.now() - t0, ...base, smoke: { ok: false, detail: `${ff.ok ? '' : 'ffmpeg missing. '}${fp.ok ? '' : 'ffprobe missing.'}`.trim() } };
+  const base = { checkedAt: new Date().toISOString(), ffmpeg: { present: ff.ok || !!ff.timedOut, version: ff.ok ? first(ff.out) : '', ...(ff.timedOut ? { timedOut: true } : {}) }, ffprobe: { present: fp.ok || !!fp.timedOut, version: fp.ok ? first(fp.out) : '', ...(fp.timedOut ? { timedOut: true } : {}) }, encoders, speech };
+  if (!ff.ok || !fp.ok) return { ok: false, ms: Date.now() - t0, ...base, smoke: { ok: false, detail: [ff, fp].map((x, i) => (x.ok ? '' : `${i ? 'ffprobe' : 'ffmpeg'} ${x.timedOut ? `did not answer within ${Math.round(toolMs / 1000)} s (it is installed; the server is overloaded)` : 'is not installed'}.`)).join(' ').trim() } };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mediahealth-')); const f = path.join(dir, 'smoke.mp4');
   try {
     const g = await run('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=2:size=320x240:rate=10', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2',

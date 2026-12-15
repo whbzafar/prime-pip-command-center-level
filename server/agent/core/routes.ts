@@ -8,8 +8,16 @@ import { makeVideo } from './videoMaker.js';
 import { makeImage, SIZES as IMAGE_SIZES } from './imageMaker.js';
 import { makeMusic } from './musicMaker.js';
 import { makeSong } from './singer.js';
+import { withBrowser } from './browserPool.js';
 import { routeRequest, writeDocument, solveMath } from './askPrime.js';
 import { LearningLoop } from './learning.js';
+import { validateSpec } from './strategySpec.js';
+import { generatePine } from './pineGen.js';
+import { lintPine, upgradeToV6 } from './pineLint.js';
+import { writePine } from './pineWriter.js';
+import { readDemo, cleanFrames } from './demoReader.js';
+import { TEMPLATES } from './strategyTemplates.js';
+import { backtest as specBacktest, parseBars } from './strategyEngine.js';
 import JSZip from 'jszip';
 import { CompanionHub, ACTIONS as COMPANION_ACTIONS, READ_ONLY as COMPANION_READ_ONLY, validateArgs as companionArgs, type Device as CompanionDevice, planWithoutModel } from './companion.js';
 import { MANIFEST } from './index.js';
@@ -297,6 +305,8 @@ coreRouter.post('/core/discovery-lab',express.json({limit:'8kb'}),async(req,res)
  if(limited('discovery-lab:'+u,60))return fail(res,'Please pause before exploring more ideas.',429);
  try{res.json({ok:true,plan:experiment(req.body?.goal,req.body?.id)})}catch(e){fail(res,e,400)}
 });
+/** Starts the shared browser in the background while the person is still typing (on a slow server, start-up costs ~20 s). */
+coreRouter.post('/core/warm', express.json({ limit: '1kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`warm:${u}`, 6)) return res.json({ ok: true, skipped: 'rate' }); const profile = req.body?.profile === 'webgl' ? 'webgl' : 'plain'; void withBrowser(profile, async () => undefined).catch(() => undefined); res.json({ ok: true, warming: profile }); });
 coreRouter.post('/core/route', express.json({ limit: '16kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`ask:${u}`, 30)) return fail(res, 'Too many requests in a minute.', 429); const text = String(req.body?.text || '').trim().slice(0, 8000); if (text.length < 2) return fail(res, 'Ask or describe something.'); try { res.json({ ok: true, route: await routeRequest(text, aion().router) }); } catch (e) { fail(res, e, 500); } });
 coreRouter.post('/core/math', express.json({ limit: '8kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`math:${u}`, 40)) return fail(res, 'Too many requests in a minute.', 429); const text = String(req.body?.text || '').trim().slice(0, 2000); if (!text) return fail(res, 'Ask a maths question.'); try { res.json({ ok: true, ...(await solveMath(text, aion().router)) }); } catch (e) { fail(res, e, 422); } });
 coreRouter.post('/core/media/document', express.json({ limit: '24kb' }), async (req, res) => {
@@ -308,6 +318,50 @@ coreRouter.post('/core/media/document', express.json({ limit: '24kb' }), async (
     await saveTo(u, jc, saved, format, g.name, g.data, `${format.toUpperCase()} document`); if (needsUnicodeCompanion(spec, format)) await saveTo(u, jc, saved, 'md', `${g.name.replace(/\.pdf$/, '')} - Unicode text.md`, Buffer.from(toMarkdown(spec), 'utf8'), 'Exact Unicode text');
     return { title: w.title, engine: w.engine, format, checks: g.checks.map((c: any) => ({ name: c.name, ok: c.ok, detail: c.detail })), ok: g.checks.every((c: any) => c.ok), warnings: g.warnings, artifacts: saved, preview: w.markdown.slice(0, 4000) };
   }); res.json({ ok: true, taskId: id });
+});
+/* ── Show & Build: a screen demo becomes a plan, then Pine Script / a backtest / an app ── */
+const modelReady = (vision = false) => aion().router.capabilities().some((m) => (!vision || m.vision) && (m.provider !== 'google' || !!deps.getAi()));
+coreRouter.get('/core/show/status', async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: true, model: modelReady(), vision: modelReady(true), howToEnableVision: modelReady(true) ? null : 'Add a free GEMINI_API_KEY (aistudio.google.com/apikey), OPENROUTER_API_KEY (openrouter.ai/keys) or GITHUB_MODELS_TOKEN on the server. Without one, describe the idea in words.' }); });
+coreRouter.post('/core/show/read', async (req, res) => {
+  const u = await member(req, res); if (!u) return; if (limited(`show:${u}`, 6)) return fail(res, 'Too many requests in a minute.', 429); if (activeMedia >= 2) return fail(res, 'The media engine is busy; try again in a minute.', 429);
+  let frames: string[]; try { frames = cleanFrames(req.body?.frames); } catch (e) { return fail(res, e); }
+  if (frames.length && !modelReady(true)) return fail(res, 'The screen can only be read by a vision-capable AI model, and none is configured on this server. Add a free GEMINI_API_KEY, OPENROUTER_API_KEY or GITHUB_MODELS_TOKEN, or describe the idea in words (the box below works without any image).', 424);
+  if (!modelReady()) return fail(res, 'No AI model is configured on this server yet. Add any free key (GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY…).', 424);
+  const narration = String(req.body?.narration || '').slice(0, 6000), goal = String(req.body?.goal || '').slice(0, 1500); const want = ['strategy', 'indicator', 'app'].includes(req.body?.want) ? req.body.want : 'auto';
+  if (!frames.length && narration.length + goal.length < 12) return fail(res, 'Share your screen or describe the idea first.');
+  const id = await startMedia(u, 'show', `Read demo (${frames.length} frame${frames.length === 1 ? '' : 's'})`, async (say) => { say('Look', frames.length ? `reading ${frames.length} frame(s) from your screen` : 'reading your description'); const r = await readDemo({ frames, narration, goal, want }, aion().router); say('Plan', `${r.kind}, confidence ${Math.round(r.confidence * 100)}%`); return r; });
+  res.json({ ok: true, taskId: id });
+});
+coreRouter.get('/core/strategy/templates', async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: true, templates: TEMPLATES }); });
+coreRouter.post('/core/strategy/pine', async (req, res) => {
+  const u = await member(req, res); if (!u) return; if (limited(`pine:${u}`, 30)) return fail(res, 'Too many requests in a minute.', 429);
+  const v = validateSpec(req.body?.spec); if (!v.ok) return res.status(422).json({ ok: false, error: 'The rules are not complete yet.', problems: v.errors });
+  const as = req.body?.as === 'indicator' ? 'indicator' : v.spec.kind; const out = generatePine(v.spec, as); const lint = lintPine(out.code);
+  if (!lint.ok) return fail(res, `Internal check failed on the generated script: ${lint.errors[0].message}`, 500);
+  const saved: Record<string, string> = {}; try { const m = await aion().artifacts.put(u, { name: `${fileBase(v.spec.name)} - ${as}.pine`, data: Buffer.from(out.code, 'utf8'), kind: 'media', description: `Pine Script v6 ${as} (paste into TradingView)` }); saved.pine = m.id; } catch { /* the code is returned anyway */ }
+  res.json({ ok: true, spec: v.spec, as, code: out.code, lint, artifacts: saved, note: 'Passed the Prime Agent v6 checks. TradingView has not compiled it: paste it into the Pine Editor and press Add to chart.' });
+});
+coreRouter.post('/core/strategy/lint', async (req, res) => {
+  const u = await member(req, res); if (!u) return; if (limited(`lint:${u}`, 60)) return fail(res, 'Too many requests in a minute.', 429);
+  const code = String(req.body?.code || ''); if (code.trim().length < 10) return fail(res, 'Paste a Pine script.'); if (code.length > 120_000) return fail(res, 'Script too long (limit 120,000 characters).');
+  const up = req.body?.upgrade ? upgradeToV6(code) : { code, changes: [] as string[] }; res.json({ ok: true, lint: lintPine(up.code), code: up.code, changes: up.changes });
+});
+coreRouter.post('/core/strategy/write', async (req, res) => {
+  const u = await member(req, res); if (!u) return; if (limited(`pinew:${u}`, 6)) return fail(res, 'Too many requests in a minute.', 429); if (activeMedia >= 2) return fail(res, 'The media engine is busy; try again in a minute.', 429);
+  if (!modelReady()) return fail(res, 'No AI model is configured on this server yet. Add any free key (GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY…). The structured generator (/strategy/pine) works without one.', 424);
+  const request = String(req.body?.request || '').trim().slice(0, 5000); if (request.length < 8) return fail(res, 'Describe the indicator or strategy to write.'); const existing = typeof req.body?.existing === 'string' ? req.body.existing.slice(0, 20000) : undefined;
+  const id = await startMedia(u, 'pine', `Pine Script: ${request.slice(0, 60)}`, async (say, jc) => {
+    say('Write', 'drafting Pine Script v6'); const w = await writePine(request, aion().router, { existing }); say('Check', w.ok ? 'passed the v6 checks' : `${w.lint.errors.length} problem(s) left`);
+    const saved: Record<string, string> = {}; await saveTo(u, jc, saved, 'pine', `${fileBase(request)}.pine`, Buffer.from(w.code, 'utf8'), 'Pine Script v6 (paste into TradingView)');
+    return { code: w.code, ok: w.ok, lint: w.lint, rounds: w.rounds, model: w.model, upgrades: w.upgrades, note: w.note, artifacts: saved };
+  }); res.json({ ok: true, taskId: id });
+});
+coreRouter.post('/core/strategy/backtest', async (req, res) => {
+  const u = await member(req, res); if (!u) return; if (limited(`bt:${u}`, 12)) return fail(res, 'Too many backtests in a minute.', 429);
+  const v = validateSpec(req.body?.spec); if (!v.ok) return res.status(422).json({ ok: false, error: 'The rules are not complete yet.', problems: v.errors });
+  const csv = String(req.body?.csv || ''); if (csv.length < 500) return fail(res, 'Upload price history first: in TradingView use Export chart data, in MetaTrader use Export on the History Center. A CSV with time, open, high, low, close is enough. I will not invent data.'); if (csv.length > 16_000_000) return fail(res, 'The file is too large (limit 16 MB). Export a shorter range.');
+  try { const { bars, skipped } = parseBars(csv); const r = specBacktest(v.spec, bars, { costPoints: Number(req.body?.costPoints) || 0 }); res.json({ ok: true, skippedRows: skipped, report: r, disclaimer: 'Uses your uploaded prices and simple fills (entries at the next open, stop wins if both levels sit in one bar). TradingView will differ because of its own data, spreads and warm-up.' }); }
+  catch (e) { fail(res, e, 422); }
 });
 coreRouter.get('/core/media/:id', async (req, res) => { const u = await member(req, res); if (!u) return; const t = media.get(String(req.params.id)); if (!t || t.user !== u) return fail(res, 'Not found (kept for 6 hours; the files stay in your Files tab).', 404); res.json({ ok: true, state: t.state, steps: t.steps, result: t.result ?? null, error: t.error ?? null }); });
 coreRouter.get('/core/techreg', async (req, res) => { const u = await member(req, res); if (!u) return; try { const all = await aion().techRegistry.list(); const cap = typeof req.query.capability === 'string' ? req.query.capability : ''; res.json({ ok: true, entries: cap ? all.filter((e) => e.capabilities.includes(cap)) : all }); } catch (e) { fail(res, e, 500); } });

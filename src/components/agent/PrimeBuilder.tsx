@@ -17,10 +17,12 @@ const EXAMPLES = [
 const lang = (p: string): BuildFile['lang'] => (/\.html$/i.test(p) ? 'html' : /\.js$/i.test(p) ? 'js' : 'text');
 const fileUrl = (id?: string) => (id ? `/api/agent/core/artifacts/${id}/file` : '');
 
+const warm = (profile: 'plain' | 'webgl') => { void fetch('/api/agent/core/warm', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profile }) }).catch(() => undefined); };
 export const PrimeBuilder: React.FC = () => {
   const [open, setOpen] = useState(false); const [text, setText] = useState(''); const [change, setChange] = useState('');
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [id, setId] = useState(''); const [steps, setSteps] = useState<any[]>([]); const [res, setRes] = useState<any>(null);
   const [brain, setBrain] = useState<any>(null); const [learn, setLearn] = useState<any>(null); const timer = useRef<any>(null);
+  useEffect(() => { if (open) warm('webgl'); }, [open]); // start the browser while the person types
   useEffect(() => { if (open && !brain) void j('/api/agent/core/brain/status').then((r) => r.ok && setBrain(r)); }, [open, brain]);
   useEffect(() => { if (open) void j('/api/agent/core/learning').then((r) => r.ok && setLearn(r)); }, [open, res]);
   useEffect(() => () => clearInterval(timer.current), []);

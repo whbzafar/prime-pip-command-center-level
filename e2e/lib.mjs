@@ -35,10 +35,15 @@ export async function login(page) {
   await page.getByPlaceholder('Enter username or email').fill(USER);
   await page.getByPlaceholder('Enter password').fill(PASS);
   await page.getByRole('button', { name: /ENTER COMMAND CENTER/i }).click();
-  // The first-run wizard can render before its handlers attach: retry the click until the wizard is gone.
-  const wiz = page.getByText('ACCOUNT CREATION & GUIDANCE WIZARD');
-  await wiz.waitFor({ timeout: 45000 }).catch(() => {});
-  for (let i = 0; i < 10 && await wiz.isVisible().catch(() => false); i++) { await page.getByText('Continue with Demo').first().click({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(2500); }
+  // The first-run wizard can appear while the app is still starting (cloud sync, account load). A click made too early
+  // is undone when start-up finishes, so wait for start-up to settle, click, and confirm the menu really appears.
+  const wiz = page.getByText('ACCOUNT CREATION & GUIDANCE WIZARD'); const menu = page.getByText(/MENU\s*·/i).first();
+  await Promise.race([wiz.waitFor({ timeout: 45000 }), menu.waitFor({ timeout: 45000 })]).catch(() => {});
+  for (let i = 0; i < 8 && await wiz.isVisible().catch(() => false); i++) {
+    await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(1500 + i * 1000);
+    await page.getByText('Continue with Demo').first().click({ timeout: 5000 }).catch(() => {});
+    await menu.waitFor({ timeout: 8000 }).catch(() => {});
+  }
 }
 
 export async function openPrimeAgent(page) {

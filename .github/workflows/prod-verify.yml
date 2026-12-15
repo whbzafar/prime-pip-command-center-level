@@ -9,7 +9,7 @@ on:
     types: [completed]
 permissions:
   contents: write
-concurrency: { group: prod-verify, cancel-in-progress: true }
+concurrency: { group: 'prod-verify-${{ github.event_name }}', cancel-in-progress: true }
 jobs:
   verify:
     runs-on: ubuntu-latest

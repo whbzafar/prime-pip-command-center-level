@@ -16,10 +16,12 @@ const LABEL: Record<string, string> = { math: 'Calculating', build: 'Building it
 const AGREE: Record<string, [string, string]> = { agree: ['bg-emerald-500/20 text-emerald-300', 'checked by a second AI provider: they agree'], reconciled: ['bg-sky-500/20 text-sky-300', 'two providers disagreed; corrected answer shown'], single_model: ['bg-slate-500/20 text-slate-300', 'one AI model answered (not cross-checked)'] };
 const autoKey = 'prime-ask-autobuild';
 
+const warm = (profile: 'plain' | 'webgl') => { void fetch('/api/agent/core/warm', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profile }) }).catch(() => undefined); };
 export const PrimeAsk: React.FC = () => {
   const [text, setText] = useState(''); const [busy, setBusy] = useState(false); const [route, setRoute] = useState<any>(null); const [answer, setAnswer] = useState<any>(null); const [doc, setDoc] = useState<any>(null); const [math, setMath] = useState<any>(null); const [err, setErr] = useState('');
   const [auto, setAuto] = useState(() => { try { return localStorage.getItem(autoKey) !== '0'; } catch { return true; } }); const t = useRef<any>(null);
   useEffect(() => () => clearInterval(t.current), []);
+  const warmed = useRef(false); const onFocus = () => { if (!warmed.current) { warmed.current = true; warm('plain'); } };
   const setAutoP = (v: boolean) => { setAuto(v); try { localStorage.setItem(autoKey, v ? '1' : '0'); } catch { /* private mode */ } };
   const [lab,openLab]=useState(false);
   const [project,setProject]=useState<string|null>(null);
@@ -68,7 +70,7 @@ export const PrimeAsk: React.FC = () => {
       <label htmlFor="ask-text" className="mb-1 block text-lg font-bold text-amber-100">Ask Prime anything</label>
       <p className="mb-2 text-xs text-slate-400">Ask a question, or say what to make: an app, website, game, 3D object, video, image, music, a PDF/Word/PowerPoint/Excel file, or a task on your computer.</p>
       <div className="flex flex-col gap-2 sm:flex-row">
-        <textarea id="ask-text" data-testid="ask-input" rows={2} className="flex-1 rounded-xl border border-white/10 bg-black/30 p-3 text-sm" maxLength={8000} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void go(); } }} placeholder="e.g. “How do I size a gold position with 1% risk?” · “Make a YouTube thumbnail: Gold breaks 2700” · “Build a trading journal app”" />
+        <textarea id="ask-text" data-testid="ask-input" onFocus={onFocus} rows={2} className="flex-1 rounded-xl border border-white/10 bg-black/30 p-3 text-sm" maxLength={8000} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void go(); } }} placeholder="e.g. “How do I size a gold position with 1% risk?” · “Make a YouTube thumbnail: Gold breaks 2700” · “Build a trading journal app”" />
         <button type="button" data-testid="ask-go" disabled={busy || text.trim().length < 2} onClick={go} className="rounded-xl bg-amber-400 px-6 py-2 font-bold text-black disabled:opacity-50">{busy ? 'Working…' : 'Go'}</button>
       </div>
       {web&&<a className="mt-3 block break-all text-sm text-cyan-200 underline" href={web} target="_blank" rel="noopener noreferrer">Open {web} in a new tab</a>}

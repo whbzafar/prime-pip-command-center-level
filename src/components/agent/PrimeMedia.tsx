@@ -12,10 +12,12 @@ type Tab = 'model' | 'video' | 'image' | 'music';
 const LABEL: Record<Tab, string> = { model: '3D object', video: 'Video', image: 'Image', music: 'Music' };
 const IDEAS: Record<Tab, string[]> = { image: ['YouTube thumbnail: Gold breaks 2700, what next?', 'logo for PrimePipFX', 'Instagram post: Risk only 1% per trade', 'TikTok story: سونا آج کہاں جائے گا'], music: ['upbeat motivational intro for a trading channel', 'chill lofi study beat', 'epic cinematic trailer music', 'calm ambient background for a lesson'], model: ['a red sports car', 'a wooden dining table with four legs', 'a friendly robot', 'a rocket on a launch pad'], video: ['A 30-second explainer on position sizing for gold traders: risk 1% per trade, stop loss first, size from stop distance.', 'Top 5 rules of trading discipline, for beginners', 'Why the US dollar moves gold: interest rates, real yields and safe-haven demand'] };
 
+const warm = (profile: 'plain' | 'webgl') => { void fetch('/api/agent/core/warm', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profile }) }).catch(() => undefined); };
 export const PrimeMedia: React.FC = () => {
   const [open, setOpen] = useState(false); const [tab, setTab] = useState<Tab>('model'); const [size, setSize] = useState(''); const [vocals, setVocals] = useState(false); const [text, setText] = useState(''); const [secs, setSecs] = useState(30); const [aspect, setAspect] = useState('16:9');
   const [busy, setBusy] = useState(false); const [steps, setSteps] = useState<any[]>([]); const [res, setRes] = useState<any>(null); const [err, setErr] = useState(''); const t = useRef<any>(null);
   useEffect(() => () => clearInterval(t.current), []);
+  useEffect(() => { if (open) warm(tab === 'model' ? 'webgl' : 'plain'); }, [open, tab]); // start the browser while the person types
   const pending = useRef<string | null>(null);
   useEffect(() => { const on = (e: Event) => { const d = (e as CustomEvent).detail || {}; if (d.target !== 'media' || !['model', 'video', 'image', 'music'].includes(d.mode)) return; setOpen(true); setTab(d.mode); setRes(null); setErr(''); setSteps([]); setText(String(d.text || '')); setVocals(!!d.vocals); pending.current = d.autostart ? String(d.text || '') : null; }; window.addEventListener('prime-ask', on); return () => window.removeEventListener('prime-ask', on); }, []);
   const go = async () => {
