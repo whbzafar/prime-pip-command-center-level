@@ -44,6 +44,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [step, setStep] = useState<'LOGIN' | 'CHANGE_PASSWORD' | 'LINK_STORAGE'>('LOGIN');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [shareLocation, setShareLocation] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -92,7 +93,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     setError(null);
 
     try {
-      const result = await apiLogin(username.trim(), password.trim(), rememberMe);
+      const result = await apiLogin(username.trim(), password.trim(), rememberMe, shareLocation);
       setLoading(false);
 
       if (result.ok && result.user) {
@@ -440,6 +441,10 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 </div>
               </div>
 
+              <label className="flex items-start gap-2 px-1 text-xs leading-5 text-slate-300">
+                  <input type="checkbox" className="mt-1 shrink-0 accent-cyan-400" checked={shareLocation} onChange={e=>setShareLocation(e.target.checked)} />
+                  <span>Optional · Share my precise location with the security admin for up to 5 minutes this login. Map providers may receive location data. Stop anytime.</span>
+                </label>
               {/* Persistent Session / Remember Me option */}
               <div className="flex items-center justify-between py-1 px-1">
                 <label className="flex items-center gap-2 text-xs font-mono-code text-slate-300 cursor-pointer select-none">

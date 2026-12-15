@@ -299,7 +299,8 @@ import { assistRouter, setAssistDeps } from "./server/agent/assist.js";
 import { registerLabRoutes } from './server/director/lab.js';
 import { registerPublishRoutes } from './server/publish.js';
 import { readBrain, saveBrand, logPerf, weeklyReport, weeklyPlan, qualityCheck, classifyComments, campaign as socialCampaign, readLibrary, addAsset, moveAsset, removeAsset, queueWeek, type AssetStatus } from './server/socialBrain.js';
-import { trackLogin, applyPreciseLocation, listEvents, listWarnings, summariseUsers, placeOf, FLAG_TEXT, type SecurityWarning } from './server/loginSecurity.js';
+import { shares } from './server/loginShare.js';
+import { trackLogin, listEvents, listWarnings, summariseUsers, placeOf, FLAG_TEXT, type SecurityWarning } from './server/loginSecurity.js';
 import { clientIp } from './server/geoip.js';
 import { resolvePin } from './server/pinResolve.js';
 import { stream as motivationStream, similar as motivationSimilar, trending as motivationTrending, prewarm as motivationPrewarm, classifyQuery, SUPPORT as MOTIVATION_SUPPORT } from './server/motivation.js';
@@ -3790,8 +3791,13 @@ app.post(['/api/auth/login', '/api/session/enter'], async (req, res) => {
   }
   if (localResult?.user) {
     try { recordLogin(localResult.user.id, { ip: String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim(), device: describeDevice(req.headers as any).slice(0, 160), kind: 'login' }); } catch { /* tracking is best-effort */ }
-    void trackLogin({ id: localResult.user.id, username: localResult.user.username, name: localResult.user.name || localResult.user.username }, clientIp(req as any), describeDevice(req.headers as any), 'login').catch(() => undefined);
   }
+  const logSignIn = (user: { id: string; username: string; name?: string }, token: string) => {
+    const shareId = req.body?.shareLocation === true ? shares.start(token) : undefined;
+    void trackLogin({ id: user.id, username: user.username, name: user.name || user.username },
+      clientIp(req as any), describeDevice(req.headers as any), 'login', shareId).catch(() => undefined);
+    return { shareId };
+  };
 
   // Administrator authentication is authoritative in the server auth store.
   // A valid admin credential must not depend on a separate identity-provider
@@ -3812,7 +3818,7 @@ app.post(['/api/auth/login', '/api/session/enter'], async (req, res) => {
     return res.json({
       ok: true,
       user: sanitizeUser(localResult.user),
-      token: localResult.token,
+      ...logSignIn(localResult.user, localResult.token), token: localResult.token,
       authMode: 'administrator',
     });
   }
@@ -3832,7 +3838,7 @@ app.post(['/api/auth/login', '/api/session/enter'], async (req, res) => {
           httpOnly: true, secure: process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL),
           sameSite: 'lax', maxAge, path: '/',
         });
-        return res.json({ ok: true, user: sanitizeUser(localResult.user), token: localResult.token, authMode: 'legacy-compatibility' });
+        return res.json({ ok: true, user: sanitizeUser(localResult.user), ...logSignIn(localResult.user, localResult.token), token: localResult.token, authMode: 'legacy-compatibility' });
       }
       const maxAge = rememberMe ? 30 * 24 * 60 * 60 * 1000 : 8 * 60 * 60 * 1000;
       res.cookie('primepipfx_session', durable.accessToken, {
@@ -3845,7 +3851,7 @@ app.post(['/api/auth/login', '/api/session/enter'], async (req, res) => {
       });
       const { cacheAuthenticatedUser } = await import('./server/authService.js');
       cacheAuthenticatedUser(durable.accessToken, durable.user, Math.min(durable.expiresIn * 1000 - 30_000, 55 * 60 * 1000));
-      return res.json({ ok: true, user: sanitizeUser(durable.user), token: durable.accessToken });
+      return res.json({ ok: true, user: sanitizeUser(durable.user), ...logSignIn(durable.user, durable.accessToken), token: durable.accessToken });
     } catch (error) {
       console.error('[AUTH] Supabase login failed:', error instanceof Error ? error.message : error);
       if (localResult) {
@@ -3854,7 +3860,7 @@ app.post(['/api/auth/login', '/api/session/enter'], async (req, res) => {
           httpOnly: true, secure: process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL),
           sameSite: 'lax', maxAge, path: '/',
         });
-        return res.json({ ok: true, user: sanitizeUser(localResult.user), token: localResult.token, authMode: 'legacy-compatibility' });
+        return res.json({ ok: true, user: sanitizeUser(localResult.user), ...logSignIn(localResult.user, localResult.token), token: localResult.token, authMode: 'legacy-compatibility' });
       }
       return res.status(503).json({ ok: false, error: 'Authentication service is temporarily unavailable.' });
     }
@@ -3869,7 +3875,7 @@ app.post(['/api/auth/login', '/api/session/enter'], async (req, res) => {
     httpOnly: true, secure: process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL),
     sameSite: 'lax', maxAge, path: '/',
   });
-  return res.json({ ok: true, user: sanitizeUser(localResult.user), token: localResult.token });
+  return res.json({ ok: true, user: sanitizeUser(localResult.user), ...logSignIn(localResult.user, localResult.token), token: localResult.token });
 });
 
 app.get('/api/research/openalex', async (req, res) => {
@@ -4137,35 +4143,22 @@ app.post('/api/admin/social-brain/urdu', requireActiveMember, async (req, res) =
 app.delete('/api/admin/social-agent/post/:id', requireDeveloper, (req, res) => { saDelete(req.params.id); res.json({ ok: true }); });
 setTimeout(() => { setInterval(() => void saTick(getGeminiClient()), 60_000); }, 150_000);
 
-// ---- Device-reported location (the browser asked the person first) ----
-const geoSeen = new Map<string, number>(); const revCache = new Map<string, { city: string; region: string; country: string; countryCode: string }>();
 app.post('/api/auth/precise-location', async (req, res) => {
-  try {
-    if (!getAuthToken(req)) return res.status(401).json({ ok: false });
-    const user = resolveRequestUser(req) || (await getCommunityUser(req)); if (!user) return res.status(401).json({ ok: false });
-    const lat = Number(req.body?.lat), lon = Number(req.body?.lon), acc = Number(req.body?.accuracy);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return res.status(400).json({ ok: false, error: 'bad position' });
-    if (Number.isFinite(acc) && acc > 25_000) return res.json({ ok: false, error: 'position too rough' });
-    if (Date.now() - (geoSeen.get(user.id) || 0) < 60_000) return res.json({ ok: true, skipped: true }); geoSeen.set(user.id, Date.now());
-    const key = `${lat.toFixed(2)},${lon.toFixed(2)}`; let place = revCache.get(key);
-    if (!place) {
-      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=12&accept-language=en&lat=${lat}&lon=${lon}`, { headers: { 'User-Agent': 'PrimePipFX-CommandCenter/1.0 (primepipfx.site)', Accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
-      const j: any = await r.json(); const a = j?.address || {};
-      place = { city: a.city || a.town || a.village || a.municipality || a.suburb || a.county || a.state_district || '', region: a.state || a.region || '', country: a.country || '', countryCode: String(a.country_code || 'ZZ').toUpperCase() };
-      if (place.country) { revCache.set(key, place); if (revCache.size > 2000) revCache.delete(revCache.keys().next().value as string); }
-    }
-    if (!place.country) return res.json({ ok: false, error: 'place unavailable' });
-    const ok = await applyPreciseLocation(user.id, { ...place, lat, lon });
-    res.json({ ok, place: [place.city, place.region, place.country].filter(Boolean).join(', ') });
-  } catch { res.json({ ok: false }); }
+  res.set('Cache-Control', 'no-store');
+  const token = getAuthToken(req);
+  if (!token || !(resolveRequestUser(req) || await getCommunityUser(req))) return res.status(401).json({ ok: false });
+  const ok = shares.update(token, req.body?.shareId, req.body);
+  res.status(ok ? 200 : 400).json({ ok });
 });
 
 // ---- Login security (admin) ----
 app.get('/api/admin/login-security', requireDeveloper, async (_req, res) => {
   res.set('Cache-Control', 'no-store');
-  const [events, warnings] = await Promise.all([listEvents(), listWarnings()]);
+  const [records, warnings] = await Promise.all([listEvents(), listWarnings()]);
+  // Legacy browser fixes were saved without a time limit. Only show their town.
+  const events = records.map(e => e.precise ? { ...e, lat: null, lon: null } : e);
   const presence = await presenceByUser().catch(() => ({} as Record<string, { state: 'active' | 'idle'; last: number }>));
-  const users = summariseUsers(events, warnings).map((u) => ({ ...u, presence: presence[u.username.toLowerCase()]?.state || 'offline', seenAt: presence[u.username.toLowerCase()]?.last || null }));
+  const users = summariseUsers(events, warnings).map((u) => ({ ...u, live: shares.current(u.lastId), presence: presence[u.username.toLowerCase()]?.state || 'offline', seenAt: presence[u.username.toLowerCase()]?.last || null }));
   res.json({ ok: true, users, now: Date.now(), events: events.slice(0, 200).map((e) => ({ ...e, place: placeOf(e), ipMasked: e.ip })), warnings: warnings.slice(0, 100), flagText: FLAG_TEXT, stored: events.length > 0 || warnings.length > 0 });
 });
 app.post('/api/admin/login-security/warn', requireDeveloper, async (req, res) => {

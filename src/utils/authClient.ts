@@ -191,12 +191,14 @@ async function explainLoginNetworkFailure(): Promise<string> {
   }
 }
 
+export let pendingLocation: { userId: string; shareId: string; token: string } | undefined;
 export async function apiLogin(
   username: string,
   password: string,
   rememberMe = true,
+  shareLocation = false,
 ): Promise<{ ok: boolean; user?: UserAccount; token?: string; error?: string }> {
-  const body = JSON.stringify({ username: username.trim(), password: password.trim(), rememberMe });
+  const body = JSON.stringify({ username: username.trim(), password: password.trim(), rememberMe, shareLocation });
 
   // Try the normal way first. If the request cannot get through at all (no answer from the server),
   // try the same sign-in by other routes before giving up: a second transport (XHR) and a second address.
@@ -216,6 +218,8 @@ export async function apiLogin(
   if (reply.status >= 200 && reply.status < 300 && data?.ok && data.user) {
     setStoredUser(data.user);
     if (data.token) setStoredToken(data.token);
+    pendingLocation = shareLocation && data.shareId && data.token
+      ? {userId: data.user.id, shareId: data.shareId, token: data.token} : undefined;
     return { ok: true, user: data.user, token: data.token };
   }
   // The server (with its permanent account database) is the only authority.
