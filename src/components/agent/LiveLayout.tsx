@@ -1,3 +1,5 @@
+import {InkLayer} from './LessonInk'
+import {geometry,validInk,describeInk,type Pen} from '../../utils/lessonInk'
 import {ReferenceEdit} from './ReferenceEdit'
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react'
 import source from './liveFrame.js?raw'
@@ -25,8 +27,9 @@ function shell(){
   return `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'"><script nonce="${nonce}">${source}</script>`
 }
 
-type Props={key?:number;html:string;change:(html:string)=>void;revise:(brief:string,now?:boolean)=>void}
-export default function LiveLayout({html,change,revise}:Props){
+type Props={tool?:Pen|null;key?:number;html:string;change:(html:string)=>void;revise:(brief:string,now?:boolean)=>void}
+export default function LiveLayout({html,change,revise,tool}:Props){
+  const [evidence,record]=useState('')
   const [page]=useState(shell), frame=useRef<HTMLIFrameElement>(null)
   const [names,list]=useState<string[]>([]),[status,set]=useState({undo:false,redo:false,selected:-1,placing:false,message:''})
   const [brief,type]=useState(''),[listening,listen]=useState(false)
@@ -37,7 +40,8 @@ export default function LiveLayout({html,change,revise}:Props){
   useLayoutEffect(()=>{
     function receive(e:MessageEvent){
       if(!frame.current||e.source!==frame.current.contentWindow||e.data?.channel!=='prime-layout')return
-      const {names,html,...state}=e.data
+      const {names,html,marks,...state}=e.data
+      if(validInk(marks))record(describeInk(marks))
       if(names){list(names);return}
       set(state)
       if(typeof html==='string'){
@@ -82,12 +86,15 @@ export default function LiveLayout({html,change,revise}:Props){
         <button title="Speak a command in English" aria-label="Voice command" aria-pressed={listening} onClick={speak}><Mic/>{listening?'Stop':''}</button>
         <button aria-label="Apply command" disabled={!brief.trim()} onClick={()=>apply(brief)}><ArrowRight/></button>
         <button title="Copy this instruction into the AI revision brief" disabled={!brief.trim()} onClick={()=>revise(instruction)}>To brief</button>
-        <button disabled={!brief.trim()} title="Send project source and the instruction for a revised copy" onClick={()=>revise(instruction,true)}>AI revision</button>
+        <button disabled={!brief.trim()} title="Send project source and the instruction for a revised copy" onClick={()=>revise(instruction+(evidence?'\nPreserve this teacher example. '+evidence:''),true)}>AI revision</button>
       </div>
       <ReferenceEdit target={names[status.selected]||''} brief={brief} apply={patch=>post('style',patch)}/>
       <details><summary>Commands &amp; tips</summary><small>Drag or pick a layer and tap Place, then its destination. Try “move Moon left and Mountain right”, “up 20 pixels”, “make it larger”, “paint it gold” or select text and say “set text to Welcome”. Voice uses browser speech recognition. For other changes, use To brief then Revise with AI. Scripts pause during editing. Canvas and photos move as one layer.</small></details>
-      <small role="status">{listening?'Listening…':status.message||'Select and drag · Preview to run scripts'}</small>
+      <small role="status">{tool?'Tap or drag to draw. Choose Live edit to move marks.':listening?'Listening…':status.message||'Select and drag · Preview to run scripts'}</small>
     </div>
-    <iframe title="Live layout" ref={frame} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={page} onLoad={()=>post('init',html)}/>
+    <div data-lesson-geometry={evidence||undefined} style={{position:'relative',minHeight:240,flex:1}}>
+    <iframe style={{position:'absolute',inset:0,height:'100%'}} title="Live layout" ref={frame} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={page} onLoad={()=>post('init',html)}/>
+    {tool&&<InkLayer key={tool} marks={[]} tool={tool} add={mark=>frame.current?.contentWindow?.postMessage({action:'ink',value:{mark,...geometry(mark)}},'*')}/>}
+    </div>
   </>
 }

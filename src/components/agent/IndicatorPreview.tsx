@@ -1,3 +1,5 @@
+import {InkTools,InkLayer} from './LessonInk'
+import type {Mark,Pen} from '../../utils/lessonInk'
 import React, { useEffect, useRef, useState } from 'react';
 import { createChart, createSeriesMarkers, CandlestickSeries, ColorType, LineStyle, type IChartApi, type UTCTimestamp } from 'lightweight-charts';
 import { agentApi } from '../../utils/agentCloud';
@@ -10,9 +12,11 @@ import { agentApi } from '../../utils/agentCloud';
 const TFS = [{ id: 'm15', label: '15m' }, { id: 'h1', label: '1h' }, { id: 'h4', label: '4h' }];
 
 export const IndicatorPreview: React.FC<{ rule: any | null }> = ({ rule }) => {
+  const [pen,choose]=useState<Pen|null>(null),[marks,ink]=useState<Mark[]>([])
   const box = useRef<HTMLDivElement | null>(null);
   const chart = useRef<IChartApi | null>(null);
   const [tf, setTf] = useState('h1');
+  useEffect(()=>{ink([]);choose(null)},[tf,rule?.name])
   const [info, setInfo] = useState<{ trades: number; winRate: number | null; avgR: number | null; scan: any; price: number } | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -85,7 +89,13 @@ export const IndicatorPreview: React.FC<{ rule: any | null }> = ({ rule }) => {
       </div>
       {busy && !info && <p className="text-xs text-amber-200">◌ Loading real gold candles and running the rule…</p>}
       {err && <p className="text-sm text-rose-300">{err}</p>}
-      <div ref={box} className="w-full overflow-hidden rounded-xl" />
+      <div className="pa-actions"><InkTools tool={pen} choose={choose} undo={marks.length?()=>ink(a=>a.slice(0,-1)):undefined}/>
+        {!!marks.length&&<button onClick={()=>{ink([]);choose(null)}}>Clear marks · unlock chart</button>}</div>
+      <div style={{position:'relative',isolation:'isolate'}}>
+        <div ref={box} style={{pointerEvents:pen||marks.length?'none':'auto',position:'relative',zIndex:0}} className="w-full overflow-hidden rounded-xl" />
+        <InkLayer key={pen||'off'} marks={marks} tool={pen} add={m=>ink(a=>[...a,m])}/>
+      </div>
+      {!!marks.length&&<small>Teaching overlay only · marks stay fixed while prices refresh.</small>}
       {info && (
         <div className="mt-2 flex flex-wrap gap-3 text-xs text-slate-300">
           <span>Gold <b className="text-amber-200">{info.price?.toFixed?.(2)}</b></span>
