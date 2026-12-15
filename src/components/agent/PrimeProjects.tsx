@@ -1,3 +1,4 @@
+import LiveLayout,{landscape} from './LiveLayout';
 import {agentApi} from '../../utils/agentCloud';
 
 import React,{useEffect,useRef,useState} from 'react';
@@ -21,7 +22,7 @@ export default function PrimeProjects({request,guest=false}:{request:StudioReque
   const [busy,setBusy]=useState('');
   const [msg,tell]=useState('');
   const [error,fail]=useState('');
-  const [mode,view]=useState<'Preview'|'Code'|'Versions'|'Ideas'>(request.mode==='ideas'?'Ideas':request.mode==='library'?'Versions':'Preview');
+  const [mode,view]=useState<'Preview'|'Live'|'Code'|'Versions'|'Ideas'>(request.mode==='ideas'?'Ideas':request.mode==='library'?'Versions':'Preview');
   const [versions,setVersions]=useState<SavedFile[]>([]);
   const [wide,full]=useState(false);
   const [revision,bump]=useState(0);
@@ -76,7 +77,7 @@ export default function PrimeProjects({request,guest=false}:{request:StudioReque
       if(!usable(job))return;
       setVersions(rows);
       if(request.html){
-        try{show({title:request.title||'Imported project',html:request.html});setRevision(true);tell('Editing a copy. Save a version to keep it.');}
+        try{show({title:request.title||'Imported project',html:request.html});view('Live');setRevision(true);tell('Editing a copy. Save a version to keep it.');}
         catch(e:any){fail(e.message);}
       } else if(request.mode==='edit'){
         if(!rows[0]){view('Versions');tell('Open an HTML file or create a project first.');return;}
@@ -138,6 +139,7 @@ export default function PrimeProjects({request,guest=false}:{request:StudioReque
       <div className="pc-templates">{formats.map((f,i)=><button key={f} disabled={locked} onClick={()=>{const next=starter(f,brief);void keep(next);}}><span>{['◒','✧','▥'][i]}</span>{f}</button>)}</div>
       <input ref={input} hidden type="file" accept=".html,.htm,text/html" onChange={e=>{const f=e.target.files?.[0];if(f)void importFile(f);e.target.value='';}}/>
       <div className="pa-actions">
+        <button disabled={locked} onClick={()=>{show(landscape);view("Live");}}>Moon & mountain</button>
         <button disabled={locked} onClick={()=>input.current?.click()}><Upload/>Open HTML</button>
         <button disabled={locked} onClick={()=>view('Versions')}><History/>Versions</button>
       </div>
@@ -148,9 +150,10 @@ export default function PrimeProjects({request,guest=false}:{request:StudioReque
     <div className="pc-preview">
       <div className="pa-actions">
         <button disabled={!file||dirty} aria-pressed={mode==='Preview'} onClick={()=>view('Preview')}><Monitor/>Preview</button>
+        <button disabled={!file||locked} aria-pressed={mode==="Live"} onClick={()=>view("Live")}>Live edit</button>
         <button disabled={!file} aria-pressed={mode==='Code'} onClick={()=>view('Code')}><Code2/>Code</button>
         {file&&<>
-          <button disabled={!!busy} onClick={commit}>{dirty?<><Play/>Run & save</>:<><Check/>Save version</>}</button>
+          <button disabled={!!busy} onClick={()=>{if(mode==="Live"&&file){void keep(file);tell(guest?"Temporary version. Download to keep it.":"Saving a local version.");}else void commit();}}>{dirty?<><Play/>Run & save</>:<><Check/>Save version</>}</button>
           <button aria-label="Download HTML" title="Download HTML" disabled={dirty} onClick={download}><Download/></button>
           <button aria-label={wide?'Show project controls':'Expand preview'} onClick={()=>full(!wide)}><Maximize2/>{wide?'Back':''}</button>
         </>}
@@ -161,6 +164,7 @@ export default function PrimeProjects({request,guest=false}:{request:StudioReque
          {!versions.length&&<p>No saved work yet. Import HTML or choose a starter.</p>}
          {versions.map(item=><button key={item.id} onClick={()=>{show(item);setRevision(true);tell('Opened a saved version. Edits are saved as new copies.');}}><ArrowUpRight size={17}/><b>{item.title}</b>{new Date(item.at).toLocaleString()}</button>)}</div>:
        mode==='Code'?<textarea aria-label="Project code" className="pc-source" spellCheck={false} disabled={!!busy} value={code} onChange={e=>setCode(e.target.value)}/>:
+       mode==="Live"&&file&&!busy?<LiveLayout key={revision} html={file.html} change={html=>{checkFile(html);setFile({...file,html});setCode(html);fail("");}} revise={text=>{full(false);setBrief(text);setRevision(true);tell("Review your instruction, then choose Revise with AI.");}}/>:
        file?<iframe title="Project preview" key={revision} sandbox={previewSandbox} referrerPolicy="no-referrer" srcDoc={previewDocument(file.html)}/>:
        <div className="pc-blank"><div>✧</div><h3>From an idea to a working preview</h3><p>Describe your project, import a file or try a starter.</p></div>}
        {wide&&error&&<p role="alert">{error}</p>}

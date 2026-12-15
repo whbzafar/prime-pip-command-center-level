@@ -49,3 +49,11 @@
 @media(max-width:720px){.pc-workbench:not(.pc-expanded){display:flex;flex-direction:column;overflow:auto}.pc-design{overflow:visible;flex:none;padding:0}.pc-preview{flex:1 0 max(430px,75dvh);order:-1}.pc-expanded .pc-preview{flex:1}.pa-record{gap:14px;padding:16px}.pc-options{max-height:62dvh}.pc-preview .pa-actions button{padding:7px;font-size:12px}}
 
 .pa-rule fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(137px,1fr));gap:0 10px;border:0;padding:0}.pa-rule fieldset label{margin:6px 0}.pa-rule table{width:100%;text-align:right;margin-bottom:14px;font:12px/1.6 ui-monospace,monospace}.pa-rule tr{border-bottom:1px solid #fff2}.pa-rule td,.pa-rule th{padding:8px 2px}.pa-rule :is(td,th):first-child{text-align:left}.pa-rule small{display:block;font-size:10px;color:#acc3df}.pa-rule tbody tr:nth-child(2){color:#75f1e4}
+
+.pc-preview .pc-layout{display:grid;gap:6px;min-width:0;background:#101d33;border:1px solid #324863;border-radius:12px;padding:9px}
+.pc-preview .pc-layout .pa-actions{margin:0;gap:5px}
+.pc-preview .pc-layout :is(input,select){min-width:55px;width:0;flex:1;border-radius:8px;padding:8px;color:#def7ff;background:#080f20;border:1px solid #354c69;font-size:13px}
+.pc-preview .pc-layout button{padding:7px 9px}
+.pc-preview .pc-layout small{color:#97dfe6;line-height:1.4}
+.pc-preview:has(.pc-layout){overflow:auto}
+.pc-preview .pc-layout+iframe{min-height:240px}
