@@ -1,0 +1,33 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Prime Pip · Connection tools</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top right,#103c4d,transparent 60%),#080e20;color:#e6f6ff;font:16px/1.55 system-ui;min-height:100vh}main{max-width:680px;margin:auto;padding:clamp(16px,5vw,44px)}article,details{background:#101b32;border:1px solid #32445d;padding:18px;border-radius:18px;margin:12px 0}h1,h2{line-height:1.2}h2{font-size:19px}small,a,output{color:#7ce9e3}output{display:block;margin:12px 0}button,summary{cursor:pointer;font-weight:650}button{background:#79f0e0;color:#0c2032;font-size:15px;padding:12px 16px;border-radius:13px;border:0}button:disabled{opacity:.6}textarea{display:block;width:100%;background:#060d1b;color:white;border:1px solid #344862;border-radius:10px;padding:12px;margin:12px 0;font:inherit}
+</style><main><small>PRIME PIP / CONNECTION TOOLS</small><h1>Internet Provider</h1>
+<p>Use an existing Wi-Fi, mobile data or shared hotspot connection. Prime Pip does not supply data or extend radio coverage. Your provider’s charges may apply.</p>
+<article><strong id="device"></strong><output id="result" aria-live="polite"></output><button id="test">Check connection</button><p id="saved"></p></article>
+<details open><summary>Connect a phone or laptop</summary><ol><li>Open your device’s Wi-Fi settings. Select an authorized network or a trusted hotspot.</li><li>Enter the password in device settings. Complete the network’s sign-in page if required.</li><li>Return here and check the connection. If offline, check airplane mode, signal and available data.</li></ol></details>
+<details><summary>Share an existing connection</summary><p>On Android, open Hotspot &amp; tethering. On iPhone, open Personal Hotspot. On Windows, look for Mobile hotspot in Network settings. Enable sharing if supported. Use a strong password and turn off sharing when finished.</p></details>
+<details><summary>Offline project brief</summary><label>Draft a prompt for Prime Agent. Download it before leaving.<textarea id="draft" rows="5"></textarea></label><button id="download">Save text file</button></details>
+<a href="/">Return to Prime Pip</a></main>
+<script>
+const el=id=>document.getElementById(id)
+async function check(){
+  el('device').textContent=navigator.onLine?'Device reports a network connection':'Device reports offline'
+  el('test').disabled=true
+  el('result').textContent='Checking Prime Pip…'
+  const start=performance.now(),ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),6500)
+  try{
+    const r=await fetch('/version.json?check='+Date.now(),{cache:'no-store',signal:ctrl.signal})
+    if(!r.ok||!(await r.json()).build)throw Error()
+    el('result').textContent='Prime Pip reachable · '+Math.round(performance.now()-start)+' ms round trip'
+  }catch{el('result').textContent='Prime Pip unreachable. Check the network or try again later.'}
+  finally{clearTimeout(timer);el('test').disabled=false}
+}
+el('test').onclick=check
+addEventListener('online',check);addEventListener('offline',check);check()
+el('download').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([el('draft').value],{type:'text/plain'}));a.download='Prime-brief.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').then(()=>navigator.serviceWorker.ready).then(async()=>{
+ const cache=await caches.open('prime-connection-v1')
+ if(!await cache.match('/connection.html'))await cache.add('/connection.html')
+ el('saved').textContent='Saved for offline use on this browser. Bookmark this page.'
+}).catch(()=>el('saved').textContent='Offline storage unavailable.')
+</script></html>

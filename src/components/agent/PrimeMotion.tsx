@@ -1,3 +1,4 @@
+import {useMotionLayout,type Layout} from './MotionLayout';
 import WanStudio from './WanStudio';
 import {assemble} from '../../utils/assemble';
 import {modelFilm} from './modelFilm';
@@ -47,6 +48,7 @@ function draw(
   title: string,
   theme: Theme,
   shape: number,
+  layout: {current:Layout},
   footage?: HTMLVideoElement | HTMLImageElement,
   film?:ReturnType<typeof modelFilm>,
 ) {
@@ -78,7 +80,8 @@ function draw(
     ctx.fillRect(0, 0, 1280, 720);
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, 1280, 720);
-    if(film){film.paint(ctx,w,h,phase);return;}
+    const {title:label,object}=layout.current
+    if(film){film.paint(ctx,w,h,phase,object);return;}
     const iw = footage instanceof HTMLVideoElement ? footage.videoWidth : footage?.naturalWidth;
     const ih = footage instanceof HTMLVideoElement ? footage.videoHeight : footage?.naturalHeight;
     if (footage && iw && ih) {
@@ -102,6 +105,9 @@ function draw(
         tall ? h * 0.28 - (360 * w) / 1280 : (h - (720 * w) / 1280) / 2,
       );
       if (tall) ctx.translate(-298, 0);
+      ctx.translate(938+object.x*1280,360+object.y*h*1280/w)
+      ctx.scale(object.scale,object.scale)
+      ctx.translate(-938,-360)
       const euler = new Euler(0.36 * Math.sin(a) + 0.2, a, 0.28 * Math.cos(a));
       for (let i = 0; i < p.count; i++) {
         v.fromBufferAttribute(p, i).applyEuler(euler);
@@ -137,6 +143,11 @@ function draw(
       ctx.translate(566, 0);
       ctx.textAlign = 'center';
     }
+    ctx.save()
+    const pivot=tall?74:358
+    ctx.translate(pivot+label.x*1280,360+label.y*h*1280/w)
+    ctx.scale(label.scale,label.scale)
+    ctx.translate(-pivot,-360)
     ctx.fillStyle = light;
     ctx.fillRect(tall ? 54 : 76, 104, 40, 4);
     ctx.fillStyle = '#f8faff';
@@ -152,6 +163,7 @@ function draw(
     lines.forEach((l, i) =>
       ctx.fillText(l, 74, 386 - (lines.length - 1) * 44 + i * 88 + 5 * Math.sin(a), tall ? 1010 : 570),
     );
+    ctx.restore();
     ctx.globalAlpha = 1;
     ctx.fillStyle = light;
     ctx.font = '500 18px monospace';
@@ -232,6 +244,10 @@ export default function PrimeMotion({ title, theme }: { title?: string; theme?: 
   const [frame, scrub] = useState(0);
   const [moving, setMoving] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [recording, setRecording] = useState(false);
+  const layout=useMotionLayout(width<height,!!film,!!footage&&!film,recording)
+  const pose=useRef(layout.layout)
+  const redraw=useRef<(()=>void)|null>(null)
+  React.useLayoutEffect(()=>{pose.current=layout.layout;redraw.current?.()},[layout.layout])
   const [error, setError] = useState('');
   const stop = useRef<(() => void) | undefined>(undefined);
   useEffect(
@@ -250,7 +266,7 @@ export default function PrimeMotion({ title, theme }: { title?: string; theme?: 
           footage.currentTime = ((frame * length) / 1000) % footage.duration;
       }
     }
-    const render = draw(ref.current!, text, palette, shape, footage,film);
+    const render = draw(ref.current!, text, palette, shape, pose, footage,film);
     let id = 0,
       last = -100;
     const start = performance.now();
@@ -261,10 +277,11 @@ export default function PrimeMotion({ title, theme }: { title?: string; theme?: 
       }
       if (moving || recording) id = requestAnimationFrame(tick);
     };
+    redraw.current=moving||recording?null:()=>render.paint(frame);
     tick(start);
     return () => {
       cancelAnimationFrame(id);
-      render.dispose();
+      redraw.current=null;render.dispose();
     };
   }, [text, palette, shape, moving, recording, length, frame, format, footage,film]);
   const clip = async () => {
@@ -506,12 +523,14 @@ export default function PrimeMotion({ title, theme }: { title?: string; theme?: 
         {((frame * length) / 1000).toFixed(1)}s
       </label>
       <canvas
+        {...layout.events}
         ref={ref}
         width={width}
         height={height}
-        style={{ aspectRatio: width + '/' + height, height: 'auto', maxHeight: '55vh', objectFit: 'contain' }}
+        style={{ touchAction:recording?'auto':'none',cursor:recording?'default':'grab',aspectRatio: width + '/' + height, height: 'auto', maxHeight: '55vh', objectFit: 'contain' }}
         aria-label="Animated 3D title preview"
       />
+      {layout.controls}
       <label>
         Scenes · up to 8
         <textarea

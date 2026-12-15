@@ -297,10 +297,11 @@ export function prewarmBrokerTimeframes(symbol: string, current: string, alterna
   let canceled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const loadNext = async () => {
-    const target = next.shift();
-    if (canceled || !target || document.hidden) return;
-    await provider.getBars(target.symbol, target.timeframe, { limit: 800 }).catch(() => []);
-    if (!canceled) timer = setTimeout(loadNext, 350);
+    if (canceled || document.hidden || !next.length) return;
+    const slow = /2g|3g/.test((navigator as any).connection?.effectiveType || '');
+    await Promise.all(next.splice(0, slow ? 1 : 2).map(target =>
+      provider.getBars(target.symbol, target.timeframe, { limit: 800 }).catch(() => [])));
+    if (!canceled && next.length) timer = setTimeout(loadNext, slow ? 350 : 100);
   };
   timer = setTimeout(loadNext, 100);
   return () => { canceled = true; clearTimeout(timer); };

@@ -207,14 +207,21 @@ export class RemotePineEngine {
         if (!bars.length) return;
         lastAttemptAt = Date.now();
         lastBarTime = bars[bars.length - 1][0] as number;
+        const opening = firstRound;
         firstRound = false;
         const series: Record<string, any[]> = {};
         if (isSbtIndicator(id) && needs?.length) {
           const hints = needs.filter(n => n.symbol === '$SYM' &&
             timeframeMinutes(n.timeframe) > timeframeMinutes(req.market.timeframe)).slice(0, 4);
-          for (const [key, rows] of await Promise.all(hints.map(n => getSeries(n, true)))) {
-            if (rows.length) series[key] = rows;
-          }
+          // Speculative hints may be slow. Only the server's explicit needs are mandatory.
+          const ready = new Map<string,any[]>()
+          const preload = Promise.all(hints.map(async n => {
+            const [key, rows] = await getSeries(n, true)
+            if (rows.length) ready.set(key, rows)
+          }))
+          if (opening) await Promise.race([preload, new Promise(resolve => setTimeout(resolve, 55))])
+          else await preload
+          for (const [key, rows] of ready) series[key] = rows
         }
         for (let round = 0; round < 4 && !stopped; round++) {
           ctrl = new AbortController();
