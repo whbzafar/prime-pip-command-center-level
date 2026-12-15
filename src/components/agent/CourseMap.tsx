@@ -1,3 +1,4 @@
+import {ExternalImplementation} from './ExternalImplementation';
 import {changedFrame,followFrames} from '../../utils/lessonWatch';
 import {youtubeId} from '../../utils/primeVideo';
 import React,{useEffect,useRef,useState} from 'react';
@@ -303,6 +304,9 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
         {items.map((x,i)=>x.approved&&<details key={i}><summary>L{i+1} · {x.notes.slice(0,50)}</summary><p>{x.notes}</p><pre>{draft.code.split('\n').filter(l=>l.includes('[L'+(i+1)+']')).join('\n')}</pre></details>)}
         {draft.mt5&&<p>Uncompiled MQL5 for Strategy Tester. Review and compile in MetaEditor. Do not attach to a live account.</p>}
         <textarea disabled={!!busy} onChange={e=>result({...draft,code:e.target.value})} rows={12} aria-label="Generated source" value={draft.code}/><div className="pa-actions"><button onClick={()=>download(draft.mt5?'lesson.mq5':draft.app?'course.html':draft.bot?'strategy.pine':'indicator.pine',draft.code)}>Download draft</button><button onClick={async()=>{try{await navigator.clipboard.writeText(draft.code);warn('Source copied.')}catch{warn('Select the source and copy manually.')}}}>Copy code</button>
+        </div>
+        {!draft.app&&<ExternalImplementation code={draft.code} mt5={draft.mt5} strategy={draft.bot} member={!!getStoredUser()?.id&&!storage.endsWith(':guest')} disabled={!!busy} correct={correct}/>}
+        <div className="pa-actions">
         {!draft.app&&!draft.bot&&storage!=='prime-lessons-v1:guest'&&<button onClick={()=>run('Opening chart…',async()=>{
           const {pineLib,setLessonDraft,loadLibrary}=await import('../pine/pineLibrary');
           const user=getStoredUser()
@@ -314,7 +318,7 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
           window.dispatchEvent(new CustomEvent('ppfx-open-tab',{detail:{tab:'PRO_TRADING',result:(v:boolean)=>{accepted=v}}}));
           if(!accepted)throw Error('Premium Trading is unavailable.');
           setLessonDraft(draft.code,user.id);track(draft.code);warn('Draft sent to Premium Trading. Check the chart for compilation results.');
-        })}>Apply to Premium Trading</button>}</div></>}
+        })}>Preview inside PrimePipFX</button>}</div></>}
     </>}
   </div>
 }
