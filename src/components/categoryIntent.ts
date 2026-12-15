@@ -32,7 +32,7 @@ const started = new Set<string>();
 export function categoryIntent(id: string) {
   const warm = () => {
     const connection = (navigator as any).connection;
-    if (connection?.saveData || /2g/.test(connection?.effectiveType) || !loaders[id] || started.has(id))
+    if (connection?.saveData || /2g/.test(connection?.effectiveType) || !Object.hasOwn(loaders,id) || !loaders[id] || started.has(id))
       return;
     started.add(id);
     void loaders[id]().catch(() => started.delete(id));

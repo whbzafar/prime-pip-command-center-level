@@ -310,6 +310,30 @@ export default function App() {
     const timer=setTimeout(()=>{try{const last=localStorage.getItem('ppfx_recent_category'); if(last)categoryIntent(last).onFocus()}catch{}},750);
     return ()=>clearTimeout(timer);
   },[currentUser?.id]);
+  // Predict only the most frequent next screen for this account, once the current view is idle.
+  const precedingTab=React.useRef('')
+  useEffect(()=>{
+    if(!currentUser?.id){precedingTab.current='';return}
+    const prefix='prime:next:'+currentUser.id+':'
+    const before=precedingTab.current
+    precedingTab.current=prefix+activeTab
+    try{
+      if(before.startsWith(prefix)&&before!==precedingTab.current){
+        const previous=JSON.parse(localStorage.getItem(before)||'[]')
+        localStorage.setItem(before,JSON.stringify([activeTab,...previous].slice(0,8)))
+      }
+      const visits:string[]=JSON.parse(localStorage.getItem(precedingTab.current)||'[]')
+      const next=visits.find(t=>visits.filter(v=>v===t).length>=2)
+      if(!next||document.hidden||/2g|3g/.test((navigator as any).connection?.effectiveType))return
+      const warm=()=>{if(!document.hidden)categoryIntent(next).onFocus()}
+      if(window.requestIdleCallback){
+        const id=window.requestIdleCallback(warm,{timeout:2400})
+        return ()=>window.cancelIdleCallback(id)
+      }
+      const id=setTimeout(warm,1600)
+      return ()=>clearTimeout(id)
+    }catch{/* Restricted storage keeps the normal navigation behaviour. */}
+  },[currentUser?.id,activeTab])
   const [lastSavedTime, setLastSavedTime] = useState<string>('');
 
   // Load account data helper

@@ -350,7 +350,7 @@ export default function GuestPrime() {
         </div>
         {tools && (
           <div className="pa-actions p-3">
-            <a href="/connection.html" target="_blank" rel="noopener">Internet Provider</a>{tabs.map((t) => (
+            {tabs.map((t) => (
               <button key={t} aria-pressed={page === t} onClick={() => go(t)}>
                 {t === '3D studio' ? '3D Object Studio' : t}
               </button>

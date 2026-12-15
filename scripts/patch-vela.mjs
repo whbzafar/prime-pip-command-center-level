@@ -30,6 +30,37 @@ function patchPath(source) {
     .replace('this.interaction.up(x, y);', 'this.interaction.up(x, y, snap);');
 }
 
+
+// Persist each confirmed segment. Continue editing the same store id until Enter or double click.
+function pathSegments(source) {
+  if (source.includes('__primeSegment')) return source;
+  const next=source
+    .replace(/(this\.__ppfxPathPress = null;\s*)(if \(pathPress && this\.state\.kind === "placing")/, (_,prefix,branch)=>prefix+`if (pathPress && this.state.kind === "placing" && this.state.draft.type === "path" && Math.hypot(x-pathPress.x,y-pathPress.y)<=4) {
+        const d=this.state.draft;
+        if(d.anchors.length>=2) {
+          const last=d.anchors.at(-1),prev=d.anchors.at(-2);
+          if(last.time!==prev.time || last.price!==prev.price){
+            const event={kind:d.__primeSegment?"edit":"create", doc:d.serialize(), __primeSegment:true};
+            if(d.__primeSegment) event.doc.id=d.__primeSegment;
+            this.deps.emit(event);
+            if(event.savedId) d.__primeSegment=event.savedId;
+            this.deps.changed();
+          }
+        }
+        return;
+      }
+      `+branch)
+    .replace('this.deps.emit({ kind: "create", doc: draft.serialize() });', `if (draft.__primeSegment) {
+        this.deps.emit({kind:"edit", doc:{...draft.serialize(),id:draft.__primeSegment}});
+      } else this.deps.emit({ kind: "create", doc: draft.serialize() });`)
+    .replace(/(if \(i\.kind === "create"\) \{)/,'$1\n        if(i.__primeSegment){this.intentCb?.(i);return;}')
+    .replace(/(case "create": \{[\s\S]*?this\.store\.add\(d\);)/,'$1\n          if(i.__primeSegment)i.savedId=d.id;');
+  for(const token of ['i.savedId=d.id','if(i.__primeSegment){this.intentCb','if (draft.__primeSegment)','event.savedId']) {
+    if(!next.includes(token))throw Error('Missing Path hook: '+token)
+  }
+  return next;
+}
+
 let n = 0;
 let pathPatched = false;
 for (const file of readdirSync(dir)) {
@@ -38,7 +69,7 @@ for (const file of readdirSync(dir)) {
   const original = readFileSync(target, 'utf8');
   let next = original.includes('__velaDp') ? original : original.replace(OLD, NEW);
   if (next.includes('end a polyline click (no-op)')) {
-    next = patchPath(next);
+    next = pathSegments(patchPath(next));
     if (!next.includes('this.__ppfxPathPress = (') || !next.includes('const pathPress = this.__ppfxPathPress') || !next.includes('this.interaction.up(x, y, snap);')) {
       throw new Error('Could not install the Vela Path drag fix for ' + file);
     }

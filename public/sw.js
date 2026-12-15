@@ -75,13 +75,12 @@ async function fallback() {
 
 self.addEventListener('install', event => {
   self.skipWaiting();
-  event.waitUntil(caches.open('prime-connection-v1').then(cache=>cache.add('/connection.html')).catch(()=>{}));
   event.waitUntil(checkedPage('/').then(({ response, entry }) => entry && commitShell(entry, response)).catch(() => undefined));
 });
 
 self.addEventListener('activate', event => {
   // Keep the old immutable files available to tabs still running the previous deployment.
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(Promise.all([caches.delete('prime-connection-v1'),self.clients.claim()]));
 });
 
 self.addEventListener('fetch', event => {
@@ -89,10 +88,6 @@ self.addEventListener('fetch', event => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname === '/connection.html') {
-    event.respondWith(caches.open('prime-connection-v1').then(async cache=>(await cache.match('/connection.html')) || fetch(req)));
-    return;
-  }
   if (req.mode === 'navigate' && /^\/(?:index\.html)?$/.test(url.pathname)) {
     event.respondWith(checkedPage(req).then(async ({ response, entry }) => {
       if (entry) {

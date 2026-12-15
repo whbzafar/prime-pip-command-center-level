@@ -36,6 +36,12 @@ export function TerminalThemes() {
       return '';
     }
   });
+  const [contrast,setContrast]=useState(()=>{try{return Number(localStorage.getItem(key+':shade')||55)}catch{return 55}})
+  useEffect(()=>{
+    document.documentElement.style.setProperty('--pp-shade',contrast+'%')
+    try{localStorage.setItem(key+':shade',String(contrast))}catch{}
+    return ()=>document.documentElement.style.removeProperty('--pp-shade')
+  },[contrast,key])
   const [show, open] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -92,6 +98,7 @@ export function TerminalThemes() {
                   <X />
                 </button>
               </div>
+              <label className="pp-shade">Scene dimming <input type="range" min="25" max="90" value={contrast} onChange={e=>setContrast(Number(e.target.value))}/> {contrast}%</label>
               {['Professional', 'Neon', 'Elements', 'Warm tones','Pakistan Day'].map((group, i) => (
                 <section className="mt-4" key={group}>
                   <h3 className="mb-2 text-xs font-bold uppercase tracking-widest text-slate-400">{group}</h3>
@@ -102,11 +109,12 @@ export function TerminalThemes() {
                         aria-pressed={name === label}
                         onClick={() => pick(label)}
                         style={{
-                          background: 'linear-gradient(transparent,#'+a+'ed),url(/scenes/'+(i===4?15:i*5+j)+'.webp) center/cover,#'+b,minHeight:108,boxShadow:name===label?'0 0 0 2px #'+c:'',
+                          background:'#'+b,minHeight:128,boxShadow:name===label?'0 0 0 2px #'+c:'',
                           borderColor: name === label ? '#' + c : '#ffffff26',
                         }}
-                        className="rounded-xl border p-3 text-left text-xs text-white"
+                        className="pp-scene-tile rounded-xl border p-3 text-left text-xs text-white"
                       >
+                        <img alt="" loading="lazy" decoding="async" src={'/scenes/'+(i===4?15:i*5+j)+'.webp'}/>
                         <span style={{ color: '#' + c }} className="mb-2 flex justify-between">
                           <i className="h-1.5 w-7 rounded-full bg-current" />
                           {name === label && <Check size={12} />}

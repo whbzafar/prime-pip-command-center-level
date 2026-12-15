@@ -561,11 +561,11 @@ export const PineMainChart: React.FC<{
     const chart: any = ws.current?.chart;
     if (!chart) return;
     const wanted = new Map<string, { key: string; source: string; language: string; name: string }>();
-    const draftName = lib.isAdmin && lib.draft && lib.shown.includes(DRAFT_ID) ? lib.draft.name : null;
+    const draftName = (lib.isAdmin || lib.draft?.lesson) && lib.draft && lib.shown.includes(DRAFT_ID) ? lib.draft.name : null;
     const names = new Set<string>();
     for (const id of [...lib.shown].sort((a, b) => (a === DRAFT_ID ? -1 : b === DRAFT_ID ? 1 : 0))) {
       if (id === DRAFT_ID) {
-        if (lib.isAdmin && lib.draft) { wanted.set(id, { key: `draft:${lib.draft.source}`, source: lib.draft.source, language: 'pine', name: lib.draft.name }); names.add(lib.draft.name); }
+        if ((lib.isAdmin || lib.draft?.lesson) && lib.draft) { wanted.set(id, { key: `draft:${lib.draft.source}`, source: lib.draft.source, language: 'pine', name: lib.draft.name }); names.add(lib.draft.name); }
         continue;
       }
       const s: LibraryScript | undefined = lib.scripts.find((x) => x.id === id);

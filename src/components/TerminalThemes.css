@@ -60,8 +60,8 @@ html[data-prime-palette] #root .prime-command-shell::before {
   background:
     linear-gradient(
       165deg,
-      color-mix(in srgb, var(--pp-base) 32%, transparent),
-      color-mix(in srgb, var(--pp-base) 78%, transparent)
+      color-mix(in srgb, var(--pp-base) var(--pp-shade,55%), transparent),
+      color-mix(in srgb, var(--pp-base) max(72%,var(--pp-shade,55%)), transparent)
     ),
     var(--pp-landscape) center/cover,
     var(--pp-base);
@@ -155,3 +155,23 @@ html[data-scene-style="breeze"] #root .prime-command-shell::after{
 @media(max-width:640px){
  html[data-prime-palette] #root .prime-command-shell :is(.glass-card,.glass-panel,nav,header){background-color:color-mix(in srgb,var(--pp-base) 93%, transparent)!important}
 }
+
+.pp-shade{display:flex;align-items:center;gap:12px;padding:14px 0;font-size:13px}
+.pp-shade input{min-width:0;flex:1;accent-color:var(--pp-focus,#7ce6ef)}
+.pp-pal .pp-scene-tile{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;line-height:1.45;color:#ced7e6}
+.pp-scene-tile img,.pp-scene-tile::before{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.pp-scene-tile::before{content:'';z-index:-1;background:linear-gradient(#0002,#02071342 32%,#030717ee 82%)}
+.pp-scene-tile b{color:white;font-size:14px;letter-spacing:-.02em}
+.pp-scene-tile br{display:none}
+.pp-scene-tile span{width:100%}
+.pp-pal .pp-scene-tile[aria-pressed=true] span{filter:drop-shadow(0 1px 3px #000)}
+html[data-prime-palette] #root .prime-command-shell :is(header,nav) button[aria-pressed=true]{background:var(--pp-focus);color:#091429;border-color:transparent}
+html[data-prime-palette] #root .prime-command-shell :is(.glass-card,.glass-panel) :is(input,select,textarea):focus{border-color:var(--pp-focus);outline-offset:2px}
+html[data-scene-style=editorial] .prime-command-shell :is(h1,h2){font-weight:800;letter-spacing:-.035em}
+html[data-scene-style=natural] .prime-command-shell .glass-card{box-shadow:0 12px 35px #0003,inset 0 1px #ffffff1a}
+html[data-scene-style=cinema] .prime-command-shell .glass-panel{border-top:2px solid color-mix(in srgb,var(--pp-focus) 60%,transparent)}
+@media(prefers-reduced-motion:no-preference) and (hover:hover){
+ .pp-scene-tile img{transition:transform .4s ease}
+ .pp-scene-tile:hover img{transform:scale(1.08)}
+}
+@media(max-width:640px){html[data-prime-palette] #root .prime-command-shell{background-attachment:scroll!important}.pp-pal{overscroll-behavior:contain}}
