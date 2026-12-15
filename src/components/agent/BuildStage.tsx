@@ -84,7 +84,7 @@ export const BuildStage: React.FC = () => {
               {file?.lang === 'pine' && <button onClick={async () => setMsg(await applyToTradingView(file))} className="rounded-md bg-sky-500 px-2 py-0.5 font-bold text-black">Apply on TradingView</button>}
               {file?.lang === 'mql5' && <button onClick={async () => { setMsg('Installing…'); setMsg(await applyToMt5(file)); }} className="rounded-md bg-emerald-500 px-2 py-0.5 font-bold text-black">Apply on MT5</button>}
               {d.preview&&<><button className="border border-white/15 rounded-md px-2 py-0.5" onClick={()=>expand(!expanded)}>{expanded?'Exit full screen':'Full screen'}</button>
-                <button className="rounded-md bg-cyan-300 text-black px-2 py-0.5" onClick={()=>{window.dispatchEvent(new CustomEvent('ppfx-prime-workspace',{detail:{page:'projects',html:d.preview,title:d.title}}));setD(null);}}>Edit in Projects</button></>}
+                <button className="rounded-md bg-cyan-300 text-black px-2 py-0.5" onClick={()=>{window.dispatchEvent(new CustomEvent('ppfx-prime-workspace',{detail:{page:'projects',html:d.preview,title:d.title}}));setD(null);}}>Live edit in Projects</button></>}
               <button onClick={() => setD(null)} className="rounded-md bg-rose-500 px-2 py-0.5 font-bold">Close ✕</button>
             </div>
           </div>
