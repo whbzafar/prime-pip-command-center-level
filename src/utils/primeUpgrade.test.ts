@@ -43,3 +43,11 @@ it('requires a backtest entry, exit and reference, and rejects lookahead',()=>{
  expect(courseOutput(x,script).text).toContain('[L1]');
  expect(()=>courseOutput(x,script+'\nbarmerge.lookahead_on')).toThrow();
 });
+
+it('recognizes a thin stroke while ignoring isolated pixel noise',()=>{
+  const a=new Uint8ClampedArray(192*108*4),b=a.slice()
+  b[4]=120
+  expect(changedFrame(a,b)).toBe(false)
+  for(let x=20;x<65;x++)b[x*4]=128
+  expect(changedFrame(a,b)).toBe(true)
+})

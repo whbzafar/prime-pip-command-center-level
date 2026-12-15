@@ -1,3 +1,4 @@
+import {hasFullAccess} from '../../utils/authClient';
 /**
  * Shared Pine indicator state for the Premium terminal.
  *
@@ -22,7 +23,7 @@ const state: {
   backend: string;
   sbtTrialDeadline: number | null;
   shown: string[];
-  draft: { source: string; name: string } | null;
+  draft: { source: string; name: string; lesson?:boolean } | null;
 } = {
   scripts: [],
   isAdmin: false,
@@ -119,7 +120,7 @@ export function loadLibrary(force = false): Promise<void> {
       if (!r.ok || !j?.ok) throw new Error(j?.error || `HTTP ${r.status}`);
       state.scripts = j.scripts;
       state.isAdmin = Boolean(j.isAdmin);
-      if (!state.isAdmin) state.draft = null;
+      if (!state.isAdmin && (!state.draft?.lesson || !hasFullAccess(getStoredUser()))) state.draft = null;
       state.backend = String(j.backend || '');
       const firstTrialLoad = Boolean(j.sbtTrialEndsAt) && !state.sbtTrialDeadline;
       applySbtTrial(j.sbtTrialEndsAt, j.serverTime);
@@ -127,7 +128,7 @@ export function loadLibrary(force = false): Promise<void> {
       libraryReadyAt = Date.now();
       // Drop indicators that were unpublished or deleted.
       const ids = new Set(state.scripts.map((s) => s.id));
-      const kept = state.shown.filter((id) => ids.has(id) || (id === DRAFT_ID && state.isAdmin && state.draft));
+      const kept = state.shown.filter((id) => ids.has(id) || (id === DRAFT_ID && state.draft && (state.isAdmin || state.draft.lesson)));
       if (j.sbtGranted || firstTrialLoad) {
         const sbt = state.scripts.find(s => /\bSBT\b/i.test(s.name));
         const key = 'ppfx_sbt_applied:'+nextViewer+':'+sbt?.id+':'+sbt?.updatedAt;
@@ -161,6 +162,14 @@ export const isShown = (id: string) => state.shown.includes(id);
 export const showIndicator = (id: string) => setShownList([...state.shown, id]);
 export const hideIndicator = (id: string) => setShownList(state.shown.filter((x) => x !== id));
 export const hideAll = () => { state.draft = null; setShownList([]); };
+
+/** User-authored code only. Never publishes or reads private library source. */
+export function setLessonDraft(source:string,id:string) {
+  const user=getStoredUser()
+  if(!id||viewer!==id||user?.id!==id||!hasFullAccess(user)||!state.loaded||state.error)throw Error('Premium chart unavailable.')
+  state.draft={source,name:'Prime lesson indicator',lesson:true}
+  setShownList([...state.shown.filter(x=>x!==DRAFT_ID),DRAFT_ID])
+}
 
 /** Admin only: try unsaved editor code on the main chart. */
 export function setDraft(source: string, name: string) {

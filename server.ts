@@ -1,3 +1,4 @@
+import {connectionPage} from './server/agent/connectionPage.js';
 import { walletPractice } from './server/routes/walletPractice.js';
 import { LIVE_CHAT_LIMIT } from './src/utils/liveChatMessages.js';
 // Vercel deployment sync marker: keep Git-connected production on the latest main commit.
@@ -3995,6 +3996,7 @@ app.post('/api/analytics/ping', (req, res) => {
     } catch { /* analytics must never break the app */ } finally { pingsInFlight--; }
   })();
 });
+app.get('/api/admin/connection', requireDeveloper, (_req,res)=>res.set('Cache-Control','private, no-store').json({page:connectionPage}));
 app.get('/api/admin/analytics', requireDeveloper, async (req, res) => {
   const days = Math.min(30, Math.max(1, Number(req.query.days) || 1));
   res.set('Cache-Control', 'no-store');

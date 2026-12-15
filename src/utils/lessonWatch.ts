@@ -1,10 +1,13 @@
 // Sample changes locally. Only send settled updates, with at most one analysis in flight.
 export function changedFrame(last:Uint8ClampedArray|null,frame:Uint8ClampedArray) {
   if(!last||last.length!==frame.length)return true;
-  let diff=0;
-  for(let i=0;i<frame.length;i+=4)
-    for(let channel=0;channel<3;channel++)diff+=Math.abs(last[i+channel]-frame[i+channel]);
-  return diff>=frame.length/4*3*1.6;
+  let diff=0,marked=0;
+  for(let i=0;i<frame.length;i+=4){
+    const delta=Math.abs(last[i]-frame[i])+Math.abs(last[i+1]-frame[i+1])+Math.abs(last[i+2]-frame[i+2]);
+    if(delta>90)marked++;
+    diff+=delta;
+  }
+  return marked>=Math.max(12,frame.length/4000)||diff>=frame.length/4*3*1.6;
 }
 export function followFrames(capture:()=>Promise<boolean>,now=Date.now,delay=5000){
   let busy=false,next=0,stopped=false;

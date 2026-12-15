@@ -7,10 +7,16 @@ import { openPrimeTab } from '../../utils/primeTerminalActions';
 import { practiceApp } from '../../utils/practiceApp';
 import { buildEvent, mt5Event } from './BuildStage';
 import { studyLines, studyPrompt, youtubeId } from '../../utils/primeVideo';
-import { getStoredUser } from '../../utils/authClient';
+import { getStoredUser,isUserAdmin } from '../../utils/authClient';
 import './PrimeWorkspace.css';
 import './Creator.css';
 
+function warmTool(key:string){
+  const net=(navigator as any).connection
+  if(net?.saveData||/2g/.test(net?.effectiveType))return
+  const load=key==='teach'||key==='video'?import('./CourseMap'):key==='projects'?import('./PrimeProjects'):key==='create'?import('./PrimeMotion'):key==='car'?import('./MotorStudio'):null
+  void load?.catch(()=>{})
+}
 const Player=lazy(()=>import('./PrimePlayer'));
 const Projects=lazy(()=>import('./PrimeProjects'));
 import { launchers } from '../../utils/creatorIntent';
@@ -113,6 +119,7 @@ export default function PrimeWorkspace({request,owner,close}:{request:StudioRequ
     }catch(e:any){setStatus(e.message);}
     finally{setSaving(false);}
   };
+  const [connection,setConnection]=useState('');
   const [discovery,setDiscovery]=useState('');return <section className={page==='projects'?'pa-workspace pa-projects':'pa-workspace'} role="dialog" aria-label={'Prime · '+titles[page]} onKeyDown={e=>{if(e.key==='Escape')close();}}>
     <header>{page!=='tools'?<button aria-label="All tools" onClick={()=>setPage('tools')}><ArrowLeft/></button>:<Sparkles/>}
       <div><small>PRIME AGENT</small><h2>{titles[page]}</h2></div><button aria-label="Close tools" onClick={close}><X/></button>
@@ -120,7 +127,16 @@ export default function PrimeWorkspace({request,owner,close}:{request:StudioRequ
     <div className="pa-body" key={page}>
       <Suspense fallback={<p role="status">Opening…</p>}>
         {page==='tools' && <>
-          <div className="pa-grid"><a href="/connection.html" target="_blank" rel="noopener"><ArrowUpRight/><b>Internet Provider</b><small>Connection check, hotspot guide and offline notes</small></a>{cards.map(([key,Icon,desc])=><button key={key} onClick={()=>setPage(key)}><Icon/><b>{titles[key]}</b><small>{desc}</small></button>)}
+          {connection&&isUserAdmin(getStoredUser())&&<><button onClick={()=>setConnection('')}>Close diagnostics</button><iframe title="Connection Provider" srcDoc={connection} sandbox="allow-scripts allow-downloads" style={{height:440,width:'100%',border:0}}/></>}
+          <div className="pa-grid">{isUserAdmin(getStoredUser())&&<button onClick={async()=>{
+            const {authInit}=await import('../pine/pineLibrary')
+            try{
+              const r=await fetch('/api/admin/connection',authInit())
+              if(!r.ok)throw Error()
+              const {page}=await r.json()
+              setConnection(page)
+            }catch{setConnection('Administrator session required.')}
+          }}><ArrowUpRight/><b>Connection Provider</b><small>Admin network diagnostics</small></button>}{cards.map(([key,Icon,desc])=><button key={key} onFocus={()=>warmTool(key)} onPointerEnter={()=>warmTool(key)} onClick={()=>setPage(key)}><Icon/><b>{titles[key]}</b><small>{desc}</small></button>)}
             <button onClick={()=>{mt5Event();close();}}><Radio/><b>MT5 bridge</b><small>Connect your terminal. Review a ticket before sending any order.</small></button>
           </div>
           <label>Teach a correction<textarea rows={2} maxLength={240} placeholder="What should Prime remember next time?" value={correction} onChange={e=>setCorrection(e.target.value)}/></label>
