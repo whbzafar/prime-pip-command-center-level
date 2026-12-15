@@ -13,7 +13,9 @@
     const b=box(selected)
     Object.assign(outline.style,{left:b.left+'px',top:b.top+'px',width:b.width+'px',height:b.height+'px'})
   }
+  let response, pointed
   function report(message='',html){
+    response={message,html}
     highlight()
     send({message,html,marks:lessonMarks(),selected:layers.indexOf(selected),placing,undo:!!past.length,redo:!!future.length})
   }
@@ -22,8 +24,11 @@
     for(const el of document.querySelectorAll('svg[data-lesson] > path[data-layer]')){
       try{
         const mark=JSON.parse(el.parentElement.dataset.lesson)
-        const [x,y]=getComputedStyle(el).translate.split(' ').map(parseFloat)
-        mark.points=mark.points.map(([a,b])=>[Math.round(a+(x||0)),Math.round(b+(y||0))])
+        const matrix=el.getScreenCTM()
+        mark.points=mark.points.map(([a,b])=>{
+          const p=new DOMPoint(a,b).matrixTransform(matrix)
+          return [Math.round(1000*p.x/innerWidth),Math.round(1000*p.y/innerHeight)]
+        })
         marks.push(mark)
       }catch{}
       if(marks.length>=80)break
@@ -47,6 +52,7 @@
     originals.set(el,raw.firstChild)
     const before=snapshot(el)
     document.body.append(root);doc.body.append(raw)
+    if(mark.tool==='pencil' && selected && !selected.dataset.layer?.startsWith('Pencil '))pointed=selected
     select(el);commit([before],past,true)
   }
   function mount(html){
@@ -133,6 +139,27 @@
     style(el,'translate',u.toFixed(3)+'px '+v.toFixed(3)+'px')
     highlight()
   }
+  function appearance(el){
+    const b=box(el), css=getComputedStyle(el)
+    return JSON.stringify([b.x,b.y,b.width,b.height,css.fill,css.color,el.textContent])
+  }
+  function verify(el,before){
+    const b=box(el)
+    if(before===appearance(el)||(!b.width&&!b.height)||b.bottom<0||b.right<0||b.left>innerWidth||b.top>innerHeight||getComputedStyle(el).visibility==='hidden')
+      throw Error('No visible change verified. Check the layer, size or position.')
+  }
+  function verified(id,value){
+    const before=doc.documentElement.outerHTML
+    response=null
+    try{
+      if(/^undo$/i.test(value))step(past,future)
+      else if(/^redo$/i.test(value))step(future,past)
+      else command(value)
+      const ok=!!response?.html && before!==doc.documentElement.outerHTML
+      const message=ok?'Live edit verified · '+value:response?.message||'No change. Check the selected layer or undo history.'
+      send({receipt:{id,ok,message}})
+    }catch(e){send({receipt:{id,ok:false,message:e.message}})}
+  }
   function command(input){
     const changes=new Map(),previous=selected
     try{
@@ -141,19 +168,30 @@
         if(!selected||selected.children.length||!selected.textContent.trim()||!selected.matches('p,span,b,strong,em,label,h1,h2,h3,h4,h5,h6,button,a,div,li,text,tspan,small')){
           throw Error('Pick an individual text layer first.')
         }
+        if(selected.textContent===label[1])throw Error("That text is already displayed.")
         const before=snapshot(selected)
         selected.textContent=originals.get(selected).textContent=label[1]
         list();commit([before],past,true);return
       }
       for(const part of input.trim().replace(/[.!?]+$/,'').split(/\s+and\s+|[,;]/i)){
-        const q=part.toLowerCase().trim().replace(/\b(?:this one|this here|that one|that|here|this element)\b/g,'it')
+        const atMark=/\b(?:here|there|to (?:the )?(?:pencil|mark|marked area))$/i.test(part.trim())
+        const q=part.replace(/\b(?:here|there|to (?:the )?(?:pencil|mark|marked area))$/i,'').toLowerCase().trim().replace(/\b(?:this one|this here|that one|that|here|this element)\b/g,'it')
         const matches=layers.filter(el=>{
           const n=name(el).toLowerCase()
           return n && (' '+q+' ').includes(' '+n+' ')
         }).sort((a,b)=>name(b).length-name(a).length)
-        const el=matches.includes(selected)&&name(selected)===name(matches[0])?selected:matches[0]||selected
-        if(!el || (matches[1] && name(matches[1])===name(el) && selected!==el))throw Error('Select one layer in the preview first.')
+        const el=atMark&&!matches.length&&selected?.dataset.layer?.startsWith('Pencil ')?pointed:matches.includes(selected)&&name(selected)===name(matches[0])?selected:matches[0]||selected
+        if(!el?.isConnected || (matches[1] && name(matches[1])===name(el) && selected!==el))throw Error('Select one layer in the preview first.')
         const rest=matches.length?(' '+q+' ').replace(' '+name(el).toLowerCase()+' ',' '):q
+        const before=appearance(el)
+        if(atMark){
+          const last=Array.from(document.querySelectorAll('svg[data-lesson] > path[data-layer^="Pencil "]')).pop()
+          if(!last||last===el||! /^(move|place|put|position|shift)( (it|this|the|selected|layer|to))*$/i.test(rest.trim().replace(/\s+/g,' ')))throw Error('Select the target layer, draw a pencil mark, then say “move it here”.')
+          const dest=box(last),b=box(el)
+          if(!changes.has(el))changes.set(el,snapshot(el))
+          move(origin(el),dest.left+dest.width/2-b.left-b.width/2,dest.top+dest.height/2-b.top-b.height/2)
+          verify(el,before);selected=el;continue
+        }
         if(!rest.trim().split(/\s+/).every(word=>/^(?:move|shift|put|place|send|align|the|make|turn|color|paint|change|set|resize|it|this|selected|layer|to|by|on|at|left|right|up|down|top|bottom|center|centre|middle|larger|bigger|smaller|red|green|blue|white|black|gold|yellow|pink|purple|orange|cyan|pixels?|px|#[a-f0-9]{6}|\d+(?:px)?)$/.test(word))) throw Error('Try “move Moon left”, “up 20 pixels” or “make it larger”.')
         if(!changes.has(el))changes.set(el,snapshot(el))
         selected=el
@@ -162,6 +200,7 @@
         const amount=n?Number(n[1]):null
         const direction=rest.match(/\b(left|right|up|down|top|bottom|center|centre|middle)\b/)
         if(direction){
+          if(amount===0)throw Error('Distance is zero. No change made.')
           const dx={left:-(amount??b.left-16),right:amount??innerWidth-b.right-16,center:(innerWidth-b.width)/2-b.left}
           const dy={top:16-b.top,bottom:innerHeight-b.bottom-16,up:-(amount??24),down:amount??24,center:(innerHeight-b.height)/2-b.top}
           const d=direction[1].replace(/centre|middle/,'center')
@@ -170,9 +209,14 @@
           style(el,'transform-origin','center')
           if(el instanceof SVGElement)style(el,'transform-box','fill-box')
           style(el,'scale',String(Math.min(6,Math.max(.1,(parseFloat(getComputedStyle(el).scale)||1)*(rest.includes('smaller')?.8:1.25)))))
-        }else if(color)style(el,el instanceof SVGElement?'fill':'color',color[0])
+        }else if(color){
+          if(el.closest('svg[data-lesson]'))throw Error('Use the green or red candle tool to preserve the candle direction.')
+          style(el,el instanceof SVGElement?'fill':'color',color[0])
+        }
         else throw Error('Specify a direction, size or color.')
+        verify(el,before)
       }
+      if([...changes.values()].every(s=>originals.get(s.el).getAttribute('style')===s.style))throw Error('No net change. Check the instruction.')
       select(selected);commit([...changes.values()],past,true)
     }catch(e){
       restore([...changes.values()]);selected=previous;report(e.message)
@@ -215,6 +259,7 @@
     if(e.source!==parent||drag)return
     const {action,value}=e.data||{}
     if(!doc){if(action==='init')mount(value);return}
+    if(action==='verified')verified(e.data.id,value)
     if(action==='ink')ink(value)
     if(action==='select')select(layers[value])
     if(action==='place'&&selected){placing=!placing;report(placing?'Tap a destination.':'')}

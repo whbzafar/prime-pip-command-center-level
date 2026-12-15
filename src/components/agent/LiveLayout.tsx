@@ -1,3 +1,4 @@
+import {attachEditor,editPreview} from '../../utils/liveEditBridge'
 import {InkLayer} from './LessonInk'
 import {geometry,validInk,describeInk,type Pen} from '../../utils/lessonInk'
 import {ReferenceEdit} from './ReferenceEdit'
@@ -30,6 +31,8 @@ function shell(){
 type Props={tool?:Pen|null;key?:number;html:string;change:(html:string)=>void;revise:(brief:string,now?:boolean)=>void}
 export default function LiveLayout({html,change,revise,tool}:Props){
   const [evidence,record]=useState('')
+  const pending=useRef<{id:number;finish:(message:string,ok:boolean)=>void}|null>(null)
+  const serial=useRef(0)
   const [page]=useState(shell), frame=useRef<HTMLIFrameElement>(null)
   const [names,list]=useState<string[]>([]),[status,set]=useState({undo:false,redo:false,selected:-1,placing:false,message:''})
   const [brief,type]=useState(''),[listening,listen]=useState(false)
@@ -37,15 +40,39 @@ export default function LiveLayout({html,change,revise,tool}:Props){
   const mic=useRef<any>(null)
   const post=(action:string,value?:string|number|Record<string,string>)=>frame.current?.contentWindow?.postMessage({action,value},'*')
   const note=(message:string)=>set(s=>({...s,message}))
+  const context=useRef('')
+  context.current=JSON.stringify({selected:names[status.selected]||null,layers:names.slice(0,80),example:evidence})
+  useLayoutEffect(()=>{
+    const detach=attachEditor({
+      read:()=>context.current,
+      apply:command=>new Promise<string>((resolve,reject)=>{
+        const target=frame.current?.contentWindow
+        if(!target||pending.current)return reject(Error('Editor busy or unavailable. Try again.'))
+        const id=++serial.current
+        const timeout=setTimeout(()=>pending.current?.finish('Edit unconfirmed. Check the preview before retrying.',false),3000)
+        pending.current={id,finish:(message,ok)=>{
+          clearTimeout(timeout);pending.current=null
+          if(ok)resolve(message)
+          else {note(message);reject(Error(message))}
+        }}
+        target.postMessage({action:'verified',value:command,id},'*')
+      })
+    })
+    return ()=>{detach();pending.current?.finish('Editor closed before verification.',false)}
+  },[])
   useLayoutEffect(()=>{
     function receive(e:MessageEvent){
       if(!frame.current||e.source!==frame.current.contentWindow||e.data?.channel!=='prime-layout')return
-      const {names,html,marks,...state}=e.data
+      const {names,html,marks,receipt,...state}=e.data
+      if(receipt){
+        if(pending.current?.id===receipt.id)pending.current.finish(receipt.message,receipt.ok)
+        return
+      }
       if(validInk(marks))record(describeInk(marks))
       if(names){list(names);return}
       set(state)
       if(typeof html==='string'){
-        try{change(html)}catch{note('Could not apply this change. Undo it before saving.')}
+        try{change(html)}catch{pending.current?.finish('Project rejected the change. Undo before saving.',false);note('Could not apply this change. Undo it before saving.')}
       }
     }
     window.addEventListener('message',receive)
@@ -53,9 +80,7 @@ export default function LiveLayout({html,change,revise,tool}:Props){
   },[change])
   useEffect(()=>()=>{const m=mic.current;if(m){m.onresult=m.onerror=m.onend=null;m.abort()}},[])
   function apply(text:string){
-    const command=text.trim().replace(/[.!?]+$/,'').toLowerCase()
-    if(command==='undo'||command==='redo')post(command)
-    else if(command)post('command',text.slice(0,400))
+    if(text.trim())void editPreview(text).then(note,e=>note(e.message))
   }
   function speak(){
     if(mic.current){mic.current.abort();return}
@@ -89,7 +114,7 @@ export default function LiveLayout({html,change,revise,tool}:Props){
         <button disabled={!brief.trim()} title="Send project source and the instruction for a revised copy" onClick={()=>revise(instruction+(evidence?'\nPreserve this teacher example. '+evidence:''),true)}>AI revision</button>
       </div>
       <ReferenceEdit target={names[status.selected]||''} brief={brief} apply={patch=>post('style',patch)}/>
-      <details><summary>Commands &amp; tips</summary><small>Drag or pick a layer and tap Place, then its destination. Try “move Moon left and Mountain right”, “up 20 pixels”, “make it larger”, “paint it gold” or select text and say “set text to Welcome”. Voice uses browser speech recognition. For other changes, use To brief then Revise with AI. Scripts pause during editing. Canvas and photos move as one layer.</small></details>
+      <details><summary>Commands &amp; tips</summary><small>Drag or pick a layer and tap Place, then its destination. Try “move Moon left and Mountain right”, “up 20 pixels”, “make it larger”, “paint it gold” or select text and say “set text to Welcome”. To point, select a layer, draw with Pencil, then say “move it here”. Voice uses browser speech recognition. For other changes, use To brief then Revise with AI. Scripts pause during editing. Canvas and photos move as one layer.</small></details>
       <small role="status">{tool?'Tap or drag to draw. Choose Live edit to move marks.':listening?'Listening…':status.message||'Select and drag · Preview to run scripts'}</small>
     </div>
     <div data-lesson-geometry={evidence||undefined} style={{position:'relative',minHeight:240,flex:1}}>
