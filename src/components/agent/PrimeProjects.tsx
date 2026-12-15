@@ -61,6 +61,8 @@ export default function PrimeProjects({request,guest=false}:{request:StudioReque
       setBusy(base?'Revising a copy…':'Writing the application…');
       const next=guest?parseApp((await agentApi('/guest-project',{brief:task,html:base?.html})).text):await customProject(task,base?.html,source);
       if(!usable(job))return;
+      if(base)await keep(base);
+      if(!usable(job))return;
       show(next);await keep(next);tell('AI draft ready. Check it in Preview before use.');setRevision(true);setBrief('');
     }catch(e:any){if(usable(job))fail((e.message||'The AI service did not respond.')+' The local editor is still available.');}
     finally{if(usable(job))setBusy('');}
@@ -164,7 +166,7 @@ export default function PrimeProjects({request,guest=false}:{request:StudioReque
          {!versions.length&&<p>No saved work yet. Import HTML or choose a starter.</p>}
          {versions.map(item=><button key={item.id} onClick={()=>{show(item);setRevision(true);tell('Opened a saved version. Edits are saved as new copies.');}}><ArrowUpRight size={17}/><b>{item.title}</b>{new Date(item.at).toLocaleString()}</button>)}</div>:
        mode==='Code'?<textarea aria-label="Project code" className="pc-source" spellCheck={false} disabled={!!busy} value={code} onChange={e=>setCode(e.target.value)}/>:
-       mode==="Live"&&file&&!busy?<LiveLayout key={revision} html={file.html} change={html=>{checkFile(html);setFile({...file,html});setCode(html);fail("");}} revise={text=>{full(false);setBrief(text);setRevision(true);tell("Review your instruction, then choose Revise with AI.");}}/>:
+       mode==="Live"&&file&&!busy?<LiveLayout key={revision} html={file.html} change={html=>{checkFile(html);setFile({...file,html});setCode(html);fail("");}} revise={(text,now)=>{full(false);setBrief(text);if(now){void build(text,file);return}setRevision(true);tell("Review your instruction, then choose Revise with AI.");}}/>:
        file?<iframe title="Project preview" key={revision} sandbox={previewSandbox} referrerPolicy="no-referrer" srcDoc={previewDocument(file.html)}/>:
        <div className="pc-blank"><div>✧</div><h3>From an idea to a working preview</h3><p>Describe your project, import a file or try a starter.</p></div>}
        {wide&&error&&<p role="alert">{error}</p>}

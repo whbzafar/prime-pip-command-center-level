@@ -1,3 +1,4 @@
+import {openLauncher,launchers} from '../../utils/creatorIntent';
 import { DiscoveryLab } from './DiscoveryLab';
 import '../TerminalThemes.css';
 import { GuestCall, guestFile, type GuestFile } from './GuestCall';
@@ -206,6 +207,13 @@ export default function GuestPrime() {
         return;
       }
       if (cmd?.kind === 'workspace') {
+        if(cmd.request.page==='launch'&&cmd.request.query){
+          const name=cmd.request.query as keyof typeof launchers
+          if(Object.hasOwn(launchers,name)){
+            respond(openLauncher(name)?'Opened '+name+' in a new tab.':'Open '+name+' here — '+launchers[name])
+            return
+          }
+        }
         if (cmd.request.page === 'music') {
           go('Music', cmd.request.query);
           return;

@@ -1,3 +1,4 @@
+import {openLauncher} from './creatorIntent';
 import {studyLines,studyPrompt} from './primeVideo';
 import {songs, startMusic, stopMusic} from './primeMusic';
 import { agentApi } from './agentCloud';
@@ -50,6 +51,7 @@ export async function executePrimeIntent(intent: PrimeIntent, question: string, 
     }
     case 'blocked': return 'I can add to your work or show a preview. I cannot delete categories, clear charts or erase saved work.';
     case 'workspace':
+      if(intent.request.page==='launch'&&intent.request.query&&openLauncher(intent.request.query))return 'Opened '+intent.request.query+' in a new tab.';
       showWorkspace(intent.request);
       if(intent.request.page==='teach')return intent.request.query==='recap'?'Opened your lesson map with reviewed rules and pending notes.':'Use Teach to study a window, review your current chat or bring in a video. Approve the rules before building.';
       if(intent.request.page==='music'&&intent.request.query)return 'Searching Audius and starting the first public match. Check the player for results.';
