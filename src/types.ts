@@ -743,6 +743,12 @@ export interface PostTradeImpactSummary {
 }
 
 export interface AccountSettings {
+  targetBalance?: number;
+  practiceTrades?: number;
+  evaluationFee?: number;
+  minimumPhaseTrades?: number;
+  phaseStartedOn?: string;
+  phaseDeadline?: string;
   id: string;
   userId?: string;
   traderName: string;

@@ -1,3 +1,4 @@
+import { calculateNextTradeReadiness } from '../utils/readinessEngine';
 import React, { useState } from 'react';
 import {
   Shield,
@@ -56,39 +57,26 @@ export const RiskCenter: React.FC<RiskCenterProps> = ({
   defaultInstrument = 'XAUUSD',
   onNavigateToTab,
 }) => {
-  // Active Account Balances
-  const activeBalance = account.currentBalance > 0 ? account.currentBalance : account.initialBalance || 10000;
-
-  // Core Standard Risk Benchmarks
-  const riskPerTradePercent = account.maxRiskPerTradePercent || 1.0;
-  const riskPerTradeDollars = (activeBalance * riskPerTradePercent) / 100;
-  const dailyLossLimitPercent = account.maxDailyLossPercent || 2.0;
-  const dailyLossLimitDollars = (activeBalance * dailyLossLimitPercent) / 100;
-
-  // Real-time Daily Loss Tracking
-  const todayDate = getKarachiDate();
-  const todayTrades = (trades || []).filter((t) => t.date === todayDate);
-  const todayPnL = todayTrades.reduce(
-    (acc, t) => acc + (typeof t.profitLoss === 'number' ? t.profitLoss : 0),
-    0
-  );
-  const dailyRiskUsedDollars = Math.max(0, -todayPnL);
-  const remainingDailyRiskDollars = Math.max(0, dailyLossLimitDollars - dailyRiskUsedDollars);
-
-  // Safe Execution Status
-  const isDailyTradeLimitHit = account.maxDailyTrades > 0 && metrics.tradesToday >= account.maxDailyTrades;
-  const isDailyLossLimitHit = dailyRiskUsedDollars >= dailyLossLimitDollars;
-  const maxDrawdownLimit = account.maxDrawdownPercent || 5.0;
-  const isDrawdownNearing = metrics.maxDrawdownPercent >= maxDrawdownLimit * 0.75;
-  const isDrawdownBreached = metrics.maxDrawdownPercent >= maxDrawdownLimit;
-
-  const circuitBreakerActive = isDailyTradeLimitHit || isDailyLossLimitHit || isDrawdownBreached;
+  const plan = calculateNextTradeReadiness(trades || [], account);
+  const activeBalance = plan.accountBalance;
+  const riskPerTradePercent = plan.maxRiskPerTradePercent;
+  const riskPerTradeDollars = plan.maxRiskPerTradeDollars;
+  const dailyLossLimitPercent = account.maxDailyLossPercent ?? account.dailyMaxLossPercent ?? 2;
+  const dailyLossLimitDollars = plan.dailyLossLimitDollars;
+  const dailyRiskUsedDollars = plan.dailyLossDollars;
+  const remainingDailyRiskDollars = Math.max(0,dailyLossLimitDollars-dailyRiskUsedDollars);
+  const isDailyTradeLimitHit = plan.isTradeLimitReached;
+  const isDailyLossLimitHit = plan.isDailyLossLimitReached;
+  const maxDrawdownLimit = account.maxDrawdownPercent ?? 5;
+  const isDrawdownNearing = plan.currentDrawdownPercent >= maxDrawdownLimit * 0.75;
+  const isDrawdownBreached = plan.currentDrawdownPercent >= maxDrawdownLimit;
+  const circuitBreakerActive = plan.status === 'RED';
 
   // Interactive Position Sizing Calculator State
   const [calcPair, setCalcPair] = useState<string>(defaultInstrument || 'XAUUSD');
   const [calcStopLossPips, setCalcStopLossPips] = useState<number>(30);
   const [calcRiskMode, setCalcRiskMode] = useState<'PERCENT' | 'DOLLARS'>('PERCENT');
-  const [calcRiskValue, setCalcRiskValue] = useState<number>(1.0);
+  const [calcRiskValue, setCalcRiskValue] = useState<number>(plan.recommendedRiskPercent);
   const [copiedLot, setCopiedLot] = useState<boolean>(false);
 
   // Quick Lot Size Calculation
@@ -130,7 +118,7 @@ export const RiskCenter: React.FC<RiskCenterProps> = ({
   const displayRules = rules && rules.length > 0 ? rules.slice(0, 4) : [
     {
       id: 'rule-1',
-      title: 'Never risk more than 1% per trade',
+      title: 'Maximum risk per trade · '+riskPerTradePercent+'%',
       description: 'Protects account from compounding drawdown streaks.',
       isActive: true,
       category: 'RISK' as const,
@@ -139,14 +127,14 @@ export const RiskCenter: React.FC<RiskCenterProps> = ({
     {
       id: 'rule-2',
       title: 'Always enter with a hard Stop Loss',
-      description: 'Guarantees predefined risk before clicking buy or sell.',
+      description: 'Record the intended exit and check exposure.',
       isActive: true,
       category: 'RISK' as const,
       isHardRule: true,
     },
     {
       id: 'rule-3',
-      title: 'Halt trading upon 2% daily loss',
+      title: 'Pause at '+dailyLossLimitPercent+'% daily loss',
       description: 'Prevents emotional revenge trading when market conditions are adverse.',
       isActive: true,
       category: 'RISK' as const,
@@ -164,6 +152,10 @@ export const RiskCenter: React.FC<RiskCenterProps> = ({
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12 font-sans">
+      <div role="status" className="rounded-xl border border-cyan-500/30 bg-slate-900 p-4 text-sm text-slate-100">
+        <strong>{account.accountName} · {plan.headline}</strong>
+        <p>Daily risk remaining {plan.remainingDailyRiskDollars.toFixed(2)} {account.currency} · Loss room {remainingDailyRiskDollars.toFixed(2)} {account.currency} · Next cap {plan.recommendedRiskDollars.toFixed(2)} {account.currency}</p>
+      </div>
       {/* ===================================================================== */}
       {/* 1. TOP HEADER: ESSENTIAL RISK STATUS                                  */}
       {/* ===================================================================== */}
@@ -203,7 +195,7 @@ export const RiskCenter: React.FC<RiskCenterProps> = ({
             />
             <span>
               {circuitBreakerActive
-                ? 'CIRCUIT BREAKER: TRADING HALTED'
+                ? 'RISK PLAN • PAUSE'
                 : 'STATUS: SAFE TO EXECUTE'}
             </span>
           </div>
@@ -219,14 +211,7 @@ export const RiskCenter: React.FC<RiskCenterProps> = ({
               DEFENSE ACTIVATED: PRESERVE CAPITAL
             </h4>
             <p className="leading-relaxed">
-              {isDailyLossLimitHit
-                ? `You have reached your 2.0% daily loss limit (${formatCurrency(
-                    dailyLossLimitDollars,
-                    account.currency
-                  )}). Stop trading immediately for this 24-hour cycle to avoid revenge trading.`
-                : isDailyTradeLimitHit
-                ? `Daily trade limit reached (${metrics.tradesToday}/${account.maxDailyTrades} trades). Step away from the charts to protect your edge.`
-                : `Maximum drawdown threshold reached. Mandatory review required before executing new trades.`}
+              {plan.recommendation}
             </p>
           </div>
         </div>
@@ -309,7 +294,7 @@ export const RiskCenter: React.FC<RiskCenterProps> = ({
           <div>
             <div className="flex items-baseline gap-2">
               <span className="text-2xl sm:text-3xl font-mono font-bold text-cyan-300">
-                {metrics.maxDrawdownPercent.toFixed(1)}%
+                {plan.currentDrawdownPercent.toFixed(1)}%
               </span>
               <span className="text-xs font-mono text-slate-500">
                 / {maxDrawdownLimit}% Max
@@ -328,7 +313,7 @@ export const RiskCenter: React.FC<RiskCenterProps> = ({
                 style={{
                   width: `${Math.min(
                     100,
-                    (metrics.maxDrawdownPercent / maxDrawdownLimit) * 100
+                    (plan.currentDrawdownPercent / maxDrawdownLimit) * 100
                   )}%`,
                 }}
               />

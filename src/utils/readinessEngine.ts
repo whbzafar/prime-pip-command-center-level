@@ -62,42 +62,39 @@ export function calculateNextTradeReadiness(
   currentIntention?: TradeIntention
 ): NextTradeReadiness {
   const pakistanTodayStr = getKarachiDate();
-  const balance = account.currentBalance > 0 ? account.currentBalance : account.initialBalance;
+  trades = trades.filter(t => !t.accountId || t.accountId === account.id);
+  const funded = isFundedAccount(account) ? evaluateFundedAccountRisk(account, trades) : null;
+  const balance = Math.max(0, account.currentBalance ?? account.initialBalance);
+  const capital = Math.min(balance, account.currentEquity ?? balance);
   const initialBal = Math.max(1, account.initialBalance);
 
   // Drawdown calculations
-  const currentDrawdownDollars = Math.max(0, initialBal - balance);
+  const currentDrawdownDollars = Math.max(0, initialBal - capital);
   const currentDrawdownPercent = Number(((currentDrawdownDollars / initialBal) * 100).toFixed(2));
-  const maxDrawdownLimit = account.maxDrawdownPercent || 5.0;
+  const maxDrawdownLimit = account.maxDrawdownPercent ?? 5.0;
 
   // Filter trades for today (Pakistan Time)
   const tradesTodayList = trades.filter((t) => t.date === pakistanTodayStr);
   const tradesToday = tradesTodayList.length;
-  const maxDailyTrades = account.maxDailyTrades || 2;
+  const maxDailyTrades = account.maxDailyTrades ?? 2;
   const tradesRemainingToday = Math.max(0, maxDailyTrades - tradesToday);
 
-  // Daily Loss calculations (Standard daily loss limit is 2%)
-  const dailyLossLimitPct = account.maxDailyLossPercent || 2;
-  const dailyLossLimitDollars = (balance * dailyLossLimitPct) / 100;
-  const dailyPnl = tradesTodayList.reduce((acc, t) => acc + (t.profitLoss || 0), 0);
-  const dailyLossDollars = dailyPnl < 0 ? Math.abs(dailyPnl) : 0;
-  const isDailyLossLimitReached = dailyLossDollars >= dailyLossLimitDollars;
-
-  // Daily Risk calculations: Strictly 2% maximum daily risk standard
-  const maxDailyRiskPct = account.maxDailyRiskPercent && account.maxDailyRiskPercent <= 5
-    ? account.maxDailyRiskPercent
-    : 2.0;
-  const dailyRiskLimitDollars = (balance * maxDailyRiskPct) / 100;
-  const dailyRiskUsed = tradesTodayList.reduce((acc, t) => acc + (t.riskAmount || 0), 0);
+  // Loss and planned exposure are different budgets. A winning trade does not refund risk.
+  const dailyLossLimitPct = account.maxDailyLossPercent ?? account.dailyMaxLossPercent ?? 2;
+  const dailyLossLimitDollars = funded?.dailyDrawdownLimitDollars ?? initialBal * dailyLossLimitPct / 100;
+  const dailyPnl = tradesTodayList.reduce((sum,t) => t.status === 'OPEN' ? sum : sum + (t.profitLoss ?? 0),0);
+  const dailyLossDollars = funded ? Math.max(0,dailyLossLimitDollars-funded.remainingDailyDrawdown)
+    : Math.max(0, balance-capital-dailyPnl);
+  const isDailyLossLimitReached = dailyLossDollars >= dailyLossLimitDollars || !!funded?.isDailyDrawdownBreached;
+  const maxDailyRiskPct = account.maxDailyRiskPercent ?? dailyLossLimitPct;
+  const dailyRiskLimitDollars = Math.max(0,initialBal * maxDailyRiskPct / 100);
+  const dailyRiskUsed = tradesTodayList.reduce((sum,t) => sum + Math.max(0,t.riskAmount ?? initialBal*(t.riskPercent ?? 0)/100),0);
   const remainingDailyRiskDollars = Math.max(0, dailyRiskLimitDollars - dailyRiskUsed);
-  const dailyRiskUsedPercent = Number(((dailyRiskUsed / balance) * 100).toFixed(2));
-  const dailyRiskRemainingPercent = Number(((remainingDailyRiskDollars / balance) * 100).toFixed(2));
-
-  // Max Risk per single trade: Strictly 1% standard per trade
-  const maxRiskPerTradePct = account.maxRiskPerTradePercent && account.maxRiskPerTradePercent <= 2
-    ? account.maxRiskPerTradePercent
-    : 1.0;
-  const maxRiskPerTradeDollars = (balance * maxRiskPerTradePct) / 100;
+  const dailyRiskUsedPercent = Number((dailyRiskUsed / initialBal * 100).toFixed(2));
+  const dailyRiskRemainingPercent = Number((remainingDailyRiskDollars / initialBal * 100).toFixed(2));
+  const maxRiskPerTradePct = Math.max(0, Math.min(account.maxRiskPerTradePercent ?? 1, account.targetRiskPerTradePercent ?? Infinity));
+  const maxRiskPerTradeDollars = balance * maxRiskPerTradePct / 100;
+  const overallRoom = funded?.remainingOverallDrawdown ?? initialBal * maxDrawdownLimit / 100 - currentDrawdownDollars;
 
   // Consecutive losses calculation
   const sorted = [...trades].sort(
@@ -267,12 +264,12 @@ export function calculateNextTradeReadiness(
     recommendedRiskPercent = 0;
   } else {
     recommendedRiskDollars = Math.min(recommendedRiskDollars, remainingDailyRiskDollars);
-    recommendedRiskPercent = Number(((recommendedRiskDollars / balance) * 100).toFixed(2));
+    recommendedRiskPercent = Number(((recommendedRiskDollars / Math.max(1,balance)) * 100).toFixed(2));
   }
 
   // If account is a Funded Account, synchronize with the Funded Account Risk Engine
-  if (isFundedAccount(account)) {
-    const fundedEval = evaluateFundedAccountRisk(account, trades);
+  if (funded && status !== 'RED') {
+    const fundedEval = funded;
     if (fundedEval.verdict === 'STOP_TRADING' || fundedEval.verdict === 'TARGET_PASSED') {
       status = 'RED';
       headline = fundedEval.verdictBadge;
@@ -287,7 +284,7 @@ export function calculateNextTradeReadiness(
       headline = fundedEval.verdictBadge;
       recommendation = fundedEval.shouldTakeTradeQuestionAnswer;
       recommendedRiskDollars = Math.min(recommendedRiskDollars, fundedEval.recommendedRiskDollars);
-      recommendedRiskPercent = Number(((recommendedRiskDollars / balance) * 100).toFixed(2));
+      recommendedRiskPercent = Number(((recommendedRiskDollars / Math.max(1,balance)) * 100).toFixed(2));
       isAdaptiveRiskActive = true;
       adaptiveRecommendedRiskPercent = recommendedRiskPercent;
       adaptiveRiskGuidance = fundedEval.nextTradeRiskQuestionAnswer;
@@ -296,11 +293,28 @@ export function calculateNextTradeReadiness(
       }
     } else {
       recommendedRiskDollars = Math.min(recommendedRiskDollars, fundedEval.recommendedRiskDollars);
-      recommendedRiskPercent = Number(((recommendedRiskDollars / balance) * 100).toFixed(2));
+      recommendedRiskPercent = Number(((recommendedRiskDollars / Math.max(1,balance)) * 100).toFixed(2));
       adaptiveRiskGuidance = fundedEval.nextTradeRiskQuestionAnswer;
     }
   }
 
+  const available = Math.min(recommendedRiskDollars, maxRiskPerTradeDollars, dailyLossLimitDollars - dailyLossDollars, overallRoom, remainingDailyRiskDollars);
+  recommendedRiskDollars = status === 'RED' || !Number.isFinite(available) ? 0 : Math.max(0,Math.floor(available*100+1e-8)/100);
+  recommendedRiskPercent = balance ? Number((recommendedRiskDollars*100/balance).toFixed(3)) : 0;
+  if (recommendedRiskDollars === 0 || capital <= 0 || (funded && ((account.phaseStartedOn && account.phaseStartedOn > pakistanTodayStr) || (account.phaseDeadline && account.phaseDeadline < pakistanTodayStr)))) {
+    if (status !== 'RED') {
+      headline = capital <= 0 || overallRoom <= 0 ? 'ACCOUNT LOSS LIMIT REACHED' :
+        remainingDailyRiskDollars <= 0 ? 'DAILY RISK BUDGET USED' :
+        funded && account.phaseStartedOn && account.phaseStartedOn > pakistanTodayStr ? 'PHASE HAS NOT STARTED' :
+        funded && account.phaseDeadline && account.phaseDeadline < pakistanTodayStr ? 'PHASE DEADLINE PASSED' : 'NO RISK AVAILABLE';
+      recommendation = 'Pause and review this account’s limits before opening another position.';
+      reasons.unshift(headline);
+    }
+    status = 'RED';
+    recommendedRiskDollars = recommendedRiskPercent = 0;
+  }
+  adaptiveRecommendedRiskPercent = recommendedRiskPercent;
+  adaptiveRiskGuidance = status === 'RED' ? recommendation : 'Remaining limits cap this setup at ' + recommendedRiskDollars.toFixed(2) + ' ' + account.currency + '.';
   const nextTradeProgressionGuidance =
     status === 'RED'
       ? `HALT NEXT TRADE (0.00% RISK): ${recommendation}`

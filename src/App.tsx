@@ -1,3 +1,5 @@
+import {calculateNextTradeReadiness} from './utils/readinessEngine';
+import { categoryIntent } from './components/categoryIntent';
 import { ModeTransition } from './components/ModeTransition';
 // Force HMR refresh
 import { startBackupNotice } from './utils/backupNotice';
@@ -23,7 +25,7 @@ import { LocationPromptModal } from './components/LocationPromptModal';
 import { AccountOnboardingModal } from './components/AccountOnboardingModal';
 import { initialRules, initialGoals } from './data/initialTrades';
 import { Trade, TradingRule, TradingGoal, AccountSettings, UserAccount } from './types';
-import { calculateDashboardMetrics } from './utils/tradeAnalytics';
+import { calculateDashboardMetrics, journalChange } from './utils/tradeAnalytics';
 import { LoginModal } from './components/LoginModal';
 import { FirstOpenLoginScreen } from './components/FirstOpenLoginScreen';
 import { MobileBottomNav } from './components/MobileBottomNav';
@@ -134,71 +136,7 @@ const UnlimitedChartAnalysis = React.lazy(() => import('./components/chartAnalys
 const WalletHub = React.lazy(() => import('./components/wallet/WalletHub'));
 const ProTradingView = React.lazy(() => import('./components/ProTradingView').then((m) => ({ default: m.ProTradingView })));
 
-// Background prefetch of the lazy tab bundles once the app is idle, so opening a category does not
-// wait on the network. Light bundles first; the chart engine (several MB) only on desktop / unmetered.
-const PREFETCH_LIGHT: Array<() => Promise<unknown>> = [
-  () => import('./components/MainDashboard'),
-  () => import('./components/TradeJournal'),
-  () => import('./components/AiTradingCoach'),
-  () => import('./components/BookSessionView'),
-  () => import('./components/CommunityChat'),
-  () => import('./components/CompoundingEngine'),
-  () => import('./components/wallet/WalletHub'),
-  loadMotivation,
-  () => import('./components/gex/GexRadar'),
-  () => import('./components/fundamental/IndiaMarketsView'),
-  () => import('./components/fundamental/MarketsGuideView'),
-  () => import('./components/fundamental/AutoUpdateJobsView'),
-  () => import('./components/agent/LiveAgent'),
-  () => import('./components/FreehandWorkspace'),
-  () => import('./components/FundamentalCalendar'),
-  () => import('./components/FundamentalIndicators'),
-  () => import('./components/GoalsProgress'),
-  () => import('./components/LotSizeCalculator'),
-  () => import('./components/PerformanceLab'),
-  () => import('./components/PersonalImprovementHub'),
-  () => import('./components/PreTradePlan'),
-  () => import('./components/PremiumSignalsHub'),
-  () => import('./components/ProTradingView'),
-  () => import('./components/PsychologyCenter'),
-  () => import('./components/TradingResearchCenter'),
-  () => import('./components/calming/CalmingSuiteMaster'),
-  () => import('./components/learning/LearningHub'),
-  () => import('./components/meta5/MetaTrader5Terminal'),
-  () => import('./components/sbt/SbtModelsHub'),
-];
-const PREFETCH_HEAVY: Array<() => Promise<unknown>> = [
-  () => import('./components/pine/PineMainChart'), // the Pro chart engine (largest bundle) — ready before the first click
-  () => import('./components/chartAnalysis/UnlimitedChartAnalysis'),
-  () => import('./components/backtest/BacktestingSuite'),
-  () => import('./components/backtest/BacktestingReplayPro'),
-];
-let prefetchStarted = false;
-const prefetchTabBundles = (includeHeavy: boolean) => {
-  if (prefetchStarted || typeof window === 'undefined') return;
-  prefetchStarted = true;
-  const conn = (navigator as any).connection;
-  if (conn?.saveData) return;
-  const slow = /2g/.test(conn?.effectiveType || '');
-  if (slow) return;
-  const queue = includeHeavy ? [...PREFETCH_LIGHT, ...PREFETCH_HEAVY] : PREFETCH_LIGHT;
-  let i = 0;
-  // Only warm signed-in screens during idle periods. Keep mobile concurrency at one.
-  const next = () => {
-    if (i >= queue.length) return;
-    if (document.hidden) { document.addEventListener('visibilitychange',next,{once:true}); return; }
-    const load = queue[i++];
-    load().catch(() => {}).finally(() => { if(window.requestIdleCallback) window.requestIdleCallback(next,{timeout:3000}); else setTimeout(next,500); });
-  };
-  setTimeout(() => { for (let k = 0; k < (includeHeavy ? 2 : 1); k++) next(); }, 1800);
-};
-// Prefetch only once the person is signed in (login screen stays light: Lighthouse/mobile) and the page has finished loading.
-const startPrefetchWhenReady = (includeHeavy: boolean) => {
-  if (typeof window === 'undefined') return;
-  const tick = () => { if (document.readyState !== 'complete') return false; if (!getCurrentUser()) return false; prefetchTabBundles(includeHeavy); return true; };
-  const iv = window.setInterval(() => { if (tick()) window.clearInterval(iv); }, 600);
-};
-
+// Prioritize the dashboard and the last category. Other screens warm on pointer or keyboard intent.
 const TabFallback = () => (
   <div className="flex items-center justify-center gap-2 py-24 text-xs font-mono-code text-slate-400"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>
 );
@@ -224,8 +162,7 @@ export default function App() {
     const t = window.setTimeout(() => setMt5Visited(true), 12_000);
     return () => window.clearTimeout(t);
   }, []);
-  useEffect(() => { startPrefetchWhenReady(!isLightweight); // eslint-disable-line react-hooks/exhaustive-deps
-  }, []);
+
   // Health + usage signals (errors on screen, which sections are opened). Declared up here: hooks must run before any early return.
   useEffect(() => { startInsights(); }, []);
   useEffect(() => { startBackupNotice(); }, []);
@@ -242,6 +179,11 @@ export default function App() {
     }
   });
   const [demoToast, setDemoToast] = useState<string | null>(null);
+  useEffect(()=>{
+    if(!demoToast||demoToast.startsWith('WARNING'))return;
+    const timer=setTimeout(()=>setDemoToast(null),9000);
+    return ()=>clearTimeout(timer);
+  },[demoToast]);
   // The "Payment Verification Required" prompt: closing it, or choosing Continue with Demo, dismisses it for this session.
   const [gateDismissed, setGateDismissed] = useState<boolean>(() => { const id = getCurrentUser()?.id; return !!id && popupSeen(`gate:${id}`, GATE_TTL); });
 
@@ -358,66 +300,33 @@ export default function App() {
   const [goals, setGoals] = useState<TradingGoal[]>([]);
   const [selectedInstrument, setSelectedInstrument] = useState<string>('XAUUSD');
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  // Opening film: shown once per visit. It ends itself (finale, then onDone); the timer is only a safety net.
-  const [splashHold, setSplashHold] = useState<boolean>(() => { try { return !sessionStorage.getItem('pp_iqbal_seen'); } catch { return true; } });
-  const endSplash = useCallback(() => { try { sessionStorage.setItem('pp_iqbal_seen', '1'); } catch { /* private mode */ } setSplashHold(false); }, []);
-  useEffect(() => { if (!splashHold) return; const safety = setTimeout(endSplash, 20000); return () => clearTimeout(safety); }, [splashHold, endSplash]);
-
+  // Keep the opening film available while booting without imposing a minimum duration.
+  const [splashHold,setSplashHold]=useState(true);
+  const endSplash=useCallback(()=>setSplashHold(false),[]);
+  useEffect(()=>{ if(!isLoading)endSplash(); },[isLoading,endSplash]);
+  useEffect(()=>{
+    if(!currentUser)return;
+    categoryIntent('DASHBOARD').onFocus();
+    const timer=setTimeout(()=>{try{const last=localStorage.getItem('ppfx_recent_category'); if(last)categoryIntent(last).onFocus()}catch{}},750);
+    return ()=>clearTimeout(timer);
+  },[currentUser?.id]);
   const [lastSavedTime, setLastSavedTime] = useState<string>('');
 
   // Load account data helper
+  const accountRequest=useRef(0);
   const loadAccountData = useCallback(async (account: AccountSettings) => {
+    const request=++accountRequest.current;
+    const id=account.id;
     try {
-      const accountTrades = await getTradesForAccount(account.id);
-      // Strictly isolate trades belonging specifically to this account.
-      // Non-default accounts must ONLY see trades explicitly logged with their accountId.
-      const strictlyIsolated = (accountTrades || []).filter(
-        (t) => (account.id === 'acc-default' ? (!t.accountId || t.accountId === account.id) : t.accountId === account.id)
-      );
-      setTrades(strictlyIsolated);
-
-      // If this account has no recorded trades, ensure currentBalance & currentEquity match its initialBalance
-      if (strictlyIsolated.length === 0 && account.initialBalance > 0) {
-        if (account.currentBalance !== account.initialBalance || account.currentEquity !== account.initialBalance) {
-          const resetAcc: AccountSettings = {
-            ...account,
-            currentBalance: account.initialBalance,
-            currentEquity: account.initialBalance,
-          };
-          setActiveAccount(resetAcc);
-          setAccounts((prev) => prev.map((a) => (a.id === resetAcc.id ? resetAcc : a)));
-          saveAccount(resetAcc).catch(() => {});
-        }
-      }
-
-      const accountRules = await getRulesForAccount(account.id);
-      if (accountRules && accountRules.length > 0) {
-        setRules(accountRules);
-      } else {
-        const seededRules = initialRules.map((r) => ({
-          ...r,
-          accountId: account.id,
-          isActive: true,
-          active: true,
-        }));
-        await saveRulesForAccount(account.id, seededRules);
-        setRules(seededRules);
-      }
-
-      const accountGoals = await getGoalsForAccount(account.id);
-      if (accountGoals && accountGoals.length > 0) {
-        setGoals(accountGoals);
-      } else {
-        const seededGoals = initialGoals.map((g) => ({
-          ...g,
-          accountId: account.id,
-        }));
-        await saveGoalsForAccount(account.id, seededGoals);
-        setGoals(seededGoals);
-      }
-    } catch (err) {
-      console.error('Error loading account data:', err);
-    }
+      const [journal,rules,goals]=await Promise.all([getTradesForAccount(id),getRulesForAccount(id),getGoalsForAccount(id)]);
+      if(request!==accountRequest.current)return;
+      setTrades((journal||[]).filter(t=>t.accountId?t.accountId===id:id==='acc-default'));
+      const nextRules=rules?.length?rules:initialRules.map(r=>({...r,accountId:id,isActive:true,active:true}));
+      const nextGoals=goals?.length?goals:initialGoals.map(g=>({...g,accountId:id}));
+      setRules(nextRules);
+      setGoals(nextGoals);
+      await Promise.all([!rules?.length&&saveRulesForAccount(id,nextRules),!goals?.length&&saveGoalsForAccount(id,nextGoals)]);
+    } catch(error){console.error('Account data unavailable',error)}
   }, []);
 
   // Enter Demo Mode Helper — always lands on a working, restricted demo workspace (never back on a sign-in / account-creation screen).
@@ -527,6 +436,7 @@ export default function App() {
       } else if (tab === 'SETTINGS') {
         setIsBackupModalOpen(true);
       } else {
+        try{localStorage.setItem('ppfx_recent_category',tab)}catch{}
         setActiveTab(tab as any);
       }
       return true;
@@ -571,11 +481,20 @@ export default function App() {
   }, [handleSelectTab]);
 
   // Initial Load from IndexedDB
-  const initApp = useCallback(async () => {
-    setIsLoading(true);
+  const boot=useRef(0);
+  const initApp = useCallback(async (background=false) => {
+    const generation=++boot.current;
+    if(!background)setIsLoading(true);
     try {
       let loadedAccounts = await getAllAccounts();
+      if(generation!==boot.current)return;
 
+      const tk=getStoredToken();
+      if(!background && tk && currentUser && currentUser.role!=='DEVELOPER' && loadedAccounts.length){
+        void syncUserDataFromServer(tk).then(synced=>{
+          if(synced && generation===boot.current)void initApp(true);
+        }).catch(()=>{});
+      }
       // A signed-in student on a new device/browser: fetch their saved accounts from the cloud BEFORE deciding
       // there is nothing here, so the "choose account type" screen is not shown again.
       if (loadedAccounts.length === 0 && currentUser && currentUser.role !== 'DEVELOPER') {
@@ -619,6 +538,7 @@ export default function App() {
         }
       }
 
+      if(generation!==boot.current)return;
       if (loadedAccounts.length === 0) {
         // First-time User Onboarding: No accounts exist
         setAccounts([]);
@@ -639,24 +559,13 @@ export default function App() {
     } catch (err) {
       console.error('Failed to initialize app from IndexedDB:', err);
     } finally {
-      setIsLoading(false);
+      if(generation===boot.current)setIsLoading(false);
     }
   }, [currentUser?.id, loadAccountData]);
 
   useEffect(() => {
-    initApp();
-  }, [currentUser?.id, initApp]);
-
-  // Cloud sync for authenticated customers
-  useEffect(() => {
-    const token = getStoredToken();
-    if (token && currentUser && currentUser.role !== 'DEVELOPER') {
-      syncUserDataFromServer(token).then((synced) => {
-        if (synced) {
-          initApp();
-        }
-      });
-    }
+    void initApp();
+    return ()=>{boot.current++;accountRequest.current++};
   }, [currentUser?.id, initApp]);
 
   // Sync current user ID with Google Drive service
@@ -686,6 +595,7 @@ export default function App() {
   const handleSelectAccount = async (accountId: string) => {
     const target = accounts.find((a) => a.id === accountId);
     if (!target) return;
+    boot.current++;setRules([]);setGoals([]);setDemoToast(null);
     setTrades([]); // Immediately clear trades so previous account metrics do not bleed into target
     setActiveAccount(target);
     const currentUserId = currentUser?.id || 'demo-user';
@@ -695,6 +605,7 @@ export default function App() {
   };
 
   const handleAccountCreated = async (newAccount: AccountSettings) => {
+    boot.current++;accountRequest.current++;
     await saveAccount(newAccount);
     const updatedAccounts = await getAllAccounts();
     setAccounts(updatedAccounts);
@@ -707,25 +618,8 @@ export default function App() {
       syncUserDataToServer(token);
     }
 
-    // Initialize with fresh state for new account
-    setTrades([]);
-
-    const seededRules = initialRules.map((r) => ({
-      ...r,
-      accountId: newAccount.id,
-      isActive: true,
-      active: true,
-    }));
-    await saveRulesForAccount(newAccount.id, seededRules);
-    setRules(seededRules);
-
-    const seededGoals = initialGoals.map((g) => ({
-      ...g,
-      accountId: newAccount.id,
-    }));
-    await saveGoalsForAccount(newAccount.id, seededGoals);
-    setGoals(seededGoals);
-
+    setTrades([]);setRules([]);setGoals([]);
+    await loadAccountData(newAccount);
     setIsOnboardingOpen(false);
   };
 
@@ -786,9 +680,7 @@ export default function App() {
   const handleUpdateAccount = async (updatedAccount: AccountSettings) => {
     await saveAccount(updatedAccount);
     setAccounts((prev) => prev.map((a) => (a.id === updatedAccount.id ? updatedAccount : a)));
-    if (activeAccount?.id === updatedAccount.id) {
-      setActiveAccount(updatedAccount);
-    }
+    setActiveAccount(a=>a?.id===updatedAccount.id?updatedAccount:a);
     const token = getStoredToken();
     if (token && currentUser && currentUser.role !== 'DEVELOPER') {
       syncUserDataToServer(token);
@@ -842,36 +734,10 @@ export default function App() {
       return;
     }
 
-    // Risk Management Rule: 1% maximum risk per trade (Non-blocking warning)
-    const tradeRisk =
-      typeof newTrade.riskAmount === 'number' && activeAccount.initialBalance > 0
-        ? (newTrade.riskAmount / activeAccount.initialBalance) * 100
-        : 0;
-    const isRiskExceeded = tradeRisk > 1.001;
-
-    // Risk Management Rule: Maximum 2 trades per day (Non-blocking warning)
-    const tradeDate = newTrade.date || getKarachiDate();
-    const existingDayTrades = trades.filter((t) => t.date === tradeDate);
-    const isDailyLimitExceeded = existingDayTrades.length >= 2;
-
-    // Trigger visual advisory toast and audio alert without blocking the user
-    if (isRiskExceeded && isDailyLimitExceeded) {
-      playDisciplineAlert('LIMIT_REACHED');
-      setDemoToast(
-        `ADVISORY WARNING: Trade recorded with ${tradeRisk.toFixed(1)}% risk and exceeds the 2 trades/day guideline (${existingDayTrades.length + 1} trades today).`
-      );
-    } else if (isRiskExceeded) {
-      playDisciplineAlert('WARNING');
-      setDemoToast(
-        `ADVISORY WARNING: Trade recorded with ${tradeRisk.toFixed(1)}% risk (recommended threshold is 1.0%).`
-      );
-    } else if (isDailyLimitExceeded) {
-      playDisciplineAlert('WARNING');
-      setDemoToast(
-        `ADVISORY WARNING: Trade recorded exceeding your 2 trades/day guideline (${existingDayTrades.length + 1} trades logged today).`
-      );
-    }
-
+    const before=calculateNextTradeReadiness(trades,activeAccount);
+    const tradeDate=newTrade.date||getKarachiDate();
+    const overCount=trades.filter(t=>t.date===tradeDate).length>=before.maxDailyTrades;
+    const overRisk=(newTrade.riskAmount??before.accountBalance*(newTrade.riskPercent??0)/100)>before.recommendedRiskDollars;
     setIsEntryModalOpen(false);
 
     const tradeWithAccount = { ...newTrade, accountId: activeAccount.id };
@@ -880,25 +746,9 @@ export default function App() {
     setTrades(nextTrades);
     setLastSavedTime(getKarachiTime());
 
-    // Update active account balance and equity with realized profit/loss
-    const pnl = typeof newTrade.profitLoss === 'number'
-      ? newTrade.profitLoss
-      : typeof (newTrade as any).netProfitLoss === 'number'
-      ? (newTrade as any).netProfitLoss
-      : 0;
-    const prevBal = activeAccount.currentBalance ?? activeAccount.initialBalance;
-    const prevEquity = activeAccount.currentEquity ?? activeAccount.initialBalance;
-    const nextBal = Number((prevBal + pnl).toFixed(2));
-    const nextEq = Number((prevEquity + pnl).toFixed(2));
-
-    const updatedAccount: AccountSettings = {
-      ...activeAccount,
-      currentBalance: nextBal,
-      currentEquity: nextEq,
-      updatedAt: new Date().toISOString(),
-    };
+    const updatedAccount=journalChange(activeAccount,trades,nextTrades);
     await saveAccount(updatedAccount);
-    setActiveAccount(updatedAccount);
+    setActiveAccount(a=>a?.id===updatedAccount.id?updatedAccount:a);
     setAccounts((prev) => prev.map((a) => (a.id === updatedAccount.id ? updatedAccount : a)));
 
     // Calculate and trigger immediate Post-Trade Impact Guidance
@@ -915,21 +765,16 @@ export default function App() {
       syncUserDataToServer(token);
     }
 
-    // Check Discipline Alerts & Trigger Web Audio Synthesizer
-    const todayDate = getKarachiDate();
-    const todayTrades = nextTrades.filter((t) => t.date === todayDate);
-    const tradesTodayCount = todayTrades.length;
-    const todayPnL = todayTrades.reduce(
-      (acc, t) => acc + (typeof t.profitLoss === 'number' ? t.profitLoss : 0),
-      0
-    );
-    const dailyLossLimitDollars =
-      (activeAccount.initialBalance * (activeAccount.maxDailyLossPercent || 3)) / 100;
-    const isDailyLossLimitHit = todayPnL <= -dailyLossLimitDollars;
-
-    if (tradesTodayCount >= activeAccount.maxDailyTrades || isDailyLossLimitHit) {
-      // Daily lockout alarm: max trades or daily loss limit reached!
+    const risk=calculateNextTradeReadiness(nextTrades,updatedAccount);
+    if(tradeDate===getKarachiDate() && (!isDemoMode||currentUser)){
+      const warning=overCount?'Trade count exceeded. ':overRisk?'Trade exceeded the previous risk cap. ':'';
+      setDemoToast(updatedAccount.accountName+' · '+warning+(risk.status==='RED'?'Pause · '+risk.headline+' · ':'')+
+        'Daily risk left '+risk.remainingDailyRiskDollars.toFixed(2)+' '+updatedAccount.currency+' · '+risk.tradesRemainingToday+' trades left');
+    }
+    if(risk.status==='RED'||overCount){
       playDisciplineAlert('LIMIT_REACHED');
+    } else if(overRisk || risk.tradesRemainingToday===1 || Math.min(risk.remainingDailyRiskDollars,risk.dailyLossLimitDollars-risk.dailyLossDollars)<=risk.maxRiskPerTradeDollars){
+      playDisciplineAlert('WARNING');
     } else if (newTrade.ruleViolation && newTrade.ruleViolation !== 'NONE') {
       // Rule violation warning buzzer
       playDisciplineAlert('WARNING');
@@ -966,18 +811,9 @@ export default function App() {
     setLastSavedTime(getKarachiTime());
 
     // Recalculate balance from all closed trades for data integrity
-    const totalRealizedPnl = nextTrades
-      .filter((t) => t.status !== 'OPEN')
-      .reduce((acc, t) => acc + (typeof t.profitLoss === 'number' ? t.profitLoss : 0), 0);
-    const updatedBal = Number((activeAccount.initialBalance + totalRealizedPnl).toFixed(2));
-    const updatedAccount: AccountSettings = {
-      ...activeAccount,
-      currentBalance: updatedBal,
-      currentEquity: updatedBal,
-      updatedAt: new Date().toISOString(),
-    };
+    const updatedAccount=journalChange(activeAccount,trades,nextTrades);
     await saveAccount(updatedAccount);
-    setActiveAccount(updatedAccount);
+    setActiveAccount(a=>a?.id===updatedAccount.id?updatedAccount:a);
     setAccounts((prev) => prev.map((a) => (a.id === updatedAccount.id ? updatedAccount : a)));
 
     const token = getStoredToken();
@@ -994,18 +830,9 @@ export default function App() {
     setLastSavedTime(getKarachiTime());
 
     // Recalculate balance from all closed trades
-    const totalRealizedPnl = nextTrades
-      .filter((t) => t.status !== 'OPEN')
-      .reduce((acc, t) => acc + (typeof t.profitLoss === 'number' ? t.profitLoss : 0), 0);
-    const updatedBal = Number((activeAccount.initialBalance + totalRealizedPnl).toFixed(2));
-    const updatedAccount: AccountSettings = {
-      ...activeAccount,
-      currentBalance: updatedBal,
-      currentEquity: updatedBal,
-      updatedAt: new Date().toISOString(),
-    };
+    const updatedAccount=journalChange(activeAccount,trades,nextTrades);
     await saveAccount(updatedAccount);
-    setActiveAccount(updatedAccount);
+    setActiveAccount(a=>a?.id===updatedAccount.id?updatedAccount:a);
     setAccounts((prev) => prev.map((a) => (a.id === updatedAccount.id ? updatedAccount : a)));
 
     const token = getStoredToken();
@@ -1078,7 +905,7 @@ export default function App() {
         updatedAt: new Date().toISOString(),
       };
       await saveAccount(updatedAccount);
-      setActiveAccount(updatedAccount);
+      setActiveAccount(a=>a?.id===updatedAccount.id?updatedAccount:a);
       setAccounts((prev) => prev.map((a) => (a.id === updatedAccount.id ? updatedAccount : a)));
     }
 
@@ -1275,7 +1102,8 @@ export default function App() {
   };
 
   // Derived dashboard metrics
-  const metrics = activeAccount
+  const metricDay=getKarachiDate();
+  const metrics = React.useMemo(()=>activeAccount
     ? calculateDashboardMetrics(trades, activeAccount)
     : calculateDashboardMetrics([], {
         id: 'temp',
@@ -1291,26 +1119,10 @@ export default function App() {
         maxRiskPerTradePercent: 1,
         maxDailyTrades: 2,
         broker: '',
-      });
-
-  // Keep activeAccount financial balance synchronized with calculated metrics balance
-  useEffect(() => {
-    if (activeAccount && metrics && typeof metrics.accountBalance === 'number' && metrics.accountBalance > 0) {
-      if (Math.abs((activeAccount.currentBalance || 0) - metrics.accountBalance) > 0.001) {
-        const synced: AccountSettings = {
-          ...activeAccount,
-          currentBalance: metrics.accountBalance,
-          currentEquity: metrics.currentEquity,
-        };
-        setActiveAccount(synced);
-        setAccounts((prev) => prev.map((a) => (a.id === synced.id ? synced : a)));
-        saveAccount(synced).catch(() => {});
-      }
-    }
-  }, [metrics.accountBalance, metrics.currentEquity, activeAccount?.id]);
+      }),[activeAccount,trades,metricDay]);
 
   // App Loading Spinner
-  if (splashHold) return <IqbalSplash ready={!isLoading} onDone={endSplash} />;
+  if (splashHold && isLoading) return <IqbalSplash ready={!isLoading} onDone={endSplash} />;
   if (isLoading) {
     return <div className="min-h-screen bg-[#02030a] flex items-center justify-center"><Loader2 className="w-6 h-6 animate-spin text-cyan-400" aria-label="Loading" /></div>;
   }
@@ -1552,7 +1364,7 @@ export default function App() {
           <div className="flex-1 min-w-0">
             <div className="flex items-center justify-between gap-2 mb-1">
               <div className="font-bold font-military text-amber-400 text-xs tracking-wider flex items-center gap-1.5">
-                <span>SYSTEM WARNING</span>
+                <span>{demoToast.startsWith('WARNING')?'SYSTEM WARNING':'ACCOUNT LIMITS'}</span>
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
               </div>
               <button
@@ -1594,7 +1406,7 @@ export default function App() {
         <React.Suspense fallback={<TabFallback />}>
         {activeTab === 'DASHBOARD' && <div className="mb-4 empty:hidden"><DisciplineGuard trades={trades} /></div>}
         {activeTab === 'DASHBOARD' && (
-          <MainDashboard
+          <MainDashboard key={activeAccount.id}
             metrics={metrics}
             account={activeAccount}
             trades={trades}
@@ -1886,7 +1698,7 @@ export default function App() {
         )}
 
         {activeTab === 'RISK' && (
-          <RiskCenter
+          <RiskCenter key={activeAccount.id}
             account={activeAccount}
             onUpdateAccount={handleUpdateAccount}
             rules={rules}

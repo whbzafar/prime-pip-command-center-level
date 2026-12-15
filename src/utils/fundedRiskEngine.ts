@@ -308,7 +308,7 @@ export function createDefaultFundedConfig(
 
 export function isFundedAccount(account?: AccountSettings | null): boolean {
   if (!account) return false;
-  if (account.accountCategory === 'FUNDED') return true;
+  if (account.accountCategory) return account.accountCategory === 'FUNDED';
   if (account.fundedConfig?.enabled) return true;
   if (
     account.accountType === 'PROP_FIRM_EVALUATION' ||
@@ -836,7 +836,7 @@ export function calculatePhaseProgress(
     activeTargetDollars = config.profitTargets.phase3TargetDollars ?? config.profitTargets.phase2TargetDollars;
   } else if (config.phase === 'FUNDED_LIVE' || config.phase === 'INSTANT_FUNDED') {
     activeTargetDollars =
-      config.profitTargets.fundedMilestoneTargetDollars ?? config.profitTargets.phase1TargetDollars;
+      config.profitTargets.fundedMilestoneTargetDollars ?? 0;
   }
   activeTargetDollars = Math.max(0, safeNumber(activeTargetDollars, startingBalance * 0.1));
   const activeTargetPercent =
