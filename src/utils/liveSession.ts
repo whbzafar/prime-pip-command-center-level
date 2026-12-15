@@ -1,3 +1,4 @@
+import {changedFrame} from './lessonWatch'
 import {speechRate} from '../components/agent/SpeechSpeed';
 import { primeIntent } from './primeIntent';
 import { executePrimeIntent, openSimpleCategory, research, showWorkspace } from './primeActions';
@@ -149,7 +150,7 @@ class Session {
   private handlers: Handlers = {};
   private ws: WebSocket | null = null; private inCtx: AudioContext | null = null; private outCtx: AudioContext | null = null; private node: AudioWorkletNode | null = null;
   private mic: MediaStream | null = null; private disp: MediaStream | null = null; video: HTMLVideoElement | null = null; private frameTimer: any = null;
-  role: Role = 'owner'; userName = ''; private chat: any[] = []; private revision = 0; private savedLines: Line[] | undefined; private saveQueue: Promise<void> = Promise.resolve(); private epoch = 0; speakReplies = false; private heard = ''; private nudged = false; private lookAhead: { at: number; p: Promise<any> } | null = null;
+  role: Role = 'owner'; userName = ''; private chat: any[] = []; private revision = 0; private savedLines: Line[] | undefined; private saveQueue: Promise<void> = Promise.resolve(); private epoch = 0; speakReplies = false; private heard = ''; private nudged = false; private lookAhead: { ink:string; at: number; p: Promise<any> } | null = null;
   private liveReady = false; private warm: { p: Promise<any>; at: number; role: Role; model: string } | null = null;
   private playHead = 0; private sources: AudioBufferSourceNode[] = []; private resumeHandle: string | null = null; private wanted = false; private callId = 0; private modelIdx = 0; private hiRes = true;
 
@@ -516,7 +517,8 @@ class Session {
         return { opened: CATEGORIES[cat], note: 'the call stays open' };
       }
       if (name === 'look_closely') {
-        if (this.lookAhead && Date.now() - this.lookAhead.at < 15_000) { const p = this.lookAhead.p; this.lookAhead = null; return await p; }
+        if (this.lookAhead && Date.now() - this.lookAhead.at < 2200 && this.snap.screen && this.lookAhead.ink===this.lessonEvidence()) { const cached = this.lookAhead; this.lookAhead = null; const answer=await cached.p;
+          if(this.snap.screen && cached.ink===this.lessonEvidence() && !answer?.error)return answer; }
         return await this.closeLook(String(args.question || ''));
       }
       if (name === 'use_skills') {
@@ -532,10 +534,17 @@ class Session {
   }
 
   /** Sharp labelled-grid look at the shared screen or the biggest visible canvas (Freehand). */
+  private lessonEvidence(){
+    if(!this.snap.screen)return ''
+    return Array.from(document.querySelectorAll<HTMLElement>('[data-lesson-geometry]')).filter(el=>{
+      const r=el.getBoundingClientRect()
+      return r.width&&r.height&&r.top<innerHeight&&r.bottom>0
+    }).map(el=>el.dataset.lessonGeometry).join('\n').slice(0,3500)
+  }
   private async closeLook(question: string): Promise<any> {
     let img = ''; let where = '';
     const v = this.video;
-    if (this.snap.screen && v && v.videoWidth) { img = markGrid(v, v.videoWidth, v.videoHeight, null); where = 'shared screen (the real mouse cursor is visible in the capture)'; }
+    if (this.snap.screen && v && v.videoWidth) { img = markGrid(v, v.videoWidth, v.videoHeight, null); where = 'shared screen (only identify pointer if visible, distinguish lesson overlay from market data)'; }
     else {
       const cands = Array.from(document.querySelectorAll('canvas')).filter((c) => !c.closest('[data-testid="chart-stage"]')).map((c) => ({ c, r: c.getBoundingClientRect() })).filter(({ r }) => r.width * r.height > 120_000 && r.bottom > 0 && r.top < innerHeight).sort((a, b) => b.r.width * b.r.height - a.r.width * a.r.height);
       for (const { c, r } of cands) {
@@ -547,7 +556,8 @@ class Session {
     }
     if (!img) return { error: 'Nothing to look at: ask them to share the screen (🖥) or open the Freehand Canvas.' };
     this.add('tool', '🔍 Taking a close look…');
-    try { const j = await agentApi('/vision', { image: img, question, context: `${where}; category open: ${this.category || 'unknown'}` }); this.add('tool', '🔍 Close look done'); return { description: j.answer, source: where, grid: 'columns A-H left to right, rows 1-6 top to bottom' }; }
+    const overlay=this.lessonEvidence();
+    try { const j = await agentApi('/vision', { image: img, question:question+'\n'+overlay, context: `${where}; category open: ${this.category || 'unknown'}` }); this.add('tool', '🔍 Close look done'); return { description: j.answer, teachingOverlay: overlay, source: where, grid: 'columns A-H left to right, rows 1-6 top to bottom' }; }
     catch (e: any) { return { error: e.message }; }
   }
   private static SCREEN_Q = /\b(draw|drew|drawn|circle|circled|written|wrote|write|cursor|pointer|mouse|where am i|my screen|on screen|see|look|arrow|marked|highlight|box|rectangle|zone|this candle|that candle)\b|kya (likha|bana|dikh|draw)|kahan|kidhar|dekh|nishan|banaya|likha|gol |dائرہ|لکھا|بنایا|کہاں|دیکھ|اسکرین|سکرین/i;
@@ -559,7 +569,7 @@ class Session {
     if (!this.snap.screen && !canvasOpen) return;
     this.nudged = true;
     const q = this.heard.trim();
-    this.lookAhead = { at: Date.now(), p: new Promise((res) => setTimeout(() => res(this.closeLook(q)), 220)) }; // let the sentence finish first
+    this.lookAhead = { ink:this.lessonEvidence(), at: Date.now(), p: new Promise((res) => setTimeout(() => res(this.closeLook(q)), 220)) }; // let the sentence finish first
     this.send({ clientContent: { turns: [{ role: 'user', parts: [{ text: '[This is a question about details on the screen. Call look_closely with the question now and answer only from its result. Do not describe the screen before it returns.]' }] }], turnComplete: false } });
   }
 
@@ -676,7 +686,7 @@ class Session {
       if (!this.video) { this.video = document.createElement('video'); this.video.muted = true; this.video.playsInline = true; }
       this.video.srcObject = s; void this.video.play().catch(() => undefined);
       s.getVideoTracks()[0].addEventListener('ended', () => { if (this.disp !== s) return; this.disp = null; clearInterval(this.frameTimer); this.set({ screen: false }); });
-      const c = document.createElement('canvas'); const tiny = document.createElement('canvas'); tiny.width = 32; tiny.height = 18;
+      const c = document.createElement('canvas'); const tiny = document.createElement('canvas'); tiny.width = 192; tiny.height = 108;
       let first=true;let prev: Uint8ClampedArray | null = null; let lastSent = 0; let sending = false; let moving = false;
       const pump = (force: boolean) => {
         if (this.disp!==s || callId!==this.callId)return;
@@ -684,9 +694,8 @@ class Session {
         if(first){first=false;void this.reviewScreen();}
         if ((this.ws as any).bufferedAmount > 900_000) return; // network is behind: skip this frame instead of piling up
         try {
-          const tg = tiny.getContext('2d', { willReadFrequently: true })!; tg.drawImage(v, 0, 0, 32, 18); const cur = tg.getImageData(0, 0, 32, 18).data;
-          let diff = 0; if (prev) for (let k = 0; k < cur.length; k += 4) diff += Math.abs(cur[k] - prev[k]) + Math.abs(cur[k + 1] - prev[k + 1]) + Math.abs(cur[k + 2] - prev[k + 2]);
-          const changed = !prev || diff / (cur.length / 4) > 2; if(changed&&!force&&Date.now()-lastSent<700)return; prev = cur;
+          const tg = tiny.getContext('2d', { willReadFrequently: true })!; tg.drawImage(v, 0, 0, 192, 108); const cur = tg.getImageData(0, 0, 192, 108).data;
+          const changed = changedFrame(prev,cur); if(changed)this.lookAhead=null; if(changed&&!force&&Date.now()-lastSent<700)return; prev = cur;
           // When the screen stops changing, send ONE extra-sharp frame (full width, high quality) so small text and chart labels are readable.
           const settled = !changed && moving; moving = changed;
           // unchanged screen: send a keep-alive frame only every ~8 s; changed screen: at most once a second
@@ -701,7 +710,7 @@ class Session {
       };
       this.video.addEventListener('loadeddata', () => pump(true), { once: true });
       setTimeout(() => pump(true), 180);
-      this.frameTimer = setInterval(() => pump(false), 350);
+      this.frameTimer = setInterval(() => pump(false), 220);
       this.set({ screen: true }); this.add('tool', '🖥 Screen shared: the agent watches it live on every category (it sends new frames only when something changes).');
     } catch { if (callId !== this.callId) return; this.set({ err: 'Screen sharing was not started (declined, or not supported on this device; use a laptop).' }); }
   }

@@ -1,3 +1,5 @@
+import {InkLayer,InkTools} from './LessonInk'
+import {describeInk,paintInk,type Mark,type Pen} from '../../utils/lessonInk'
 import {ExternalImplementation} from './ExternalImplementation';
 import {changedFrame,followFrames} from '../../utils/lessonWatch';
 import {youtubeId} from '../../utils/primeVideo';
@@ -47,6 +49,7 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
   },[applied,draft?.code])
   const [fix,correct]=useState(''),[previous,restore]=useState<typeof draft>(null)
   const [remember,rememberOn]=useState(()=>{try{return !storage.endsWith(':guest')&&!!localStorage.getItem(storage)}catch{return false}})
+  const [marks,ink]=useState<Mark[]>([]),[pen,choose]=useState<Pen|null>(null)
   const [focus,point]=useState<{x:number;y:number}|null>(null)
   const [listening,listen]=useState(false),[language,lang]=useState('en-US')
   const mic=useRef<any>(null), narration=useRef('')
@@ -82,15 +85,15 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
   const count=items.filter(x=>x.approved).length;
   useEffect(()=>{try{const json=JSON.stringify(items);sessionStorage.setItem(storage,json);if(remember)localStorage.setItem(storage,json);else localStorage.removeItem(storage);storageWarn(false)}catch{storageWarn(true)}},[items,storage,remember]);
   function stop(){
-    silence();point(null)
+    silence();point(null);ink([]);choose(null)
     stream.current?.getTracks().forEach(t=>t.stop());stream.current=null;
     if(video.current)video.current.srcObject=null;
-    last.current=null;share(false);watch(false);
+    lastDiagram.current="";last.current=null;share(false);watch(false);
   }
   useEffect(()=>{active.current=true;return ()=>{active.current=false;stop()}},[]);
-  function add(source:string,text:string){
+  function add(source:string,text:string,diagram?:Mark[]){
     if(!text.trim()||text.length>8000||items.length>=300)throw Error('Use up to 8,000 characters per note and 300 lessons per map.');
-    change(old=>[...old,{source,notes:text.trim(),approved:false}]);
+    change(old=>[...old,{source,notes:text.trim(),approved:false,diagram}]);
   }
   async function run(label:string,fn:()=>Promise<void>){
     if(pending.current)return;
@@ -99,9 +102,27 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
     finally{pending.current=false;setBusy('')}
   }
   const request=(body:any)=>agentApi('/course-bench',body);
-  async function capture(force=true){
+  const reads=useRef<number[]>([])
+  function available(){
+    reads.current=reads.current.filter(t=>Date.now()-t<60000)
+    return reads.current.length<14
+  }
+  const lastRead=useRef(0),lastDiagram=useRef('')
+  async function capture(force=true,explicit=false){
     const v=video.current,s=stream.current;
     if(!s||!v?.videoWidth||pending.current||items.length>=300)return false;
+    const diagramKey=JSON.stringify([marks,focus])
+    if((!force||explicit)&&!available())return false
+    if(!force&&Date.now()-lastRead.current<4000)return false
+    if(explicit&&lastDiagram.current===diagramKey)return false
+    const thumb=document.createElement('canvas');thumb.width=192;thumb.height=108
+    const small=thumb.getContext('2d',{willReadFrequently:true})!
+    small.drawImage(v,0,0,192,108)
+    small.clearRect(0,0,192,10);small.clearRect(0,101,192,7)
+    const sample=small.getImageData(0,0,192,108).data
+    const explanation=narration.current.slice(0,6000)
+    if(!force&&diagramKey===lastDiagram.current&&!explanation&&!changedFrame(last.current,sample))return false
+    const instruction=describeInk(marks)+(focus?' Yellow focus x,y (thousandths from top left): '+Math.round(focus.x*1000)+','+Math.round(focus.y*1000):'')
     const scale=Math.min(1,1440/v.videoWidth,1080/v.videoHeight)
     const canvas=document.createElement('canvas');canvas.width=Math.round(v.videoWidth*scale);canvas.height=Math.round(v.videoHeight*scale);
     const ctx=canvas.getContext('2d')!;
@@ -111,23 +132,35 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
       ctx.strokeStyle='#ffcd33';ctx.lineWidth=3;ctx.beginPath()
       ctx.arc(focus.x*canvas.width,focus.y*canvas.height,22,0,Math.PI*2);ctx.stroke()
     }
-    const thumb=document.createElement('canvas');thumb.width=192;thumb.height=108;
-    const small=thumb.getContext('2d',{willReadFrequently:true})!;
-    small.drawImage(canvas,0,0,192,108);
-    const sample=small.getImageData(0,0,192,108).data;
-    const explanation=narration.current.slice(0,6000)
-    if(!force&&!explanation&&!changedFrame(last.current,sample))return false;
+    paintInk(ctx,marks)
     let image=canvas.toDataURL('image/jpeg',.82)
     if(image.length>1450000)image=canvas.toDataURL('image/jpeg',.6)
     const recall=items.map((x,i)=>x.approved?'L'+(i+1)+' '+x.notes:'').filter(Boolean)
     const context=Array.from(new Set([...recall.slice(-4),...Array.from({length:Math.min(4,recall.length)},(_,i)=>recall[((items.length*3)+i)%recall.length])])).map(x=>x.slice(0,500)).join('\n')
+    lastRead.current=Date.now();reads.current.push(lastRead.current);lastDiagram.current=diagramKey
     await run('Reading the shared frame…',async()=>{
-      const r=await request({mode:'study',image,question:'Teacher explanation: '+explanation+'\nApproved context: '+context+'\n'+(focus?'Focus on the marked yellow ring. ':'')+'Describe the visible drawing or chart step, direction, exact levels, timeframes, sequence and exceptions. Distinguish teacher statements from observations. Flag conflicting rules or missing information.  Do not infer hidden settings. Explain what changed relative to these prior observations, which are context only: '+items.slice(-2).map(x=>x.notes).join(' ').slice(-1500)});
-      if(stream.current===s){add('Screen · '+new Date().toLocaleTimeString(),explanation?'Teacher: '+explanation+'\n\nObservations: '+r.text:r.text);last.current=sample;if(explanation&&narration.current.startsWith(explanation)){narration.current=narration.current.slice(explanation.length).trim();transcript(narration.current)}}
+      const r=await request({mode:'study',image,question:instruction+' Separate teacher overlays from underlying chart data. Follow the stated example exactly. Teacher explanation: '+explanation+'\nApproved context: '+context+'\n'+(focus?'Focus on the marked yellow ring. ':'')+'Describe the visible drawing or chart step, direction, exact levels, timeframes, sequence and exceptions. Distinguish teacher statements from observations. Flag conflicting rules or missing information.  Do not infer hidden settings. Explain what changed relative to these prior observations, which are context only: '+items.slice(-2).map(x=>x.notes).join(' ').slice(-1500)});
+      if(stream.current===s){const notes=[explanation?'Teacher: '+explanation:'',instruction,'Observations: '+r.text].filter(Boolean).join('\n')
+        const source='Screen · '+new Date().toLocaleTimeString()
+        if(notes.length>8000&&items.length>=299)throw Error('Export this course before adding more lessons.')
+        add(source,notes.slice(0,8000),marks.length?marks:undefined)
+        if(notes.length>8000)add(source+' (continued)',notes.slice(8000))
+        last.current=sample;if(explanation&&narration.current.startsWith(explanation)){narration.current=narration.current.slice(explanation.length).trim();transcript(narration.current)}}
     });
     return true;
   }
   const latestCapture=useRef(capture);latestCapture.current=capture;
+  // Explicit annotation changes take priority over ambient sampling. Coalesce rapid edits.
+  useEffect(()=>{
+    if(!live||!auto||(!marks.length&&!focus&&!lastDiagram.current))return
+    let timer:ReturnType<typeof setTimeout>
+    function submit(){
+      if(pending.current||!available()||Date.now()-lastRead.current<700){timer=setTimeout(submit,150);return}
+      void latestCapture.current(true,true)
+    }
+    timer=setTimeout(submit,450)
+    return ()=>clearTimeout(timer)
+  },[marks,focus,auto,live])
   async function start(){
     warn('');
     try{
@@ -151,7 +184,7 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
       approvedRules(items);
       const correction=revision&&draft?'Revise this draft to fix the following issue. Keep the approved rules and citations. Ask for clarification if they conflict.\n'+fix+'\nPrior source:\n'+draft.code+'\nOriginal goal:\n':''
       if(correction.length+task.length>23900)throw Error('Draft too long for a revision. Shorten the source or rebuild from approved rules.')
-      const r=await request({mode:mt5?'mt5':app?'app':bot?'bot':'pine',question:visual?'Visualize these approved rules as an interactive step-by-step SVG diagram with labels and a separate example for each rule. No invented prices. '+task:correction+task,lessons:items.map(x=>({...x,notes:x.approved?x.notes:'',source:''}))});
+      const r=await request({mode:mt5?'mt5':app?'app':bot?'bot':'pine',question:visual?'Visualize these approved rules as an interactive step-by-step SVG diagram with labels and a separate example for each rule. No invented prices. '+task:correction+task,lessons:items.map(x=>({approved:x.approved,notes:x.approved?x.notes:'',source:''}))});
       if(r.question)throw Error('Please clarify — '+r.question);
       restore(draft);correct('')
       result({app,bot,mt5,code:app?parseApp(r.text).html:r.text});
@@ -181,16 +214,19 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
     {storageError&&<p role="alert">Tab storage unavailable. Export your map before leaving.</p>}
     {busy&&<p role="status">{busy}</p>}{error&&<p role="alert">{error}</p>}
     <div hidden={tab!=='Teach'}>
-      <p>Share one window to send changed frames to AI every few seconds. Top and bottom edges are masked. Tap the preview to point out a detail. Voice uses browser recognition and sends text with the next frame. Review before approving.</p>
+      <p>Share one window to send changed frames to AI every few seconds. Top and bottom edges are masked. Tap to focus, or select Pencil or a candle and drag. Marks stay fixed on the screen. Clear them before moving the chart. Voice uses browser recognition and sends text with the next frame. Review before approving.</p>
       <div hidden={!live} style={{position:'relative',maxWidth:460,margin:'auto',width:'100%'}}>
         <video ref={video} playsInline muted style={{display:'block',width:'100%',height:'auto',cursor:'crosshair'}} onClick={e=>{
           const b=e.currentTarget.getBoundingClientRect(),x=(e.clientX-b.left)/b.width,y=(e.clientY-b.top)/b.height
           if(y<.09||y>.94){warn('That edge is masked. Move the example toward the center.');return}
           point({x,y});last.current=null
         }}/>
+        {live&&<InkLayer key={pen||'focus'} marks={marks} tool={pen} add={m=>{if(marks.length<40)ink(a=>[...a,m]);else warn('Undo or clear marks before adding more.')}}/>}
         {focus&&<span style={{position:'absolute',pointerEvents:'none',left:focus.x*100+'%',top:focus.y*100+'%',transform:'translate(-50%,-50%)',width:20,height:20,border:'2px solid gold',borderRadius:'50%'}}/>}
       </div>
       {live&&<div className="pa-actions">
+        <InkTools tool={pen} disabled={marks.length>=40&&pen===null} choose={choose} undo={marks.length?()=>ink(a=>a.slice(0,-1)):undefined}/>
+        <button onClick={()=>{ink([]);choose(null);point(null);last.current=null}}>Clear marks</button>
         <button onClick={()=>{point(null);last.current=null}}>Clear focus</button>
         <select aria-label="Dictation language" disabled={listening} value={language} onChange={e=>lang(e.target.value)}>{['en-US','en-PK','ur-PK','hi-IN','pa-IN'].map(l=><option key={l}>{l}</option>)}</select>
         <button aria-pressed={listening} onClick={dictate}>{listening?'Stop microphone':'Explain by voice'}</button>
@@ -269,6 +305,7 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
       {!items.length&&<p>No lessons yet. Use Teach to add a screen, video or written rule.</p>}
       <div className="pa-actions">{items.map((x,i)=><button key={i} title={x.notes.slice(0,70)} aria-pressed={x.approved} onClick={()=>document.getElementById('pcm-'+i)?.scrollIntoView({block:'center'})}>{x.approved?'✓ ':''}L{i+1}</button>)}</div>
       {items.map((x,i)=><article id={'pcm-'+i} key={i} data-approved={x.approved}><small>L{i+1} · {x.source}</small>
+        {x.diagram?.length?<div style={{position:"relative",aspectRatio:"16/9",background:"#101b30"}}><InkLayer marks={x.diagram}/></div>:null}
         <textarea aria-label={'Lesson '+(i+1)} rows={Math.min(14,Math.ceil(x.notes.length/55)+2)} value={x.notes} maxLength={8000} disabled={!!busy} onChange={e=>edit(i,{notes:e.target.value,approved:false})}/>
         <div className="pa-actions"><button aria-pressed={x.approved} disabled={!!busy||!x.notes.trim()} onClick={()=>edit(i,{approved:!x.approved})}>{x.approved?'✓ Approved':'Approve lesson'}</button></div>
       </article>)}

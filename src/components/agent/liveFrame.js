@@ -15,7 +15,39 @@
   }
   function report(message='',html){
     highlight()
-    send({message,html,selected:layers.indexOf(selected),placing,undo:!!past.length,redo:!!future.length})
+    send({message,html,marks:lessonMarks(),selected:layers.indexOf(selected),placing,undo:!!past.length,redo:!!future.length})
+  }
+  function lessonMarks(){
+    const marks=[]
+    for(const el of document.querySelectorAll('svg[data-lesson] > path[data-layer]')){
+      try{
+        const mark=JSON.parse(el.parentElement.dataset.lesson)
+        const [x,y]=getComputedStyle(el).translate.split(' ').map(parseFloat)
+        mark.points=mark.points.map(([a,b])=>[Math.round(a+(x||0)),Math.round(b+(y||0))])
+        marks.push(mark)
+      }catch{}
+      if(marks.length>=80)break
+    }
+    return marks
+  }
+  function ink({mark,d,color,fill}){
+    if(document.querySelectorAll('svg[data-lesson]').length>=80){report('Start another board after 80 marks.');return}
+    const root=document.createElementNS('http://www.w3.org/2000/svg','svg')
+    root.setAttribute('viewBox','0 0 1000 1000')
+    root.setAttribute('preserveAspectRatio','none')
+    root.style.cssText='position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2147483645'
+    root.dataset.lesson=JSON.stringify(mark)
+    const el=document.createElementNS(root.namespaceURI,'path')
+    const title=mark.tool==='pencil'?'Pencil':mark.tool==='green'?'Green candle':'Red candle'
+    el.dataset.layer=title+' '+(1+document.querySelectorAll('svg[data-lesson]').length)
+    el.setAttribute('d',d)
+    el.style.cssText='pointer-events:visiblePainted;stroke-linecap:round;stroke-linejoin:round;stroke:'+color+';fill:'+fill+';stroke-width:'+(mark.tool==='pencil'?5:2)
+    root.append(el)
+    const raw=root.cloneNode(true)
+    originals.set(el,raw.firstChild)
+    const before=snapshot(el)
+    document.body.append(root);doc.body.append(raw)
+    select(el);commit([before],past,true)
   }
   function mount(html){
     doc=parse(html)
@@ -38,13 +70,13 @@
     outline.style.cssText='position:fixed;pointer-events:none;z-index:2147483647;outline:2px dashed #08cadd;box-shadow:0 0 0 1px #062139;display:block'
     document.body.append(outline)
     layers=[...document.body.querySelectorAll('[data-layer], [id], h1,h2,h3,p,img,button,canvas,input,section,svg,text')]
-      .filter(el=>!el.closest('defs,clipPath,mask,pattern,linearGradient,radialGradient') && el.getClientRects().length).slice(0,400)
+      .filter(el=>!el.matches('svg[data-lesson]') && !el.closest('defs,clipPath,mask,pattern,linearGradient,radialGradient') && el.getClientRects().length).slice(0,400)
     list()
     report('Drag a layer, or select it and tap Place to set its center.')
   }
   const list=()=>send({names:layers.map(name)})
   function select(el){
-    if(!el || !originals.has(el) || !el.style)return
+    if(!el?.isConnected || !originals.has(el) || !el.style)return
     selected=el
     if(!layers.includes(el)){layers.push(el);list()}
     placing=false
@@ -52,10 +84,19 @@
   }
   function snapshot(el){
     const raw=originals.get(el)
-    return {el,style:raw.getAttribute('style'),text:raw.childElementCount?null:raw.textContent}
+    return {el,attached:raw.parentElement?.matches('svg[data-lesson]')?raw.isConnected:undefined,style:raw.getAttribute('style'),text:raw.childElementCount?null:raw.textContent}
   }
   function restore(states){
-    for(const {el,style,text} of states)for(const node of [el,originals.get(el)]){
+    for(const {el,style,text,attached} of states)for(const node of [el,originals.get(el)]){
+      if(attached!==undefined && node.isConnected!==attached){
+        if(attached)node.ownerDocument.body.append(node.parentElement)
+        else node.parentElement.remove()
+        if(node===el){
+          if(!attached){layers=layers.filter(x=>x!==el);if(selected===el)selected=null}
+          else layers.push(el)
+          list()
+        }
+      }
       if(style===null)node.removeAttribute('style')
       else node.setAttribute('style',style)
       if(text!==null)node.textContent=text
@@ -174,6 +215,7 @@
     if(e.source!==parent||drag)return
     const {action,value}=e.data||{}
     if(!doc){if(action==='init')mount(value);return}
+    if(action==='ink')ink(value)
     if(action==='select')select(layers[value])
     if(action==='place'&&selected){placing=!placing;report(placing?'Tap a destination.':'')}
     if(action==='undo')step(past,future)

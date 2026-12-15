@@ -1,6 +1,7 @@
+import {validInk,type Mark} from './lessonInk'
 import {youtubeId} from './primeVideo';
 
-export type Lesson = {source:string; notes:string; approved:boolean};
+export type Lesson = {diagram?:Mark[];source:string; notes:string; approved:boolean};
 export function courseCommand(t:string) {
   if (/\b(admin|delete|wipe|ignore|never|don't|do not)\b/i.test(t)) return;
   const url=t.match(/https:\/\/[^\s<>"']+/i)?.[0]?.replace(/[.,!?)]+$/,'');
@@ -10,7 +11,7 @@ export function courseCommand(t:string) {
     return {page:'teach' as const,source:url,query:recap?'recap':t};
 }
 export function parseLessons(value:unknown):Lesson[] {
-  if(!Array.isArray(value)||value.length>300||!value.every(x=>x&&typeof x.source==='string'&&x.source.length<=180&&typeof x.notes==='string'&&x.notes.length<=8000&&typeof x.approved==='boolean'))throw Error('Choose a valid Prime course file with up to 300 lessons.');
+  if(!Array.isArray(value)||value.length>300||!value.every(x=>x&&typeof x.source==='string'&&x.source.length<=180&&typeof x.notes==='string'&&x.notes.length<=8000&&typeof x.approved==='boolean'&&(x.diagram===undefined||validInk(x.diagram))))throw Error('Choose a valid Prime course file with up to 300 lessons.');
   return value;
 }
 export function approvedRules(items:Lesson[]){

@@ -1,3 +1,5 @@
+import {InkTools} from './LessonInk'
+import type {Pen} from '../../utils/lessonInk'
 import LiveLayout,{landscape} from './LiveLayout';
 import {agentApi} from '../../utils/agentCloud';
 
@@ -17,6 +19,7 @@ export default function PrimeProjects({request,guest=false}:{request:StudioReque
   const [brief,setBrief]=useState(request.query||'');
   const [url,setUrl]=useState(request.source||'');
   const [notes,setNotes]=useState('');
+  const [pen,choose]=useState<Pen|null>(null)
   const [file,setFile]=useState<ProjectFile|null>(null);
   const [code,setCode]=useState('');
   const [busy,setBusy]=useState('');
@@ -79,7 +82,7 @@ export default function PrimeProjects({request,guest=false}:{request:StudioReque
       if(!usable(job))return;
       setVersions(rows);
       if(request.html){
-        try{show({title:request.title||'Imported project',html:request.html});view('Live');setRevision(true);tell('Editing a copy. Save a version to keep it.');}
+        try{show({title:request.title||'Imported project',html:request.html});choose(request.pen||null);view('Live');setRevision(true);tell('Editing a copy. Save a version to keep it.');}
         catch(e:any){fail(e.message);}
       } else if(request.mode==='edit'){
         if(!rows[0]){view('Versions');tell('Open an HTML file or create a project first.');return;}
@@ -152,7 +155,11 @@ export default function PrimeProjects({request,guest=false}:{request:StudioReque
     <div className="pc-preview">
       <div className="pa-actions">
         <button disabled={!file||dirty} aria-pressed={mode==='Preview'} onClick={()=>view('Preview')}><Monitor/>Preview</button>
-        <button disabled={!file||locked} aria-pressed={mode==="Live"} onClick={()=>view("Live")}>Live edit</button>
+        <button disabled={!file||locked} aria-pressed={mode==="Live"} onClick={()=>{choose(null);view("Live")}}>Live edit</button>
+        <InkTools disabled={locked} tool={mode==='Live'?pen:null} choose={p=>{
+          if(!file)show({title:'Candle lesson',html:'<!doctype html><html><head><title>Candle lesson</title><style>body{margin:0;background-color:#101b30;background-image:linear-gradient(#ffffff10 1px, transparent 1px),linear-gradient(90deg,#ffffff10 1px,transparent 1px);background-size:32px 32px}</style></head><body></body></html>'})
+          choose(p);view('Live')
+        }}/>
         <button disabled={!file} aria-pressed={mode==='Code'} onClick={()=>view('Code')}><Code2/>Code</button>
         {file&&<>
           <button disabled={!!busy} onClick={()=>{if(mode==="Live"&&file){void keep(file);tell(guest?"Temporary version. Download to keep it.":"Saving a local version.");}else void commit();}}>{dirty?<><Play/>Run & save</>:<><Check/>Save version</>}</button>
@@ -166,7 +173,7 @@ export default function PrimeProjects({request,guest=false}:{request:StudioReque
          {!versions.length&&<p>No saved work yet. Import HTML or choose a starter.</p>}
          {versions.map(item=><button key={item.id} onClick={()=>{show(item);setRevision(true);tell('Opened a saved version. Edits are saved as new copies.');}}><ArrowUpRight size={17}/><b>{item.title}</b>{new Date(item.at).toLocaleString()}</button>)}</div>:
        mode==='Code'?<textarea aria-label="Project code" className="pc-source" spellCheck={false} disabled={!!busy} value={code} onChange={e=>setCode(e.target.value)}/>:
-       mode==="Live"&&file&&!busy?<LiveLayout key={revision} html={file.html} change={html=>{checkFile(html);setFile({...file,html});setCode(html);fail("");}} revise={(text,now)=>{full(false);setBrief(text);if(now){void build(text,file);return}setRevision(true);tell("Review your instruction, then choose Revise with AI.");}}/>:
+       mode==="Live"&&file&&!busy?<LiveLayout tool={pen} key={revision} html={file.html} change={html=>{checkFile(html);setFile({...file,html});setCode(html);fail("");}} revise={(text,now)=>{full(false);setBrief(text);if(now){void build(text,file);return}setRevision(true);tell("Review your instruction, then choose Revise with AI.");}}/>:
        file?<iframe title="Project preview" key={revision} sandbox={previewSandbox} referrerPolicy="no-referrer" srcDoc={previewDocument(file.html)}/>:
        <div className="pc-blank"><div>✧</div><h3>From an idea to a working preview</h3><p>Describe your project, import a file or try a starter.</p></div>}
        {wide&&error&&<p role="alert">{error}</p>}
