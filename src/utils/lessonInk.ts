@@ -35,3 +35,16 @@ export function paintInk(ctx:CanvasRenderingContext2D,marks:Mark[]){
   }
   ctx.restore()
 }
+
+// Reconstruct only validated drawing primitives. Never embed imported notes or source HTML.
+export function replayDiagram(marks:Mark[]){
+  if(!validInk(marks)||!marks.length)throw Error('Choose a lesson with a valid diagram.')
+  const layers=marks.map(({tool,points},i)=>{
+    const {color,fill,d}=geometry({tool,points})
+    const name=tool==='green'?'Green candle':tool==='red'?'Red candle':'Pencil'
+    return `<svg data-lesson='${JSON.stringify({tool,points})}' viewBox="0 0 1000 1000" preserveAspectRatio="none" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none"><path data-layer="${name} ${i+1}" d="${d}" style="pointer-events:visiblePainted;stroke-linecap:round;stroke-linejoin:round;stroke:${color};fill:${fill};stroke-width:${tool==='pencil'?5:2}"/></svg>`
+  })
+  const html='<!doctype html><html><head><title>Lesson replay</title></head><body style="background:#101b30;margin:0">'+layers.join('')+'</body></html>'
+  if(html.length>240000)throw Error('Diagram exceeds the project limit. View it in Review.')
+  return html
+}

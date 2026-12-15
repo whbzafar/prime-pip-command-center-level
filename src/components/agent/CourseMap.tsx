@@ -1,5 +1,5 @@
 import {InkLayer,InkTools} from './LessonInk'
-import {describeInk,paintInk,type Mark,type Pen} from '../../utils/lessonInk'
+import {replayDiagram,describeInk,paintInk,type Mark,type Pen} from '../../utils/lessonInk'
 import {ExternalImplementation} from './ExternalImplementation';
 import {changedFrame,followFrames} from '../../utils/lessonWatch';
 import {youtubeId} from '../../utils/primeVideo';
@@ -300,7 +300,7 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
       <label>Append map<input type="file" accept=".json" disabled={!!busy} onChange={e=>{const file=e.target.files?.[0];if(file)void run('Reading…',async()=>{
         if(file.size>10000000)throw Error('File too large.');
         const incoming=parseLessons(JSON.parse(await file.text()));
-        change(parseLessons([...items,...incoming.map(x=>({source:x.source,notes:x.notes,approved:false}))]));result(null)
+        change(parseLessons([...items,...incoming.map(x=>({source:x.source,notes:x.notes,approved:false,diagram:x.diagram}))]));result(null)
       });e.target.value=''}}/></label></div>
       {!items.length&&<p>No lessons yet. Use Teach to add a screen, video or written rule.</p>}
       <div className="pa-actions">{items.map((x,i)=><button key={i} title={x.notes.slice(0,70)} aria-pressed={x.approved} onClick={()=>document.getElementById('pcm-'+i)?.scrollIntoView({block:'center'})}>{x.approved?'✓ ':''}L{i+1}</button>)}</div>
@@ -327,7 +327,14 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
       <p>Only approved lessons are used. Check every reference and test output independently before use. Pine drafts are uncompiled and never place orders.</p>
       <label>Build goal<textarea value={task} disabled={!!busy} maxLength={1600} onChange={e=>{assign(e.target.value);result(null)}} placeholder="Turn the approved rules into an overlay"/></label>
       <div className="pa-actions"><button disabled={!count||!!busy} onClick={()=>build(false)}>Indicator Builder · Pine</button><button disabled={!count||!!busy} onClick={()=>build(true)}>Website Builder</button>
-      <button disabled={!count||!!busy} onClick={()=>build(true,false,true)}>Visualize lessons</button>
+      {items.some(x=>x.approved&&x.diagram?.length)&&<details open><summary>Exact replay · teacher drawings only</summary>
+        <p>Rebuild the saved candles and pencil strokes. The original screen and market data are excluded.</p>
+        <div className="pa-actions">{items.map((x,i)=>x.approved&&x.diagram?.length?<button key={i} disabled={!!busy} onClick={()=>{
+          try{const code=replayDiagram(x.diagram!);restore(draft);result({app:true,code,bot:false,mt5:false});correct('');warn('')}
+          catch(e:any){warn(e.message)}
+        }}>Replay L{i+1}</button>:null)}</div>
+      </details>}
+      <button disabled={!count||!!busy} onClick={()=>build(true,false,true)}>Visualize lessons with AI</button>
       <button disabled={!count||!!busy} onClick={()=>build(false,true)}>Backtest bot · Pine</button>
       <button disabled={!count||!!busy} onClick={()=>build(false,true,false,true)}>Bot Builder · MT5 Tester</button>
       <button disabled={!count||!!busy} onClick={()=>film(!movie)}>Lesson video</button></div>
@@ -337,6 +344,7 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
         <label>Correct the result<textarea disabled={!!busy} value={fix} maxLength={1600} onChange={e=>correct(e.target.value)} placeholder="Paste the compiler error or describe which rule is wrong…"/></label>
         <div className="pa-actions"><button disabled={!!busy||!fix.trim()} onClick={()=>build(draft.app,draft.bot,false,draft.mt5,true)}>Revise with approved rules</button>
         {previous&&<button disabled={!!busy} onClick={()=>{restore(draft);result(previous)}}>Compare previous draft</button>}</div>
+        {draft.app&&!storage.endsWith(':guest')&&<button onClick={()=>window.dispatchEvent(new CustomEvent('ppfx-prime-workspace',{detail:{page:'projects',title:'Lesson preview',html:draft.code}}))}>Open copy in Live edit</button>}
         {draft.app&&<iframe title="Course app preview" sandbox={previewSandbox} referrerPolicy="no-referrer" srcDoc={previewDocument(draft.code)} style={{width:'100%',height:370,background:'#fff'}}/>}
         {items.map((x,i)=>x.approved&&<details key={i}><summary>L{i+1} · {x.notes.slice(0,50)}</summary><p>{x.notes}</p><pre>{draft.code.split('\n').filter(l=>l.includes('[L'+(i+1)+']')).join('\n')}</pre></details>)}
         {draft.mt5&&<p>Uncompiled MQL5 for Strategy Tester. Review and compile in MetaEditor. Do not attach to a live account.</p>}
