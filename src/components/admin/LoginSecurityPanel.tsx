@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, MapPin, RefreshCw, ShieldAlert, ShieldCheck, Send } from 'lucide-react';
 import { getStoredToken } from '../../utils/authClient';
 
-interface UserRow { userId: string; username: string; name: string; lastAt: string; lastPlace: string; lastIp: string; logins7d: number; countries7d: number; networks7d: number; places: { place: string; lat: number | null; lon: number | null; n: number; last: string }[]; flags: string[]; risk: number; warnings: number; lastWarnedAt: string | null; lastLat: number | null; lastLon: number | null; lastIsp: string; lastCountry: string; lastHosting: boolean; lastPrecise?: boolean; presence: 'active' | 'idle' | 'offline'; seenAt: number | null }
+interface UserRow { live?: { lat:number; lon:number; accuracy:number; at:number; expires:number }; userId: string; username: string; name: string; lastAt: string; lastPlace: string; lastIp: string; logins7d: number; countries7d: number; networks7d: number; places: { place: string; lat: number | null; lon: number | null; n: number; last: string }[]; flags: string[]; risk: number; warnings: number; lastWarnedAt: string | null; lastLat: number | null; lastLon: number | null; lastIsp: string; lastCountry: string; lastHosting: boolean; lastPrecise?: boolean; presence: 'active' | 'idle' | 'offline'; seenAt: number | null }
 interface Ev { id: string; at: string; username: string; place: string; ip: string; device: string; isp: string; lat: number | null; lon: number | null; flags: string[]; risk: number; countryCode: string }
 interface Data { users: UserRow[]; events: Ev[]; flagText: Record<string, string>; stored: boolean }
 
@@ -10,7 +10,7 @@ const flag = (cc: string) => (/^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[.
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Karachi', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' PKT';
 const riskCls = (r: number) => r >= 50 ? 'bg-red-500/20 text-red-300 border-red-500/40' : r >= 15 ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
 
-type Pt = { lat: number; lon: number; label: string; state: 'active' | 'idle' | 'offline'; key: string };
+type Pt = { accuracy?: number; lat: number; lon: number; label: string; state: 'active' | 'idle' | 'offline'; key: string };
 const STYLE = { active: { color: '#22c55e', fill: '#22c55e', r: 10, op: 0.9, w: 3 }, idle: { color: '#64748b', fill: '#64748b', r: 7, op: 0.55, w: 2 }, offline: { color: '#475569', fill: '#334155', r: 4, op: 0.35, w: 1 } } as const;
 const MapView: React.FC<{ points: Pt[]; fitKey: string }> = ({ points, fitKey }) => {
   const ref = useRef<HTMLDivElement>(null);
@@ -20,9 +20,19 @@ const MapView: React.FC<{ points: Pt[]; fitKey: string }> = ({ points, fitKey })
     const x = st.current; if (!x) return; x.layer.clearLayers(); const b: [number, number][] = [];
     // quiet ones first so the green ones are always on top
     [...ptsRef.current].sort((a, c) => ({ offline: 0, idle: 1, active: 2 })[a.state] - ({ offline: 0, idle: 1, active: 2 })[c.state]).forEach((p) => {
-      const sy = STYLE[p.state]; x.L.circleMarker([p.lat, p.lon], { radius: sy.r, color: sy.color, fillColor: sy.fill, fillOpacity: sy.op, weight: sy.w, className: p.state === 'active' ? 'ppfx-pulse' : '' }).addTo(x.layer).bindPopup(p.label); b.push([p.lat, p.lon]);
+      const popup = document.createElement('div');
+      popup.style.whiteSpace = 'pre-line';
+      popup.textContent = p.label.replaceAll('<br/>', '\n');
+      if (p.accuracy) x.L.circle([p.lat,p.lon], {radius:p.accuracy, color:'#0891b2', weight:2, fillOpacity:0.15}).addTo(x.layer);
+      const sy = STYLE[p.state]; x.L.circleMarker([p.lat, p.lon], { radius: sy.r, color: sy.color, fillColor: sy.fill, fillOpacity: sy.op, weight: sy.w, className: p.state === 'active' ? 'ppfx-pulse' : '' }).addTo(x.layer).bindPopup(popup); b.push([p.lat, p.lon]);
     });
-    if (x.fit !== fitKey && b.length) { x.map.fitBounds(b, { padding: [30, 30], maxZoom: 6 }); x.fit = fitKey; }
+    const focus = ptsRef.current.length === 1 && ptsRef.current[0];
+    if (focus && focus.accuracy) {
+      if (x.fit !== fitKey) x.map.fitBounds(x.L.latLng(focus.lat,focus.lon).toBounds(focus.accuracy*2), {padding:[30,30], maxZoom:19});
+      else if (!x.map.getBounds().contains([focus.lat,focus.lon])) x.map.panTo([focus.lat,focus.lon]);
+      x.fit = fitKey;
+    } else if (!b.length) { x.map.setView([25,40],2); x.fit=''; }
+    else if (x.fit !== fitKey && b.length) { x.map.fitBounds(b, { padding: [30, 30], maxZoom: 11 }); x.fit = fitKey; }
   };
   useEffect(() => {
     let dead = false;
@@ -30,7 +40,7 @@ const MapView: React.FC<{ points: Pt[]; fitKey: string }> = ({ points, fitKey })
       const L = (await import('leaflet')).default; await import('leaflet/dist/leaflet.css');
       if (dead || !ref.current) return;
       const map = L.map(ref.current, { worldCopyJump: true, scrollWheelZoom: false }).setView([25, 40], 2);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 12 }).addTo(map);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxNativeZoom: 19, maxZoom: 21 }).addTo(map);
       st.current = { L, map, layer: L.layerGroup().addTo(map), fit: '' }; draw();
     })();
     return () => { dead = true; st.current?.map.remove(); st.current = null; };
@@ -39,7 +49,7 @@ const MapView: React.FC<{ points: Pt[]; fitKey: string }> = ({ points, fitKey })
   return (
     <div className="relative">
       <style>{'@keyframes ppfxPulse{0%{stroke-opacity:.9;stroke-width:3}100%{stroke-opacity:0;stroke-width:14}} .ppfx-pulse{animation:ppfxPulse 1.8s ease-out infinite}'}</style>
-      <div ref={ref} className="h-72 w-full overflow-hidden rounded-xl border border-slate-700/60 bg-slate-900" />
+      <div id="login-map" ref={ref} className="h-[clamp(320px,52vh,640px)] w-full overflow-hidden rounded-xl border border-slate-700/60 bg-slate-900" />
       <div className="pointer-events-none absolute bottom-2 left-2 z-[500] flex gap-3 rounded-lg bg-slate-950/85 px-2.5 py-1.5 text-[10.5px] text-slate-200">
         <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-2.5 rounded-full bg-emerald-500" />Active now</span>
         <span className="flex items-center gap-1"><i className="inline-block h-2 w-2 rounded-full bg-slate-500" />Idle (signed in)</span>
@@ -70,33 +80,49 @@ export const LoginSecurityPanel: React.FC = () => {
     try { const r = await fetch('/api/admin/login-security/warn', { method: 'POST', headers: hdr(), credentials: 'include', body: JSON.stringify({ userId: u.userId }) }); const j = await r.json(); setMsg(j.ok ? `Warning sent to ${u.username}` : j.error || 'Failed'); void load(); } catch { setMsg('Failed to send'); }
     setBusy(false); setTimeout(() => setMsg(''), 5000);
   };
-  const users = d?.users || [];
+  const [clock,setClock] = useState(Date.now);
+  useEffect(() => {
+    if (!d?.users.some(u=>u.live)) return;
+    const timer = setInterval(()=>setClock(Date.now()),1000);
+    return ()=>clearInterval(timer);
+  },[d]);
+  const users = (d?.users || []).map(u => u.live && u.live.expires <= Math.max(clock,Date.now()) ? {...u, live:undefined} : u);
   const chosen = users.find((u) => u.userId === sel);
-  const pts: Pt[] = (chosen
+  const live = chosen?.live;
+  const marker = (u: UserRow): Pt => ({
+    key: u.userId, lat:u.live!.lat, lon:u.live!.lon, accuracy:u.live!.accuracy, state:u.presence,
+    label: u.username + ' · Device estimate ±' + Math.ceil(u.live!.accuracy) + ' m · ' + when(new Date(u.live!.at).toISOString()),
+  });
+  const pts: Pt[] = chosen && live ? [marker(chosen)] : (chosen
     ? chosen.places.filter((p) => p.lat !== null && p.lon !== null).map((p) => ({ key: `${chosen.userId}|${p.place}`, lat: p.lat as number, lon: p.lon as number, state: (p.place === chosen.lastPlace ? chosen.presence : 'offline') as Pt['state'], label: `${chosen.username} — ${p.place} (${p.n}× in 7 days)${p.place === chosen.lastPlace ? ` · latest sign-in, ${presLabel(chosen.presence)}` : ''}` }))
-    : users.filter((u) => u.lastLat !== null && u.lastLon !== null).map((u) => ({ key: u.userId, lat: u.lastLat as number, lon: u.lastLon as number, state: u.presence, label: `${u.name || u.username} (@${u.username}) — ${u.lastPlace}<br/>${presLabel(u.presence)} · last sign-in ${when(u.lastAt)}${u.lastIsp ? `<br/>Network: ${u.lastIsp}` : ''}${u.lastHosting ? '<br/>VPN / data-centre network: the real place may differ' : ''}` })));
+    : users.filter((u) => u.live || (u.lastLat !== null && u.lastLon !== null)).map((u) => u.live ? marker(u) : ({ key: u.userId, lat: u.lastLat as number, lon: u.lastLon as number, state: u.presence, label: `${u.name || u.username} (@${u.username}) — ${u.lastPlace} (IP estimate)<br/>${presLabel(u.presence)} · last sign-in ${when(u.lastAt)}${u.lastIsp ? `<br/>Network: ${u.lastIsp}` : ''}${u.lastHosting ? '<br/>VPN / data-centre network: the real place may differ' : ''}` })));
   const events = (d?.events || []).filter((e) => !sel || users.find((u) => u.userId === sel)?.username === e.username).slice(0, 40);
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div><h3 className="flex items-center gap-2 text-lg font-bold text-white"><ShieldAlert className="h-5 w-5 text-cyan-400" />Login Security</h3>
-          <p className="text-xs text-slate-400">Where each account signs in from. By default the place comes from the IP address, so it shows where the ISP/mobile network is registered, often a hub city rather than the person's exact town. When the person allows their browser's location, the exact town is used instead (marked 📍). Mobile data, VPNs, proxies and browsers with a built-in VPN (e.g. Opera) can show a different city or country. Green = active now (using the app), grey = signed in but idle, dim = offline. Newest login first. Red = likely shared password.</p></div>
+          <p className="text-xs text-slate-400">Select a name to focus the map. IP locations estimate the network city. Live sharing lasts up to five minutes with permission. The circle shows estimated device accuracy. Neither source identifies a home. Activity and risk are separate from location.</p></div>
         <button onClick={load} className="flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"><RefreshCw className="h-3.5 w-3.5" />Refresh</button>
       </div>
       {err && <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-300">{err}</div>}
       {msg && <div className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 p-3 text-xs text-cyan-200">{msg}</div>}
       {d && !d.stored && <div className="rounded-lg border border-slate-700 bg-slate-800/50 p-3 text-xs text-slate-300">No sign-ins recorded yet. Each new login from now on appears here with its city and country. (Needs Redis or SEAL_SECRET on the server for private storage.)</div>}
-      <MapView points={pts} fitKey={sel || 'all'} />
+      {chosen && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-700/40 bg-slate-900 p-3 text-xs text-slate-200">
+        <strong>{chosen.username} · {live ? 'Device estimate ±' + Math.ceil(live.accuracy) + ' m · ' + Math.max(0,Math.floor((Date.now()-live.at)/1000)) + 's ago' : 'No live location · ' + chosen.lastPlace}</strong>
+        {live && <a className="rounded-lg bg-cyan-300 px-3 py-2 font-semibold text-slate-950" target="_blank" rel="noopener noreferrer"
+          href={`https://www.google.com/maps/@?api=1&map_action=map&center=${live.lat},${live.lon}&zoom=20&basemap=satellite`}>Satellite imagery ↗ Google Maps</a>}
+      </div>}
+      <MapView points={pts} fitKey={(sel || 'all') + (live ? '-device' : '-city')} />
       {sel && <button onClick={() => setSel(null)} className="text-xs text-cyan-300 underline">Show all users on map</button>}
       <div className="space-y-2">
         {users.map((u) => (
           <div key={u.userId} className={`rounded-xl border p-3 ${sel === u.userId ? 'border-cyan-400/60 bg-slate-800/80' : 'border-slate-700/60 bg-slate-900/60'}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <button onClick={() => setSel(u.userId === sel ? null : u.userId)} className="text-left">
+              <button onClick={() => { setSel(u.userId === sel ? null : u.userId); document.getElementById("login-map")?.scrollIntoView({block:"center"}); }} className="text-left">
                 <div className="flex items-center gap-2"><span className="font-bold text-white">{u.name || u.username}</span><span className="text-xs text-slate-500">@{u.username}</span>
                   <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${presCls(u.presence)}`}>{u.presence === 'active' ? '● ' : ''}{presLabel(u.presence)}</span><span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${riskCls(u.risk)}`}>{u.risk >= 50 ? 'HIGH RISK' : u.risk >= 15 ? 'CHECK' : 'NORMAL'} · {u.risk}</span></div>
-                <div className="mt-0.5 flex items-center gap-1 text-xs text-slate-300"><MapPin className="h-3 w-3 text-cyan-400" />Last: {u.lastPrecise ? '📍 ' : ''}{u.lastPlace} · {when(u.lastAt)}</div>
+                <div className="mt-0.5 flex items-center gap-1 text-xs text-slate-300"><MapPin className="h-3 w-3 text-cyan-400" />Last: {u.live ? 'Sharing now · ' : u.lastPrecise ? 'Past town · ' : 'IP estimate · '}{u.lastPlace} · {when(u.lastAt)}</div>
               </button>
               <button disabled={busy} onClick={() => warn(u)} className="flex items-center gap-1.5 rounded-lg bg-red-600/90 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-500 disabled:opacity-50"><Send className="h-3.5 w-3.5" />Send warning{u.warnings ? ` (${u.warnings})` : ''}</button>
             </div>
