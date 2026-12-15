@@ -120,7 +120,7 @@ export default function PrimeWorkspace({request,owner,close}:{request:StudioRequ
     <div className="pa-body" key={page}>
       <Suspense fallback={<p role="status">Opening…</p>}>
         {page==='tools' && <>
-          <div className="pa-grid">{cards.map(([key,Icon,desc])=><button key={key} onClick={()=>setPage(key)}><Icon/><b>{titles[key]}</b><small>{desc}</small></button>)}
+          <div className="pa-grid"><a href="/connection.html" target="_blank" rel="noopener"><ArrowUpRight/><b>Internet Provider</b><small>Connection check, hotspot guide and offline notes</small></a>{cards.map(([key,Icon,desc])=><button key={key} onClick={()=>setPage(key)}><Icon/><b>{titles[key]}</b><small>{desc}</small></button>)}
             <button onClick={()=>{mt5Event();close();}}><Radio/><b>MT5 bridge</b><small>Connect your terminal. Review a ticket before sending any order.</small></button>
           </div>
           <label>Teach a correction<textarea rows={2} maxLength={240} placeholder="What should Prime remember next time?" value={correction} onChange={e=>setCorrection(e.target.value)}/></label>

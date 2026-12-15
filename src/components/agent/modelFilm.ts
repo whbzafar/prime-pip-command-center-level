@@ -14,12 +14,12 @@ export function modelFilm(parts:Part[]){
  const bounds=new T.Box3().setFromObject(group),center=bounds.getCenter(new T.Vector3()),radius=bounds.getSize(new T.Vector3()).length()/2;
  const pos=meshes.map(m=>m.position.clone().sub(center).divideScalar(radius));
  meshes.forEach(m=>m.scale.divideScalar(radius));
- return {paint(ctx:CanvasRenderingContext2D,w:number,h:number,t:number){
+ return {paint(ctx:CanvasRenderingContext2D,w:number,h:number,t:number,pose={x:0,y:0,scale:1}){
  const angle=t*Math.PI*2, spread=Math.pow(Math.sin(angle/2),8);
  meshes.forEach((m,i)=>{m.position.copy(pos[i]).multiplyScalar(1+.27*spread);m.position.x+=spread*(i%3-1)*.12});
  camera.position.set(3.6*Math.cos(angle),.65+.72*Math.sin(2*angle),3.6*Math.sin(angle));camera.lookAt(0,0,0);
  renderer.render(scene,camera);
- const size=Math.min(w,h)*(1.06+.08*Math.cos(angle));
- ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(renderer.domElement,(w-size)/2,(h-size)/2,size,size);
+ const size=Math.min(w,h)*pose.scale*(1.06+.08*Math.cos(angle));
+ ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(renderer.domElement,(w-size)/2+w*pose.x,(h-size)/2+h*pose.y,size,size);
  },dispose(){meshes.forEach(m=>{m.geometry.dispose();m.material.dispose()});renderer.dispose();renderer.forceContextLoss()}};
 }

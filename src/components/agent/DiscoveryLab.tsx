@@ -16,8 +16,39 @@ export function DiscoveryLab({ initial, build, guest=false }: { guest?:boolean; 
     [error, warn] = useState(''),
     [busy, wait] = useState(false);
   const [notes,record]=useState(''),[ideas,collect]=useState<Plan[]>([]);
+  const [batch,shuffle]=useState(()=>Math.floor(Date.now()/86400000))
+  const sparks=[
+    'Detect sensor drift by comparing a low-cost sensor with a reference during temperature changes',
+    'Recover unfinished orders with a checkout that resumes at the first incomplete step',
+    'Test whether a volatility filter reduces false breakouts after costs on unseen weeks',
+    'Teach a difficult skill using error-specific practice cards that fade as recall improves',
+    'Predict the next chart selection and load just the visible data on slow networks',
+    'Let players teach a companion by demonstrating movements instead of opening menus',
+    'Reveal hidden parts of an assembly by moving a virtual cut plane through the model',
+    'Automatically slow an animation when a viewer repeatedly rewinds the same segment',
+    'Increase dialogue clarity by ducking only the music frequencies that mask speech',
+    'Schedule power-intensive household tasks around locally measured solar output'
+  ]
   const ctrl = useRef<AbortController | null>(null);
-  async function run(mode: 'plan' | 'review', index = id) {
+  const [generated,suggest]=useState<{topic:string;profile:number}[]>([])
+  async function propose(){
+    ctrl.current?.abort()
+    const c=ctrl.current=new AbortController()
+    const start=Math.floor(id/10)*10
+    const question='Propose three different, practical, low-cost prototype ideas in '+list[id].field+
+      '. Each line should specify a mechanism and measurable test in under 180 characters. One idea per line, no numbering, no guarantees or claims of novelty. Use these lenses respectively: '+
+      [0,1,2].map(i=>list[start+((id+i)%10)].method).join(', ')
+    wait(true);warn('')
+    try{
+      const r=guest?await agentApi('/course-bench',{mode:'ask',question}):await request('brain/ask',c.signal,{check:false,question})
+      if(c.signal.aborted)return
+      const topics=String(r?.text||'').split(/\n+/).map(v=>v.replace(/^[*#\d.\s-]+/,'').trim()).filter(v=>v.length>=20&&v.length<=320&&!/^error/i.test(v))
+      if(topics.length<3) throw Error()
+      suggest(topics.slice(0,3).map((topic,i)=>({topic,profile:start+((id+i)%10)})))
+    }catch{if(!c.signal.aborted)warn('AI proposals unavailable. You can still explore the daily ideas.')}
+    finally{if(!c.signal.aborted)wait(false)}
+  }
+  async function run(mode: 'plan' | 'review', index = id, topic=goal) {
     ctrl.current?.abort();
     const c = new AbortController();
     ctrl.current = c;
@@ -25,7 +56,7 @@ export function DiscoveryLab({ initial, build, guest=false }: { guest?:boolean; 
     warn('');
     try {
       if (mode === 'plan') {
-        const data = {plan:experiment(goal,index)};
+        const data = {plan:experiment(topic,index)};
         pick(index);
         show(data.plan);
         collect(old=>[data.plan,...old.filter(p=>p.hypothesis!==data.plan.hypothesis)].slice(0,10));
@@ -68,6 +99,19 @@ export function DiscoveryLab({ initial, build, guest=false }: { guest?:boolean; 
         Turn a question into a testable idea. These are hypotheses. Originality and performance need
         independent checks.
       </p>
+      <section className="space-y-2">
+        <div className="flex items-center justify-between"><b>Ideas to test</b><button disabled={busy} className={button} onClick={()=>shuffle(v=>v+1)}>New ideas</button></div>
+        {[0,1,2].map(i=>{
+          const field=(batch*3+i)%sparks.length
+          const index=field*10+((batch+i)%10)
+          const idea=sparks[field]
+          return <button key={index} disabled={busy} className={button+' block w-full text-left'} onClick={()=>{write(idea);void run('plan',index,idea)}}>
+            <strong>{list[index].field} · {list[index].method}</strong><br/>{idea}
+          </button>
+        })}
+        <button disabled={busy} className={button} onClick={()=>void propose()}>Generate ideas for {list[id].field}</button>
+        {generated.map(({topic,profile})=><button key={profile} disabled={busy} className={button+' block text-left'} onClick={()=>{write(topic);void run('plan',profile,topic)}}>{list[profile].field} · {topic}</button>)}
+      </section>
       <textarea
         className={select + ' w-full'}
         aria-label="Discovery goal"
