@@ -1,3 +1,4 @@
+import {loadBuildings,type View,type Marker} from './buildingMap';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, MapPin, RefreshCw, ShieldAlert, ShieldCheck, Send } from 'lucide-react';
 import { getStoredToken } from '../../utils/authClient';
@@ -20,9 +21,9 @@ const Buildings: React.FC<{points:Pt[];fitKey:string;back:()=>void}> = ({points,
   const refresh=useRef(()=>{});
   useEffect(()=>{
     let dead=false;
-    let map:import('maplibre-gl').Map|undefined;
-    let pins=new Map<string,import('maplibre-gl').Marker>();
-    Promise.all([import('maplibre-gl'),import('maplibre-gl/dist/maplibre-gl.css')]).then(([lib])=>{
+    let map:View|undefined;
+    let pins=new Map<string,Marker>();
+    loadBuildings().then(lib=>{
       if(dead||!host.current)return;
       const view=map=new lib.Map({container:host.current,style:'https://tiles.openfreemap.org/styles/liberty',
         center:[40,25],zoom:2,pitch:50,maxZoom:21,scrollZoom:true});
