@@ -38,3 +38,21 @@ it('learns from outcomes per account, retains no task text and supports reset',a
   expect(next('A').list()).toEqual(before)
  }finally{vi.unstubAllGlobals()}
 })
+
+it('ranks successful next steps without replaying old actions or granting access',async()=>{
+ const data=new Map<string,string>()
+ vi.stubGlobal('localStorage',{getItem:(k:string)=>data.get(k),setItem:(k:string,v:string)=>data.set(k,v)})
+ try{
+  const next=()=>toolSession(tools,'pine strategy',false,'student')
+  const run=vi.fn(async()=>({verified:true}))
+  const lesson=next()
+  await lesson.run({name:'build_indicator'},run)
+  await lesson.run({name:'compare_backtests'},run)
+  const future=next()
+  expect(future.list()[1].name).toBe('build_indicator')
+  await future.run({name:'build_indicator'},run)
+  expect(future.list()[1].name).toBe('compare_backtests')
+  expect(run).toHaveBeenCalledTimes(3)
+  expect(toolSession(tools.slice(0,-1),'pine strategy',false,'student').list().map(t=>t.name)).not.toContain('compare_backtests')
+ }finally{vi.unstubAllGlobals()}
+})

@@ -1,3 +1,4 @@
+import { RouteHealth, clientOrder, chatOrder } from './core/routeHealth.js';
 import {recall} from './conversations.js';
 import {courseInput,courseOutput} from './courseBench.js';
 import { youtubeId } from '../../src/utils/primeVideo.js';
@@ -31,6 +32,7 @@ export function aiPool(): any[] {
   pool = [...new Set(keys)].map((apiKey) => new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } })); // same client settings as the rest of the app
   return pool;
 }
+const chatHealth = new RouteHealth();
 let rr = 0;
 export const pickAi = (): any => { const p = aiPool(); if (p.length) return p[rr++ % p.length]; return deps?.getAi() || null; };
 
@@ -205,7 +207,7 @@ export const COMPAT: Compat[] = [
 ];
 const cool = new Map<string, number>(); // engine -> retry-after timestamp
 const cooling = (k: string) => (cool.get(k) || 0) > Date.now();
-const coolDown = (k: string, e: any) => { const m = String(e?.message || e); if (/quota|exceed|429|rate/i.test(m)) cool.set(k, Date.now() + (/day|daily|quota/i.test(m) ? 10 * 60_000 : 60_000)); if (/location/i.test(m)) cool.set(k, Date.now() + 30 * 60_000); };
+const coolDown = (k: string, e: any) => { const m = String(e?.message || e); if (/404|model is no longer available/i.test(m)) cool.set(k, Date.now()+300000); if (/quota|exceed|429|rate/i.test(m)) cool.set(k, Date.now() + (/day|daily|quota/i.test(m) ? 10 * 60_000 : 60_000)); if (/location/i.test(m)) cool.set(k, Date.now() + 30 * 60_000); };
 
 /** Gemini schema (OBJECT/STRING…) → JSON schema (object/string…). */
 export function toJsonSchema(x: any): any { if (Array.isArray(x)) return x.map(toJsonSchema); if (!x || typeof x !== 'object') return x; const o: any = {}; for (const [k, v] of Object.entries(x)) o[k] = k === 'type' && typeof v === 'string' ? v.toLowerCase() : toJsonSchema(v); return o; }
@@ -379,13 +381,11 @@ assistRouter.post('/assist', express.json({ limit: '14mb' }), async (req: Reques
         for (let pass = 0; pass < 2; pass++) {
           const pool = aiPool(); const clients = pool.length ? pool : [deps!.getAi()].filter(Boolean);
           // Short, simple chat goes to the lite engine first (noticeably faster); long or complex turns keep the stronger engine first.
-          const lastText = String(contents[contents.length - 1]?.parts?.find((x: any) => typeof x?.text === 'string')?.text || '');
-          const simple = contents.length <= 6 && lastText.length > 0 && lastText.length < 140 && !contents.some((c: any) => c?.parts?.some((x: any) => x?.inlineData));
-          const order = simple ? [...ENGINES].sort((a, b) => Number(/lite/.test(b)) - Number(/lite/.test(a))) : ENGINES;
+          const {order, group} = chatOrder(ENGINES, contents, chatHealth, false);
           for (const model of order) {
-            for (let ci = 0; ci < clients.length; ci++) {
+            for (const ci of clientOrder(clients.length, rr++)) {
               const ek = `g${ci}:${model}`; if (cooling(ek) || cooling(`g${ci}`)) continue;
-              const ai = clients[(rr++ + ci) % clients.length];
+              const ai = clients[ci]; const began = Date.now();
               try {
                 const call = (fast: boolean) => ai.models.generateContent({ model, contents, config: { systemInstruction: system, tools: useTools ? tools : undefined, temperature: student ? 0.4 : 0.6, maxOutputTokens: 8192, ...(fast ? { thinkingConfig: /3\./.test(model) ? { thinkingLevel: 'low' } : { thinkingBudget: 128 } } : {}) } as any });
                 const go = async () => { try { return await call(true); } catch (e: any) { if (/think/i.test(String(e?.message))) return call(false); throw e; } };
@@ -394,9 +394,10 @@ assistRouter.post('/assist', express.json({ limit: '14mb' }), async (req: Reques
                 const parts: any[] = content.parts || [];
                 const calls = parts.filter((p) => p.functionCall).map((p) => ({ name: p.functionCall.name, args: p.functionCall.args || {}, id: p.functionCall.id }));
                 const text = parts.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('').trim();
-                if (!calls.length && !text) { lastErr = new Error('empty'); continue; }
+                if (!calls.length && !text) { chatHealth.record(group,model,false,0); lastErr = new Error('empty'); continue; }
+                chatHealth.record(group,model,true,Date.now()-began);
                 return { content: { role: 'model', parts }, calls, text };
-              } catch (e: any) { lastErr = e; const m = String(e?.message || e); console.warn(`[agent] ${model} failed: ${m.slice(0, 200)}`); if (/INVALID_ARGUMENT|400/.test(m) && useTools && tools) { useTools = false; decls = undefined; continue; } if (/quota|exceed|location/i.test(m)) coolDown(`g${ci}`, e); else coolDown(ek, e); }
+              } catch (e: any) { chatHealth.record(group,model,false,0); lastErr = e; const m = String(e?.message || e); console.warn(`[agent] ${model} failed: ${m.slice(0, 200)}`); if (/INVALID_ARGUMENT|400/.test(m) && useTools && tools) { useTools = false; decls = undefined; continue; } if (/quota|exceed|location/i.test(m)) coolDown(`g${ci}`, e); else coolDown(ek, e); }
             }
           }
           for (const c of COMPAT) {
@@ -442,15 +443,13 @@ assistRouter.post('/assist/stream', express.json({ limit: '14mb' }), async (req:
       await acquire();
       try {
         const pool = aiPool(); const clients = pool.length ? pool : [deps!.getAi()].filter(Boolean);
-        const lastText = String(contents[contents.length - 1]?.parts?.find((x: any) => typeof x?.text === 'string')?.text || '');
-        const simple = contents.length <= 6 && lastText.length > 0 && lastText.length < 140 && !contents.some((c: any) => c?.parts?.some((x: any) => x?.inlineData));
-        const order = simple ? [...ENGINES].sort((a, b) => Number(/lite/.test(b)) - Number(/lite/.test(a))) : ENGINES;
+        const {order, group} = chatOrder(ENGINES, contents, chatHealth, true);
         let lastErr: any = null;
         for (const model of order) {
-          for (let ci = 0; ci < clients.length; ci++) {
+          for (const ci of clientOrder(clients.length, rr++)) {
             if (closed) return;
             const ek = `g${ci}:${model}`; if (cooling(ek) || cooling(`g${ci}`)) continue;
-            const ai = clients[(rr++ + ci) % clients.length];
+            const ai = clients[ci]; const began = Date.now();
             let started = false; const parts: any[] = []; let streamed = '';
             try {
               const mk = (fast: boolean) => ai.models.generateContentStream({ model, contents, config: { systemInstruction: system, tools, temperature: student ? 0.4 : 0.6, maxOutputTokens: 8192, ...(fast ? { thinkingConfig: /3\./.test(model) ? { thinkingLevel: 'minimal' } : { thinkingBudget: 0 } } : {}) } as any });
@@ -470,11 +469,12 @@ assistRouter.post('/assist/stream', express.json({ limit: '14mb' }), async (req:
               }
               const calls = parts.filter((p) => p.functionCall).map((p) => ({ name: p.functionCall.name, args: p.functionCall.args || {}, id: p.functionCall.id }));
               const text = streamed.trim();
-              if (!calls.length && !text) { lastErr = new Error('empty'); continue; }
+              if (!calls.length && !text) { chatHealth.record(group,model,false,0); lastErr = new Error('empty'); continue; }
+              chatHealth.record(group,model,true,Date.now()-began);
               ev({ done: true, content: { role: 'model', parts }, calls, text });
               return;
             } catch (e: any) {
-              lastErr = e; const m = String(e?.message || e); console.warn(`[agent] stream ${model} failed: ${m.slice(0, 160)}`);
+              chatHealth.record(group,model,false,0); lastErr = e; const m = String(e?.message || e); console.warn(`[agent] stream ${model} failed: ${m.slice(0, 160)}`);
               if (started) { ev({ error: 'The connection dropped mid-answer.', partial: true }); return; }
               if (/stream-slow/.test(m)) { ev({ error: 'stream-slow' }); return; } // headers not here in 4 s: let the client use the normal reply path right away
               coolDown(ek, e);

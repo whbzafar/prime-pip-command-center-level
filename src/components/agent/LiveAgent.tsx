@@ -216,7 +216,7 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
       {history ? <div className="prime-history">
         <div className="prime-history-title"><h3>Chat history</h3><button onClick={() => setHistory(false)}><ChevronLeft size={15}/> Back</button></div>
         {s.userId&&<details className="text-xs text-slate-300 my-2"><summary>Tool preferences</summary>
-          <p>Prime learns which tools work for each task type on this device. These scores contain no chat or file contents.</p>
+          <p>Prime learns which tools and sequences work for each task type on this device. Ranking never runs a tool by itself. These scores contain no chat or file contents.</p>
           <button type="button" className="my-2 underline" onClick={()=>setLearningNotice(resetToolLearning(s.userId)?'Preferences reset for the next request.':'Storage unavailable.')}>Reset learned preferences</button>
           <p role="status">{learningNotice}</p>
         </details>}
