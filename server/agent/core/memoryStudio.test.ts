@@ -6,7 +6,7 @@ import { execFileSync } from 'child_process';
 import { validateMemoryScript, evidenceFound, captionIsTheirs, softLevel, provenanceCounts, type MemoryScript } from './memoryScript.js';
 import { MemoryVault } from './memoryVault.js';
 import { draftFromText, nextQuestions, interview } from './memoryInterview.js';
-import { cleanPhoto, sniffImage, makeFilm, zoompanExpr, softFilter, renderCards } from './memoryFilm.js';
+import { cleanPhoto, cleanAudio, compositeFocus, sniffImage, makeFilm, zoompanExpr, softFilter, renderCards } from './memoryFilm.js';
 import { chromiumPath } from './pdfEngine.js';
 
 const STORY = 'My mother used to make tea in the courtyard of our house in Lahore every evening. I was about eight, in 1998. She said "come sit with me" and I could smell cardamom.';
@@ -136,4 +136,32 @@ describe.skipIf(!haveFfmpeg || !haveChrome)('film render (real ffmpeg + Chromium
     const v = validateMemoryScript({ details: [{ id: 'c', text: 'A blue door', source: 'suggested' }], scenes: [{ caption: 'A blue door', detailIds: ['c'] }] }, { ...ctxOf(STORY), humanEdit: true }); expect(v.ok).toBe(true);
     await expect(makeFilm(v.script as MemoryScript, new Map(), { width: 640, height: 360 })).rejects.toThrow(/No scene can be filmed/);
   }, 60_000);
+});
+
+describe('focus point', () => {
+  it('maps a point on the photo onto the letterboxed composite and aims the camera there', () => {
+    expect(compositeFocus(undefined, 800, 600, 1920, 1080)).toEqual({ x: 0.5, y: 0.5 });
+    const c = compositeFocus({ x: 0, y: 0.5 }, 600, 900, 1920, 1080); expect(c.x).toBeCloseTo((1920 - 720) / 2 / 1920, 3); expect(c.y).toBeCloseTo(0.5, 3); // tall photo: left edge of the photo, not of the frame
+    const full = compositeFocus({ x: 1, y: 1 }, 1920, 1080, 1920, 1080); expect(full).toEqual({ x: 1, y: 1 });
+    expect(zoompanExpr('zoom-in', 100, 0.8, 0.3)).toContain('0.8000*iw'); expect(zoompanExpr('zoom-in', 100, 0.8, 0.3)).toContain('0.3000*ih'); expect(zoompanExpr('zoom-in', 100, 9, -3)).toContain('1.0000*iw');
+  });
+  it('keeps and clamps the focus in the script', () => {
+    const r = validateMemoryScript({ scenes: [{ caption: 'My mother used to make tea', focus: { x: 3, y: -1 } }, { caption: 'My mother used to make tea', focus: { x: 'a' } }] }, ctxOf(STORY)); expect(r.script!.scenes[0].focus).toEqual({ x: 1, y: 0 }); expect(r.script!.scenes[1].focus).toBeUndefined();
+  });
+});
+
+describe.skipIf(!haveFfmpeg || !haveChrome)('your own voice', () => {
+  const tone = (secs: number) => { const f = path.join(os.tmpdir(), `pp-tone-${Math.random().toString(36).slice(2)}.webm`); execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `sine=frequency=330:duration=${secs}`, '-c:a', 'libopus', f]); const b = fs.readFileSync(f); fs.unlinkSync(f); return b; };
+  it('cleans a recording to mono audio, caps it at 20 s, and refuses non-audio', async () => {
+    const a = await cleanAudio(tone(2)); expect(a.seconds).toBeGreaterThan(1.5); expect(a.wav.subarray(0, 4).toString()).toBe('RIFF');
+    const long = await cleanAudio(tone(30)); expect(long.seconds).toBeLessThanOrEqual(20.5);
+    await expect(cleanAudio(Buffer.from('not audio '.repeat(200)))).rejects.toThrow(/no audio/); await expect(cleanAudio(Buffer.alloc(10))).rejects.toThrow(/empty/);
+  }, 60_000);
+  it('uses the recording as the scene voice, stretches the scene to fit, and says so in the provenance', async () => {
+    const photos = new Map<string, Buffer>([['p1', (await cleanPhoto(syntheticPhoto('0xaa5533', 600, 900))).jpg]]); const voice = (await cleanAudio(tone(6))).wav;
+    const v = validateMemoryScript({ title: 't', scenes: [{ id: 's1', caption: 'My mother used to make tea', photoId: 'p1', seconds: 3, focus: { x: 0.2, y: 0.4 } }, { id: 's2', caption: 'I was about eight', seconds: 3 }] }, ctxOf(STORY, ['p1']));
+    const f = await makeFilm(v.script as MemoryScript, photos, { width: 640, height: 360, voices: new Map([['s1', voice]]) });
+    for (const c of f.checks) expect(c.ok, `${c.name}: ${c.detail}`).toBe(true); expect(f.narrated).toBe(true); expect(f.provenance.ownVoiceScenes).toEqual(['s1']); expect(f.provenance.narration).toMatch(/your own recordings/);
+    expect(f.provenance.scenes[0].seconds).toBeGreaterThanOrEqual(7); expect(f.provenance.scenes[0].voice).toBe('your recording'); expect(f.provenance.scenes[0].cameraAimedAt).toBe('a point you chose'); expect(f.provenance.scenes[1].voice).toBe('none');
+  }, 240_000);
 });

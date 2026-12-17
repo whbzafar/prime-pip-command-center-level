@@ -15,7 +15,7 @@ export const MOODS = ['warm', 'tender', 'calm', 'bright', 'sombre'] as const;
 export type Mood = (typeof MOODS)[number];
 export interface Detail { id: string; text: string; source: 'you' | 'suggested'; evidence?: string; confidence: number }
 export interface Person { id: string; name?: string; relation?: string; photoIds: string[]; confidence: number }
-export interface SceneSpec { id: string; caption: string; photoId?: string; seconds: number; motion: Motion; detailIds: string[]; confidence: number; variant: number }
+export interface SceneSpec { id: string; caption: string; photoId?: string; seconds: number; motion: Motion; detailIds: string[]; confidence: number; variant: number; focus?: { x: number; y: number } }
 export interface Field { text: string; confidence: number }
 export interface MemoryScript { title: string; mood: Mood; place?: Field; time?: Field; people: Person[]; details: Detail[]; scenes: SceneSpec[]; open: string[] }
 export interface ScriptContext {
@@ -90,7 +90,8 @@ export function validateMemoryScript(raw: unknown, ctx: ScriptContext): ScriptRe
     let id = slug(s?.id); if (!id || sids.has(id)) id = `s${sids.size + 1}`; sids.add(id);
     const motion: Motion = (MOTIONS as readonly string[]).includes(s?.motion) ? s.motion : MOTIONS[scenes.length % 4];
     const linked = dIds.map((i) => details.find((d) => d.id === i)!).filter(Boolean); const base = conf(s?.confidence, linked.length ? linked.reduce((a, d) => a + d.confidence, 0) / linked.length : 0.6);
-    scenes.push({ id, caption, photoId, seconds: clamp(Math.round(Number(s?.seconds) || 5), LIMITS.seconds[0], LIMITS.seconds[1]), motion, detailIds: dIds, confidence: base, variant: clamp(Math.round(Number(s?.variant) || 0), 0, 99) });
+    const fx = Number(s?.focus?.x), fy = Number(s?.focus?.y); const focus = Number.isFinite(fx) && Number.isFinite(fy) ? { x: clamp(fx, 0, 1), y: clamp(fy, 0, 1) } : undefined;
+    scenes.push({ id, caption, photoId, focus, seconds: clamp(Math.round(Number(s?.seconds) || 5), LIMITS.seconds[0], LIMITS.seconds[1]), motion, detailIds: dIds, confidence: base, variant: clamp(Math.round(Number(s?.variant) || 0), 0, 99) });
   }
   if (!scenes.length) errors.push('The film needs at least one scene with words or a photo from you.');
   const open = (Array.isArray(r.open) ? r.open : []).map((q: unknown) => str(q, 160)).filter(Boolean).slice(0, LIMITS.open);

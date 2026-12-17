@@ -49,12 +49,21 @@ try {
   check('pm: the person\'s edits to the script are saved', (await R.getByTestId('pm-scene').count()) === 3);
   await shot(page, 'pm-script');
 
+  // aim the camera, record your own voice (fake microphone), upload a recording
+  await ctx.grantPermissions(['microphone'], { origin: BASE });
+  const box = R.getByTestId('pm-focus-box').first(); const bb = await box.boundingBox(); await page.mouse.click(bb.x + bb.width * 0.25, bb.y + bb.height * 0.4);
+  const dot = await R.getByTestId('pm-focus-dot').first().evaluate((e) => [parseFloat(e.style.left), parseFloat(e.style.top)]); check('pm: clicking the photo sets where the camera looks', Math.abs(dot[0] - 25) < 4 && Math.abs(dot[1] - 40) < 6, JSON.stringify(dot));
+  await R.getByTestId('pm-scene').nth(0).getByTestId('pm-record').click(); await page.waitForTimeout(2200); await R.getByTestId('pm-scene').nth(0).getByTestId('pm-record').click();
+  await R.getByTestId('pm-scene').nth(0).getByTestId('pm-voice-audio').waitFor({ timeout: 30000 }); check('pm: the person can record their own voice for a scene', /your recording/.test(await R.getByTestId('pm-scene').nth(0).getByTestId('pm-voice-row').innerText()));
+  await R.getByTestId('pm-scene').nth(1).getByTestId('pm-voice-file').setInputFiles('/tmp/pm-voice.wav'); await R.getByTestId('pm-scene').nth(1).getByTestId('pm-voice-audio').waitFor({ timeout: 30000 }); check('pm: or upload a recording they own', true);
+  const badVoice = await page.evaluate(async (id) => (await fetch(`/api/agent/core/memory/${id}/scene/s1/voice`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dataBase64: btoa('this is definitely not audio '.repeat(60)) }) })).status, await page.evaluate(() => location.href.length && document.querySelector('[data-testid="pm-voice-audio"]').src.match(/memory\/([0-9a-f-]{36})\//)[1])); check('pm: a non-audio file is refused as a voice', badVoice === 422, String(badVoice));
   await R.getByTestId('pm-film').click(); await R.getByTestId('pm-result').waitFor({ timeout: 240000 });
   const dur = await page.evaluate(async () => { const v = document.querySelector('[data-testid="pm-video"]'); await new Promise((r) => { if (v.readyState >= 1) r(); else v.addEventListener('loadedmetadata', () => r(), { once: true }); setTimeout(r, 15000); }); return { d: v.duration, w: v.videoWidth, h: v.videoHeight, err: v.error ? v.error.code : 0 }; });
-  check('pm: a real video loads and plays in the browser (title + 3 scenes + closing card)', dur.w >= 640 && dur.d > 14 && dur.d < 30 && !dur.err, JSON.stringify(dur));
+  check('pm: a real video loads and plays in the browser (title + 3 scenes + closing card)', dur.w >= 640 && dur.d > 14 && dur.d < 32 && !dur.err, JSON.stringify(dur));
   const checksTxt = await R.getByTestId('pm-checks').innerText(); check('pm: every film check passes', !/✗/.test(checksTxt) && /reconstruction label/.test(checksTxt) && /no generated faces/.test(checksTxt), checksTxt.replace(/\n/g, ' | ').slice(0, 200));
   const prov = await page.evaluate(async (id) => (await fetch(`/api/agent/core/memory/${id}/provenance`, { credentials: 'include' })).json(), (await page.evaluate(() => document.querySelector('[data-testid="pm-video"]').src.match(/memory\/([0-9a-f-]{36})\//)[1])));
   check('pm: the provenance file states it is a reconstruction with no generated faces and no metadata', prov.kind === 'reconstruction' && prov.generatedFaces === false && prov.photoMetadataRemoved === true && /not read from the brain/.test(prov.notice), JSON.stringify(prov.counts));
+  check('pm: provenance says the voices are the person\'s own recordings and the camera was aimed by them', prov.ownVoiceScenes.length === 2 && /your own recordings/.test(prov.narration) && prov.scenes[0].cameraAimedAt === 'a point you chose', JSON.stringify(prov.ownVoiceScenes));
   check('pm: provenance marks the soft scene as "partly remembered"', prov.scenes.some((s) => s.shownAs === 'partly remembered'));
   // film frame: the on-screen label is really burned in (measure by screenshot of the first scene frame)
   await page.evaluate(() => { const v = document.querySelector('[data-testid="pm-video"]'); v.pause(); v.currentTime = 5; });

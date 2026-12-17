@@ -4,7 +4,7 @@ import type { Request, Response, Router } from 'express';
 import { MemoryVault } from './memoryVault.js';
 import { validateMemoryScript, LIMITS, type MemoryScript } from './memoryScript.js';
 import { interview, type PhotoInfo } from './memoryInterview.js';
-import { makeFilm, cleanPhoto, ffmpegOk } from './memoryFilm.js';
+import { makeFilm, cleanPhoto, cleanAudio, ffmpegOk } from './memoryFilm.js';
 import { narrationEngine } from './videoMaker.js';
 import { chromiumPath } from './pdfEngine.js';
 
@@ -26,9 +26,9 @@ interface Meta { created: number; title: string; consent: { own: true; ai: boole
 interface PhotoRec { id: string; label: string; width: number; height: number }
 interface Review { [sceneId: string]: { mark: 'right' | 'partly' | 'wrong' | 'missing'; note?: string } }
 interface FilmInfo { at: number; seconds: number; checks: Array<{ name: string; ok: boolean; detail: string }>; scenesUsed: string[]; scenesSkipped: Array<{ id: string; why: string }>; narrated: boolean; notes: string[]; scriptHash?: string }
-interface State { story: string; answers: Array<{ q: string; a: string }>; photos: PhotoRec[]; script: MemoryScript | null; questions: string[]; review: Review; engine: string; notes: string[]; film: FilmInfo | null }
+interface State { story: string; answers: Array<{ q: string; a: string }>; photos: PhotoRec[]; script: MemoryScript | null; questions: string[]; review: Review; voices: Record<string, { seconds: number }>; engine: string; notes: string[]; film: FilmInfo | null }
 const MAX_PHOTOS = 12, MAX_MEMORIES = 30, MAX_STORY = 8000, MAX_ANSWER = 1200;
-const emptyState = (): State => ({ story: '', answers: [], photos: [], script: null, questions: [], review: {}, engine: '', notes: [], film: null });
+const emptyState = (): State => ({ story: '', answers: [], photos: [], script: null, questions: [], review: {}, voices: {}, engine: '', notes: [], film: null });
 const ID = /^[0-9a-f-]{36}$/, PID = /^p[0-9a-f]{8}$/;
 
 export function mountMemory(r: Router, h: MemoryHelpers): { vault: () => MemoryVault } {
@@ -40,7 +40,7 @@ export function mountMemory(r: Router, h: MemoryHelpers): { vault: () => MemoryV
   const st = (u: string, id: string) => V().getJson<State>(u, id, 'state') ?? emptyState(); const save = (u: string, id: string, s: State) => V().putJson(u, id, 'state', s);
   const meta = (u: string, id: string) => V().getJson<Meta>(u, id, 'meta'); const userText = (s: State) => [s.story, ...s.answers.map((a) => a.a)].join('\n');
   const photoRecs = (s: State): PhotoInfo[] => s.photos.map((p) => ({ id: p.id, label: p.label }));
-  const view = (u: string, id: string) => { const s = st(u, id), m = meta(u, id); const info = V().list(u).find((x) => x.id === id); return { id, draft: !!info?.draft, expiresAt: info?.draft ? info.updatedAt + 24 * 3600_000 : null, title: s.script?.title || m?.title || 'A memory', consent: m?.consent, story: s.story, answers: s.answers, photos: s.photos, script: s.script, questions: s.questions, review: s.review, engine: s.engine, notes: s.notes, film: s.film, hasFilm: V().has(u, id, 'film') }; };
+  const view = (u: string, id: string) => { const s = st(u, id), m = meta(u, id); const info = V().list(u).find((x) => x.id === id); return { id, draft: !!info?.draft, expiresAt: info?.draft ? info.updatedAt + 24 * 3600_000 : null, title: s.script?.title || m?.title || 'A memory', consent: m?.consent, story: s.story, answers: s.answers, photos: s.photos, script: s.script, questions: s.questions, review: s.review, voices: s.voices || {}, engine: s.engine, notes: s.notes, film: s.film, hasFilm: V().has(u, id, 'film') }; };
 
   r.get(`${B}/status`, async (req, res) => { const u = await gate(req, res); if (!u) return; res.json({ ok: true, ai: h.modelReady(), vision: h.modelReady(true), ffmpeg: await ffmpegOk(), chromium: !!chromiumPath(), narration: !!(await narrationEngine()), limits: { photos: MAX_PHOTOS, scenes: LIMITS.scenes, story: MAX_STORY, memories: MAX_MEMORIES, draftHours: 24 }, storage: { usedMb: Math.round(V().usedBytes(u) / 1048576 * 10) / 10 }, encryption: 'AES-256-GCM at rest on the server (not end-to-end).' }); });
 
@@ -96,7 +96,8 @@ export function mountMemory(r: Router, h: MemoryHelpers): { vault: () => MemoryV
     filming.add(u + id); const taskId = await h.startMedia(u, 'memory-film', 'Memory film', async (say) => {
       try {
         const s = st(u, id); if (!s.script) throw new Error('There is no memory script yet.'); const photos = new Map<string, Buffer>(); for (const p of s.photos) { const b = V().get(u, id, 'photo-' + p.id); if (b) photos.set(p.id, b); }
-        say('Start', `${s.script.scenes.length} scene(s), ${photos.size} photo(s)`); const f = await makeFilm(s.script, photos, { narrate: opts.narrate, say: (t) => say('Film', t), maxMs: 7 * 60_000 });
+        const voices = new Map<string, Buffer>(); for (const sc of s.script.scenes) if (s.voices?.[sc.id]) { const b = V().get(u, id, 'voice-' + sc.id); if (b) voices.set(sc.id, b); }
+        say('Start', `${s.script.scenes.length} scene(s), ${photos.size} photo(s), ${voices.size} of your recordings`); const f = await makeFilm(s.script, photos, { voices, narrate: opts.narrate, say: (t) => say('Film', t), maxMs: 7 * 60_000 });
         if (f.mp4.length > 24 * 1024 * 1024) throw new Error('The film came out too large. Use fewer or shorter scenes.');
         V().put(u, id, 'film', f.mp4); if (f.thumb.length) V().put(u, id, 'thumb', f.thumb); V().put(u, id, 'srt', Buffer.from(f.srt, 'utf8')); V().putJson(u, id, 'prov', f.provenance);
         const fresh = st(u, id); fresh.film = { at: Date.now(), seconds: f.seconds, checks: f.checks, scenesUsed: f.scenesUsed, scenesSkipped: f.scenesSkipped, narrated: f.narrated, notes: f.notes }; save(u, id, fresh);
@@ -128,6 +129,16 @@ export function mountMemory(r: Router, h: MemoryHelpers): { vault: () => MemoryV
   };
   const asset = (name: string, type: string, file: string) => r.get(`${B}/:id/${name}`, async (req, res) => { const u = await gate(req, res, 240); if (!u) return; const id = String(req.params.id); if (!owned(u, id, res)) return; try { const b = V().get(u, id, name === 'provenance' ? 'prov' : name); if (!b) return h.fail(res, 'Not made yet.', 404); sendFile(req, res, b, type, file); } catch (e) { h.fail(res, e, 500); } });
   asset('film', 'video/mp4', 'memory-reconstruction.mp4'); asset('thumb', 'image/jpeg', 'memory-thumbnail.jpg'); asset('srt', 'text/plain; charset=utf-8', 'memory-captions.srt'); asset('provenance', 'application/json', 'memory-provenance.json');
+
+  /** Your own voice (or a recording you have the right to use) for one scene. Cleaned to mono audio, max 20 s. Never cloned or synthesised. */
+  r.post(`${B}/:id/scene/:sid/voice`, async (req, res) => {
+    const u = await gate(req, res, 20); if (!u) return; const id = String(req.params.id), sid = String(req.params.sid); if (!owned(u, id, res)) return; const s = st(u, id);
+    if (!/^[a-z0-9_-]{1,24}$/.test(sid) || !s.script?.scenes.some((x) => x.id === sid)) return h.fail(res, 'That scene was not found. Save the script first.', 404);
+    const raw = String(req.body?.dataBase64 || '').replace(/^data:[^,]+,/, ''); if (!raw || raw.length > 11_500_000) return h.fail(res, 'Send one recording (at most 8 MB).', 422);
+    try { const c = await cleanAudio(Buffer.from(raw, 'base64')); V().put(u, id, 'voice-' + sid, c.wav); s.voices = { ...(s.voices || {}), [sid]: { seconds: c.seconds } }; s.film = null; V().del(u, id, 'film'); V().del(u, id, 'thumb'); save(u, id, s); res.json({ ok: true, seconds: c.seconds, memory: view(u, id) }); } catch (e) { h.fail(res, e, 422); }
+  });
+  r.delete(`${B}/:id/scene/:sid/voice`, async (req, res) => { const u = await gate(req, res); if (!u) return; const id = String(req.params.id), sid = String(req.params.sid); if (!owned(u, id, res)) return; if (!/^[a-z0-9_-]{1,24}$/.test(sid)) return h.fail(res, 'Not found.', 404); const s = st(u, id); delete s.voices?.[sid]; V().del(u, id, 'voice-' + sid); save(u, id, s); res.json({ ok: true, memory: view(u, id) }); });
+  r.get(`${B}/:id/voice/:sid`, async (req, res) => { const u = await gate(req, res, 240); if (!u) return; const id = String(req.params.id), sid = String(req.params.sid); if (!owned(u, id, res)) return; if (!/^[a-z0-9_-]{1,24}$/.test(sid)) return h.fail(res, 'Not found.', 404); try { const b = V().get(u, id, 'voice-' + sid); if (!b) return h.fail(res, 'Not found.', 404); sendFile(req, res, b, 'audio/wav'); } catch (e) { h.fail(res, e, 500); } });
 
   r.post(`${B}/:id/approve`, async (req, res) => {
     const u = await gate(req, res); if (!u) return; const id = String(req.params.id); if (!owned(u, id, res)) return; if (req.body?.confirm !== true) return h.fail(res, 'Please confirm that you want to keep this memory.', 422);

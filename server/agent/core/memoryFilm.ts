@@ -30,7 +30,7 @@ export const PALETTES: Record<Mood, { a: string; b: string; accent: string }> = 
 const LABEL = { en: 'Reconstruction · not a recording', ur: 'تعمیرِ یاد · اصل ریکارڈنگ نہیں', ar: 'إعادة بناء · ليس تسجيلاً' } as const;
 const PARTLY = { en: 'partly remembered', ur: 'جزوی یاد', ar: 'مذكَّر جزئياً' } as const;
 
-export interface FilmOptions { width?: number; height?: number; narrate?: boolean; workDir?: string; say?: (s: string) => void; maxMs?: number; acceptedOnly?: boolean }
+export interface FilmOptions { voices?: Map<string, Buffer>; width?: number; height?: number; narrate?: boolean; workDir?: string; say?: (s: string) => void; maxMs?: number; acceptedOnly?: boolean }
 export interface FilmCheck { name: string; ok: boolean; detail: string }
 export interface FilmResult { mp4: Buffer; thumb: Buffer; srt: string; provenance: any; checks: FilmCheck[]; seconds: number; width: number; height: number; scenesUsed: string[]; scenesSkipped: Array<{ id: string; why: string }>; narrated: boolean; notes: string[] }
 
@@ -104,13 +104,30 @@ export async function renderCards(cards: CardSpec[], W: number, H: number): Prom
 
 // ---------- camera moves, softness ----------
 export function motionFor(s: SceneSpec): (typeof MOTIONS)[number] { return s.variant ? MOTIONS[(MOTIONS.indexOf(s.motion) + s.variant) % MOTIONS.length] : s.motion; }
-export function zoompanExpr(motion: string, frames: number) {
-  const N = Math.max(2, frames); const cx = "x='iw/2-(iw/zoom/2)'", cy = "y='ih/2-(ih/zoom/2)'";
+export function zoompanExpr(motion: string, frames: number, fx = 0.5, fy = 0.5) {
+  const N = Math.max(2, frames); const c = (v: number) => Math.min(1, Math.max(0, v));
+  const cx = `x='max(0,min(iw-iw/zoom,${c(fx).toFixed(4)}*iw-iw/zoom/2))'`, cy = `y='max(0,min(ih-ih/zoom,${c(fy).toFixed(4)}*ih-ih/zoom/2))'`;
   switch (motion) {
     case 'zoom-out': return `z='1.16-0.16*on/${N}':${cx}:${cy}`; case 'pan-left': return `z='1.12':x='(iw-iw/zoom)*(1-on/${N})':${cy}`;
     case 'pan-right': return `z='1.12':x='(iw-iw/zoom)*on/${N}':${cy}`; case 'still': return `z='1.0':${cx}:${cy}`; default: return `z='1+0.16*on/${N}':${cx}:${cy}`;
   }
 }
+/** Maps a point chosen on the photo (0..1) to the same point on the blurred-fill composite the camera moves over. */
+export function compositeFocus(f: { x: number; y: number } | undefined, pw: number, ph: number, W2: number, H2: number) {
+  if (!f || !pw || !ph) return { x: 0.5, y: 0.5 }; const k = Math.min(W2 / pw, H2 / ph), dw = pw * k, dh = ph * k, ox = (W2 - dw) / 2, oy = (H2 - dh) / 2;
+  return { x: (ox + f.x * dw) / W2, y: (oy + f.y * dh) / H2 };
+}
+/** Re-encodes a voice or sound recording the person made or owns to clean mono audio (max 20 s). Nothing is synthesised or cloned. */
+export async function cleanAudio(buf: Buffer): Promise<{ wav: Buffer; seconds: number }> {
+  if (buf.length < 800) throw new Error('That recording is empty.'); if (buf.length > 8 * 1024 * 1024) throw new Error('A recording can be at most 8 MB.');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-aud-')); try {
+    const inp = path.join(dir, 'in.bin'), out = path.join(dir, 'out.wav'); fs.writeFileSync(inp, buf, { mode: 0o600 });
+    const pr = await run('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', inp], 15_000); if (!/audio/.test(pr.out)) throw new Error('That file has no audio in it.');
+    const r = await run('ffmpeg', ['-y', '-v', 'error', '-i', inp, '-vn', '-t', '20', '-ac', '1', '-ar', '44100', '-map_metadata', '-1', '-af', 'highpass=f=70,loudnorm=I=-18:TP=-2:LRA=11', out], 60_000);
+    if (!r.ok || !fs.existsSync(out)) throw new Error('That recording could not be read.'); const d = await dur(out); if (d < 0.5) throw new Error('That recording is too short (at least half a second).'); return { wav: fs.readFileSync(out), seconds: Math.round(d * 10) / 10 };
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
 export function softFilter(level: 0 | 1 | 2, W: number): string {
   if (level === 0) return ''; const k = W / 1280;
   return level === 1 ? `,gblur=sigma=${(1.6 * k).toFixed(2)},eq=saturation=0.85` : `,gblur=sigma=${(4.5 * k).toFixed(2)},eq=saturation=0.55:brightness=-0.04,vignette=PI/4`;
@@ -138,9 +155,13 @@ export async function makeFilm(script: MemoryScript, photos: Map<string, Buffer>
     const lang = scriptOf([script.title, ...used.map((s) => s.caption)].join(' ')); const mood = script.mood;
 
     // 2. narration (optional, robotic, labelled)
-    const eng = o.narrate ? await narrationEngine() : null; if (o.narrate && !eng) notes.push('Narration was asked for, but no speech engine is installed here, so the film has no voice.');
-    const secs: number[] = used.map((s) => s.seconds); const narr: Array<string | null> = used.map(() => null);
-    if (eng) for (let i = 0; i < used.length; i++) { const f = path.join(work, `n${i}.wav`); const r = await run(eng, ['-v', lang === 'en' ? 'en' : lang === 'ur' ? 'ur' : 'ar', '-s', '135', '-w', f, used[i].caption], 30_000); if (r.ok && fs.existsSync(f)) { const d = await dur(f); if (d > 0) { narr[i] = f; secs[i] = Math.min(20, Math.max(secs[i], Math.ceil(d + 1))); } } }
+    const eng = o.narrate ? await narrationEngine() : null; if (o.narrate && !eng) notes.push('Narration was asked for, but no speech engine is installed here, so scenes without your own recording have no voice.');
+    const secs: number[] = used.map((s) => s.seconds); const narr: Array<string | null> = used.map(() => null); const ownVoice: boolean[] = used.map(() => false);
+    for (let i = 0; i < used.length; i++) {
+      const vb = o.voices?.get(used[i].id); const f = path.join(work, `n${i}.wav`);
+      if (vb) { fs.writeFileSync(f, vb); const d = await dur(f); if (d > 0) { narr[i] = f; ownVoice[i] = true; secs[i] = Math.min(20, Math.max(secs[i], Math.ceil(d + 1))); continue; } }
+      if (eng) { const r = await run(eng, ['-v', lang === 'en' ? 'en' : lang === 'ur' ? 'ur' : 'ar', '-s', '135', '-w', f, used[i].caption], 30_000); if (r.ok && fs.existsSync(f)) { const d = await dur(f); if (d > 0) { narr[i] = f; secs[i] = Math.min(20, Math.max(secs[i], Math.ceil(d + 1))); } } }
+    }
 
     // 3. cards and overlays
     say('Drawing captions and cards…');
@@ -164,8 +185,8 @@ export async function makeFilm(script: MemoryScript, photos: Map<string, Buffer>
       const audioIn = narr[i] ? ['-i', narr[i]!] : ['-f', 'lavfi', '-t', String(d), '-i', 'anullsrc=r=44100:cl=mono'];
       const fade = `fade=t=in:st=0:d=${FADE},fade=t=out:st=${Math.max(0, d - FADE)}:d=${FADE}`; const ap = narr[i] ? ['-af', `apad=whole_dur=${d},afade=t=in:st=0:d=0.1`] : [];
       if (s.photoId && photos.has(s.photoId)) {
-        const ph = writeCard(`p${i}.jpg`, photos.get(s.photoId)!); const ov = writeCard(`o${i}.png`, cards[i + 1].png); const lvl = softLevel(s.confidence); const W2 = Math.round(W * 1.5 / 2) * 2, H2 = Math.round(H * 1.5 / 2) * 2;
-        const fc = `[0:v]split[a][b];[a]scale=${W2}:${H2}:force_original_aspect_ratio=increase,crop=${W2}:${H2},gblur=sigma=${Math.round(28 * W2 / 1920) + 6},eq=brightness=-0.14[bg];[b]scale=${W2}:${H2}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p,zoompan=${zoompanExpr(motionFor(s), frames)}:d=${frames}:s=${W}x${H}:fps=${FPS}${softFilter(lvl, W)}[v0];[v0][1:v]overlay=0:0:format=auto,${fade}[v]`;
+        const ph = writeCard(`p${i}.jpg`, photos.get(s.photoId)!); const dm = await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', ph], 15_000); const [pw, phh] = dm.out.trim().split(',').map(Number); const ov = writeCard(`o${i}.png`, cards[i + 1].png); const lvl = softLevel(s.confidence); const W2 = Math.round(W * 1.5 / 2) * 2, H2 = Math.round(H * 1.5 / 2) * 2;
+        const foc = compositeFocus(s.focus, pw, phh, W2, H2); const fc = `[0:v]split[a][b];[a]scale=${W2}:${H2}:force_original_aspect_ratio=increase,crop=${W2}:${H2},gblur=sigma=${Math.round(28 * W2 / 1920) + 6},eq=brightness=-0.14[bg];[b]scale=${W2}:${H2}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p,zoompan=${zoompanExpr(motionFor(s), frames, foc.x, foc.y)}:d=${frames}:s=${W}x${H}:fps=${FPS}${softFilter(lvl, W)}[v0];[v0][1:v]overlay=0:0:format=auto,${fade}[v]`;
         const r = await run('ffmpeg', ['-y', '-v', 'error', '-loop', '1', '-framerate', String(FPS), '-i', ph, '-loop', '1', '-framerate', String(FPS), '-t', String(d), '-i', ov, ...audioIn, '-filter_complex', fc, '-map', '[v]', '-map', '2:a', ...ap, ...X264, '-t', String(d), out], 180_000);
         if (!r.ok) throw new Error(`Scene ${i + 1} could not be filmed: ${r.err}`);
       } else {
@@ -187,8 +208,8 @@ export async function makeFilm(script: MemoryScript, photos: Map<string, Buffer>
     const th = path.join(work, 'thumb.jpg'); await run('ffmpeg', ['-y', '-v', 'error', '-ss', String(TITLE_S + Math.min(1.2, secs[0] / 2)), '-i', mp4, '-frames:v', '1', '-q:v', '4', th], 30_000);
     const srt = used.map((s, i) => `${i + 1}\n${srtTime(starts[i] + 0.3)} --> ${srtTime(starts[i] + secs[i] - 0.3)}\n${s.caption}\n`).join('\n');
     const provenance = { kind: 'reconstruction', notice: 'This film is a reconstruction made from the person\'s own photos and words. It is not a recording of what happened and was not read from the brain.', title: script.title, made: new Date().toISOString(), scriptHash: scriptHash(script), counts: cnt, mood: script.mood,
-      scenes: used.map((s, i) => ({ id: s.id, seconds: secs[i], start: Math.round(starts[i] * 10) / 10, caption: s.caption, photo: s.photoId ? 'your photo' : 'text card', confidence: s.confidence, shownAs: ['sharp', 'slightly soft', 'partly remembered'][softLevel(s.confidence)], motion: s.photoId ? motionFor(s) : 'none', details: s.detailIds })),
-      details: script.details.map((d) => ({ id: d.id, text: d.text, source: d.source === 'you' ? 'from you' : 'suggested, not from you', inFilm: used.some((s) => s.detailIds.includes(d.id)) })), skipped, narration: nv ? 'synthetic robotic voice (not a real person)' : 'none', generatedFaces: false, photoMetadataRemoved: true, music: 'original synthesised background music' };
+      scenes: used.map((s, i) => ({ id: s.id, seconds: secs[i], start: Math.round(starts[i] * 10) / 10, caption: s.caption, photo: s.photoId ? 'your photo' : 'text card', confidence: s.confidence, shownAs: ['sharp', 'slightly soft', 'partly remembered'][softLevel(s.confidence)], motion: s.photoId ? motionFor(s) : 'none', cameraAimedAt: s.focus ? 'a point you chose' : 'centre', voice: ownVoice[i] ? 'your recording' : narr[i] ? 'synthetic' : 'none', details: s.detailIds })),
+      details: script.details.map((d) => ({ id: d.id, text: d.text, source: d.source === 'you' ? 'from you' : 'suggested, not from you', inFilm: used.some((s) => s.detailIds.includes(d.id)) })), skipped, narration: !nv ? 'none' : ownVoice.every(Boolean) ? 'your own recordings (never synthesised or cloned)' : ownVoice.some(Boolean) ? 'your own recordings on some scenes; synthetic robotic voice on the rest' : 'synthetic robotic voice (not a real person)', ownVoiceScenes: used.filter((_, i) => ownVoice[i]).map((x) => x.id), generatedFaces: false, photoMetadataRemoved: true, music: 'original synthesised background music' };
 
     // 7. checks
     const checks: FilmCheck[] = []; const total = await dur(mp4); const pr = await run('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,width,height', '-of', 'csv=p=0', mp4], 15_000); const hasV = /video/.test(pr.out) || /,\d+,\d+/.test(pr.out); const hasA = /audio/.test(pr.out);
