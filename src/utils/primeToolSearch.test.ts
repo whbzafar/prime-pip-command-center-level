@@ -1,5 +1,5 @@
 import {it,expect,vi} from 'vitest'
-import {toolSession} from './primeToolSearch'
+import {toolSession,resetToolLearning} from './primeToolSearch'
 const tools=[{name:'live_edit'},{name:'market_news'},{name:'draw_freehand',parameters:{required:['shape']}},{name:'build_indicator'},{name:'compare_backtests'}]
 it('loads relevant tools, discovers others within the role and blocks unknown actions',async()=>{
  const session=toolSession(tools,'write a Pine indicator',false)
@@ -22,4 +22,19 @@ it('blocks incomplete and repeated writes within a single task',async()=>{
 })
 it('retains allowed skills on an unfamiliar language',()=>{
  expect(toolSession(tools,'تصویر',false).list()).toHaveLength(tools.length+1)
+})
+
+it('learns from outcomes per account, retains no task text and supports reset',async()=>{
+ const data=new Map<string,string>()
+ vi.stubGlobal('localStorage',{getItem:(k:string)=>data.get(k),setItem:(k:string,v:string)=>data.set(k,v),removeItem:(k:string)=>data.delete(k)})
+ try{
+  const next=(id:string)=>toolSession(tools,'draw a private example',false,id)
+  const before=next('A').list()
+  await next('A').run({name:'draw_freehand',args:{shape:'circle'}},async()=>({added:true}))
+  expect(next('A').list()[1].name).toBe('draw_freehand')
+  expect(next('B').list()).toEqual(before)
+  expect([...data.values()].join('')).not.toMatch(/circle|private/)
+  expect(resetToolLearning('A')).toBe(true)
+  expect(next('A').list()).toEqual(before)
+ }finally{vi.unstubAllGlobals()}
 })
