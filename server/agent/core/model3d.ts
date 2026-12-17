@@ -132,7 +132,11 @@ const MODEL_SYSTEM = 'You are a precise 3D modeller. Build the requested object 
 export interface ModelResult { title: string; parts: Part[]; engine: string; glb: Buffer; stl: Buffer; obj: string; viewer: string; preview?: Buffer; checks: Array<{ name: string; ok: boolean; detail: string }> }
 export async function makeModel(request: string, o: { router?: ModelRouter | null; render?: typeof renderPreview } = {}): Promise<ModelResult> {
   const req = request.trim().slice(0, 2000); if (req.length < 3) throw new Error('Describe the object.'); let parts: Part[] | null = null; let title = ''; let engine = '';
-  if (o.router && o.router.candidates({ prompt: req }).length) { try { const r = await o.router.route({ prompt: req, system: MODEL_SYSTEM, schema: MODEL_SCHEMA, difficulty: 'hard' }); const j = r.json as any; parts = sceneParts(JSON.stringify(j.parts)); title = String(j.title || req).slice(0, 80); engine = r.model; } catch (e: any) { engine = `built-in template (the AI model did not answer: ${String(e?.message || e).slice(0, 100)})`; } }
+  if (o.router && o.router.candidates({ prompt: req }).length) { try { const r = await o.router.route({ prompt: req, system: MODEL_SYSTEM, schema: MODEL_SCHEMA, difficulty: 'hard',
+    checkOutput(value) {
+      try { sceneParts(JSON.stringify((value as {parts: unknown}).parts)); return true; }
+      catch { return false; }
+    } }); const j = r.json as any; parts = sceneParts(JSON.stringify(j.parts)); title = String(j.title || req).slice(0, 80); engine = r.model; } catch (e: any) { engine = `built-in template (the AI model did not answer: ${String(e?.message || e).slice(0, 100)})`; } }
   if (!parts) { const t = templateModel(req); parts = t.parts; title = title || `${t.name[0].toUpperCase()}${t.name.slice(1)}`; engine = engine || 'built-in template (no AI model configured)'; }
   const glb = toGLB(parts, title); const stl = toSTL(parts); const obj = toOBJ(parts); const viewer = viewerHtml(glb, title); const g = checkGLB(glb);
   const checks = [{ name: 'GLB structure is valid (header, chunks, accessors, indices)', ok: g.ok, detail: g.ok ? `${g.meshes} meshes, ${g.triangles} triangles` : g.problems.join('; ') }, { name: 'STL triangle count matches', ok: stl.readUInt32LE(80) === g.triangles && stl.length === 84 + g.triangles * 50, detail: `${stl.readUInt32LE(80)} triangles, ${stl.length} bytes` }];

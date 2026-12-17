@@ -24,15 +24,19 @@ export function toolSession(tools:Tool[],task:string,preview:boolean,user=''){
   const category=groups.map(([re],i)=>re.test(task)?i:-1).filter(i=>i>=0).join(',')
   const history=scores(user)
   const keyFor=(name:string)=>category+'/'+name
-  const weight=(name:string)=>Math.max(-3,Math.min(3,Number(history[keyFor(name)])||0))
+  let previous=''
+  const scoreOf=(k:string)=>Math.max(-3,Math.min(3,Number(history[k])||0))
+  const weight=(name:string)=>scoreOf(keyFor(name))+(previous?2*scoreOf(keyFor(previous+'>'+name)):0)
   function learn(name:string,result:any){
     if(!user||!category||!result)return
     const success=result.verified||result.built||result.added||result.shown===true||
       [result.results,result.events,result.headlines].some(a=>Array.isArray(a)&&a.length)
-    if(!result.error&&!success)return
+    if(!result.error&&!success){previous='';return}
     const latest=scores(user)
-    const k=keyFor(name)
-    latest[k]=Math.max(-3,Math.min(3,(Number(latest[k])||0)*.9+(result.error?-1:1)))
+    const keys=[keyFor(name)]
+    if(previous&&previous!==name)keys.push(keyFor(previous+'>'+name))
+    for(const k of keys)latest[k]=Math.max(-3,Math.min(3,(Number(latest[k])||0)*.9+(result.error?-1:1)))
+    previous=result.error?'':name
     try{localStorage.setItem(memoryKey(user),JSON.stringify(latest))}catch{}
   }
   const allowed=new Map(tools.map(t=>[t.name,t]))
