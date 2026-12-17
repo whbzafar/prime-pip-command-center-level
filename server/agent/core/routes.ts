@@ -30,6 +30,7 @@ import { genesis } from './genesis.js';
 import { generateDocument, specFromMarkdown, DOC_FORMATS, needsUnicodeCompanion, toMarkdown } from './documents.js';
 import { PdfCapabilityError, pdfHealth } from './pdfEngine.js';
 import { getDataDir } from '../../dataPath.js';
+import { mountMemory } from './memoryRoutes.js';
 
 /** AION core API. Staff-only for administration; members may ask the agent and see skills they are allowed to use. */
 export const coreRouter = Router();
@@ -403,4 +404,6 @@ coreRouter.post('/core/teach/:id/assess', express.json({ limit: '3mb' }), async 
 });
 coreRouter.get('/core/teach/:id', async (req, res) => { const u = await member(req, res); if (!u) return; try { res.json({ ok: true, ...(await aion().teaching.get(String(req.params.id), u)) }); } catch (e) { fail(res, e, 404); } });
 coreRouter.delete('/core/teach/:id', async (req, res) => { const u = await member(req, res); if (!u) return; try { await aion().teaching.delete(String(req.params.id), u); res.json({ ok: true }); } catch (e) { fail(res, e, 404); } });
+/* ── Memory Studio: your own photos and words become a labelled reconstruction film (routes live in memoryRoutes.ts) ── */
+mountMemory(coreRouter, { member, limited, fail, startMedia, busy: () => activeMedia >= 2, router: () => aion().router, modelReady, dataDir: getDataDir });
 export { userScope };

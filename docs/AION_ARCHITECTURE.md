@@ -198,5 +198,26 @@ Files: `server/agent/core/{strategySpec,strategyEngine,pineGen,pineLint,pineWrit
 - **Needs a key for screen reading.** A free `GEMINI_API_KEY`, `OPENROUTER_API_KEY` or `GITHUB_MODELS_TOKEN` on the server. Without one the panel says so and the words-only path and the five built-in strategy templates still work.
 - **Honest limits.** TradingView's compiler is not available here, so generated Pine is "passes Prime's v6 checks, not compiled by TradingView". The backtester is a sanity check, not a TradingView replica. No MQL5 expert-advisor generation yet (cannot be verified without MetaEditor). PineTS (a JavaScript Pine runtime) is AGPL-3.0, so it was deliberately not added.
 
+## 5i. Memory Studio: your photos and words become a labelled reconstruction film (2026-12-18)
+
+**What it is.** The buildable first track of the "memory to video" idea. The person supplies photos, words (typed or spoken) and answers to a few questions; Prime drafts a structured *memory script*; the person edits it; a film is made from their own photos with their own captions; they mark each scene right / partly / wrong / missing, ask for another take, and only then approve. **It does not read minds or brains** (decoding imagery from brain activity is research that needs fMRI/EEG hardware and a research partner; it is not built here).
+
+**Modules (server/agent/core/):** `memoryScript.ts` (schema + validator + anti-invention guard), `memoryVault.ts` (encrypted storage), `memoryInterview.ts` (no-AI rules + optional AI drafting), `memoryFilm.ts` (photo cleaning, captions via Chromium, ffmpeg film, checks, provenance), `memoryRoutes.ts` (`/api/agent/core/memory/*`, mounted by one line in `routes.ts`). UI: `src/components/agent/PrimeMemory.tsx`. Tests: `memoryStudio.test.ts` (23, real ffmpeg + Chromium) and `e2e/prime-memory.e2e.mjs` (31, real browser).
+
+**Guards that are enforced in code, not trusted from a model**
+- A detail counts as "from you" only if its evidence text is really in what the person wrote; otherwise it is "suggested", confidence capped at 0.5, and a scene made only of suggestions is left out of the film until the person accepts it.
+- Scene captions must be the person's own words (exact or 70% of words present); a model cannot write narration for them.
+- Names and relations come only from the person's words, never from a face. No faces are generated: a scene without a photo is a text card.
+- Confidence is visible: sharp, slightly soft, or "partly remembered" (veiled, tagged on screen).
+- Every scene carries "Reconstruction · not a recording"; opening and closing cards say what the film is; a provenance JSON lists which detail came from whom.
+
+**Privacy.** Private mode is the default: no AI call, nothing leaves the server. AI mode needs explicit consent per memory (words go to the AI provider the server uses); photos reach a vision model only with a second consent (max 4). Both are enforced by the API, not only the buttons. Photos are re-encoded without metadata (GPS/camera/time stripped). Files are AES-256-GCM encrypted at rest with a per-person key (HKDF from `PRIMEPIP_MEMORY_KEY`, or a generated key file on the data volume); name, memory id and person are bound into the auth tag so files cannot be swapped. **This is server-side encryption, not end-to-end.** Unapproved drafts are deleted after 24 h (sweeper + lazy purge); approving keeps a memory; delete-one and delete-all remove the files (backups of the host volume cannot be seen from the app). Nothing is used for training. Per-person storage limit 300 MB, 30 memories, 12 photos, 12 scenes.
+
+**Film engine.** 1280x720, 25 fps. Photo scenes: blurred-fill background + fitted photo, Ken Burns (zoom/pan) via ffmpeg `zoompan`, softness by confidence, caption overlay PNG rendered in Chromium so Urdu/Arabic are shaped correctly, fade in/out; original synthesised background music; optional espeak-ng narration (off by default, labelled "synthetic robotic voice"). Checks after every film: streams, length vs plan, size, non-blank sampled frames, captions fit, label present.
+
+**Honest limits.** No photoreal generated video or faces (no free CPU model does this; a GPU model would be a separate, reviewed addition). Narration is robotic. The film is only as true as what the person supplies. Server-side encryption means operators with server and key access could read data. Voice typing uses the browser's own speech service. Not verified against production from the sandbox.
+
+**Rollback.** Remove the `mountMemory(...)` line and import in `routes.ts` and the `<PrimeMemory />` mount in `PrimeAgent.tsx`; the memory-* files are otherwise self-contained. Data lives under `<dataDir>/memory-vault`.
+
 ## 6. Rollback
 All changes are additive. To remove: delete `server/agent/core/`, `scripts/aion.ts`, this file, and the two `coreRouter` lines in `server.ts`.
