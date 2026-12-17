@@ -1,5 +1,5 @@
 import {importBars} from './importBars';
-import {OverlayEditor} from '../chartAnalysis/OverlayEditor';
+import {availableStudies,priceStudy,extraStudies,addStudy} from './replayStudies';
 import {brokerBars} from '../chartAnalysis/brokerBars';
 import {challenge,replayTf,venueFor} from './replayVenue';
 import {authInit} from '../pine/pineLibrary';
@@ -9,7 +9,7 @@ import {ProDrawingToolbar} from '../chartAnalysis/ProDrawingToolbar'
 import {replayStore,clearReplayObjects} from '../../utils/replayDrawings'
 import {getStoredUser} from '../../utils/authClient'
 import { CanvasColorControl } from '../chartAnalysis/CanvasColorControl';
-import { init, dispose, registerOverlay, getSupportedIndicators, type Chart, type KLineData } from 'klinecharts';
+import { init, dispose, registerOverlay, type Chart, type KLineData } from 'klinecharts';
 import { IND_CATS, indCategory } from '../../utils/indicatorCategories';
 
 // MT5-style SL / TP line: a full-width dashed line whose label is recomputed on every frame, so
@@ -92,60 +92,55 @@ const fmt = (v: number, d = 2) => v.toLocaleString('en-US', { minimumFractionDig
 const fmtMoney = (v: number) => (Math.abs(v - Math.round(v)) < 0.005 ? Math.round(v).toLocaleString('en-US') : v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
 
-const FALLBACK_IND = ['MA', 'EMA', 'SMA', 'BBI', 'BOLL', 'SAR', 'VOL', 'MACD', 'KDJ', 'RSI', 'BIAS', 'BRAR', 'CCI', 'DMI', 'CR', 'PSY', 'DMA', 'TRIX', 'OBV', 'VR', 'WR', 'MTM', 'EMV', 'AO', 'ROC', 'PVT', 'AVP'];
 const IND_NAMES: Record<string, string> = {
   MA: 'Moving Average', EMA: 'Exponential Moving Average', SMA: 'Smoothed Moving Average', BBI: 'Bull and Bear Index', BOLL: 'Bollinger Bands', SAR: 'Parabolic SAR', VOL: 'Volume',
-  MACD: 'MACD', KDJ: 'KDJ / Stochastic', RSI: 'Relative Strength Index', BIAS: 'Bias Ratio', BRAR: 'Sentiment (BR / AR)', CCI: 'Commodity Channel Index', DMI: 'Directional Movement (ADX)',
+  MACD: 'Moving Average Convergence Divergence', KDJ: 'KDJ / Stochastic', RSI: 'Relative Strength Index', BIAS: 'Bias Ratio', BRAR: 'Sentiment (BR / AR)', CCI: 'Commodity Channel Index', DMI: 'Directional Movement (ADX)',
   CR: 'Energy Index (CR)', PSY: 'Psychological Line', DMA: 'Different of Moving Average', TRIX: 'Triple Exponential Average', OBV: 'On Balance Volume', VR: 'Volume Ratio',
   WR: 'Williams %R', MTM: 'Momentum', EMV: 'Ease of Movement', AO: 'Awesome Oscillator', ROC: 'Rate of Change', PVT: 'Price and Volume Trend', AVP: 'Average Price',
 };
 /** Searchable, grouped indicator list (replaces the row of fixed chips). */
-const IndicatorPicker: React.FC<{ list: string[]; active: Record<string, string>; onToggle: (n: string) => void; compact?: boolean }> = ({ list, active, onToggle, compact }) => {
-  const [open, setOpen] = React.useState(false);
-  const [q, setQ] = React.useState('');
-  const [cat, setCat] = React.useState('All');
-  const ref = React.useRef<HTMLDivElement>(null);
-  const btn = React.useRef<HTMLButtonElement>(null);
-  const [pos, setPos] = React.useState<{ top: number; left: number; width: number } | null>(null);
-  // The panel is fixed to the screen so a scrolling/clipped toolbar can never cut it off.
-  React.useLayoutEffect(() => {
-    if (!open) return;
-    const place = () => { const r = btn.current?.getBoundingClientRect(); if (!r) return; const width = Math.min(360, window.innerWidth - 16); const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8)); const below = window.innerHeight - r.bottom; setPos({ top: below > 260 ? r.bottom + 4 : Math.max(8, r.top - 4 - Math.min(380, window.innerHeight - 16)), left, width }); };
-    place(); window.addEventListener('resize', place); window.addEventListener('scroll', place, true);
-    return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
-  }, [open]);
-  React.useEffect(() => { if (!open) return; const f = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); }; document.addEventListener('mousedown', f); return () => document.removeEventListener('mousedown', f); }, [open]);
-  const ql = q.trim().toLowerCase();
-  const rows = list.map((n) => ({ n, name: IND_NAMES[n] || n, cat: indCategory({ type: `${n} ${IND_NAMES[n] || ''}` }) }))
-    .filter((r) => (!ql || `${r.n} ${r.name} ${r.cat}`.toLowerCase().includes(ql)) && (cat === 'All' || r.cat === cat));
-  const on = Object.keys(active);
-  return (
-    <div ref={ref} className="relative inline-flex items-center gap-1 flex-wrap" data-testid="bt-indicator-picker">
-      <button ref={btn} type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-testid="bt-indicator-open"
-        className={`${compact ? 'px-1.5 py-0.5' : 'px-2 py-1'} rounded-md border border-slate-700 bg-slate-900 text-slate-200 hover:border-cyan-500/50 cursor-pointer`}>Indicators {on.length?`(${on.length})`:""}</button>
-      {open && (
-        <div style={pos ? { position: 'fixed', top: pos.top, left: pos.left, width: pos.width } : { position: 'fixed', visibility: 'hidden' }} className="z-[10000] rounded-xl border border-slate-700 bg-[#0d1220] shadow-2xl p-2 space-y-2 font-sans normal-case">
-          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="Search — e.g. RSI, Bollinger, volume" aria-label="Search indicators" data-testid="bt-indicator-search"
-            className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 focus:border-cyan-400 outline-none text-[12.5px] text-slate-100 placeholder:text-slate-500" />
-          <div className="flex flex-wrap gap-1">
-            {['All', ...IND_CATS].map((c) => <button key={c} type="button" onClick={() => setCat(c)} className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold cursor-pointer ${cat === c ? 'border-cyan-400 bg-cyan-500/15 text-cyan-100' : 'border-slate-700 text-slate-400 hover:text-white'}`}>{c}</button>)}
-          </div>
-          <div className="max-h-72 overflow-y-auto space-y-0.5">
-            {rows.map((r) => (
-              <button key={r.n} type="button" onClick={() => onToggle(r.n)} className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-800/70 text-left cursor-pointer">
-                <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center text-[9px] ${active[r.n] ? 'bg-cyan-500 border-cyan-400 text-slate-950' : 'border-slate-600'}`}>{active[r.n] ? '✓' : ''}</span>
-                <b className="font-mono-code text-[12px] text-slate-100 w-12">{r.n}</b>
-                <span className="text-[12px] text-slate-300 flex-1 truncate">{r.name}</span>
-                <span className="text-[10px] text-slate-500">{r.cat}</span>
-              </button>
-            ))}
-            {!rows.length && <div className="px-2 py-2 text-[12px] text-slate-500">No indicator matches “{q}”.</div>}
-          </div>
+export function IndicatorPicker({list,active,onToggle,bars}:{list:string[];active:Record<string,string>;onToggle:(n:string)=>string;bars:number}){
+  const dialog=useRef<HTMLDialogElement>(null)
+  const [query,search]=useState(''),[filter,select]=useState('All'),[message,report]=useState('')
+  const count=Object.keys(active).length
+  const rows=list.map(id=>{
+    const name=extraStudies[id]?.[0]||IND_NAMES[id]||id
+    const category=extraStudies[id]?.[1]||indCategory({type:id+' '+name})
+    return {id,name,category}
+  }).filter(({id,name,category})=>
+    (filter==='All'||filter===category||(filter==='Applied'&&active[id]))&&
+    (id+' '+name+' '+category).toLowerCase().includes(query.trim().toLowerCase()))
+  return <div data-testid="bt-indicator-picker">
+    <button type="button" data-testid="bt-indicator-open" aria-haspopup="dialog"
+      className="rounded-lg bg-cyan-300 text-slate-950 px-3 py-1.5 font-semibold text-xs whitespace-nowrap"
+      onClick={()=>{report('');search('');select('All');dialog.current?.showModal()}}>
+      Indicators{count?' ('+count+')':''}
+    </button>
+    <dialog ref={dialog} aria-label="Replay indicators" onKeyDown={e=>e.stopPropagation()}
+      style={{margin:'auto',padding:0,width:'min(540px,95vw)',maxHeight:'92dvh',colorScheme:'dark'}}
+      className="bg-slate-950 text-slate-100 border border-slate-700 rounded-2xl shadow-2xl backdrop:bg-black/60">
+      <div className="flex flex-col p-4 gap-3 text-xs normal-case" style={{maxHeight:'90dvh'}}>
+        <div className="flex items-center justify-between"><strong className="text-base">Indicators · {list.length}</strong>
+          <button type="button" className="rounded-lg px-3 py-2 bg-slate-800" onClick={()=>dialog.current?.close()}>Done</button>
         </div>
-      )}
-    </div>
-  );
-};
+        <input autoFocus aria-label="Search indicators" className="rounded-lg bg-slate-900 border border-slate-700 p-3" placeholder="Search by name or abbreviation" value={query} onChange={e=>search(e.target.value)}/>
+        <div className="flex flex-wrap gap-1">{['All','Applied',...IND_CATS].map(c=>
+          <button type="button" aria-pressed={filter===c} key={c} onClick={()=>select(c)}
+            className={'rounded-md px-2 py-1 '+(filter===c?'bg-cyan-300 text-slate-950':'bg-slate-800')}>{c}{c==='Applied'?' '+count:''}</button>)}</div>
+        <div className="overflow-y-auto min-h-0 overscroll-contain" style={{height:'min(45dvh,360px)'}}>
+          {rows.map(({id,name})=><button key={id} type="button" aria-label={id+" "+name+(active[id]?" Remove":" Add")} aria-pressed={!!active[id]} onClick={()=>report(onToggle(id))}
+            className={'flex w-full items-center gap-2 border-b border-slate-800 px-2 py-3 text-left hover:bg-slate-800 '+(active[id]?'bg-cyan-950 text-cyan-200':'')}>
+            <b className="w-14 shrink-0">{id}</b><span className="flex-1">{name}<small className="block text-slate-400">{priceStudy(id)?'On chart':'Separate pane'}</small></span>
+            <span>{active[id]?'✓ Remove':'+ Add'}</span>
+          </button>)}
+          {!rows.length&&<p className="py-6 text-center text-slate-400">{filter==='Applied'&&!count?'No indicators applied yet.':'No matches. Try All or a shorter name.'}</p>}
+        </div>
+        <div role="status" className="text-cyan-100">{message||'Select a study to apply it. Select again to remove.'}</div>
+        <small className="text-slate-400">{bars} bars in replay · Some studies need more bars or volume data.</small>
+      </div>
+    </dialog>
+  </div>
+}
 
 export const BarReplayPro: React.FC = () => {
   const [ticker, setTicker] = useState('XAUUSD');
@@ -173,6 +168,7 @@ export const BarReplayPro: React.FC = () => {
   const [source, setSource] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [coverage, setCoverage] = useState<{ minuteFrom: string | null; hourlyFrom: number | null; dailyFrom: number | null; building?: boolean } | null>(null);
+  const indicators=useMemo(availableStudies,[])
   const [activeInd, setActiveInd] = useState<Record<string, string>>({}); // indicator → pane id
   const [drawings, setDrawings] = useState<string[]>([]);
   const [selectedDrawing, setSelectedDrawing] = useState<string | null>(null);
@@ -236,10 +232,7 @@ export const BarReplayPro: React.FC = () => {
       const restored:Record<string,string>={}
       try{
         const saved=JSON.parse(localStorage.getItem(indicatorKey)||'[]')
-        for(const n of saved)if(getSupportedIndicators().includes(n)){
-          const id=MAIN_PANE.includes(n)?(chart.createIndicator(n,true,{id:'candle_pane'}),'candle_pane'):chart.createIndicator(n,false,{height:110})
-          if(id)restored[n]=id
-        }
+        for(const n of saved)if(indicators.includes(n)){try{restored[n]=addStudy(chart,n)}catch{setDrawingStatus('Could not restore '+n)}}
       }catch{}
       setActiveInd(restored)
     }
@@ -559,20 +552,6 @@ export const BarReplayPro: React.FC = () => {
   });
 
   // ── drawings (tracked so they can be selected, deleted, undone and cleared)
-  const DRAW_COLORS = ['#22d3ee', '#facc15', '#a78bfa', '#fb923c', '#34d399', '#f472b6'];
-  const startDrawing = (name: string) => {
-    const c = chartRef.current;
-    if (!c) return;
-    const color = DRAW_COLORS[drawingsRef.current.length % DRAW_COLORS.length];
-    const id = c.createOverlay({
-      name,
-      styles: { line: { color, size: 2 }, point: { color, borderColor: color, activeColor: color, activeBorderColor: '#ffffff' }, text: { color: '#e2e8f0' }, polygon: { color: `${color}22` } } as any,
-      onSelected: (ev: any) => { setSelectedDrawing(ev.overlay.id); return false; },
-      onDeselected: () => { setSelectedDrawing(null); return false; },
-      onRightClick: (ev: any) => { removeDrawing(ev.overlay.id); return true; },
-    } as any) as string | null;
-    if (id) setDraw([...drawingsRef.current, id]);
-  };
   const removeDrawing = (id: string) => {
     chartRef.current?.removeOverlay(id);
     setDraw(drawingsRef.current.filter((x) => x !== id));
@@ -582,24 +561,21 @@ export const BarReplayPro: React.FC = () => {
   const clearDrawings = () => { if(chartRef.current)clearReplayObjects(chartRef.current);store.current?.save();setDraw([]); setSelectedDrawing(null); };
 
   // ── indicators: toggle on/off (no duplicates)
-  const MAIN_PANE = ['MA', 'EMA', 'SMA', 'BOLL', 'SAR', 'BBI'];
-  const toggleIndicator = (n: string) => {
-    const c = chartRef.current;
-    if (!c) return;
-    const pane = activeInd[n];
-    if (pane) {
-      c.removeIndicator(pane, n);
-      const { [n]: _gone, ...rest } = activeInd;
-      setActiveInd(rest);
-      try{localStorage.setItem(indicatorKey,JSON.stringify(Object.keys(rest)))}catch{setDrawingStatus('Indicator save failed')}
-    } else {
-      const id = MAIN_PANE.includes(n) ? (c.createIndicator(n, true, { id: 'candle_pane' }), 'candle_pane') : c.createIndicator(n, false, { height: 110 });
-      if (id){
-        const next={...activeInd,[n]:id}
-        setActiveInd(next)
-        try{localStorage.setItem(indicatorKey,JSON.stringify(Object.keys(next)))}catch{setDrawingStatus('Indicator save failed')}
-      }
-    }
+  const toggleIndicator = (n:string)=>{
+    const chart=chartRef.current
+    if(!chart)return 'Chart is still opening.'
+    const next={...activeInd},pane=next[n]
+    try{
+      if(pane){
+        chart.removeIndicator(pane,n)
+        if(chart.getIndicatorByPaneId(pane,n))return 'Could not remove '+n+'.'
+        delete next[n]
+      }else next[n]=addStudy(chart,n)
+    }catch{return 'Could not update '+n+'. Please retry.'}
+    setActiveInd(next)
+    try{localStorage.setItem(indicatorKey,JSON.stringify(Object.keys(next)))}
+    catch{return n+' changed for this session only. Browser storage unavailable.'}
+    return n+(pane?' removed.':' applied.')
   };
 
   // ── statistics
@@ -637,8 +613,6 @@ export const BarReplayPro: React.FC = () => {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `bar-replay-${ticker}-${periodText}.csv`; a.click();
   };
 
-  const drawTools: Array<[string, string]> = [['segment', 'Trend line'], ['rayLine', 'Ray'], ['horizontalStraightLine', 'Horizontal'], ['verticalStraightLine', 'Vertical'], ['parallelStraightLine', 'Channel'], ['fibonacciLine', 'Fibonacci'], ['priceLine', 'Price label'], ['simpleAnnotation', 'Note']];
-  const indicators = React.useMemo(() => { try { const l = getSupportedIndicators(); return l?.length ? l : FALLBACK_IND; } catch { return FALLBACK_IND; } }, []);
   const progress = bars.length ? Math.round((cursor / Math.max(1, bars.length - 1)) * 100) : 0;
 
   return (
@@ -696,12 +670,10 @@ export const BarReplayPro: React.FC = () => {
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-mono-code">
-        <span className="text-slate-500 uppercase mr-1">Draw</span>
-        {drawTools.map(([n, l]) => <button key={n} type="button" onClick={() => startDrawing(n)} className="px-2 py-1 rounded-md bg-slate-900 border border-slate-800 text-slate-300 hover:text-white hover:border-cyan-500/40 cursor-pointer">{l}</button>)}
+        {!fullscreen&&<IndicatorPicker list={indicators} active={activeInd} onToggle={toggleIndicator} bars={bars.length?cursor+1:0}/>}
         <button type="button" onClick={undoDrawing} disabled={!drawings.length} title="Undo last drawing (Ctrl+Z)" className="px-2 py-1 rounded-md bg-slate-900 border border-slate-800 text-slate-300 hover:border-cyan-500/40 disabled:opacity-40 cursor-pointer flex items-center gap-1"><Undo2 className="w-3 h-3" />Undo</button>
         <button type="button" onClick={() => selectedDrawing && removeDrawing(selectedDrawing)} disabled={!selectedDrawing} title="Delete selected drawing (Delete key · or right-click a drawing)" className="px-2 py-1 rounded-md bg-slate-900 border border-slate-800 text-amber-300 hover:border-amber-500/40 disabled:opacity-40 cursor-pointer">Delete selected</button>
         <button type="button" onClick={clearDrawings} disabled={!drawings.length} className="px-2 py-1 rounded-md bg-slate-900 border border-slate-800 text-rose-300 hover:border-rose-500/40 disabled:opacity-40 cursor-pointer flex items-center gap-1"><Trash2 className="w-3 h-3" />Clear all ({drawings.length})</button>
-        <OverlayEditor chart={()=>chartRef.current}/><IndicatorPicker list={indicators} active={activeInd} onToggle={toggleIndicator} />
       </div>
 
       <div className="grid xl:grid-cols-[minmax(0,1fr)_320px] gap-3">
@@ -727,9 +699,7 @@ export const BarReplayPro: React.FC = () => {
           </div>
           {fullscreen && (
             <div className="flex items-center gap-1.5 px-2.5 py-1 border-b border-slate-800 text-[10px] font-mono-code overflow-x-auto">
-              {drawTools.map(([n, l]) => <button key={n} type="button" onClick={() => startDrawing(n)} className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300 hover:text-white cursor-pointer whitespace-nowrap">{l}</button>)}
-              <span className="text-slate-600 mx-1">|</span>
-              <OverlayEditor chart={()=>chartRef.current}/><IndicatorPicker list={indicators} active={activeInd} onToggle={toggleIndicator} compact />
+              <IndicatorPicker list={indicators} active={activeInd} onToggle={toggleIndicator} bars={bars.length?cursor+1:0}/>
               {positions.length > 0 && <button type="button" onClick={() => { const b = barsRef.current[cursorRef.current]; if (!b) return; for (const p of posRef.current) closePos(p, b.close, 'Manual', b.timestamp); setPos([]); }} className="ml-2 px-1.5 py-0.5 rounded border border-amber-500/50 text-amber-200 cursor-pointer whitespace-nowrap">Close all ({positions.length})</button>}
               <span className="ml-auto text-slate-400 whitespace-nowrap">Equity <b className={stats.net + floating >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{fmtMoney(startBalance + stats.net + floating)} {ccy}</b> · open {positions.length} · trades {stats.trades}</span>
             </div>

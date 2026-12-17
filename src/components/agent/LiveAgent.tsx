@@ -1,3 +1,4 @@
+import {resetToolLearning} from '../../utils/primeToolSearch'
 import {SpeechSpeed} from './SpeechSpeed';
 import {stopMusic} from '../../utils/primeMusic';
 import React, { useEffect, useRef, useState } from 'react';
@@ -153,6 +154,7 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
   const [editing,editTitle]=useState('');
   const [draft,setDraft]=useState('');
   const [history, setHistory] = useState(false);
+  const [learningNotice,setLearningNotice]=useState('')
   const [deleting, setDeleting] = useState('');
   const [speak, setSpeak] = useState(() => { try { return localStorage.getItem('ppfx_agent_speak') === '1'; } catch { return false; } });
   const scroller = useRef<HTMLDivElement>(null);
@@ -213,6 +215,11 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
       {(s.err || dictError) && <p role="alert" className="prime-error">{s.err || dictError}</p>}
       {history ? <div className="prime-history">
         <div className="prime-history-title"><h3>Chat history</h3><button onClick={() => setHistory(false)}><ChevronLeft size={15}/> Back</button></div>
+        {s.userId&&<details className="text-xs text-slate-300 my-2"><summary>Tool preferences</summary>
+          <p>Prime learns which tools work for each task type on this device. These scores contain no chat or file contents.</p>
+          <button type="button" className="my-2 underline" onClick={()=>setLearningNotice(resetToolLearning(s.userId)?'Preferences reset for the next request.':'Storage unavailable.')}>Reset learned preferences</button>
+          <p role="status">{learningNotice}</p>
+        </details>}
         {s.chats.length === 0 && <p>Your saved conversations will appear here.</p>}
         <input type="search" value={query} placeholder="Find a chat by title" aria-label="Search chat titles" onChange={e=>filterChats(e.target.value)} className="w-full rounded-lg bg-white/10 p-2 text-sm"/>
         {!!s.chats.length&&<button disabled={busy} className="my-2 text-xs text-rose-300" onClick={()=>{if(window.confirm('Clear all saved Prime chats for this account? This cannot be undone. Learned notes are kept.'))void liveSession.manageChat('clear').then(ok=>{if(ok){filterChats('');editTitle('');setHistory(false)}})}}>Clear all chats</button>}

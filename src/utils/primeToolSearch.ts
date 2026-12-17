@@ -10,7 +10,31 @@ const groups:[RegExp,string][]=[
 ]
 const search={name:'find_tools',description:'Discover additional available tools by short task keywords, e.g. "compare backtests". Matching tools become callable next turn. Use before reporting a missing capability.',parameters:{type:'OBJECT',properties:{query:{type:'STRING'}},required:['query']}}
 const words=(s:string)=>s.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter(x=>x.length>=3&&!['please','this','that','from','the','and','you','for','with'].includes(x))||[]
-export function toolSession(tools:Tool[],task:string,preview:boolean){
+// Store only category and tool counters, never prompts, files or generated code.
+type Scores=Record<string,number>
+const memoryKey=(user:string)=>'ppfx:tool-outcomes:v1:'+user
+export function resetToolLearning(user:string){
+  try{localStorage.removeItem(memoryKey(user));return true}catch{return false}
+}
+function scores(user:string):Scores{
+  if(!user)return {}
+  try{return JSON.parse(localStorage.getItem(memoryKey(user))||'{}')||{}}catch{return {}}
+}
+export function toolSession(tools:Tool[],task:string,preview:boolean,user=''){
+  const category=groups.map(([re],i)=>re.test(task)?i:-1).filter(i=>i>=0).join(',')
+  const history=scores(user)
+  const keyFor=(name:string)=>category+'/'+name
+  const weight=(name:string)=>Math.max(-3,Math.min(3,Number(history[keyFor(name)])||0))
+  function learn(name:string,result:any){
+    if(!user||!category||!result)return
+    const success=result.verified||result.built||result.added||result.shown===true||
+      [result.results,result.events,result.headlines].some(a=>Array.isArray(a)&&a.length)
+    if(!result.error&&!success)return
+    const latest=scores(user)
+    const k=keyFor(name)
+    latest[k]=Math.max(-3,Math.min(3,(Number(latest[k])||0)*.9+(result.error?-1:1)))
+    try{localStorage.setItem(memoryKey(user),JSON.stringify(latest))}catch{}
+  }
   const allowed=new Map(tools.map(t=>[t.name,t]))
   const active=new Set(['open_category','terminal_guide','open_studio','member_catalog','terminal_action','look_closely','search_memory','use_skills'])
   if(preview)active.add('live_edit')
@@ -20,7 +44,7 @@ export function toolSession(tools:Tool[],task:string,preview:boolean){
     const ranked=Array.from(allowed.values()).map(t=>{
       const labels=words(t.name),details=words(t.description||'')
       const score=tokens.reduce((n,w)=>n+(labels.includes(w)?8:details.includes(w)?1:0),related.has(t.name)?4:0)
-      return {name:t.name,score}
+      return {name:t.name,score:score?Math.max(.1,score+weight(t.name)):0}
     }).filter(t=>t.score).sort((a,b)=>b.score-a.score).slice(0,10)
     for(const t of ranked)active.add(t.name)
     // Unknown language or unfamiliar request: preserve access to the complete catalog.
@@ -30,7 +54,7 @@ export function toolSession(tools:Tool[],task:string,preview:boolean){
   discover(task)
   const seen=new Set<string>()
   return {
-    list:()=>[search,...Array.from(active).flatMap(n=>allowed.has(n)?[allowed.get(n)!]:[])],
+    list:()=>[search,...Array.from(active).sort((a,b)=>weight(b)-weight(a)).flatMap(n=>allowed.has(n)?[allowed.get(n)!]:[])],
     async run(call:Call,execute:(name:string,args:any)=>Promise<any>){
       const {name,args={}}=call
       if(name==='find_tools')return discover(String(args?.query||'').slice(0,300))
@@ -45,7 +69,9 @@ export function toolSession(tools:Tool[],task:string,preview:boolean){
         if(seen.has(key))return {error:'Duplicate action skipped. Check the previous result.'}
         seen.add(key)
       }
-      return execute(name,args)
+      const result=await execute(name,args)
+      learn(name,result)
+      return result
     }
   }
 }

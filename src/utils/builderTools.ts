@@ -1,3 +1,4 @@
+import {checkFile} from './projectFiles'
 /**
  * Builder + trading + memory tools for Prime Agent (owner and students).
  * build_indicator / build_bot: rule → real backtest → Pine (TradingView) + MQL5 (MT5) code, shown live in the
@@ -107,10 +108,15 @@ export async function runBuilderTool(name: string, args: any, log: (t: string) =
   if (name === 'build_bot') return buildRule(args, 'bot', log);
   if (name === 'build_app') {
     const html = String(args.html || ''); if (html.length < 40) return { error: 'The HTML is empty — write the full file.' };
+    try{
+      checkFile(html)
+      if(!/<\/html\s*>\s*$/i.test(html)||!/<body\b/i.test(html))throw Error('Finish the HTML document including body and closing HTML tag.')
+      if(/<(?:img|video|audio|source)\b[^>]*\ssrc\s*=\s*["']?(?!data:|blob:)(?:https?:|\/)/i.test(html))throw Error('Use embedded images and media. Remote assets are blocked in Preview.')
+    }catch(e:any){return {error:e.message,retry:'Repair the issue and submit the entire corrected document.'}}
     const title = String(args.title || 'App').slice(0, 80);
-    buildEvent({ id: `app-${title}`, title: `App · ${title}`, kind: 'app', steps: [{ text: 'Wrote the app', state: 'ok' }, { text: 'Running it in the preview', state: 'ok' }], files: [{ name: `${title.replace(/[^A-Za-z0-9]+/g, '_') || 'app'}.html`, lang: 'html', content: html }], preview: html, view: 'preview' });
-    log(`🛠 App "${title}" is running in the preview`);
-    return { built: title, onScreen: 'Build Studio shows the running app (Preview) and its code (Code), with Download and full-screen buttons' };
+    buildEvent({ id: `app-${title}`, title: `App · ${title}`, kind: 'app', steps: [{ text: 'Wrote the app', state: 'ok' }, { text: 'Prepared offline preview', state: 'ok' }], files: [{ name: `${title.replace(/[^A-Za-z0-9]+/g, '_') || 'app'}.html`, lang: 'html', content: html }], preview: html, view: 'preview' });
+    log(`🛠 App "${title}" prepared for preview`);
+    return { built: title, onScreen: 'Sent to Build Studio for preview and download. Runtime behavior has not been tested.' };
   }
   if (name === 'write_code') {
     const lang = (['pine', 'mql5', 'python', 'js', 'html', 'text'].includes(args.language) ? args.language : 'text') as BuildFile['lang'];
