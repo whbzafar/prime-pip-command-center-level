@@ -80,6 +80,11 @@ export const TvLeftToolbar: React.FC<{ getChart: () => Chart | null; ready: bool
       c.on?.('drawing:snap', (e: any) => setSnap(e?.mode ?? 'off')),
       c.on?.('drawing:stay', (e: any) => setStay(!!e?.on)),
     ];
+    try{
+      const settings=JSON.parse(localStorage.getItem('ppfx_pro_draw_modes')||'{}')
+      if(['off','weak','strong'].includes(settings.snap))c.drawings?.setSnapMode(settings.snap)
+      if(typeof settings.stay==='boolean')c.drawings?.setStayMode(settings.stay)
+    }catch{}
     try { setSnap(c.drawings?.getSnapMode?.() || 'off'); setStay(!!c.drawings?.getStayMode?.()); } catch { /* ignore */ }
     return () => offs.forEach((o) => { try { o?.(); } catch { /* ignore */ } });
   }, [ready, getChart]);
@@ -140,6 +145,13 @@ export const TvLeftToolbar: React.FC<{ getChart: () => Chart | null; ready: bool
     ordered.splice(to, 0, tool);
     return ordered;
   });
+  useEffect(()=>{
+    if(!ready)return
+    try{
+      const d=getChart()?.drawings
+      if(d)localStorage.setItem('ppfx_pro_draw_modes',JSON.stringify({snap:d.getSnapMode(),stay:d.getStayMode()}))
+    }catch{}
+  },[ready,snap,stay,getChart])
   const cycleSnap = () => { const n = snap === 'off' ? 'weak' : snap === 'weak' ? 'strong' : 'off'; try { getChart()?.drawings?.setSnapMode(n); setSnap(n); } catch { /* ignore */ } };
 
   const bg = dark ? '#131722' : '#ffffff', fg = dark ? '#b2b5be' : '#131722', hov = dark ? '#2a2e39' : '#f0f3fa', line = dark ? '#363a45' : '#e0e3eb', sel = dark ? '#2a2e39' : '#e3effd';

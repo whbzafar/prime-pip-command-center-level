@@ -14,7 +14,7 @@
  * Students' indicators run on the server (RemotePineEngine) — their browser never receives the
  * code. The administrator's scripts and drafts run locally in a worker.
  */
-import { fetchRemote, pushRemote, flushRemote, localAt, markLocal } from '../../lib/drawingSync';
+import { drawingKey, owner, fetchRemote, pushRemote, flushRemote, localAt, markLocal } from '../../lib/drawingSync';
 import { proChartImage } from '../../utils/chartSnapshot';
 import { ShareChartButton } from '../ShareChartButton';
 import { IND_CATS, indCategory } from '../../utils/indicatorCategories';
@@ -36,7 +36,7 @@ interface Running { key: string; remove: () => void }
 
 /** Bars of history loaded behind the chart (the library default is only 500). */
 const HISTORY_BARS = 5000;
-const DRAW_KEY = (t: string) => `ppfx_drawings_v1:${t}`;
+const DRAW_KEY = drawingKey;
 const TOOLS_KEY = 'ppfx_drawing_tools_v1';
 const REVERSE_ALIAS: Record<string, string> = { US500: 'SPX500', US100: 'NAS100' };
 
@@ -210,6 +210,9 @@ export const PineMainChart: React.FC<{
   // (loadedFor), and an empty chart never overwrites a stored non-empty document unless the user really
   // deleted something (allowEmpty). Before this, the 2-second auto-save could store an empty chart while the
   // 5,000-bar history was still loading, which wiped every drawing (and its timeframe-visibility settings).
+  const account=useRef(owner())
+  const generation=useRef(0)
+  const [saveError,setSaveError]=useState('')
   const loadedFor = useRef<string>('');
   const allowEmpty = useRef(false);
   const [clearAsk, setClearAsk] = useState(false);
@@ -230,7 +233,7 @@ export const PineMainChart: React.FC<{
   const saveDrawings = useCallback(() => {
     const chart: any = ws.current?.chart;
     const t = tickerRef.current;
-    if (viewOnlyRef.current) return;
+    if (viewOnlyRef.current || sharedRef.current || account.current!==owner()) return;
     if (!chart?.drawings || !t || loadedFor.current !== t) return;
     try {
       const all = chart.drawings.all?.() || [];
@@ -238,37 +241,48 @@ export const PineMainChart: React.FC<{
       const s = JSON.stringify(doc);
       if (all.length === 0 && lastGood.current.t === t && lastGood.current.n > 0 && !allowEmpty.current && !chart.drawings.canRedo?.()) return; // transient empty state: keep what we have
       if (s !== savedJson.current) {
-        savedJson.current = s;
-        localStorage.setItem(DRAW_KEY(t), s);
-        markLocal(t); pushRemote(t, s);
+        let stored=false
+        try{localStorage.setItem(DRAW_KEY(t),s);stored=true}catch{}
+        const at=stored?markLocal(t):Date.now()
+        pushRemote(t,s,at)
+        setSaveError(stored?'':'Browser storage full · local save failed')
+        savedJson.current=s;
         lastGood.current = { t, json: s, n: all.length };
-        if (all.length === 0) allowEmpty.current = false;
-        setSavedAt(Date.now());
+        allowEmpty.current = false;
+        if(stored)setSavedAt(at);
       }
       localStorage.setItem(TOOLS_KEY, JSON.stringify(chart.drawings.toolDefaults?.() || {}));
-    } catch { /* storage full or blocked */ }
+    } catch { setSaveError('Local storage unavailable') }
   }, []);
   const loadDrawings = useCallback((t: string) => {
     const chart: any = ws.current?.chart;
-    if (!chart?.drawings) return;
+    if (!chart?.drawings||owner()!==account.current) return;
+    const token=++generation.current
+    allowEmpty.current=false
+    loadedFor.current=''
+    setSavedAt(null)
+    setSaveError('')
     try {
       const raw = sharedRef.current ? JSON.stringify(sharedRef.current) : localStorage.getItem(DRAW_KEY(t));
       chart.drawings.fromJSON(raw ? JSON.parse(raw) : null);
       savedJson.current = JSON.stringify(chart.drawings.toJSON());
       lastGood.current = { t, json: savedJson.current, n: (chart.drawings.all?.() || []).length };
-    } catch { /* bad document → empty */ }
+    } catch { chart.drawings.fromJSON(null);setSaveError('Unable to restore · auto-save paused');return }
     loadedFor.current = t;
     // Student account sync: bring in the newest copy from the server (last session on any device), or upload ours.
     if (!sharedRef.current && !viewOnlyRef.current) {
       const mine = savedJson.current; const myAt = localAt(t);
+      if(myAt)setSavedAt(myAt)
       const tryRemote = (left: number) => void fetchRemote().then((m) => {
-        if (tickerRef.current !== t || loadedFor.current !== t) return;
+        if (tickerRef.current !== t || loadedFor.current !== t || token!==generation.current || account.current!==owner() || ws.current?.chart!==chart) return;
         if (!m) { if (left > 0) window.setTimeout(() => tryRemote(left - 1), 4000); return; }
+        // Never replace work performed while the network read was pending.
+        if(savedJson.current!==mine || localAt(t)!==myAt || JSON.stringify(chart.drawings.toJSON())!==mine)return
         const r = m[t];
         const c: any = ws.current?.chart;
         if (r && r.doc && r.at > myAt && c?.drawings && savedJson.current === mine) {
-          try { c.drawings.fromJSON(r.doc); savedJson.current = JSON.stringify(c.drawings.toJSON()); lastGood.current = { t, json: savedJson.current, n: (c.drawings.all?.() || []).length }; localStorage.setItem(DRAW_KEY(t), savedJson.current); markLocal(t, r.at); } catch { /* keep local */ }
-        } else if (mine && (!r || r.at < myAt) && countOf(JSON.parse(mine)) > 0) pushRemote(t, mine);
+          try { c.drawings.fromJSON(r.doc); savedJson.current = JSON.stringify(c.drawings.toJSON()); lastGood.current = { t, json: savedJson.current, n: (c.drawings.all?.() || []).length }; localStorage.setItem(DRAW_KEY(t), savedJson.current); markLocal(t, r.at);setSavedAt(r.at); } catch { /* keep local */ }
+        } else if (mine && (!r || r.at < myAt) && (myAt>0||countOf(JSON.parse(mine))>0)) pushRemote(t, mine);
       });
       tryRemote(4);
     }
@@ -408,8 +422,8 @@ export const PineMainChart: React.FC<{
       try { const cfg = JSON.parse(localStorage.getItem(LOOK_KEY) || 'null'); if (cfg) chart.renderer?.applyConfig?.(cfg); } catch { /* ignore */ }
       applyGrid(chart);
       try { offLook = chart.renderer?.onConfigChanged?.(() => { try { localStorage.setItem(LOOK_KEY, JSON.stringify(chart.renderer.getConfig())); } catch { /* ignore */ } if (!gridOnRef.current) window.setTimeout(() => applyGrid(chart), 0); }); } catch { /* ignore */ }
-      loadDrawings(entry.ticker);
-      void loadEdgeMarks(chart, entry.ticker);
+      loadDrawings(tickerRef.current);
+      void loadEdgeMarks(chart, tickerRef.current);
     }).catch(() => {});
     // Follow changes made from the chart's own symbol search / timeframe menu back to the terminal.
     const offMarket = chart.on?.('market:changed', () => {
@@ -430,12 +444,16 @@ export const PineMainChart: React.FC<{
       if (m.timeframe) cbs.current.onIntervalChange?.(normTf(String(m.timeframe)));
     });
     const offs = ['drawing:created', 'drawing:edited', 'drawing:removed', 'drawing:defaults'].map(event => chart.on?.(event, () => {
-      if (event === 'drawing:removed') allowEmpty.current = true;
+      if (event === 'drawing:removed') allowEmpty.current = !chart.drawings.all().length;
       queueMicrotask(saveDrawings);
     }));
     const autosave = window.setInterval(saveDrawings, 2000); // also catches Undo / Redo
     const flush = () => { saveDrawings(); flushRemote(); };
     window.addEventListener('beforeunload', flush);
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange',flush);
+    const afterEdit=()=>queueMicrotask(saveDrawings)
+    window.addEventListener('pointerup',afterEdit,true);
     // Ctrl/Cmd+Z = undo, Ctrl+Y or Ctrl/Cmd+Shift+Z = redo — also when the chart itself is not focused (but never while typing).
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || viewOnlyRef.current) return;
@@ -455,6 +473,9 @@ export const PineMainChart: React.FC<{
       window.clearTimeout(slowT);
       window.clearInterval(autosave);
       window.removeEventListener('beforeunload', flush);
+      window.removeEventListener('pagehide',flush);
+      document.removeEventListener('visibilitychange',flush);
+      window.removeEventListener('pointerup',afterEdit,true);
       saveDrawings(); flushRemote();
       loadedFor.current = '';
       try { offGuard?.(); offGrab?.(); } catch { /* ignore */ }
@@ -712,7 +733,7 @@ export const PineMainChart: React.FC<{
       {ready && viewOnly && <div className="pointer-events-none absolute bottom-1.5 right-20 z-20 rounded px-1.5 py-0.5 text-[10px] font-semibold text-cyan-300">Shared chart · view only</div>}
       {ready && !viewOnly && (
         <div data-testid="pro-autosave" title="Drawings, tool settings, favourites and chart look are saved automatically in this browser" className="pointer-events-none absolute bottom-1.5 right-20 z-20 rounded px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 bg-white/80">
-          ● Auto-save on{savedAt ? ` · saved ${new Date(savedAt).toLocaleTimeString()}` : ''}
+          {saveError||'● Auto-save on'}{!saveError&&savedAt ? ` · local ${new Date(savedAt).toLocaleTimeString()}` : ''}
         </div>
       )}
       {ready && <AlertOverlay wrap={wrap} host={host} chartRef={ws} ticker={tickerRef.current || entry.ticker} digits={digits} panel={panel} setPanel={setPanel} />}

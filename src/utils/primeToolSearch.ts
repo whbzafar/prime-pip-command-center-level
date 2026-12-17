@@ -1,0 +1,51 @@
+type Tool={name:string;description?:string}
+type Call={name:string;args?:Record<string,unknown>}
+const groups:[RegExp,string][]=[
+  [/indicator|pine|strategy|backtest|replay|mql|mt5|bot/i,'build_indicator build_bot make_rule preview_indicator run_backtest compare_backtests export_tradingview'],
+  [/chart|tradingview|candl|forex|xau|btc|usd|market/i,'edit_pro_chart show_chart open_tradingview show_patterns terminal_action market_brief trade_setup'],
+  [/draw|sketch|pencil|move|resize|edit|layer|here|canvas/i,'live_edit look_closely draw_freehand edit_pro_chart'],
+  [/course|teach|lesson|screen|learn|remember/i,'look_closely search_memory save_lesson remember open_studio'],
+  [/website|app\b|code|build|game|video|music|studio/i,'build_app write_code open_studio play_music'],
+  [/news|calendar|economic|fundamental/i,'economic_calendar market_news pair_ideas'],
+]
+const search={name:'find_tools',description:'Discover additional available tools by short task keywords, e.g. "compare backtests". Matching tools become callable next turn. Use before reporting a missing capability.',parameters:{type:'OBJECT',properties:{query:{type:'STRING'}},required:['query']}}
+const words=(s:string)=>s.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter(x=>x.length>=3&&!['please','this','that','from','the','and','you','for','with'].includes(x))||[]
+export function toolSession(tools:Tool[],task:string,preview:boolean){
+  const allowed=new Map(tools.map(t=>[t.name,t]))
+  const active=new Set(['open_category','terminal_guide','open_studio','member_catalog','terminal_action','look_closely','search_memory','use_skills'])
+  if(preview)active.add('live_edit')
+  function discover(query:string){
+    const tokens=[...new Set(words(query.slice(0,600)))].slice(0,40)
+    const related=new Set(groups.filter(([re])=>re.test(query)).flatMap(([,names])=>names.split(' ')))
+    const ranked=Array.from(allowed.values()).map(t=>{
+      const labels=words(t.name),details=words(t.description||'')
+      const score=tokens.reduce((n,w)=>n+(labels.includes(w)?8:details.includes(w)?1:0),related.has(t.name)?4:0)
+      return {name:t.name,score}
+    }).filter(t=>t.score).sort((a,b)=>b.score-a.score).slice(0,10)
+    for(const t of ranked)active.add(t.name)
+    // Unknown language or unfamiliar request: preserve access to the complete catalog.
+    if(!ranked.length)for(const name of allowed.keys())active.add(name)
+    return {available:ranked.length?ranked.map(t=>t.name):Array.from(allowed.keys())}
+  }
+  discover(task)
+  const seen=new Set<string>()
+  return {
+    list:()=>[search,...Array.from(active).flatMap(n=>allowed.has(n)?[allowed.get(n)!]:[])],
+    async run(call:Call,execute:(name:string,args:any)=>Promise<any>){
+      const {name,args={}}=call
+      if(name==='find_tools')return discover(String(args?.query||'').slice(0,300))
+      if(!allowed.has(name))return {error:'Tool unavailable for this account.'}
+      if(!active.has(name)){active.add(name);return {error:'Tool loaded. Check its parameters before calling.'}}
+      if(!args||typeof args!=='object'||Array.isArray(args))return {error:'Expected a parameter object.'}
+      const required=(allowed.get(name) as any)?.parameters?.required||[]
+      const missing=required.filter((k:string)=>args[k]==null||args[k]==='')
+      if(missing.length)return {error:'Missing parameters: '+missing.join(', ')+'. Ask the user for unknown values.'}
+      if(/^(place_trade|save_lesson|remember|draw_freehand|terminal_action|export_tradingview|make_rule|build_bot|build_app|build_indicator)$/.test(name)||(name==='live_edit'&&args.command)){
+        const key=name+JSON.stringify(Object.entries(args).sort(([a],[b])=>a.localeCompare(b)))
+        if(seen.has(key))return {error:'Duplicate action skipped. Check the previous result.'}
+        seen.add(key)
+      }
+      return execute(name,args)
+    }
+  }
+}

@@ -1,44 +1,60 @@
-/**
- * Per-student drawing sync. Drawings are always kept in localStorage first (instant, works offline); this module
- * mirrors every symbol's drawing document to the student's account so the "last session" follows them to any
- * device or browser. The newest save (by timestamp) wins.
- */
-const AT_KEY = (t: string) => `ppfx_drawings_at:${t}`;
-type Remote = Record<string, { doc: unknown; at: number }>;
-let remote: Promise<Remote | null> | null = null;
-const timers = new Map<string, number>();
-const pending = new Map<string, string>();
+import {getStoredUser} from '../utils/authClient'
 
-export const localAt = (t: string) => { try { return Number(localStorage.getItem(AT_KEY(t))) || 0; } catch { return 0; } };
-export const markLocal = (t: string, at = Date.now()) => { try { localStorage.setItem(AT_KEY(t), String(at)); } catch { /* ignore */ } return at; };
-
-/** All of the student's saved drawing documents (fetched once per page load; null when signed out / offline). */
-export function fetchRemote(force = false): Promise<Remote | null> {
-  if (!remote || force) {
-    remote = fetch('/api/charts/drawings', { credentials: 'include', cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null)).then((j) => (j?.ok ? (j.docs as Remote) : null)).catch(() => null)
-      .then((m) => { if (!m) remote = null; return m; }); // never cache a failure (e.g. signed-in state not ready yet)
+export const owner=()=>String(getStoredUser()?.id||'guest')
+export const drawingKey=(ticker:string)=>'ppfx:drawings:v2:'+JSON.stringify([owner(),ticker])
+type Remote=Record<string,{doc:unknown;at:number}>
+type Job={user:string;t:string;json:string;at:number;attempt:number;timer?:number}
+let cache:{user:string;request:Promise<Remote|null>;expires:number}|undefined
+const queue=new Map<string,Job>()
+const stamp=(t:string)=>drawingKey(t)+':at'
+export function localAt(t:string){try{return Number(localStorage.getItem(stamp(t)))||0}catch{return 0}}
+export function markLocal(t:string,at=Math.max(Date.now(),localAt(t)+1)){
+  try{localStorage.setItem(stamp(t),String(at))}catch{}
+  return at
+}
+export function fetchRemote(force=false):Promise<Remote|null>{
+  const user=owner()
+  if(!force&&cache?.user===user&&cache.expires>Date.now())return cache.request
+  const request=fetch('/api/charts/drawings',{credentials:'include',cache:'no-store'})
+    .then(r=>r.ok?r.json():null).then(j=>j?.ok&&owner()===user?j.docs as Remote:null)
+    .catch(()=>null).then(docs=>{
+      if(!docs&&cache?.request===request)cache=undefined
+      return docs
+    })
+  cache={user,request,expires:Date.now()+15000}
+  return request
+}
+function schedule(key:string,job:Job,ms:number){
+  window.clearTimeout(job.timer)
+  queue.set(key,job)
+  job.timer=window.setTimeout(()=>void send(key,job),ms)
+}
+async function send(key:string,job:Job,closing=false){
+  if(queue.get(key)!==job)return
+  if(owner()!==job.user){queue.delete(key);return}
+  const {t,json,at}=job
+  window.clearTimeout(job.timer)
+  job.timer=undefined
+  try{
+    const body=JSON.stringify({doc:JSON.parse(json),at})
+    const res=await fetch('/api/charts/drawings/'+encodeURIComponent(t),{
+      method:'PUT',credentials:'include',keepalive:closing&&new Blob([body]).size<60000,
+      headers:{'Content-Type':'application/json'},body
+    })
+    if(!res.ok||!(await res.json()).ok)throw Error('Sync failed')
+    if(queue.get(key)===job)queue.delete(key)
+    if(cache?.user===job.user)cache=undefined
+  }catch{
+    if(queue.get(key)===job&&job.attempt++<4)schedule(key,job,1500*2**job.attempt)
   }
-  return remote;
 }
-
-function send(t: string, json: string, keepalive = false) {
-  const at = localAt(t) || Date.now();
-  let doc: unknown; try { doc = JSON.parse(json); } catch { return; }
-  fetch(`/api/charts/drawings/${encodeURIComponent(t)}`, {
-    method: 'PUT', credentials: 'include', keepalive, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doc, at }),
-  }).then(() => { remote?.then((m) => { if (m) m[t] = { doc, at }; }); }).catch(() => {});
+export function pushRemote(t:string,json:string,at=localAt(t)||Date.now()){
+  const key=drawingKey(t),old=queue.get(key)
+  if(old&&old.at>=at)return
+  window.clearTimeout(old?.timer)
+  schedule(key,{user:owner(),t,json,at,attempt:0},450)
 }
-
-/** Debounced upload of one symbol's drawings. */
-export function pushRemote(t: string, json: string) {
-  pending.set(t, json);
-  window.clearTimeout(timers.get(t));
-  timers.set(t, window.setTimeout(() => { const j = pending.get(t); pending.delete(t); if (j) send(t, j); }, 1500));
+export function flushRemote(){
+  for(const [key,job] of queue)if(job.timer!==undefined||job.attempt>4)void send(key,job,true)
 }
-
-/** Send anything still waiting (tab closing / chart unmounting). */
-export function flushRemote() {
-  for (const [t, j] of pending) { window.clearTimeout(timers.get(t)); send(t, j, true); }
-  pending.clear();
-}
+if(typeof window!=='undefined')window.addEventListener('online',flushRemote)

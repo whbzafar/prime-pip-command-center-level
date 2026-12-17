@@ -27,11 +27,12 @@ const TEXTY = new Set(['ppfxText', 'simpleAnnotation']);
 const NAME: Record<string, string> = Object.fromEntries(GROUPS.flatMap((g) => g.tools));
 const read = <T,>(k: string, d: T): T => { try { return JSON.parse(localStorage.getItem(k) || '') as T; } catch { return d; } };
 
-export const ProDrawingToolbar: React.FC<{ getChart: () => Chart | null }> = ({ getChart }) => {
+export const ProDrawingToolbar: React.FC<{ getChart: () => Chart | null; replay?:boolean; clearUserDrawings?:()=>void }> = ({ getChart,replay=false,clearUserDrawings }) => {
   const [dark, setDark] = useState(() => !isLightCanvas(getCanvasColor()));
   const [active, setActive] = useState<string | null>(null);
-  const [magnet, setMagnet] = useState<'normal' | 'weak_magnet' | 'strong_magnet'>('normal');
-  const [stay, setStay] = useState(false);
+  const [magnet, setMagnet] = useState<'normal' | 'weak_magnet' | 'strong_magnet'>(()=>read('ppfx_chart_magnet','normal'));
+  const [stay, setStay] = useState(()=>read<boolean>('ppfx_chart_stay',false));
+  useEffect(()=>{try{localStorage.setItem('ppfx_chart_magnet',JSON.stringify(magnet));localStorage.setItem('ppfx_chart_stay',JSON.stringify(stay))}catch{}},[magnet,stay])
   const [locked, setLocked] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
@@ -81,13 +82,14 @@ export const ProDrawingToolbar: React.FC<{ getChart: () => Chart | null }> = ({ 
     host.addEventListener('pointerup', refresh, true); host.addEventListener('keyup', refresh, true);
     return () => { host.removeEventListener('pointerup', refresh, true); host.removeEventListener('keyup', refresh, true); };
   }, [getChart]);
-  const removeSel = useCallback(() => { const c = getChart(); if (c && deleteSelected(c)) setSel(null); }, [getChart]);
+  const isTrade=(c:Chart)=>{const selected=getSelected(c);return selected&&(selected.name==='ppfxLevel'||(c as any)._chartStore?.getOverlayStore?.().getInstanceById(selected.id)?.groupId==='replay-position')}
+  const removeSel = useCallback(() => { const c = getChart(); if (c && !isTrade(c) && deleteSelected(c)) setSel(null); }, [getChart]);
   // keyboard: Delete / Backspace removes the selected drawing, Escape drops the tool / selection
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null; if (t && (/^(input|textarea|select)$/i.test(t.tagName) || t.isContentEditable)) return;
       const c = getChart(); if (!c) return;
-      if ((e.key === 'Delete' || e.key === 'Backspace') && getSelected(c)) { e.preventDefault(); removeSel(); }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && getSelected(c)?.name!=='ppfxLevel' && getSelected(c)) { e.preventDefault(); removeSel(); }
       else if (e.key === 'Escape') { cancelInProgress(c); setActive(null); setBrushing(null); clearSelection(c); setSel(null); setOpen(null); setTrashMenu(false); }
     };
     window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
@@ -121,7 +123,11 @@ export const ProDrawingToolbar: React.FC<{ getChart: () => Chart | null }> = ({ 
 
   const pick = (gid: string | null, tool: string) => { if (gid) setLast((l) => ({ ...l, [gid]: tool })); arm(active === tool && !gid ? null : tool); };
   const toggleFav = (t: string) => setFavs((f) => (f.includes(t) ? f.filter((x) => x !== t) : [...f, t]));
-  const all = (patch: Record<string, unknown>) => { try { getChart()?.overrideOverlay(patch as any); } catch { /* ignore */ } };
+  const all = (patch: Record<string, unknown>) => { try { const chart=getChart()
+    if(replay&&chart){
+      const map=(chart as any)._chartStore.getOverlayStore()._instances
+      for(const list of map.values())for(const o of list)if(o.name!=='ppfxLevel'&&o.groupId!=='replay-position')chart.overrideOverlay({...patch,id:o.id} as any)
+    }else chart?.overrideOverlay(patch as any); } catch { /* ignore */ } };
 
   const bg = dark ? '#131722' : '#ffffff', fg = dark ? '#b2b5be' : '#131722', hov = dark ? '#2a2e39' : '#f0f3fa', line = dark ? '#363a45' : '#e0e3eb', selBg = dark ? '#2a2e39' : '#e3effd';
   const btn = (on: boolean): React.CSSProperties => ({ width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', color: on ? '#2962ff' : fg, background: on ? selBg : 'transparent', borderRadius: 4, border: 0, cursor: 'pointer', position: 'relative' });
@@ -181,7 +187,7 @@ export const ProDrawingToolbar: React.FC<{ getChart: () => Chart | null }> = ({ 
                 style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 14px', border: 0, background: 'transparent', color: sel ? '#f23645' : fg, opacity: sel ? 1 : .45, cursor: sel ? 'pointer' : 'default', fontSize: 13, fontWeight: 600 }}>
                 {sel ? `Delete selected: ${TOOL_LABEL[sel.name] || sel.name}` : 'Delete selected (click a drawing first)'}
               </button>
-              <button type="button" role="menuitem" data-testid="unl-delete-all" onClick={() => { try { const c = getChart(); if (c) { cancelInProgress(c); c.removeOverlay(); } } catch { /* ignore */ } setActive(null); setBrushing(null); setSel(null); setTrashMenu(false); }}
+              <button type="button" role="menuitem" data-testid="unl-delete-all" onClick={() => { try { const c = getChart(); if (c) { cancelInProgress(c); if(clearUserDrawings)clearUserDrawings();else c.removeOverlay(); } } catch { /* ignore */ } setActive(null); setBrushing(null); setSel(null); setTrashMenu(false); }}
                 style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 14px', border: 0, background: 'transparent', color: '#f23645', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
                 Remove ALL drawings
               </button>

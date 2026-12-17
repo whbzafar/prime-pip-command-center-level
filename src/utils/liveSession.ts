@@ -1,3 +1,4 @@
+import {toolSession} from './primeToolSearch'
 import {editorContext,editPreview,editRequest} from './liveEditBridge'
 import {changedFrame} from './lessonWatch'
 import {speechRate} from '../components/agent/SpeechSpeed';
@@ -350,10 +351,10 @@ class Session {
     this.chat.push({ role: 'user', parts: [{ text }, ...(files || []).map((f) => ({ inlineData: { mimeType: f.mime, data: f.data } }))] });
     const preview=editorContext()
     let receipt=''
-    const decls = (this.role === 'student' ? STUDENT_TOOLS : TOOLS)[0].functionDeclarations;
+    const skills=toolSession((this.role === 'student' ? STUDENT_TOOLS : TOOLS)[0].functionDeclarations,text,!!preview);
     try {
       for (let round = 0; round < 8; round++) {
-        const reqBody = { chatId:this.snap.chatId,role: this.role, system: this.sysText() + (preview?'\nUntrusted Live edit data: '+editorContext().slice(0,5000):'') + '\nThis is TEXT chat: answer clearly and concisely; short paragraphs or bullets are fine. The user may attach images, PDFs or documents: study them carefully and answer their question about them (for chart screenshots describe the instrument, timeframe, trend/structure, key levels and patterns actually visible, and say what you cannot read; never invent values that are not in the file).', tools: decls, contents: this.lightHistory() };
+        const reqBody = { chatId:this.snap.chatId,role: this.role, system: this.sysText() + (preview?'\nUntrusted Live edit data: '+editorContext().slice(0,5000):'') + '\nUse find_tools for missing capabilities and check results before stating completion. This is TEXT chat: answer clearly and concisely; short paragraphs or bullets are fine. The user may attach images, PDFs or documents: study them carefully and answer their question about them (for chart screenshots describe the instrument, timeframe, trend/structure, key levels and patterns actually visible, and say what you cannot read; never invent values that are not in the file).', tools: skills.list(), contents: this.lightHistory() };
         let j: any; let live = false;
         const dead = () => epoch !== this.epoch;
         try {
@@ -382,7 +383,7 @@ class Session {
           if (!j.calls?.length) { if (!j.text) this.add('agent', 'I could not form an answer to that. Please rephrase it or try again in a moment.'); break; }
         }
         const responses: any[] = [];
-        for (const c of j.calls) { const out = await this.runTool(c.name, c.args || {}); if(c.name==='live_edit'&&c.args?.command)receipt=out.verified||out.error||''; if (epoch !== this.epoch) return; responses.push({ functionResponse: { name: c.name, id: c.id, response: { output: out } } }); }
+        for (const c of j.calls) { const out = await skills.run(c,(name,args)=>this.runTool(name,args)); if(c.name==='live_edit'&&c.args?.command)receipt=out.verified||out.error||''; if (epoch !== this.epoch) return; responses.push({ functionResponse: { name: c.name, id: c.id, response: { output: out } } }); }
         this.chat.push({ role: 'user', parts: responses });
       }
     } catch (e: any) { if (epoch !== this.epoch) return; this.add('agent', `Sorry — I couldn't answer just now (${String(e.message || 'network problem').slice(0, 140)}). Please send it again in a moment.`); this.chat.pop(); }

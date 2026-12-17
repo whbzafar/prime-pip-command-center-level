@@ -5,7 +5,9 @@ import {challenge,replayTf,venueFor} from './replayVenue';
 import {authInit} from '../pine/pineLibrary';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { canvasStyles, getCanvasColor, onCanvasColor } from '../../utils/chartCanvas';
-import { loadOverlays, restoreOverlays, startAutoSave } from '../../utils/chartPersist';
+import {ProDrawingToolbar} from '../chartAnalysis/ProDrawingToolbar'
+import {replayStore,clearReplayObjects} from '../../utils/replayDrawings'
+import {getStoredUser} from '../../utils/authClient'
 import { CanvasColorControl } from '../chartAnalysis/CanvasColorControl';
 import { init, dispose, registerOverlay, getSupportedIndicators, type Chart, type KLineData } from 'klinecharts';
 import { IND_CATS, indCategory } from '../../utils/indicatorCategories';
@@ -211,13 +213,15 @@ export const BarReplayPro: React.FC = () => {
   const setPos = (ps: Position[]) => { posRef.current = ps; setPositions(ps); };
   const setCur = (c: number) => { cursorRef.current = c; setCursor(c); };
 
-  const tickerNow = useRef('');
   const entry: CatalogEntry = useMemo(() => CATALOG.find((c) => c.ticker === ticker) || CATALOG[0], [ticker]);
   const period = useMemo(() => PRO_PERIODS.find((p) => p.text === periodText) || PRO_PERIODS[3], [periodText]);
-  tickerNow.current = entry.ticker;
   const pip = pipSize(entry);
   const ccy = pnlCurrency(entry);
 
+  const store=useRef<ReturnType<typeof replayStore>|null>(null)
+  const [drawingStatus,setDrawingStatus]=useState('')
+  const getChart=useCallback(()=>chartRef.current,[])
+  const indicatorKey='ppfx:replay:indicators:'+String(getStoredUser()?.id||'guest')
   // ── chart lifecycle
   useEffect(() => {
     const host = chartHost.current;
@@ -227,26 +231,25 @@ export const BarReplayPro: React.FC = () => {
     chart?.setStyles(canvasStyles(getCanvasColor()) as any);
     host.style.background = getCanvasColor();
     const offCanvas = onCanvasColor((bg) => { host.style.background = bg; chartRef.current?.setStyles(canvasStyles(bg) as any); });
-    setActiveInd({}); // starts clean: indicators are added by the user (and restored from auto-save)
+    if(chart){
+      store.current=replayStore(chart,String(getStoredUser()?.id||'guest'),(list,id)=>{setDraw(list);setSelectedDrawing(id)},setDrawingStatus)
+      const restored:Record<string,string>={}
+      try{
+        const saved=JSON.parse(localStorage.getItem(indicatorKey)||'[]')
+        for(const n of saved)if(getSupportedIndicators().includes(n)){
+          const id=MAIN_PANE.includes(n)?(chart.createIndicator(n,true,{id:'candle_pane'}),'candle_pane'):chart.createIndicator(n,false,{height:110})
+          if(id)restored[n]=id
+        }
+      }catch{}
+      setActiveInd(restored)
+    }
     feedRef.current = new FullHistoryDatafeed((s) => { if (s.source) setSource(s.source); if (s.state === 'error') feedErr.current = s.message || 'Data source error'; });
     const ro = new ResizeObserver(() => chart?.resize());
     ro.observe(host);
-    return () => { offCanvas(); ro.disconnect(); dispose(host); chartRef.current = null; feedRef.current?.destroy(); };
+    return () => { loadSeq.current++;store.current?.stop();store.current=null;offCanvas(); ro.disconnect(); dispose(host); chartRef.current = null; feedRef.current?.destroy(); };
   }, []);
 
-  // Auto-save: drawings stay exactly as left for each instrument (restored once its bars are on screen).
-  useEffect(() => {
-    let loadedFor = ''; let ready = false; let changedAt = 0; let stop: (() => void) | null = null;
-    const iv = window.setInterval(() => {
-      const c = chartRef.current; if (!c) return;
-      if (!stop) stop = startAutoSave(c, () => loadedFor, () => ready && loadedFor === tickerNow.current);
-      const t = tickerNow.current;
-      if (t !== loadedFor) { if (!changedAt) changedAt = Date.now(); ready = false; }
-      if (ready || !changedAt || Date.now() - changedAt < 800 || c.getDataList().length === 0) return;
-      restoreOverlays(c, loadOverlays(t)); loadedFor = t; ready = true; changedAt = 0;
-    }, 400);
-    return () => { window.clearInterval(iv); stop?.(); };
-  }, []);
+
 
   useEffect(() => { chartRef.current?.setPriceVolumePrecision(entry.pricePrecision ?? 2, entry.volumePrecision ?? 0); }, [entry]);
 
@@ -280,6 +283,7 @@ export const BarReplayPro: React.FC = () => {
 
   const load = useCallback(async (overrideStart?: string) => {
     if (!feedRef.current) return;
+    store.current?.pause();setDraw([]);setSelectedDrawing(null);setDrawingStatus('Loading drawings…')
     const my = ++loadSeq.current;
     const stale = () => my !== loadSeq.current;
     setLoading(true); setError(null); setNotice(null); setPlaying(false);setSource('');barsRef.current=[];setBars([]);chartRef.current?.applyNewData([]);
@@ -361,6 +365,7 @@ export const BarReplayPro: React.FC = () => {
       setBars(all);
       setCur(cur);
       chartRef.current?.applyNewData(all.slice(0, cur + 1));
+      store.current?.restore(entry.ticker);
     } catch (e: any) {
       if (!stale()) { setError(e?.message || String(e)); barsRef.current = []; setBars([]); setCur(0); chartRef.current?.applyNewData([]); }
     } finally { if (!stale()) { loadDoneSeq.current = my; setLoading(false); } }
@@ -413,7 +418,7 @@ export const BarReplayPro: React.FC = () => {
   const addLines = (p: Omit<Position, 'overlays'>): { overlays: string[]; slId?: string; tpId?: string } => {
     const c = chartRef.current;
     if (!c || !lastBar) return { overlays: [] };
-    const entryId = c.createOverlay({ name: 'priceLine', lock: true, points: [{ timestamp: lastBar.timestamp, value: p.entry }], styles: { line: { color: '#38bdf8', size: 1, style: 'dashed' as any }, text: { color: '#0b1220', backgroundColor: '#38bdf8', borderColor: '#38bdf8' } } } as any) as string;
+    const entryId = c.createOverlay({ groupId:'replay-position', name: 'priceLine', lock: true, points: [{ timestamp: lastBar.timestamp, value: p.entry }], styles: { line: { color: '#38bdf8', size: 1, style: 'dashed' as any }, text: { color: '#0b1220', backgroundColor: '#38bdf8', borderColor: '#38bdf8' } } } as any) as string;
     const slId = p.sl !== null ? levelLine(p.id, 'sl', p.sl) : undefined;
     const tpId = p.tp !== null ? levelLine(p.id, 'tp', p.tp) : undefined;
     return { overlays: [entryId, slId, tpId].filter(Boolean) as string[], slId, tpId };
@@ -574,7 +579,7 @@ export const BarReplayPro: React.FC = () => {
     setSelectedDrawing((s) => (s === id ? null : s));
   };
   const undoDrawing = () => { const last = drawingsRef.current[drawingsRef.current.length - 1]; if (last) removeDrawing(last); };
-  const clearDrawings = () => { drawingsRef.current.forEach((id) => chartRef.current?.removeOverlay(id)); setDraw([]); setSelectedDrawing(null); };
+  const clearDrawings = () => { if(chartRef.current)clearReplayObjects(chartRef.current);store.current?.save();setDraw([]); setSelectedDrawing(null); };
 
   // ── indicators: toggle on/off (no duplicates)
   const MAIN_PANE = ['MA', 'EMA', 'SMA', 'BOLL', 'SAR', 'BBI'];
@@ -586,9 +591,14 @@ export const BarReplayPro: React.FC = () => {
       c.removeIndicator(pane, n);
       const { [n]: _gone, ...rest } = activeInd;
       setActiveInd(rest);
+      try{localStorage.setItem(indicatorKey,JSON.stringify(Object.keys(rest)))}catch{setDrawingStatus('Indicator save failed')}
     } else {
       const id = MAIN_PANE.includes(n) ? (c.createIndicator(n, true, { id: 'candle_pane' }), 'candle_pane') : c.createIndicator(n, false, { height: 110 });
-      if (id) setActiveInd({ ...activeInd, [n]: id });
+      if (id){
+        const next={...activeInd,[n]:id}
+        setActiveInd(next)
+        try{localStorage.setItem(indicatorKey,JSON.stringify(Object.keys(next)))}catch{setDrawingStatus('Indicator save failed')}
+      }
     }
   };
 
@@ -727,7 +737,9 @@ export const BarReplayPro: React.FC = () => {
           {error && <div className="px-3 py-2 text-[12px] text-rose-200 bg-rose-500/10 border-b border-rose-500/20 flex items-start gap-2"><span className="flex-1">{error}</span><button type="button" aria-label="Dismiss" onClick={() => setError(null)} className="text-rose-300 hover:text-white cursor-pointer"><X className="w-3.5 h-3.5" /></button></div>}
           {notice && !error && <div className="px-3 py-1.5 text-[11.5px] text-amber-200 bg-amber-500/10 border-b border-amber-500/20">{notice}</div>}
           <div className={`relative ${fullscreen ? 'flex-1 min-h-0' : 'h-[420px] md:h-[560px]'}`}>
-            <div ref={chartHost} className="absolute inset-0" />
+            <ProDrawingToolbar getChart={getChart} replay clearUserDrawings={clearDrawings}/>
+            <div ref={chartHost} className="absolute inset-y-0 right-0 left-12" />
+            <span role="status" className="absolute pointer-events-none left-14 bottom-1 z-10 bg-slate-950/80 rounded px-2 py-1 text-[10px] text-cyan-100">{drawingStatus}</span>
             <CanvasColorControl className="absolute bottom-10 right-28 z-10" />
             <button type="button" onClick={() => { try { chartRef.current?.setBarSpace(8);chartRef.current?.scrollToRealTime(0); } catch { /* ignore */ } }}
               title="Reset chart" aria-label="Reset chart"
