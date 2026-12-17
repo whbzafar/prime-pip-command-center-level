@@ -22,7 +22,7 @@ export function resolveProChart(host: HTMLElement): Chart | null {
   } catch { return null; }
 }
 
-export function snapshotOverlays(chart: Chart): SavedOverlay[] {
+export function snapshotOverlays(chart: Chart, replay=false): SavedOverlay[] {
   const out: SavedOverlay[] = [];
   try {
     const map: Map<string, any[]> | undefined = (chart as any)._chartStore?.getOverlayStore?.()._instances;
@@ -30,6 +30,7 @@ export function snapshotOverlays(chart: Chart): SavedOverlay[] {
     const data = chart.getDataList();
     for (const [, list] of map) {
       for (const o of list) {
+        if(replay&&(o.name==='ppfxLevel'||o.groupId==='replay-position'))continue;
         if (o.currentStep !== -1 || !Array.isArray(o.points) || !o.points.length) continue;
         // a point may carry only its bar index: turn it into the bar's time so it survives reloads
         const pts = o.points.map((p: any) => ({ timestamp: Number.isFinite(Number(p.timestamp)) && p.timestamp != null ? Number(p.timestamp) : Number(data[p.dataIndex]?.timestamp), value: Number(p.value) }));

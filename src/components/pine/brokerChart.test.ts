@@ -17,7 +17,9 @@ describe('TradingView indicator chart', () => {
   it('waits for the private grant, then keeps the selected indicator in TradingView mode', () => {
     expect(chooseChartSurface({ ...tradingView, restoring: true })).toBe('loading');
     expect(chooseChartSurface({ ...tradingView, selected: 1 })).toBe('broker');
-    expect(chooseChartSurface(tradingView)).toBe('widget');
+    expect(chooseChartSurface(tradingView)).toBe('broker');
+    expect(chooseChartSurface({...tradingView,originalWidget:true})).toBe('widget');
+    expect(chooseChartSurface({...tradingView,supported:false})).toBe('widget');
     expect(chooseChartSurface({ ...tradingView, selected: 1, originalWidget: true })).toBe('widget');
     expect(chooseChartSurface({ ...tradingView, selection: 'pro', selected: 1 })).toBe('pro');
   });

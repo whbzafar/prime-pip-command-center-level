@@ -14,5 +14,6 @@ export function chooseChartSurface(options: {
   if (selection === 'pro') return 'pro';
   if (originalWidget) return 'widget';
   if (selected > 0) return 'broker';
-  return restoring ? 'loading' : 'widget';
+  // The embedded widget cannot expose its drawings for autosave.
+  return restoring ? 'loading' : 'broker';
 }

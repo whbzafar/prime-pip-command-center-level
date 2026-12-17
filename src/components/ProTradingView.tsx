@@ -4265,14 +4265,14 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
           Pro Chart feed <strong className="text-cyan-200">{tradingViewFeed(selectedSymbol)}</strong>
         </div>
       )}
-      {chartEngine === 'tv' && pineShownCount > 0 && surface !== 'loading' && (
+      {chartEngine === 'tv' && surface !== 'loading' && (
         <div data-testid="broker-indicator-mode" className="flex flex-wrap items-center gap-2 px-1 text-[11px] text-slate-300">
           {surface === 'broker'
-            ? <span>TradingView feed <strong className="text-cyan-200">{tradingViewSymbol}</strong> · Indicators run in PrimePipFX</span>
-            : <span>Private indicators are paused in the original TradingView widget.</span>}
+            ? <span>TradingView feed <strong className="text-cyan-200">{tradingViewSymbol}</strong> · Drawing auto-save in PrimePipFX</span>
+            : <span>Original widget · PrimePipFX cannot save drawings here. Private indicators are paused.</span>}
           {chartSupported && <button type="button" onClick={() => setOriginalWidget(surface === 'broker')}
             className="rounded-md border border-slate-700 px-2 py-1 font-semibold text-cyan-200 hover:border-cyan-500">
-            {surface === 'broker' ? 'Open original widget' : 'Resume private indicators'}
+            {surface === 'broker' ? 'Open original widget' : 'Resume chart auto-save'}
           </button>}
         </div>
       )}
