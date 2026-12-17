@@ -19,6 +19,8 @@ COPY verify-pdf-build.cjs ./scripts/verify-pdf-build.cjs
 # Build-time proof that THIS image renders Urdu PDFs (fails the build otherwise).
 RUN node scripts/verify-pdf-build.cjs
 # Video narration: prove offline speech works in English and Urdu at build time.
+# Prime Pointer: offline text reading (OCR). Optional: if the packages are unavailable the build continues and the feature says so.
+RUN (apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-urd && rm -rf /var/lib/apt/lists/*) || (apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng && rm -rf /var/lib/apt/lists/*) || echo 'OCR packages not installed; Prime Pointer will use the AI model only'
 RUN espeak-ng -v en-us -w /tmp/en.wav "Prime Agent narration check" && espeak-ng -v ur -w /tmp/ur.wav "سونے کی قیمت" && test -s /tmp/en.wav && test -s /tmp/ur.wav && rm -f /tmp/en.wav /tmp/ur.wav
 COPY data /app/seed-data
 COPY entrypoint.sh /entrypoint.sh

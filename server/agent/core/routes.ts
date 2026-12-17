@@ -31,6 +31,7 @@ import { generateDocument, specFromMarkdown, DOC_FORMATS, needsUnicodeCompanion,
 import { PdfCapabilityError, pdfHealth } from './pdfEngine.js';
 import { getDataDir } from '../../dataPath.js';
 import { mountMemory } from './memoryRoutes.js';
+import { mountOperator } from './operatorRoutes.js';
 
 /** AION core API. Staff-only for administration; members may ask the agent and see skills they are allowed to use. */
 export const coreRouter = Router();
@@ -406,4 +407,12 @@ coreRouter.get('/core/teach/:id', async (req, res) => { const u = await member(r
 coreRouter.delete('/core/teach/:id', async (req, res) => { const u = await member(req, res); if (!u) return; try { await aion().teaching.delete(String(req.params.id), u); res.json({ ok: true }); } catch (e) { fail(res, e, 404); } });
 /* ── Memory Studio: your own photos and words become a labelled reconstruction film (routes live in memoryRoutes.ts) ── */
 mountMemory(coreRouter, { member, limited, fail, startMedia, busy: () => activeMedia >= 2, router: () => aion().router, modelReady, dataDir: getDataDir });
+mountOperator(coreRouter, {
+  member, staffMember: staffUser, limited, fail, router: () => aion().router, modelReady,
+  saveDocument: async (u, title, markdown, format) => { const a = aion(); await a.ready; const g = await generateDocument(specFromMarkdown(markdown, title), format as any); const m = await a.artifacts.put(u, { name: g.name, data: g.data, kind: 'document', description: `Made by Prime Operator (${g.format.toUpperCase()})` }); return { id: m.id, name: g.name, bytes: g.data.length }; },
+  computer: {
+    devices: async (u) => (await companion().view(u)).map((d) => ({ id: d.id, name: d.name, online: d.online, roots: d.roots })),
+    run: async (u, deviceId, action, args, signal) => { const c = await companion().enqueue(u, deviceId, action, args); const t0 = Date.now(); for (;;) { if (signal.aborted) throw new Error('stopped'); const x = companion().get(u, c.id); if (x.state === 'done') return x.result; if (x.state === 'declined') throw new Error('You declined this on the computer.'); if (x.state === 'failed' || x.state === 'expired') throw new Error(x.error || 'the computer could not do it'); if (Date.now() - t0 > 85_000) throw new Error('the computer did not answer in time (it may be waiting for you to confirm on it)'); await new Promise((r) => setTimeout(r, 800)); } },
+  },
+});
 export { userScope };
