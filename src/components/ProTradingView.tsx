@@ -1628,7 +1628,12 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
     try { return localStorage.getItem('ppfx_pro_chart_feed') || 'auto'; } catch { return 'auto'; }
   });
   useEffect(() => { try { localStorage.setItem('ppfx_pro_chart_feed', proFeed); } catch {} }, [proFeed]);
-  const proBroker = proFeed === 'auto' ? (pineSelection.sbt || pineSelection.restoring ? sbtFeed(selectedSymbol).split(':')[0] : '') : proFeed === 'native' ? '' : proFeed;
+  // Auto follows the same venue as SBT from the first render, regardless of grant latency.
+  const proMarket = chartCatalogFor(selectedSymbol)?.market;
+  const automaticVenue = proMarket === 'crypto' ? 'BINANCE'
+    : ['forex','metals','energy'].includes(proMarket || '') || ['US30','US100','US500','NAS100','SPX500','COPPER'].includes(selectedSymbol)
+      ? 'FOREXCOM' : '';
+  const proBroker = proFeed === 'auto' ? automaticVenue : proFeed === 'native' ? '' : proFeed;
   const chartBroker = chartEngine === 'pro' ? proBroker : selectedBroker;
   const chartSupported = Boolean(chartCatalogFor(selectedSymbol, chartBroker));
   const surface = chooseChartSurface({
