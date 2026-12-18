@@ -89,3 +89,30 @@ describe('live H1 updates', () => {
     }
   });
 });
+
+it('moves to a different stale market after a timeout, with one worker at a time', async () => {
+  vi.resetModules();
+  vi.useFakeTimers();
+  try {
+    const live = await import('./liveLevels.js');
+    const bar = Date.UTC(2026, 11, 12, 8);
+    vi.setSystemTime(bar + 60000);
+    const pairs = ['ETHUSDT', 'BTCUSDT'].map(symbol => toState({
+      symbol, display:symbol, market:'crypto', side:1, score:9
+    }, {ok:true, lastCandle:bar-7200000, dir:1, stale:true, inTrade:false, signals:[]} as any));
+    feeds.scan.mockReset();
+    feeds.scan.mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve({stopped:'timed-out'}), 50000)));
+    feeds.scan.mockReturnValueOnce('waiting-for-memory');
+    live.selectStrategy('fixture');
+    live.startLiveLevels(vi.fn(), async () => null);
+    live.acceptPublishedLevels({strategyVersion:'fixture', generatedAt:new Date().toISOString(),bar,brokerInputs:live.BROKER_H1_SOURCE,pairs,fresh:[],events:[]});
+    await vi.advanceTimersByTimeAsync(90000);
+    expect(feeds.scan).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(feeds.scan).toHaveBeenNthCalledWith(1, 'ETHUSDT', bar);
+    expect(feeds.scan).toHaveBeenNthCalledWith(2, 'BTCUSDT', bar);
+  } finally {
+    feeds.scan.mockReset();
+    vi.useRealTimers();
+  }
+});

@@ -41,7 +41,7 @@ async function loadStrategyOnce() {
   fs.writeFileSync('data/pine_private_scripts.json', JSON.stringify([{ id: 'ppfx_sbt_levels', name: 'Prime Pip SBT (hourly job)', source: r.source, published: false, updatedAt: Date.now() }]));
 }
 
-async function main() {
+async function main(restarted = false): Promise<void> {
   const t0 = Date.now();
   let prev: any = null;
   try {
@@ -51,7 +51,7 @@ async function main() {
   } catch { /* first run or the release is unavailable */ }
   await loadStrategy();
   if (prev?.strategyVersion !== strategyVersion || prev?.brokerInputs !== BROKER_H1_SOURCE) prev = null;
-  const hour = currentBar(t0);
+  const hour = currentBar();
   if (process.env.GITHUB_EVENT_NAME === 'schedule' && prev?.bar === hour && Array.isArray(prev.pairs)) {
     const openPairs = (prev.pairs as PairState[]).filter(pair => pair.market === 'crypto' || fxOpen(t0));
     if (openPairs.length && openPairs.every(pair => pair.ok && !pair.stale && pair.lastCandle === hour - H1)) {
@@ -79,6 +79,12 @@ async function main() {
       console.log(`${m.symbol.padEnd(8)} ${String(Date.now() - t).padStart(6)}ms ${st.ok ? `dir ${st.dir} L1 ${st.level1 ? 'y' : '-'} L2 ${st.level2 ? 'y' : '-'} trade ${st.inTrade ? 'y' : '-'} hit ${st.hit ? `L${st.hit.level}` : '-'}${st.stale ? ' STALE' : ''}` : `ERR ${st.error}`}`);
     }
   }));
+  // A delayed job can straddle the H1 boundary. Never publish the old set as current.
+  if (currentBar() !== bar) {
+    if (restarted) throw new Error('Two H1 boundaries passed while scanning.');
+    console.log('New H1 close during scan, refreshing the whole batch.');
+    return main(true);
+  }
   // Keep a pair's last good state when its scan failed this hour (no false "deactivated" from a data gap).
   if (!states.some(s => s.ok && !s.stale)) throw new Error('No market returned the latest closed H1 candle.');
   const finalStates = states.map((s) => (s.ok ? s : prevMap[s.symbol]?.ok ? { ...prevMap[s.symbol], score: s.score, side: s.side, stale: true, error: s.error } : s));

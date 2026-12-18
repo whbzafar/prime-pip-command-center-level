@@ -219,11 +219,15 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
   let inFlight = false;
   const refreshMissing = async () => {
     const now = Date.now(), hour = currentBar(now);
-    if (!revision || inFlight || now - hour < 3 * 60_000 || now - hour >= 54 * 60_000) return;
+    if (!revision || inFlight || now - hour < 30_000 || now - hour >= 57 * 60_000) return;
     const open = fxOpen(now);
     const missing = pairs.filter(p => (p.market === 'crypto' || open) &&
       !isFresh(p, hour) && now - (attempted.get(p.symbol) ?? 0) >= 6 * 60_000);
-    const pair = missing.find(p => p.level1 || p.level2) ?? missing[0];
+    // A slow symbol must not monopolize the fallback when a full scan is late.
+    const pair = missing.sort((a,b) =>
+      (attempted.get(a.symbol) ?? 0) - (attempted.get(b.symbol) ?? 0) ||
+      Number(Boolean(b.level1 || b.level2)) - Number(Boolean(a.level1 || a.level2))
+    )[0];
     if (!pair) return;
     const status = (value: string) => {
       if (oracleScanStatus !== value) { oracleScanStatus = value; publish(); }
@@ -260,6 +264,9 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
       console.warn('[SBT] Oracle hourly fallback:', (error as Error).message);
     } finally {
       inFlight = false;
+      // Continue serially after a slow scan. The normal timer still retries deferred jobs.
+      if (startedWith === revision && currentBar() === hour)
+        setTimeout(() => void refreshMissing(), 2_000).unref?.();
     }
   };
   invalidate=()=>{
