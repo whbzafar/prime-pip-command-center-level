@@ -1,3 +1,4 @@
+import {LectureSource} from './LectureSource'
 import {colourPattern} from '../../utils/lessonExample'
 import {LessonChart} from './LessonChart'
 import {InkLayer,InkTools} from './LessonInk'
@@ -23,12 +24,12 @@ function download(name:string,text:string){
 function load(key:string){
   try{return parseLessons(JSON.parse(sessionStorage.getItem(key)||localStorage.getItem(key)||'[]'))}catch{return []}
 }
-export function CourseMap({guest=false,source='',query='',guestChat=''}:{guest?:boolean;guestChat?:string;source?:string;query?:string}){
-  const key='prime-lessons-v1:'+(guest?'guest':getStoredUser()?.id||'visitor');
-  return <Notebook guestChat={guestChat} key={key} storage={key} source={source} query={query}/>;
+export function CourseMap({lecture=false,guest=false,source='',query='',guestChat=''}:{lecture?:boolean;guest?:boolean;guestChat?:string;source?:string;query?:string}){
+  const key=(lecture?'prime-lectures-v1:':'prime-lessons-v1:')+(guest?'guest':getStoredUser()?.id||'visitor');
+  return <Notebook lecture={lecture} guestChat={guestChat} key={key} storage={key} source={source} query={query}/>;
 }
-function Notebook({storage,source,query,guestChat}:{guestChat:string;key?:string;storage:string;source:string;query:string}){
-  const [items,change]=useState(()=>load(storage)),[tab,select]=useState(query==='recap'?'Review':query&&!source&&!/screen|teach|course map/i.test(query)?(/build|create|make/i.test(query)?'Build':'Discuss'):'Teach');
+function Notebook({lecture,storage,source,query,guestChat}:{lecture:boolean;guestChat:string;key?:string;storage:string;source:string;query:string}){
+  const [items,change]=useState(()=>load(storage)),[tab,select]=useState(lecture?'Teach':query==='recap'?'Review':query&&!source&&!/screen|teach|course map/i.test(query)?(/build|create|make/i.test(query)?'Build':'Discuss'):'Teach');
   const [notes,write]=useState(''),[url,link]=useState(source),[rights,allow]=useState(false);
   const [minutes,duration]=useState(0);
   const pause=useRef(false);
@@ -181,12 +182,12 @@ function Notebook({storage,source,query,guestChat}:{guestChat:string;key?:string
   function edit(i:number,patch:Partial<Lesson>){
     restore(null);result(null);change(old=>old.map((x,j)=>j===i?{...x,...patch}:x));
   }
-  function build(app:boolean,bot=false,visual=false,mt5=false,revision=false){
+  function build(app:boolean,bot=false,visual=false,mt5=false,revision=false,kind=''){
     void run('Checking approved lessons and drafting…',async()=>{
       approvedRules(items);
       const correction=revision&&draft?'Revise this draft to fix the following issue. Keep the approved rules and citations. Ask for clarification if they conflict.\n'+fix+'\nPrior source:\n'+draft.code+'\nOriginal goal:\n':''
       if(correction.length+task.length>23900)throw Error('Draft too long for a revision. Shorten the source or rebuild from approved rules.')
-      const r=await request({mode:mt5?'mt5':app?'app':bot?'bot':'pine',illustrate:!mt5&&!app&&!bot,question:visual?'Visualize these approved rules as an interactive step-by-step SVG diagram with labels and a separate example for each rule. No invented prices. '+task:correction+task,lessons:items.map(x=>({approved:x.approved,notes:x.approved?x.notes:'',source:'',diagram:x.approved?x.diagram:undefined}))});
+      const r=await request({mode:mt5?'mt5':app?'app':bot?'bot':'pine',illustrate:!mt5&&!app&&!bot,question:visual?'Visualize these approved rules as an interactive step-by-step SVG diagram with labels and a separate example for each rule. No invented prices. '+task:correction+(kind?'Create an interactive '+kind+' based on the lecture. ':'')+task,lessons:items.map(x=>({approved:x.approved,notes:x.approved?x.notes:'',source:'',diagram:x.approved?x.diagram:undefined}))});
       if(r.question)throw Error('Please clarify — '+r.question);
       restore(draft);correct('')
       result({app,bot,mt5,code:app?parseApp(r.text).html:r.text});
@@ -206,16 +207,17 @@ function Notebook({storage,source,query,guestChat}:{guestChat:string;key?:string
     }
   },[]);
   return <div className="pcm">
-    <div className="pcm-banner"><small>PRIME / COURSE MAP</small>
+    <div className="pcm-banner"><small>PRIME / {lecture?'LECTURE STUDIO':'COURSE MAP'}</small>
     <h3>{count} approved · {items.length-count} to review</h3>
     <progress max={items.length||1} value={count} aria-label="Lessons approved"/>
     <p>Notes stay in this tab unless you enable local memory. Only share material you may send to AI. Keep private data off screen.</p>
     {!storage.endsWith(':guest')&&<label><input type="checkbox" checked={remember} onChange={e=>rememberOn(e.target.checked)}/> Remember lesson notes on this device across sessions. Use only on a private device. Turn off to remove the persistent copy.</label>}
-    <div className="pa-actions">{['Teach','Review','Discuss','Build'].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{if(t!=='Teach'){watch(false);silence()}select(t);warn('')}}>{t}</button>)}</div></div>
+    <div className="pa-actions">{['Teach','Review','Discuss','Build'].map(t=><button key={t} disabled={lecture&&!!busy} aria-pressed={tab===t} onClick={()=>{if(t!=='Teach'){watch(false);silence()}select(t);warn('')}}>{t}</button>)}</div></div>
     {live&&tab!=='Teach'&&<div className="pa-actions"><span>Screen shared · {auto?'following changes':'study paused'}</span><button onClick={stop}>Stop sharing</button></div>}
     {storageError&&<p role="alert">Tab storage unavailable. Export your map before leaving.</p>}
     {busy&&<p role="status">{busy}</p>}{error&&<p role="alert">{error}</p>}
-    <div hidden={tab!=='Teach'}>
+    {lecture&&tab==='Teach'&&<LectureSource source={source} busy={!!busy} used={items.map(x=>x.source)} run={run} add={add} review={()=>select('Review')}/>}
+    {!lecture&&<div hidden={tab!=='Teach'}>
       <p>Share one window to send changed frames to AI as often as every 1.1 seconds (14 automatic reads per minute). Top and bottom edges are masked. Tap to focus, or select Pencil or a candle and drag. Marks stay fixed on the screen. Clear them before moving the chart. Voice uses browser recognition and sends text with the next frame. Review before approving.</p>
       <div hidden={!live} style={{position:'relative',maxWidth:460,margin:'auto',width:'100%'}}>
         <video ref={video} playsInline muted style={{display:'block',width:'100%',height:'auto',cursor:'crosshair'}} onClick={e=>{
@@ -286,7 +288,7 @@ function Notebook({storage,source,query,guestChat}:{guestChat:string;key?:string
         if(guestChat.length>24000){warn('Copy a shorter section of the conversation into notes.');return}
         write(guestChat)
       }}>Copy current call or chat into notes</button>}
-      {storage!=='prime-lessons-v1:guest'&&<div className="pa-actions"><button disabled={!!busy||!!notes} onClick={()=>run('Reading the current chat…',async()=>{
+      {!storage.endsWith(':guest')&&<div className="pa-actions"><button disabled={!!busy||!!notes} onClick={()=>run('Reading the current chat…',async()=>{
         const {liveSession}=await import('../../utils/liveSession');
         const {userId,lines}=liveSession.snap;
         if(!userId||userId!==getStoredUser()?.id)throw Error('Open a member chat first.');
@@ -298,9 +300,10 @@ function Notebook({storage,source,query,guestChat}:{guestChat:string;key?:string
       <label>Lesson notes or transcript<textarea rows={4} maxLength={24000} disabled={!!busy} value={notes} onChange={e=>write(e.target.value)} placeholder="Include the exact settings, triggers and exceptions."/></label>
       <div className="pa-actions"><button disabled={!notes.trim()||!!busy} onClick={()=>run('Adding…',async()=>{add('Teacher',notes);write('')})}>Keep verbatim</button>
       <button disabled={!notes.trim()||!!busy} onClick={()=>run('Extracting rules…',async()=>{const r=await request({mode:'study',question:notes});add('Transcript summary',r.text);write('')})}>Extract rules</button></div>
-    </div>
-    {storage!=='prime-lessons-v1:guest'&&tab==='Teach'&&!live&&<React.Suspense fallback={<p>Opening tools…</p>}><Voice onMap={transfer}/><Docs onMap={transfer}/></React.Suspense>}
+    </div>}
+    {!lecture&&!storage.endsWith(':guest')&&tab==='Teach'&&!live&&<React.Suspense fallback={<p>Opening tools…</p>}><Voice onMap={transfer}/><Docs onMap={transfer}/></React.Suspense>}
     {tab==='Review'&&<>
+      {lecture&&<p>Edit the transcript summary and approve the sections to use. Only approved sections go into your project.</p>}
       <h3>What I’ve learned so far</h3><p>Check the evidence and correct each lesson before approval. Any edit resets approval.</p>
       <div className="pa-actions"><button disabled={!items.length} onClick={()=>download('course.json',JSON.stringify(items,null,2))}>Export map</button>
       <label>Append map<input type="file" accept=".json" disabled={!!busy} onChange={e=>{const file=e.target.files?.[0];if(file)void run('Reading…',async()=>{
@@ -316,6 +319,7 @@ function Notebook({storage,source,query,guestChat}:{guestChat:string;key?:string
         <div className="pa-actions"><button aria-pressed={x.approved} disabled={!!busy||!x.notes.trim()} onClick={()=>edit(i,{approved:!x.approved})}>{x.approved?'✓ Approved':'Approve lesson'}</button></div>
       </article>)}
     </>}
+    {lecture&&tab==='Review'&&<button disabled={!count||!!busy} onClick={()=>select('Build')}>Choose what to build</button>}
     {tab==='Discuss'&&<>
       <p>Discuss a project or ask about your notes. The latest six exchanges (up to 8,000 characters) and the latest 12,000 characters of notes provide context.</p>
       {discussion.map((x,i)=><article key={i}><small>{i%2?'Prime':'You'}</small><p>{x}</p></article>)}
@@ -332,7 +336,8 @@ function Notebook({storage,source,query,guestChat}:{guestChat:string;key?:string
     {tab==='Build'&&<>
       <p>Only approved lessons are used. Check every reference and test output independently before use. Pine drafts are uncompiled and never place orders.</p>
       <label>Build goal<textarea value={task} disabled={!!busy} maxLength={1600} onChange={e=>{assign(e.target.value);result(null)}} placeholder="Turn the approved rules into an overlay"/></label>
-      <div className="pa-actions"><button disabled={!count||!!busy} onClick={()=>build(false)}>Indicator Builder · Visual + Pine</button><button disabled={!count||!!busy} onClick={()=>build(true)}>Website Builder</button>
+      <div className="pa-actions"><button disabled={!count||!!busy} onClick={()=>build(false)}>Indicator Builder · Visual + Pine</button><button disabled={!count||!!busy} onClick={()=>build(true,false,false,false,false,lecture?'website':'')}>Website Builder</button>
+      {lecture&&['application','game'].map(kind=><button key={kind} disabled={!count||!!busy} onClick={()=>build(true,false,false,false,false,kind)}>{kind==='game'?'Game':'App'} Builder</button>)}
       {items.some(x=>x.approved&&x.diagram?.length)&&<details open><summary>Exact replay · teacher drawings only</summary>
         <p>Rebuild the saved candles and pencil strokes. The original screen and market data are excluded.</p>
         <div className="pa-actions">{items.map((x,i)=>x.approved&&x.diagram?.length?<button key={i} disabled={!!busy} onClick={()=>{
@@ -347,7 +352,7 @@ function Notebook({storage,source,query,guestChat}:{guestChat:string;key?:string
         }catch(e:any){warn(e.message)}
       }}>L{i+1} · Instant Pine (candle colours only)</button>)}
       <button disabled={!count||!!busy} onClick={()=>build(true,false,true)}>Visualize lessons with AI</button>
-      <button disabled={!count||!!busy} onClick={()=>build(false,true)}>Backtest bot · Pine</button>
+      <button disabled={!count||!!busy} onClick={()=>build(false,true)}>Trading strategy · Pine</button>
       <button disabled={!count||!!busy} onClick={()=>build(false,true,false,true)}>Bot Builder · MT5 Tester</button>
       <button disabled={!count||!!busy} onClick={()=>film(!movie)}>Lesson video</button></div>
       {movie&&count>0&&<React.Suspense fallback={<p>Opening…</p>}><Movie title={items.filter(x=>x.approved).map(x=>x.notes).join('\n').slice(0,3000)}/></React.Suspense>}
@@ -366,7 +371,7 @@ function Notebook({storage,source,query,guestChat}:{guestChat:string;key?:string
         </div>
         {!draft.app&&<ExternalImplementation code={draft.code} mt5={draft.mt5} strategy={draft.bot} member={!!getStoredUser()?.id&&!storage.endsWith(':guest')} disabled={!!busy} correct={correct}/>}
         <div className="pa-actions">
-        {!draft.app&&!draft.bot&&storage!=='prime-lessons-v1:guest'&&<button onClick={()=>run('Opening chart…',async()=>{
+        {!draft.app&&!draft.bot&&!storage.endsWith(':guest')&&<button onClick={()=>run('Opening chart…',async()=>{
           const {pineLib,setLessonDraft,loadLibrary}=await import('../pine/pineLibrary');
           const user=getStoredUser()
           if(!user?.id||!hasFullAccess(user))throw Error('An active terminal account is required.')

@@ -196,6 +196,13 @@ export default function PrimeMotion({ title, theme }: { title?: string; theme?: 
   const [width, height] = format.split('x').map(Number);
   const [backdrop, choose] = useState('mesh'),
     [media, setMedia] = useState<File>();
+  const draftButton=useRef<HTMLButtonElement>(null),modelButton=useRef<HTMLButtonElement>(null),started=useRef(false)
+  useEffect(()=>{
+    if(started.current||!title||!/(?:\b(?:video|animation|animated|motion graphics|cinematic|reel|movie|film|trailer|animate)\b|\u0648\u06cc\u0688\u06cc\u0648)/i.test(title)||/^(?:open|launch)\b/i.test(title))return
+    started.current=true
+    const button=/\b[34]d\b/i.test(title)?modelButton:draftButton
+    button.current?.click()
+  },[title])
   const [footage, ready] = useState<HTMLVideoElement | HTMLImageElement>();
   useEffect(() => {
     ready(undefined);
@@ -473,12 +480,12 @@ export default function PrimeMotion({ title, theme }: { title?: string; theme?: 
       <WanStudio brief={prompt} portrait={height>width} disabled={recording||pending}/>
       <div className="pa-actions">
         <button
-          disabled={recording||pending||!prompt.trim()} onClick={async()=>{wait(true);setError('');try{
+          ref={modelButton} disabled={recording||pending||!prompt.trim()} onClick={async()=>{wait(true);setError('');try{
  const built=modelFilm(await assemble(prompt));choose('mesh');setFilm(built);setText('Orbit');setMoving(true);scrub(0);
  }catch(e:any){setError(e.message||'3D rendering unavailable')}finally{wait(false)}}}>
  {pending?'Preparing…':'Generate 3D video preview'}</button>
  {film&&<button disabled={recording} onClick={()=>setFilm(undefined)}>Return to captions</button>}
- <button disabled={recording || pending || !prompt.trim()}
+ <button ref={draftButton} disabled={recording || pending || !prompt.trim()}
           onClick={async () => {
             wait(true);
             setError('');

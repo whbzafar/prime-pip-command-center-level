@@ -248,7 +248,7 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
           <form className="prime-composer" onSubmit={e => { e.preventDefault(); submit(); }}>
             <input ref={picker} type="file" multiple accept={ACCEPT} hidden onChange={e => void pick(e.target.files)} />
             <button type="button" className="prime-attach" aria-label="Attach an image, PDF or document" title="Attach image, PDF or document" disabled={s.thinking || s.managing || files.length >= MAX_FILES} onClick={() => picker.current?.click()}><Paperclip size={17}/></button>
-            <input ref={composer} dir="auto" aria-label="Message Prime Agent" placeholder="Ask anything, or attach a chart / PDF…" value={typed} onChange={e => setTyped(e.target.value)} onPaste={e => { const f: File[] = Array.from(e.clipboardData.files) as File[]; if (f.length) { e.preventDefault(); const dt = new DataTransfer(); f.forEach(x => dt.items.add(x)); void pick(dt.files); } }} />
+            <input ref={composer} dir="auto" aria-label="Message Prime Agent"  value={typed} onChange={e => setTyped(e.target.value)} onPaste={e => { const f: File[] = Array.from(e.clipboardData.files) as File[]; if (f.length) { e.preventDefault(); const dt = new DataTransfer(); f.forEach(x => dt.items.add(x)); void pick(dt.files); } }} />
             <button aria-label="Send message" disabled={(!typed.trim() && !files.length) || s.thinking || s.managing}><SendHorizontal size={16}/></button>
           </form>
           <small className="prime-note"><Info size={11}/>Not financial advice. Trade responsibly.</small>

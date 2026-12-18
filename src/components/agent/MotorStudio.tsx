@@ -24,6 +24,12 @@ export default function MotorStudio({ initial = '' }: { initial?: string }) {
     [solo, isolate] = useState(false);
   const state = useRef({ time, animated, solo });
   state.current = { time, animated, solo };
+  const started=useRef(false)
+  useEffect(()=>{
+    if(started.current||!initial.trim()||/^(?:open|launch)\b/i.test(initial))return
+    started.current=true
+    void create()
+  },[initial])
   async function create() {
     wait(true);
     report('');

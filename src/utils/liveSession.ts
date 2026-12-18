@@ -1,3 +1,4 @@
+import {studioRoute} from './studioRoute'
 import {languagePrompt,spokenLanguage,createDiagram,wantsVisual,prefix,diagram} from './primeVisual'
 import {toolSession} from './primeToolSearch'
 import {editorContext,editPreview,editRequest} from './liveEditBridge'
@@ -74,7 +75,7 @@ const OWNER_NAMES = new Set(TOOLS[0].functionDeclarations.map((t: any) => t.name
 TOOLS[0].functionDeclarations.push(...(BUILDER_TOOL_DECLS.filter((t) => !OWNER_NAMES.has(t.name)) as any[]));
 const PRO_TOOL_DECLS: {name:string;description:string;parameters:Record<string,unknown>}[] = [
   { name: 'research_h1', description: 'For SBT model frequency or outcome research use models. Supply a single market for target/stop ordering, or omit for recent counts. For an independent strategy experiment use compare with one market. Quote the sample and limitations.', parameters:{type:'OBJECT',properties:{kind:{type:'STRING',enum:['models','compare']},symbol:{type:'STRING'}},required:['kind']} },
-  { name:'open_studio',description:'Open an interactive 3D coupe (car), the project editor (projects), supported apps (launch), music, video, screen teaching, a PDF or course workspace, or a live editable animated 3D title design for PNG or video export. Accepts a short title and theme for create.',parameters:{type:'OBJECT',properties:{page:{type:'STRING',enum:['teach','courses','create','access','projects','launch','video','music','car']},title:{type:'STRING'},theme:{type:'STRING',enum:['Ocean','Ember','Aurora']}},required:['page']} },
+  { name:'open_studio',description:'Open car for any 3D object, create for video or animation, projects for apps, games and sites, video for Lecture Studio, teach for screen learning, or launch, music or access. Pass the FULL prompt or lecture URL in title.',parameters:{type:'OBJECT',properties:{page:{type:'STRING',enum:['teach','create','access','projects','launch','video','music','car']},title:{type:'STRING'},theme:{type:'STRING',enum:['Ocean','Ember','Aurora']}},required:['page']} },
   { name: 'terminal_guide', description: 'What every terminal category is for and which ones this user can open on their plan. Call with category (a name like "backtesting" or an id) to explain one, or without it to list everything they can access. Use for "what is X", "what can I use", "does my plan include X".', parameters: { type: 'OBJECT', properties: { category: { type: 'STRING' } } } },
   { name: 'pair_ideas', description: 'Live fundamentals rankings: which currency pairs are favoured long or short today (short term) and over weeks to months (long term), from the Command Center macro engine. Use for "which pairs look good today", "best pair to buy". Educational bias only, not a signal.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'terminal_action', description: 'Operate a terminal screen for the user. target PRO_TRADING (Premium TradingView): symbol, timeframe, indicator rsi|ema|sma|macd|bollinger (with optional level for a price line), engine pro|tv. target BACKTESTING: symbol, timeframe, date YYYY-MM-DD (go back as far as the data allows), balance (capital), lots or risk_pct, sl_pips, tp_pips, side buy|sell to place a paper trade. target FREEHAND: shape line|arrow|rectangle|circle|text and text. target MT5: opens MT5 (real orders still go through place_trade with confirmation). After calling, tell the user exactly what was done and any limit mentioned in the result.', parameters: { type: 'OBJECT', properties: { target: { type: 'STRING', enum: ['PRO_TRADING', 'BACKTESTING', 'FREEHAND', 'MT5'] }, symbol: { type: 'STRING' }, timeframe: { type: 'STRING' }, indicator: { type: 'STRING' }, level: { type: 'NUMBER' }, indicator_name: { type: 'STRING', description: 'Name of a Prime Pip library indicator to show on Premium TradingView' }, engine: { type: 'STRING' }, date: { type: 'STRING' }, balance: { type: 'NUMBER' }, lots: { type: 'NUMBER' }, risk_pct: { type: 'NUMBER' }, sl_pips: { type: 'NUMBER' }, tp_pips: { type: 'NUMBER' }, side: { type: 'STRING', enum: ['buy', 'sell'] }, shape: { type: 'STRING' }, text: { type: 'STRING' } }, required: ['target'] } },
@@ -189,6 +190,8 @@ class Session {
   sendText(t: string, files?: Attachment[]) {
     if ((!t.trim() && !files?.length) || this.snap.thinking || this.snap.managing) return;
     this.interrupt()
+    const studio=!files?.length?studioRoute(t):null
+    if(studio&&!(editorContext()&&editRequest(t))){void this.direct(t,()=>executePrimeIntent({kind:'workspace',request:studio},t,this.role==='owner'));return}
     if (!files?.length && !editorContext() && wantsVisual(t)) {
       void this.direct(t,()=>createDiagram(t,this.snap.lines.slice(-10).map(l=>l.text).join('\n')))
       return
@@ -469,8 +472,9 @@ class Session {
         return data;
       }
       if (name === 'open_studio') {
-        if (!['teach','courses','create','access','projects','launch','video','music','car'].includes(args.page)) return {error:'Unknown studio'};
-        showWorkspace({page:args.page, title:String(args.title || '').slice(0,60),theme:String(args.theme || '')});
+        if (!['teach','create','access','projects','launch','video','music','car'].includes(args.page)) return {error:'Unknown studio'};
+        const brief=String(args.title||'').slice(0,2400)
+        showWorkspace({page:args.page, title:brief,query:brief,source:args.page==='video'?studioRoute(brief)?.source:undefined,theme:String(args.theme || '')});
         return {opened:args.page};
       }
       if (MARKET_TOOL_DECLS.some((t) => t.name === name)) return await runMarketTool(name, args, (t) => this.add('tool', t));
