@@ -188,12 +188,7 @@ export async function loadSbtBars(symbol: string, tf: Tf, before: number, count:
   const interval = BROKER_TF[tf];
   if (!interval) return [];
   const feed = sbtFeed(symbol);
-  if (feed.startsWith('BINANCE:')) {
-    try {
-      const bars = await binanceBars(feed.slice(8), tf, before, count);
-      if (bars.length && (tf !== 'h1' || bars.at(-1)?.time === before - H1)) return bars;
-    } catch { /* Use the same Binance exchange and symbol via the chart's data feed. */ }
-  }
+  // Use the exact broker series behind Premium Trading's /api/tv/bars for every asset.
   const bars = await cachedTvBars(feed, interval, Math.min(5000, count + 12), tf==='m5'?5000:tf === 'h1' ? (Date.now() - before < 30_000 ? 0 : 15_000) : 120_000);
   return bars.filter(bar => bar.time < before).slice(-count);
 }
@@ -362,7 +357,7 @@ export function scanInHourWorker(symbol: string, bar: number) {
 }
 
 async function doScan(symbol: string, bar: number, execute = runScript): Promise<SbtScan | SbtFail> {
-  const result = await evaluateH1(symbol, bar, undefined, Infinity, execute);
+  const result = await evaluateH1(symbol, bar, Infinity, execute);
   if (result.ok === false) return result;
   const { model, h1, digits, source, guarded, ms } = result;
   const label = [...(model.labels || [])].reverse().find((l: any) => typeof l?.text === 'string' && l.text.startsWith('PPFXOUT#'));
@@ -398,8 +393,11 @@ async function doScan(symbol: string, bar: number, execute = runScript): Promise
 export function captureH1Model(symbol: string, live: Omit<Bar, 'volume'> & { volume?: number }, deadline = Infinity) {
   return oneAtATime(async () => {
     if (Date.now() >= deadline) return null;
-    const result = await evaluateH1(sbtTicker(symbol), live.time, { ...live, volume: live.volume ?? 0 }, deadline);
+    const result = await evaluateH1(sbtTicker(symbol), live.time+H1, deadline);
     if (result.ok === false) throw new Error(result.error);
+    const bar=result.h1.at(-1)
+    if (!bar||bar.time!==live.time||bar.open!==live.open||bar.high!==live.high||bar.low!==live.low||bar.close!==live.close)
+      throw Error('Premium H1 candle differs from the signal')
     return result;
   });
 }
@@ -408,7 +406,7 @@ export function captureH1Model(symbol: string, live: Omit<Bar, 'volume'> & { vol
 // jobs only. This never connects to a broker or submits an order.
 export function scannerInputs() { return {trOn:true}; }
 
-async function evaluateH1(symbol: string, bar: number, live?: Bar, deadline = Infinity, execute = runScript) {
+async function evaluateH1(symbol: string, bar: number, deadline = Infinity, execute = runScript) {
   const t0 = Date.now();
   const e = CATALOG.find((c) => c.ticker === symbol) ??
     (symbol === 'XPTUSD' || symbol === 'XPDUSD' ? { ticker: symbol, market: 'metals', name: symbol, pricePrecision: 2 } : undefined);
@@ -428,10 +426,9 @@ async function evaluateH1(symbol: string, bar: number, live?: Bar, deadline = In
   console.log(`[SBT] ${symbol} data ready in ${Date.now() - t0} ms · h1 ${h1.length} d1 ${d1.length} w1 ${w1.length} mn ${mn.length}`);
   h1 = h1.filter((b) => b.time + H1 <= bar);
   if (h1.length < 300 || bar - h1[h1.length - 1].time > 4 * 24 * H1 ||
-      (live && (h1.at(-1)?.time !== bar - H1 || Date.now() >= deadline))) {
+      (Number.isFinite(deadline) && (h1.at(-1)?.time !== bar - H1 || Date.now() >= deadline))) {
     return { ok: false, symbol, error: 'The required broker H1 history is unavailable or expired.', code: 'no_data' } satisfies SbtFail;
   }
-  if (live) h1.push(live);
   // Higher timeframes on the broker's 17:00 New York day (built from the H1 history; older years from daily data).
   let h4 = aggregateH4(h1);
   if (BROKER_SESSION.has(String(e.market)) && h1.length > 500) {
