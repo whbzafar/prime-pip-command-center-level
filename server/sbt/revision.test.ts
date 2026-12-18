@@ -1,12 +1,22 @@
 import {it,expect} from 'vitest';
 import {instrument, scannerInputs} from './sbtScanner';
-import {matchesStrategy,selectStrategy} from './liveLevels';
+import {ensureRevision,matchesStrategy,selectStrategy} from './liveLevels';
 import {courseInput} from '../agent/courseBench';
 
 it('recognizes the count callback with an inline revision comment',()=>{
  const stub='f_cnt(int slot, int dir, int d) =>   // revision\n    na\n    strategy.entry(idS, strategy.long)';
  expect(instrument(stub)).toContain('PPFXOUT#');
  expect(instrument(stub.replace('=>','=> false'))).toBeNull();
+});
+it('retries an unavailable private library without trusting an unversioned feed',async()=>{
+ selectStrategy('');
+ try {
+  expect(await ensureRevision(async()=>({version:null}))).toBe(false);
+  expect(matchesStrategy({})).toBe(false);
+  expect(await ensureRevision(async()=>({version:'v6.09'}))).toBe(true);
+  expect(matchesStrategy({strategyVersion:'v6.09'})).toBe(true);
+  await ensureRevision(async()=>{throw Error('unexpected retry')});
+ }finally{selectStrategy('')}
 });
 it('drops old or unversioned batches when switching H1 strategy',()=>{
  selectStrategy('v6.09');
