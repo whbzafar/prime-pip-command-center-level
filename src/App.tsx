@@ -440,6 +440,7 @@ export default function App() {
   // Tab Selection with strict subscription guard
   const handleSelectTab = useCallback(
     (tab: MainNavTab | string) => {
+      if ((tab === 'PRIME_AGENT' || tab === 'ADMIN') && !isUserAdmin(currentUser)) return false;
       if (isCategoryLockedInDemo(tab, isDemoMode, currentUser)) {
         const isAdminTab = tab === 'ADMIN';
         const summary = CATEGORY_SUMMARIES[tab] || {

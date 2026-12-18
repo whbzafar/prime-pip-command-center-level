@@ -1,3 +1,6 @@
+import {PrimeControls} from './LiveAgent'
+import {cards,titles} from './PrimeCatalog'
+import {Mic,ArrowLeft,Maximize2,Radio,MonitorUp} from 'lucide-react'
 import {openLauncher,launchers} from '../../utils/creatorIntent';
 import { DiscoveryLab } from './DiscoveryLab';
 import '../TerminalThemes.css';
@@ -20,9 +23,9 @@ const Music = lazy(() => import('./PrimePlayer'));
 const Car = lazy(() => import('./MotorStudio'));
 const Motion = lazy(() => import('./PrimeMotion'));
 const entries = Object.entries(CATEGORY_SUMMARIES).filter(
-  ([id, c]) => !['ADMIN', 'EVOLUTION'].includes(id) && !/(admin|developer|owner)/i.test(c.roleRequired || ''),
+  ([id, c]) => !['ADMIN', 'EVOLUTION','PRIME_AGENT'].includes(id) && !/(admin|developer|owner)/i.test(c.roleRequired || ''),
 );
-const tabs = ['Chat', 'Guide', 'Lessons', 'Projects', 'Music', '3D studio', 'Motion','Discovery Lab'] as const;
+const tabs = ['Chat', 'Guide', 'Lessons', 'Projects', 'Music', '3D studio', 'Motion','Discovery Lab','Launch'] as const;
 type Tab = (typeof tabs)[number];
 export default function GuestPrime() {
   const [open, show] = useState(false),
@@ -33,6 +36,7 @@ export default function GuestPrime() {
     [id, detail] = useState('');
   useEffect(() => () => stopMusic(), []);
   function go(p: Tab, b = '') {
+    if(p!=='Chat')stopScreen();
     menu(false);
     list(false);
     stopMusic();
@@ -261,6 +265,10 @@ export default function GuestPrime() {
       wait(false);
     }
   }
+  const destinations:Record<typeof cards[number][0],Tab>={discovery:'Discovery Lab',projects:'Projects',launch:'Launch',music:'Music',car:'3D studio',create:'Motion',teach:'Lessons',courses:'Chat',video:'Lessons',access:'Guide'}
+  function dismiss(close:boolean){
+    stopScreen();stopMusic();if(close)attach(null);show(false)
+  }
   const info = entries.find(([key]) => key === id)?.[1];
   return createPortal(
     !open ? (
@@ -268,103 +276,27 @@ export default function GuestPrime() {
         type="button"
         onClick={() => show(true)}
         aria-label="Ask Prime Agent"
-        style={{
-          position: 'fixed',
-          right: 18,
-          bottom: 18,
-          zIndex: 2147483600,
-          borderRadius: 32,
-          border: '1px solid #67e8f9',
-          background: 'linear-gradient(120deg,#2c1767,#06334c)',
-          padding: '13px 18px',
-          color: '#fff',
-          fontWeight: 600,
-          boxShadow: '0 4px 30px #6324db60',
-        }}
-      >
-        ✦ Ask Prime
-      </button>
+        className="prime-launcher" style={{zIndex:2147483600}}
+      ><Mic size={20} fill="currentColor"/></button>
     ) : (
-      <section
-        className={'pa-workspace prime-guest ' + (page === 'Projects' ? 'pa-projects' : '')}
-        role="dialog"
-        aria-label="Ask Prime Agent"
-        style={{
-          zIndex: 2147483601,
-          right: 12,
-          left: 'auto',
-          bottom: 12,
-          width:
-            'min(calc(100vw - 24px),' +
-            (wide || page === 'Projects' ? '1160px' : page === 'Chat' ? '374px' : '650px') +
-            ')',
-          height: wide ? 'calc(100dvh - 24px)' : 'min(705px,calc(100dvh - 24px))',
-          maxHeight: 'calc(100dvh - 24px)',
-        }}
-      >
-        <header style={{ gap: 5, padding: '10px 12px' }}>
-          <span className="text-2xl text-cyan-300">✦</span>
-          <div style={{ flex: 1 }}>
-            <b>Ask Prime</b>
-            <div className="text-[10px] text-slate-300">
-              {page === 'Chat' ? 'Your AI Market Assistant' : page}
-            </div>
-          </div>
-          <button title="New chat" disabled={busy || reading} onClick={() => resume()}>
-            ＋
-          </button>
-          <button
-            title="Chat history"
-            disabled={busy || reading}
-            onClick={() => {
-              go('Chat');
-              list(!history);
-            }}
-          >
-            ↶
-          </button>
-          <button title="Expand or restore" onClick={() => expand(!wide)}>
-            ⤢
-          </button>
-          <button
-            title="Minimize"
-            onClick={() => {
-              stopMusic();
-              show(false);
-            }}
-          >
-            −
-          </button>
-          <button
-            aria-label="Close Prime"
-            onClick={() => {
-              stopMusic();
-              attach(null);
-              show(false);
-            }}
-          >
-            ✕
-          </button>
-        </header>
-        <div className="pa-actions" style={{ padding: '7px 12px', borderBottom: '1px solid #ffffff14' }}>
-          <button onClick={() => menu(!tools)} aria-expanded={tools}>
-            ☷ Tools
-          </button>
-          {page !== 'Chat' && <button onClick={() => go('Chat')}>Chat</button>}
-          <button title="Music" onClick={() => go('Music')}>
-            ♫
-          </button>
-          <small>Guest</small>
-        </div>
-        {tools && (
-          <div className="pa-actions p-3">
-            {tabs.map((t) => (
-              <button key={t} aria-pressed={page === t} onClick={() => go(t)}>
-                {t === '3D studio' ? '3D Object Studio' : t}
-              </button>
-            ))}
-          </div>
-        )}
+      <section className={'prime-dock prime-guest '+(page==='Projects'?'pa-projects':'')}
+        role="dialog" aria-label="Ask Prime" onKeyDown={e=>{if(e.key==='Escape')dismiss(false)}}
+        style={{zIndex:2147483601,...(wide||page!=='Chat'||tools?{width:'min(calc(100vw - 24px),'+(wide||page==='Projects'?'1160px':'650px')+')',height:wide?'calc(100dvh - 24px)':'min(705px,calc(100dvh - 24px))'}:{})}}>
+        <PrimeControls status={busy?'Working...':sharing?'Sharing your screen':'Your AI Market Assistant'} busy={busy||reading}
+          history={history} onCall={false} toolsOpen={tools} onNew={()=>resume()} onHistory={()=>{go('Chat');list(!history)}}
+          dismiss={dismiss} onTools={()=>{if(!tools)stopScreen();menu(!tools);list(false)}} onMusic={()=>go('Music')} duck={busy||sharing}/>
+        {(tools||page!=='Chat')&&<div className="pa-actions px-3 py-2">
+          <button onClick={()=>go('Chat')}><ArrowLeft size={14}/> Chat</button>
+          <strong>{tools?'Tools':page}</strong>
+          <button title="Expand or restore" onClick={()=>expand(!wide)}><Maximize2 size={14}/></button>
+        </div>}
+        {tools&&<div className="pa-body" style={{flex:1,overflowY:'auto'}}>
+          <div className="pa-grid">{cards.map(([key,Icon,desc])=><button key={key} onClick={()=>{
+            go(destinations[key])
+            if(key==='courses'){set('Build a quiz from the attached lesson and explain the answers.');respond('Attach your PDF or transcript and press Send.')}
+          }}><Icon/><b>{titles[key]}</b><small>{key==='access'?'Explore features. Sign in with a subscription to open them.':key==='launch'?'Open a web app in a new tab.':desc}</small></button>)}
+          <button onClick={()=>{go('Chat');respond('Sign in with an active subscription to use the MT5 bridge.')}}><Radio/><b>MT5 bridge</b><small>Subscription required</small></button></div>
+        </div>}
         {history ? (
           <div className="pa-body">
             <p>Chat history · this tab only</p>
@@ -406,7 +338,7 @@ export default function GuestPrime() {
           </div>
         ) : (
           <>
-            <div className="pa-body" style={{ flex: 1 }}>
+            <div className="pa-body" style={{ flex: 1, minHeight:0, overflowY:"auto", display:tools?"none":undefined }}>
               <Suspense fallback={<p>Opening…</p>}>
                 {page === 'Guide' || page === 'Chat' ? (
                   <>
@@ -415,28 +347,15 @@ export default function GuestPrime() {
                     ) : (
                       <div aria-live="polite">
                         {!thread.length && (
-                          <article className="rounded-xl border border-indigo-400/30 bg-indigo-400/15 p-3 w-fit">
+                          <article className="prime-bubble prime-greeting">
                             Hi! 👋
                             <br />
                             How can I help you today?
                           </article>
                         )}
                         {thread.map((x, i) => (
-                          <article
-                            key={i}
-                            style={{
-                              margin: '10px 0',
-                              borderRadius: 14,
-                              padding: 12,
-                              whiteSpace: 'pre-wrap',
-                              marginLeft: i % 2 ? 0 : 'auto',
-                              width: 'fit-content',
-                              maxWidth: '92%',
-                              background: i % 2 ? '#15263d' : '#282455',
-                            }}
-                          >
-                            <small>{i % 2 ? 'PRIME' : 'YOU'}</small>
-                            <p>{x}</p>
+                          <article key={i} className={'prime-bubble '+(i%2?'prime-agent':'prime-you')} dir="auto" style={{whiteSpace:'pre-wrap'}}>
+                            {x}
                           </article>
                         ))}
                         {busy && <p role="status">Thinking…</p>}
@@ -470,9 +389,11 @@ export default function GuestPrime() {
                       </div>
                     )}
                   </>
+                ) : page==='Launch'?(
+                  <div className="pa-grid">{Object.entries(launchers).map(([name,url])=><a key={name} href={url} target="_blank" rel="noreferrer">{name}</a>)}</div>
                 ) : page === 'Lessons' ? (
                   <CourseMap
-                    guest
+                    guest guestChat={thread.map((x,i)=>(i%2?'Prime: ':'Teacher: ')+x).join('\n')}
                     source={courseCommand(brief)?.source}
                     query={courseCommand(brief)?.query || brief}
                   />
@@ -494,9 +415,11 @@ export default function GuestPrime() {
               <div ref={end} />
             </div>
             {page === 'Chat' && (
-              <div className="pa-body" style={{ padding: 10, maxHeight: '44%', flexShrink: 0 }}>
+              <div className="pa-body prime-foot" style={{ display:tools?"none":undefined,padding: 10, maxHeight: '44%', flexShrink: 0 }}>
                 {page === 'Chat' && (
-                  <div className="pa-actions">
+                  <div className="prime-controls">
+                    <button type="button" onClick={()=>go('Lessons')}><MonitorUp/>Teach</button>
+                    <button type="button" onClick={()=>expand(!wide)} title="Expand or restore"><Maximize2 size={14}/></button>
                     <GuestCall send={ask} busy={busy || reading} />
                     <button
                       type="button"
@@ -543,7 +466,7 @@ export default function GuestPrime() {
                   </div>
                 )}
                 <form
-                  className="flex gap-1 mt-2"
+                  className="prime-composer"
                   onSubmit={(e) => {
                     e.preventDefault();
                     void ask(query);
@@ -552,7 +475,7 @@ export default function GuestPrime() {
                   <input
                     className="flex-1 min-w-0 rounded-full px-3 bg-indigo-950/60 border border-indigo-400/50"
                     aria-label="Message"
-                    placeholder="Type your question…"
+                    placeholder="Ask anything…"
                     value={query}
                     maxLength={2400}
                     onChange={(e) => set(e.target.value)}
