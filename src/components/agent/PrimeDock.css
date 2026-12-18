@@ -24,3 +24,10 @@
 .pa-sound option{background:#141c31;color:white}
 .pa-pending{position:fixed;inset:auto 16px 82px auto;z-index:9997;color:white;background:#151a31;border-radius:12px;padding:14px 18px}
 @media(max-width:370px){.pa-shelf{padding:7px;gap:3px}.pa-shelf button,.pa-sound{font-size:11px;padding:6px}.pa-sound{margin-left:0}}
+
+.prime-lang{background:#101933;color:#d2e4ff;border:1px solid #324260;border-radius:7px;padding:4px;font-size:11px;max-width:86px}
+.prime-diagram{position:fixed;margin:auto;padding:20px;background:#0b1327;color:white;border:1px solid #506792;border-radius:18px;width:min(780px,96vw);max-height:92dvh;overflow:auto;font-size:16px}
+.prime-diagram::backdrop{background:#020815d9}
+.prime-figure{margin:8px 0;white-space:normal;color:#eff6ff}.prime-figure svg{background:#070f1e;border-radius:9px;margin-top:10px}.prime-figure small{color:#b5c5dc}
+.prime-figure li{display:flex;align-items:center;gap:10px;background:#172643;padding:9px;margin:6px 0;border-radius:8px}.prime-figure b{color:#59e4ea}
+.prime-expand{color:#60e8fc;padding:6px 0;font-weight:600}

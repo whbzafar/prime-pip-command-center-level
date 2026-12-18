@@ -1,6 +1,11 @@
-import {PrimeControls} from './LiveAgent'
+import {speechRate} from './SpeechSpeed'
+import {spokenLanguage} from '../../utils/primeVisual'
+import {Volume2,VolumeX} from 'lucide-react'
+import {PrimeVisual} from './PrimeVisual'
+import {wantsVisual,createDiagram,languagePrompt,prefix,diagram} from '../../utils/primeVisual'
+import {PrimeStarters,PrimeControls} from './LiveAgent'
 import {cards,titles} from './PrimeCatalog'
-import {Mic,ArrowLeft,Maximize2,Radio,MonitorUp} from 'lucide-react'
+import {Mic,ArrowLeft,Maximize2,Radio,MonitorUp,Paperclip,SendHorizontal,Info} from 'lucide-react'
 import {openLauncher,launchers} from '../../utils/creatorIntent';
 import { DiscoveryLab } from './DiscoveryLab';
 import '../TerminalThemes.css';
@@ -91,7 +96,7 @@ export default function GuestPrime() {
     end.current?.scrollIntoView({ block: 'nearest' });
   }, [open, page, thread, busy, history]);
   function resume(c?: Conversation) {
-    if (busy || reading) return;
+    if (busy || reading || calling) return;
     stopScreen();
     attach(null);
     setActiveChat(c?.id || crypto.randomUUID());
@@ -118,6 +123,7 @@ export default function GuestPrime() {
     return () => stopScreen();
   }, [open, page, history]);
   async function startScreen() {
+    if(!window.confirm('Each spoken or typed question sends an image of the shared window to AI. Keep private information off screen. Continue?'))return;
     const current = ++attempt.current;
     respond('');
     try {
@@ -158,6 +164,21 @@ export default function GuestPrime() {
     if (!data || data.length > 1400000) throw Error('Choose a smaller window.');
     return { data, mimeType: 'image/jpeg', name: 'Shared screen' };
   }
+  const [readAloud,readReplies]=useState(false)
+  const [calling,setCalling]=useState(false)
+  async function submitText(t:string){
+    if(calling)return
+    window.speechSynthesis?.cancel()
+    const answer=await ask(t)
+    if(readAloud&&answer&&window.speechSynthesis&&mounted.current){
+      const line=new SpeechSynthesisUtterance(answer)
+      line.lang=spokenLanguage(answer);line.rate=speechRate();window.speechSynthesis.speak(line)
+    }
+  }
+  const mounted=React.useRef(false)
+  useEffect(()=>{mounted.current=open&&!history&&page==='Chat'&&!tools
+    return ()=>{mounted.current=false;if(readAloud)window.speechSynthesis?.cancel()}
+  },[open,history,page,tools,readAloud])
   async function ask(t: string): Promise<string | undefined> {
     if (reading) return;
     t = t.trim().slice(0, 2400);
@@ -180,7 +201,7 @@ export default function GuestPrime() {
       respond('Sign in with an active subscription to open the terminal. I can explain its features here.');
       return;
     }
-    if (!shared) {
+    if (!shared && !wantsVisual(t)) {
       set('');
       detail('');
       respond('');
@@ -244,12 +265,18 @@ export default function GuestPrime() {
 
     const text = shared?.mimeType.startsWith('text/');
     const question = JSON.stringify({
+      language:languagePrompt(),
       dialogue: thread.slice(-10).join('\n').slice(-6000),
       question: t,
       document: text ? shared?.data : undefined,
     });
     chat((old) => [...old, shared ? t + ' · ' + shared.name : t]);
     try {
+      if(wantsVisual(t)){
+        const result=await createDiagram(t,question.slice(-4500),shared&&!text?{mimeType:shared.mimeType,data:shared.data}:undefined);if(shared)attach(null)
+        chat(old=>[...old,result])
+        return result.startsWith(prefix)?diagram(result)?.title:result
+      }
       const r = await agentApi('/course-bench', {
         mode: 'ask',
         question,
@@ -282,9 +309,9 @@ export default function GuestPrime() {
       <section className={'prime-dock prime-guest '+(page==='Projects'?'pa-projects':'')}
         role="dialog" aria-label="Ask Prime" onKeyDown={e=>{if(e.key==='Escape')dismiss(false)}}
         style={{zIndex:2147483601,...(wide||page!=='Chat'||tools?{width:'min(calc(100vw - 24px),'+(wide||page==='Projects'?'1160px':'650px')+')',height:wide?'calc(100dvh - 24px)':'min(705px,calc(100dvh - 24px))'}:{})}}>
-        <PrimeControls status={busy?'Working...':sharing?'Sharing your screen':'Your AI Market Assistant'} busy={busy||reading}
-          history={history} onCall={false} toolsOpen={tools} onNew={()=>resume()} onHistory={()=>{go('Chat');list(!history)}}
-          dismiss={dismiss} onTools={()=>{if(!tools)stopScreen();menu(!tools);list(false)}} onMusic={()=>go('Music')} duck={busy||sharing}/>
+        <PrimeControls status={busy?'Working...':sharing?'Sharing your screen':'Your AI Market Assistant'} busy={busy||reading||calling}
+          history={history} onCall={calling} toolsOpen={tools} onNew={()=>resume()} onHistory={()=>{go('Chat');list(!history)}}
+          dismiss={dismiss} onTools={()=>{if(!tools)stopScreen();menu(!tools);list(false)}} onMusic={()=>go('Music')} duck={busy||sharing||calling}/>
         {(tools||page!=='Chat')&&<div className="pa-actions px-3 py-2">
           <button onClick={()=>go('Chat')}><ArrowLeft size={14}/> Chat</button>
           <strong>{tools?'Tools':page}</strong>
@@ -338,7 +365,7 @@ export default function GuestPrime() {
           </div>
         ) : (
           <>
-            <div className="pa-body" style={{ flex: 1, minHeight:0, overflowY:"auto", display:tools?"none":undefined }}>
+            <div className={page==="Chat"?"prime-thread":"pa-body"} style={{ flex: 1, minHeight:0, overflowY:"auto", display:tools?"none":undefined }}>
               <Suspense fallback={<p>Opening…</p>}>
                 {page === 'Guide' || page === 'Chat' ? (
                   <>
@@ -353,9 +380,13 @@ export default function GuestPrime() {
                             How can I help you today?
                           </article>
                         )}
+                        {!thread.length&&<PrimeStarters busy={busy||reading} ask={q=>{
+                          if(q.startsWith('What features'))go('Guide')
+                          else respond('Sign in with an active subscription to use terminal categories. You can still ask for a diagram here.')
+                        }}/>}
                         {thread.map((x, i) => (
                           <article key={i} className={'prime-bubble '+(i%2?'prime-agent':'prime-you')} dir="auto" style={{whiteSpace:'pre-wrap'}}>
-                            {x}
+                            {i%2?<PrimeVisual text={x}/>:x}
                           </article>
                         ))}
                         {busy && <p role="status">Thinking…</p>}
@@ -419,25 +450,35 @@ export default function GuestPrime() {
                 {page === 'Chat' && (
                   <div className="prime-controls">
                     <button type="button" onClick={()=>go('Lessons')}><MonitorUp/>Teach</button>
-                    <button type="button" onClick={()=>expand(!wide)} title="Expand or restore"><Maximize2 size={14}/></button>
-                    <GuestCall send={ask} busy={busy || reading} />
+                    {!tools&&<GuestCall onCall={setCalling} send={ask} busy={busy || reading} />}
+                    <button aria-label="Read replies aloud" title="Read replies aloud" aria-pressed={readAloud} onClick={()=>readReplies(!readAloud)}>{readAloud?<Volume2/>:<VolumeX/>}</button>
                     <button
                       type="button"
                       aria-pressed={sharing}
                       onClick={() => (sharing ? stopScreen() : void startScreen())}
                     >
-                      {sharing ? 'Stop sharing' : 'Share screen'}
+                      <MonitorUp/>{sharing ? 'Stop sharing' : 'Share screen'}
                     </button>
-                    <small className="w-full">
-                      {sharing
-                        ? 'Sharing · Each question sends a screenshot unless a file is attached.'
-                        : 'Share only a safe window. Each spoken or typed question will send a screenshot to AI. Keep passwords off screen.'}
-                    </small>
-                    <label className="cursor-pointer rounded-xl border border-slate-600 px-3 py-2 text-xs">
-                      Attach file
+                    <button type="button" onClick={()=>expand(!wide)} title="Expand or restore"><Maximize2 size={14}/></button>
+                    {sharing&&<small>Each question sends a screenshot unless a file is attached.</small>}
+                    {file && (
+                      <button disabled={busy} onClick={() => attach(null)}>
+                        Remove {file.name} ×
+                      </button>
+                    )}
+                  </div>
+                )}
+                <form
+                  className="prime-composer"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void submitText(query.trim()||'Describe this attachment.');
+                  }}
+                >
+                    <label className="prime-attach" title="Attach an image, PDF or document" style={{cursor:"pointer"}}><Paperclip size={17}/>
                       <input
                         type="file"
-                        className="sr-only"
+                        hidden
                         aria-label="Attach file"
                         accept=".pdf,.jpg,.jpeg,.png,.txt,.csv"
                         disabled={reading || busy}
@@ -458,36 +499,23 @@ export default function GuestPrime() {
                         }}
                       />
                     </label>
-                    {file && (
-                      <button disabled={busy} onClick={() => attach(null)}>
-                        Remove {file.name} ×
-                      </button>
-                    )}
-                  </div>
-                )}
-                <form
-                  className="prime-composer"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void ask(query);
-                  }}
-                >
-                  <input
+                  <input dir="auto"
                     className="flex-1 min-w-0 rounded-full px-3 bg-indigo-950/60 border border-indigo-400/50"
-                    aria-label="Message"
-                    placeholder="Ask anything…"
+                    aria-label="Message Prime Agent"
+                    placeholder="Ask anything, or attach a chart / PDF…"
                     value={query}
                     maxLength={2400}
                     onChange={(e) => set(e.target.value)}
                   />
                   <button
-                    disabled={busy || reading}
-                    aria-label="Send"
+                    disabled={busy || reading || calling || (!query.trim()&&!file)}
+                    aria-label="Send message"
                     className="rounded-full bg-sky-800 p-2"
                   >
-                    ➤
+                    <SendHorizontal size={16}/>
                   </button>
                 </form>
+                <small className="prime-note"><Info size={11}/>Not financial advice. Trade responsibly.</small>
               </div>
             )}
           </>
