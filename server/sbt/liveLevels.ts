@@ -217,9 +217,10 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
   };
   const attempted = new Map<string, number>();
   let inFlight = false;
+  let resumeAt = 0;
   const refreshMissing = async () => {
     const now = Date.now(), hour = currentBar(now);
-    if (!revision || inFlight || now - hour < 30_000 || now - hour >= 57 * 60_000) return;
+    if (!revision || inFlight || now < resumeAt || now - hour < 30_000 || now - hour >= 57 * 60_000) return;
     const open = fxOpen(now);
     const missing = pairs.filter(p => (p.market === 'crypto' || open) &&
       !isFresh(p, hour) && now - (attempted.get(p.symbol) ?? 0) >= 6 * 60_000);
@@ -264,9 +265,9 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
       console.warn('[SBT] Oracle hourly fallback:', (error as Error).message);
     } finally {
       inFlight = false;
-      // Continue serially after a slow scan. The normal timer still retries deferred jobs.
-      if (startedWith === revision && currentBar() === hour)
-        setTimeout(() => void refreshMissing(), 2_000).unref?.();
+      // Leave CPU and memory for interactive charts between background processes.
+      // The regular timer resumes scans without a second competing timer.
+      resumeAt = Date.now() + 25_000;
     }
   };
   invalidate=()=>{

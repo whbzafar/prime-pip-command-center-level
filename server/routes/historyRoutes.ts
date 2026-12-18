@@ -95,10 +95,11 @@ historyRouter.get('/candles', async (req: Request, res: Response) => {
     fastPrimary?.catch(()=>{});
     fastBackup?.catch(()=>{});
     // 1) Deep-history archive (Dukascopy datafeed mirrored by GitHub Actions) — full depth on Vercel.
+    let archive: ReturnType<typeof archiveBefore> | undefined;
     if (src === 'duka' && arch) {
       try {
         // Live right edge: Dukascopy itself first (same feed as the archive, minutes behind), Yahoo as backup.
-        const a = await withDeadline(archiveBefore(arch, tf, before, count, async (native, after, until) => {
+        archive = archiveBefore(arch, tf, before, count, async (native, after, until) => {
           const n = Math.min(5000, Math.ceil((until - after) / ({ m1: 60_000, h1: 3_600_000, d1: 86_400_000 } as const)[native]) + 5);
           const [d, y] = await Promise.all([
             dukaBefore(id.toLowerCase(), native as Tf, until, n, edge ? 3000 : 6000).then((r) => r.candles).catch(() => [] as any[]),
@@ -120,7 +121,8 @@ historyRouter.get('/candles', async (req: Request, res: Response) => {
             return d.concat(tailY.map((c: any) => ({ ...c, open: c.open + off, high: c.high + off, low: c.low + off, close: c.close + off })));
           }
           return d;
-        }), edge && !alt ? 15_000 : 9_000, 'Archive');
+        });
+        const a = await withDeadline(archive, edge ? 4000 : 9000, 'Archive');
         if (a && a.candles.length) {
           const historicA = before < Date.now() - 3 * 86_400_000;
           res.setHeader('Cache-Control', historicA ? 'public, max-age=86400, s-maxage=604800' : 'public, max-age=5, s-maxage=10, stale-while-revalidate=30');
@@ -137,8 +139,17 @@ historyRouter.get('/candles', async (req: Request, res: Response) => {
     // Primary failed, or returned nothing although history should exist → automatic fallback.
     if ((primaryError || (!r.candles.length && !r.reachedStart)) && alt && src === 'duka') {
       try { r = await (fastBackup ?? backup()); used = 'yahoo'; }
-      catch (err: any) { if (primaryError) throw new Error(`${primaryError} · Yahoo: ${err?.message || err}`); }
-    } else if (primaryError) throw new Error(primaryError);
+      catch (err: any) { primaryError = [primaryError, err?.message].filter(Boolean).join(' / '); }
+    }
+    // The preferred archive can still succeed after both direct providers refuse access.
+    if (!r.candles.length && archive && edge) {
+      const recovered = await withDeadline(archive, 12000, 'Archive recovery').catch(() => null);
+      if (recovered?.candles.length) {
+        res.setHeader('Cache-Control', 'public, max-age=5');
+        return res.json({ok:true,src:'archive',id,tf,...recovered,fallback:false});
+      }
+    }
+    if (!r.candles.length && primaryError) throw new Error(primaryError);
     if (used === 'yahoo' && /^xauusd$/i.test(id) && r.candles.length) { try { r = { ...r, candles: (await withDeadline(fillGoldGaps(r.candles, tf), edge ? 1200 : 10_000, 'Gap fill')).slice(-count) }; } catch { /* unfilled holes are still honest */ } }
     const historic = before < Date.now() - 3 * 86_400_000;
     // Completed past ranges never change: cache them at the edge. Backup-source answers are cached
