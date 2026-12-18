@@ -5,12 +5,20 @@ import { safeReadJsonFile, safeWriteJsonFile } from '../dataPath.js';
 import { followTvH1, type TvBar } from '../tvFeed.js';
 import { sbtFeed } from '../../src/utils/sbtMarket';
 import { diffEvents, fxOpen, liveLevelEvent, toState, type LevelEvent, type PairState } from './levelEvents.js';
-import { currentBar, H1 } from './sbtScanner.js';
+import { currentBar, H1, sbtStatus } from './sbtScanner.js';
 import { scanOnOracle } from './oracleHourly.js';
 
 export const BROKER_H1_SOURCE = 'forexcom-binance-h1';
 
 let revision = '';
+// The private library can be unavailable during cold start. Never infer its version from a public scan.
+export async function ensureRevision(read:()=>Promise<{version:string|null}>=sbtStatus){
+  if (!revision) {
+    const {version} = await read();
+    if (!revision && version) selectStrategy(version);
+  }
+  return Boolean(revision);
+}
 let invalidate: (()=>void) | undefined;
 export function selectStrategy(version:string) {
   if (revision === version) return;
@@ -18,7 +26,7 @@ export function selectStrategy(version:string) {
   invalidate?.();
 }
 export function matchesStrategy(batch:{strategyVersion?:string}) {
-  return (batch.strategyVersion || '') === revision;
+  return Boolean(revision) && batch.strategyVersion === revision;
 }
 
 export interface PublishedLevels {
@@ -200,6 +208,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
 
   const refresh = async () => {
     try {
+      if (!await ensureRevision()) return;
       const batch = await loadPublished();
       if (batch) acceptPublishedLevels(batch);
     } catch (error) {
@@ -210,7 +219,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
   let inFlight = false;
   const refreshMissing = async () => {
     const now = Date.now(), hour = currentBar(now);
-    if (inFlight || now - hour < 3 * 60_000 || now - hour >= 54 * 60_000) return;
+    if (!revision || inFlight || now - hour < 3 * 60_000 || now - hour >= 54 * 60_000) return;
     const open = fxOpen(now);
     const missing = pairs.filter(p => (p.market === 'crypto' || open) &&
       !isFresh(p, hour) && now - (attempted.get(p.symbol) ?? 0) >= 6 * 60_000);

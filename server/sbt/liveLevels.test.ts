@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { TvBar } from '../tvFeed.js';
-import { acceptPublishedLevels, BROKER_H1_SOURCE, currentH1Notices, getLiveLevels, startLiveLevels } from './liveLevels.js';
+import { selectStrategy, acceptPublishedLevels, BROKER_H1_SOURCE, currentH1Notices, getLiveLevels, startLiveLevels } from './liveLevels.js';
 import { toState } from './levelEvents.js';
 
 const feeds = vi.hoisted(() => ({
@@ -22,8 +22,9 @@ describe('live H1 updates', () => {
         level1: { top: 1.062, bottom: 1.06, modelReady: false }, level2: null, signals: [],
       } as Parameters<typeof toState>[1]);
       const send = vi.fn();
+      selectStrategy('fixture');
       startLiveLevels(send, async () => null);
-      const batch = { generatedAt: new Date().toISOString(), bar, pairs: [pair], fresh: [], events: [] };
+      const batch = { strategyVersion:'fixture', generatedAt: new Date().toISOString(), bar, pairs: [pair], fresh: [], events: [] };
       expect(acceptPublishedLevels(batch)).toBe(false);
       expect(feeds.subscribe).not.toHaveBeenCalled();
       expect(acceptPublishedLevels({ ...batch, brokerInputs: BROKER_H1_SOURCE })).toBe(true);
@@ -63,8 +64,9 @@ describe('live H1 updates', () => {
       });
       feeds.scan.mockReturnValueOnce('waiting-for-memory');
       feeds.scan.mockResolvedValueOnce({ result: { ok: true, lastCandle: bar - h, dir: 1, stale: false, level1: zone, inTrade: false, signals: [] } });
+      live.selectStrategy('fixture');
       live.startLiveLevels(vi.fn(), async () => null);
-      const batch = { generatedAt: new Date().toISOString(), bar, brokerInputs: live.BROKER_H1_SOURCE, pairs: [pair], fresh: [], events: [] };
+      const batch = { strategyVersion:'fixture', generatedAt: new Date().toISOString(), bar, brokerInputs: live.BROKER_H1_SOURCE, pairs: [pair], fresh: [], events: [] };
       live.acceptPublishedLevels(batch);
       await vi.advanceTimersByTimeAsync(43_000);
       expect(feeds.scan).toHaveBeenLastCalledWith('ETHUSDT', bar);
