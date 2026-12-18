@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { getStoredToken } from '../../utils/authClient';
 
 interface St {
+  markets?: {symbol:string;display:string;market:string;announce:boolean;whatsapp:boolean}[];
   revision?: string;
   students?: boolean;
   ok: boolean;
@@ -33,6 +34,8 @@ export const WhatsAppPanel: React.FC = () => {
   const [img, setImg] = useState('');
   const sequence = React.useRef(0);
   const [search, filter] = useState('');
+  const [pairQuery,filterMarkets]=React.useState('')
+  const visible=(st?.markets||[]).filter(m=>(m.symbol+m.display+m.market).toLowerCase().replace(/[^a-z0-9]/g,'').includes(pairQuery.toLowerCase().replace(/[^a-z0-9]/g,'')))
   const [extra,setExtra]=React.useState(''); const students = st?.recipients.filter((r) => r.kind === 'member') || [];
   const active = students.filter((r) => r.enabled).length;
   const toggle = (target: string, enabled: boolean) =>
@@ -104,10 +107,22 @@ export const WhatsAppPanel: React.FC = () => {
           </span>
         </div>
         <p className="text-xs text-slate-400">
-          When the live price reaches Level 1 or Level 2 during the final three minutes of an H1 candle,
-          enabled subscribers with a registered WhatsApp number receive a white SBT chart and disclaimer. Only
-          enabled numbers receive alerts.
+          Confirmed H1 and M5 entries include the SBT chart, SL, TP and 1:2 position. Only enabled recipients receive WhatsApp alerts.
         </p>
+        <section className="mt-3 rounded-xl border border-slate-700 p-3">
+          <div className="flex items-center justify-between gap-2"><h4 className="font-semibold">Alert markets</h4><span className="text-xs">{visible.length} markets</span></div>
+          <input type="search" aria-label="Search alert markets" placeholder="Search pair, commodity or crypto" className="my-2 rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 w-full" value={pairQuery} onChange={e=>filterMarkets(e.target.value)}/>
+          <p className="text-xs text-slate-400">Turning off announcements also pauses WhatsApp for that pair. Recipient choices stay unchanged.</p>
+          <div className="max-h-64 overflow-auto text-xs"><div className="sticky top-0 bg-slate-900 grid grid-cols-[1fr_88px_80px] text-center p-2"><span className="text-left">Market</span><span>Announce</span><span>WhatsApp</span></div>
+          {visible.map(m=><div key={m.symbol} className="grid grid-cols-[1fr_88px_80px] items-center border-t border-slate-800 p-2">
+            <div>{m.display}<small className="block text-slate-400">{m.market}</small></div>
+            {(['announce','whatsapp'] as const).map(channel=>{
+              const on=m.announce&&m[channel]
+              return <button key={channel} type="button" role="switch" aria-label={m.display+' '+channel} aria-checked={on} disabled={busy||!st?.revision||channel==='whatsapp'&&!m.announce} className={'mx-auto rounded-full px-3 py-1 font-semibold disabled:opacity-50 '+(on?'bg-teal-300 text-black':'bg-slate-700 text-white')} onClick={()=>void post('delivery',{target:'market',symbol:m.symbol,channel,enabled:!on,revision:st?.revision})}>{on?'ON':'OFF'}</button>
+            })}
+          </div>)}
+          {!visible.length&&<p className="py-3">{pairQuery?'No matching markets':'Waiting for scanner markets'}</p>}</div>
+        </section>
         {st?.state !== 'open' && (
           <div className="space-y-2">
             <p className="text-xs text-amber-200">
@@ -276,7 +291,7 @@ export const WhatsAppPanel: React.FC = () => {
         <div className="rounded-xl border border-slate-700 bg-slate-950/70 p-4">
           <h4 className="mb-2 text-sm font-bold">Delivery log</h4>
           <p className="mb-3 text-xs text-slate-300">
-            Confirmed in recent history · {new Set(st?.log.filter(l=>l.delivery==='delivered' && l.what.startsWith('TOUCHED ') && l.messageId).map(l=>l.messageId)).size} automatic alerts · {new Set(st?.log.filter(l=>l.delivery==='delivered' && l.what.startsWith('TEST ') && l.messageId).map(l=>l.messageId)).size} tests.
+            Confirmed in recent history · {new Set(st?.log.filter(l=>l.delivery==='delivered' && /^(TOUCHED|ACTIVATED) /.test(l.what) && l.messageId).map(l=>l.messageId)).size} automatic alerts · {new Set(st?.log.filter(l=>l.delivery==='delivered' && l.what.startsWith('TEST ') && l.messageId).map(l=>l.messageId)).size} tests.
             Only a WhatsApp receipt confirms delivery.
           </p>
           <div className="max-h-72 overflow-auto text-xs">

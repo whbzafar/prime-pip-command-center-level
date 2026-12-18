@@ -66,12 +66,12 @@ export function cleanSetupModel(model: any) {
   return filtered;
 }
 
-export async function renderSetupShot(feed: string, bars: Bar[], rawModel: any, digits: number, deadline = Infinity): Promise<Buffer> {
+export async function renderSetupShot(feed: string, bars: Bar[], rawModel: any, digits: number, deadline = Infinity,trade?:import('./sbt/levelEvents.js').LevelEvent): Promise<Buffer> {
+  if(trade&&(trade.feed!==feed||trade.digits!==digits||bars.at(-1)?.time!==trade.liveBar?.time||bars.at(-1)?.close!==trade.liveBar?.close))throw Error('Chart and alert differ')
   if (bars.length < 20 || !rawModel) throw new Error('SBT returned no usable chart model.');
   const model = cleanSetupModel(rawModel);
-  if (!model.boxes?.length || !model.labels?.some((label: any) => /^[123]$/.test(String(label.text).trim()))) {
-    throw new Error('This SBT chart has no level box or 1–2–3 marking to show.');
-  }
+  if (!model.boxes?.length || !model.labels?.some((label:any)=>/^[123]$/.test(String(label.text).trim())))throw Error('This SBT chart has no level box or 1-2-3 marking to show.')
+  if(trade)return renderSbtModelImage(feed,bars,model,digits,trade)
   if (Date.now() >= deadline) throw new Error('The H1 candle closed before capture');
   if (Date.now() < useCanvasUntil || deadline - Date.now() < 24_000 || !browserAvailable()) {
     return renderSbtModelImage(feed, bars, model, digits);

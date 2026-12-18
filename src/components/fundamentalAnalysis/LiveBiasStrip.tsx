@@ -13,7 +13,7 @@ export function chartSymbolFor(engineSymbol: string): string {
 }
 
 /** Ask the app to open a symbol in Premium TradingView (works from any section). */
-export function openChart(engineSymbol: string, interval?: '60') {
+export function openChart(engineSymbol: string, interval?: '60'|'5') {
   const sym = chartSymbolFor(engineSymbol);
   try {
     sessionStorage.setItem('ppfx_pending_chart', sym);

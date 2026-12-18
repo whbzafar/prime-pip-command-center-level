@@ -110,14 +110,16 @@ function roundRect(g: any, x: number, y: number, w: number, h: number, r: number
 const axisTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 /** Render the same checked Pine drawing model when a browser capture is unavailable. */
-export function renderSbtModelImage(feed: string, history: Bar[], model: IndicatorModel, digits: number): Buffer {
+import type {LevelEvent} from './sbt/levelEvents.js'
+import {period} from './sbt/position.js'
+export function renderSbtModelImage(feed: string, history: Bar[], model: IndicatorModel, digits: number,trade?:LevelEvent): Buffer {
   ensureFonts();
   const width = 1280, height = 820, left = 15, right = 1178, top = 82, bottom = 773;
   const chart = createCanvas(width, height);
   const ctx = chart.getContext('2d');
   const first = Math.max(0, history.length - 74);
   const bars = history.slice(first);
-  const xStep = (right - left) / (bars.length + 3);
+  const xStep = (right - left - (trade?235:0)) / (bars.length + 3);
   const indexAt = (time: number) => {
     let low = 0, high = history.length - 1;
     while (low < high) {
@@ -127,13 +129,13 @@ export function renderSbtModelImage(feed: string, history: Bar[], model: Indicat
     }
     const close = history[low];
     if (low > 0 && close.time > time) return low - (close.time - time) / (close.time - history[low - 1].time);
-    return low + (time - close.time) / H1;
+    return low + (time - close.time) / period(trade?.frame);
   };
   const anchor = model.anchorTime == null ? 0 : indexAt(model.anchorTime);
   const index = (value: number, xloc: DrawingXLoc = 'bar_time') => xloc === 'bar_time' ? indexAt(value) : anchor + value;
   const x = (value: number, xloc: DrawingXLoc = 'bar_time') => left + xStep * (0.5 + index(value, xloc) - first);
-  const high = Math.max(...bars.map(bar => bar.high));
-  const low = Math.min(...bars.map(bar => bar.low));
+  const high = Math.max(trade?.stop??-Infinity,trade?.target??-Infinity,...bars.map(bar => bar.high));
+  const low = Math.min(trade?.stop??Infinity,trade?.target??Infinity,...bars.map(bar => bar.low));
   const inset = Math.max((high - low) * 0.12, 10 ** -digits);
   const priceTop = high + inset, priceBottom = low - inset;
   const y = (price: number) => top + (bottom - top) * (priceTop - price) / (priceTop - priceBottom);
@@ -163,7 +165,7 @@ export function renderSbtModelImage(feed: string, history: Bar[], model: Indicat
   const offset = 35 + 13 * symbol.length;
   ctx.fillRect(offset, 9, 35, 25);
   txt(symbol, 15, 27, 17, '#111827', true);
-  txt('1h', offset + 10, 27, 14, '#245ce5', true);
+  txt(trade?.frame||'1h', offset + 10, 27, 14, '#245ce5', true);
   txt(broker === 'BINANCE' ? 'Binance' : 'FOREX.com', offset + 47, 26, 15, '#52647a');
   line([[0, 44], [width, 44]], '#e0e4ec');
   txt(model.shorttitle || model.title, left, 71, 15, '#243247', true);
@@ -229,7 +231,7 @@ export function renderSbtModelImage(feed: string, history: Bar[], model: Indicat
     const rows = table.cells.slice(0, 12);
     const columns = Math.min(4, Math.max(...rows.map(row => row.length)));
     const cellWidth = columns === 2 ? 134 : 90;
-    const tableX = right - columns * cellWidth - 8;
+    const tableX = right - (trade?270:0) - columns * cellWidth - 8;
     rows.forEach((row, index) => row.slice(0, columns).forEach((cell, column) => {
       const px = tableX + column * cellWidth, py = top + 6 + index * 19;
       ctx.fillStyle = cell?.bgColor || table.bgColor || '#242e41';
@@ -240,6 +242,29 @@ export function renderSbtModelImage(feed: string, history: Bar[], model: Indicat
     }));
   }
   ctx.restore();
+  if(trade){
+    const start=right-245,end=right-7,entry=y(trade.price!)
+    ctx.fillStyle='#fff'
+    ctx.fillRect(start,top,245,bottom-top)
+    txt((trade.side===1?'LONG':'SHORT')+'   /   1:2    '+trade.frame+'   /   '+(trade.frame==='M5'?'H4 ':'')+'L'+trade.level,360,27,17,'#192b42',true)
+    txt(trade.contextLabel||'',765,27,14,'#475569',true,480)
+    txt(trade.models?.join(' + ')||'SBT',360,69,15,'#344258',true,390)
+    if(trade.breakeven)txt('Break-even at '+trade.breakeven.toFixed(digits),765,69,14,'#475569',true)
+    for(const [v,color,shade] of [[trade.target!,'#00785e','#caf5e8'],[trade.stop!,'#be2942','#ffdde2']] as const){
+      ctx.fillStyle=shade
+      ctx.fillRect(start,entry,end-start,y(v)-entry)
+      line([[start-25,y(v)],[end,y(v)]],color,2)
+    }
+    line([[start-25,entry],[end,entry]],'#1e293b',2)
+    const levels=[[trade.target!,'TP','#00785e'],[trade.price!,'Entry','#243249'],[trade.stop!,'SL','#be2942']] as const
+    const ordered=[...levels].sort((a,b)=>b[0]-a[0])
+    ordered.forEach(([v,label,color],i)=>{
+      const at=i===1?entry:i===0?Math.min(y(v),entry-34):Math.max(y(v),entry+34)
+      ctx.fillStyle=color
+      ctx.fillRect(start+42,at-14,186,28)
+      txt(label+'  '+v.toFixed(digits),start+52,at+5,15,'#fff',true,165)
+    })
+  }
   line([[left, bottom], [right, bottom], [right, top]], '#d7deea');
   for (let i = 0; i <= 8; i++) {
     const tick = priceBottom + (priceTop - priceBottom) * i / 8;

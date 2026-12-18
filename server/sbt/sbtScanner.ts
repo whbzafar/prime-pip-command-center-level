@@ -14,6 +14,7 @@
  * (newest first), otherwise the encrypted copy bundled with the app (data/sbt_strategy.enc,
  * AES-256-GCM, key in the PPFX_STRATEGY_KEY environment variable).
  */
+import {type Context} from './position.js'
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -33,9 +34,9 @@ export const MODEL_NAMES = ['SBT 1', 'SBT 2', 'SBT 3', 'SBT 4', 'SBT 5', 'SBT 6'
 const ZONE_SLOTS: Record<number, number[]> = { 1: [1, 2, 4], 2: [0, 3] };
 const LIQ_SLOTS: Record<number, number[]> = { 1: [8, 9, 10, 11], 2: [6, 7, 12, 13] };
 
-export interface SbtSignal { time: number; dir: 1 | -1; level: 1 | 2; price: number; stop: number; target: number; zoneTop: number; zoneBottom: number; bosTime: number; models: string[]; candleHigh?: number; candleLow?: number; /** how far the wick went into the zone, in pips */ depthPips?: number }
-export interface SbtZone { top: number; bottom: number; modelReady: boolean }
-export interface SbtScan {
+export interface SbtSignal { pd?:number; time: number; dir: 1 | -1; level: 1 | 2; price: number; stop: number; target: number; zoneTop: number; zoneBottom: number; bosTime: number; models: string[]; candleHigh?: number; candleLow?: number; /** how far the wick went into the zone, in pips */ depthPips?: number }
+export interface SbtZone { pd?:number; top: number; bottom: number; modelReady: boolean }
+export interface SbtScan { context?:Context;digits?:number;barData?:Bar;suppressLong?:boolean;
   ok: true; symbol: string; bar: number; lastCandle: number; bars: number; trend: -1 | 0 | 1;
   armed: boolean; dir: -1 | 0 | 1; level1: SbtZone | null; level2: SbtZone | null; level1Done: boolean; htfWait: boolean; inTrade: boolean;
   signals: SbtSignal[]; ms: number; source: 'library' | 'bundled'; guarded: boolean;
@@ -61,6 +62,10 @@ function bundled(): string | null {
 /** Adds the three read-only taps. Returns null when the script is not the SBT strategy (no hook points). */
 export function instrument(src: string): string | null {
   const out: string[] = [];
+  const pd=/float\s+sl1\b/.test(src)&&/float\s+sl2\b/.test(src)
+  const onSignal=pd?' + "|" + str.tostring(t.dir * (t.sigLvl == 1 ? t.sl1 : t.sl2), "#.##########")':''
+  const onState=pd?' + "," + str.tostring(trd.dir * trd.sl1, "#.##########") + "," + str.tostring(trd.dir * trd.sl2, "#.##########")':''
+  const shift=src.includes('eng.evMss')?' + "," + (not na(eng) and eng.evMss ? "1" : "0")':''
   let cnt = false, sig = false;
   for (const line of src.split(/\r?\n/)) {
     if (!cnt && /^f_cnt\s*\(\s*int\s+slot\s*,\s*int\s+dir\s*,\s*int\s+d\s*\)\s*=>\s*(?:\/\/.*)?$/.test(line)) {
@@ -77,7 +82,7 @@ export function instrument(src: string): string | null {
       sig = true;
       const p = m[1];
       out.push(
-        `${p}array.push(ppfxSig, str.tostring(array.get(T, i)) + "|" + str.tostring(t.dir) + "|" + str.tostring(t.sigLvl) + "|" + str.tostring(t.dir * c) + "|" + str.tostring(t.dir * slS) + "|" + str.tostring(t.dir * t.sigTp) + "|" + str.tostring(array.get(T, t.bos)) + "|" + (t.pd1 ? "1" : "0") + (t.pd2 ? "1" : "0") + (t.m1 ? "1" : "0") + (t.m2 ? "1" : "0") + "|" + str.tostring(t.dir * (t.sigLvl == 1 ? t.z1Top : t.z2Top)) + "|" + str.tostring(t.dir * (t.sigLvl == 1 ? t.z1Bot : t.z2Bot)) + "|" + array.join(ppfxEv, ";"))`,
+        `${p}array.push(ppfxSig, str.tostring(array.get(T, i)) + "|" + str.tostring(t.dir) + "|" + str.tostring(t.sigLvl) + "|" + str.tostring(t.dir * c) + "|" + str.tostring(t.dir * slS) + "|" + str.tostring(t.dir * t.sigTp) + "|" + str.tostring(array.get(T, t.bos)) + "|" + (t.pd1 ? "1" : "0") + (t.pd2 ? "1" : "0") + (t.m1 ? "1" : "0") + (t.m2 ? "1" : "0") + "|" + str.tostring(t.dir * (t.sigLvl == 1 ? t.z1Top : t.z2Top)) + "|" + str.tostring(t.dir * (t.sigLvl == 1 ? t.z1Bot : t.z2Bot)) + "|" + array.join(ppfxEv, ";")${onSignal})`,
         `${p}if array.size(ppfxSig) > 6`,
         `${p}    array.shift(ppfxSig)`,
       );
@@ -91,7 +96,7 @@ export function instrument(src: string): string | null {
   out.push(
     '',
     'if barstate.islast or barstate.islastconfirmedhistory',
-    '    label.new(bar_index, high, "PPFXOUT#" + str.tostring(time) + "#" + str.tostring(trend) + "#" + (trd.arm ? "1" : "0") + "," + str.tostring(trd.dir) + "," + (trd.z1 ? str.tostring(trd.dir * trd.z1Top) + "," + str.tostring(trd.dir * trd.z1Bot) : ",") + "," + (trd.z2 ? str.tostring(trd.dir * trd.z2Top) + "," + str.tostring(trd.dir * trd.z2Bot) : ",") + "," + (trd.pd1 ? "1" : "0") + (trd.pd2 ? "1" : "0") + (trd.m1 ? "1" : "0") + (trd.m2 ? "1" : "0") + (trd.l1Dead ? "1" : "0") + (trd.dead ? "1" : "0") + ' + (hasHb ? '(trd.hb ? "1" : "0")' : '"0"') + ' + (trd.live ? "1" : "0") + "#" + array.join(ppfxSig, "#"))',
+    '    label.new(bar_index, high, "PPFXOUT#" + str.tostring(time) + "#" + str.tostring(trend) + "#" + (trd.arm ? "1" : "0") + "," + str.tostring(trd.dir) + "," + (trd.z1 ? str.tostring(trd.dir * trd.z1Top) + "," + str.tostring(trd.dir * trd.z1Bot) : ",") + "," + (trd.z2 ? str.tostring(trd.dir * trd.z2Top) + "," + str.tostring(trd.dir * trd.z2Bot) : ",") + "," + (trd.pd1 ? "1" : "0") + (trd.pd2 ? "1" : "0") + (trd.m1 ? "1" : "0") + (trd.m2 ? "1" : "0") + (trd.l1Dead ? "1" : "0") + (trd.dead ? "1" : "0") + ' + (hasHb ? '(trd.hb ? "1" : "0")' : '"0"') + ' + (trd.live ? "1" : "0")' + onState + shift + ' + "#" + array.join(ppfxSig, "#"))',
     '',
   );
   return out.join('\n');
@@ -135,7 +140,7 @@ let generation=0;
 export function resetSbtCache() { generation++; scriptCache = null; results.clear(); running.clear(); }
 
 // ───────────────────────────── market data (closed candles only)
-const BINANCE_TF: Partial<Record<Tf, string>> = { h1: '1h', h4: '4h', d1: '1d', w1: '1w', mn1: '1M' };
+const BINANCE_TF: Partial<Record<Tf, string>> = { m5:'5m', h1: '1h', h4: '4h', d1: '1d', w1: '1w', mn1: '1M' };
 type Bar = { time: number; open: number; high: number; low: number; close: number; volume: number };
 const toBars = (c: Candle[]): Bar[] => c.map((x) => ({ time: x.timestamp, open: x.open, high: x.high, low: x.low, close: x.close, volume: x.volume }));
 
@@ -177,7 +182,7 @@ export async function loadBars(e: CatalogEntry, tf: Tf, before: number, count: n
 }
 
 const PINE_TF: Record<string, Tf> = { W: 'w1', '1W': 'w1', D: 'd1', '1D': 'd1', M: 'mn1', '1M': 'mn1', '240': 'h4', '60': 'h1' };
-const BROKER_TF: Partial<Record<Tf, string>> = { h1: '60', h4: '240', d1: 'D', w1: 'W', mn1: 'M' };
+const BROKER_TF: Partial<Record<Tf, string>> = { m5:'5', h1: '60', h4: '240', d1: 'D', w1: 'W', mn1: 'M' };
 
 export async function loadSbtBars(symbol: string, tf: Tf, before: number, count: number): Promise<Bar[]> {
   const interval = BROKER_TF[tf];
@@ -189,7 +194,7 @@ export async function loadSbtBars(symbol: string, tf: Tf, before: number, count:
       if (bars.length && (tf !== 'h1' || bars.at(-1)?.time === before - H1)) return bars;
     } catch { /* Use the same Binance exchange and symbol via the chart's data feed. */ }
   }
-  const bars = await cachedTvBars(feed, interval, Math.min(5000, count + 12), tf === 'h1' ? (Date.now() - before < 30_000 ? 0 : 15_000) : 120_000);
+  const bars = await cachedTvBars(feed, interval, Math.min(5000, count + 12), tf==='m5'?5000:tf === 'h1' ? (Date.now() - before < 30_000 ? 0 : 15_000) : 120_000);
   return bars.filter(bar => bar.time < before).slice(-count);
 }
 
@@ -262,9 +267,9 @@ export function parseOut(text: string, symbol: string) {
   const st = (parts[3] || '').split(',');
   const flags = st[6] || '';
   const dir = (Math.sign(num(st[1])) || 0) as -1 | 0 | 1;
-  const zone = (a: string, b: string, ready: boolean): SbtZone | null => {
+  const zone = (a: string, b: string, ready: boolean, pd:number): SbtZone | null => {
     const x = num(a), y = num(b);
-    return Number.isFinite(x) && Number.isFinite(y) ? { top: Math.max(x, y), bottom: Math.min(x, y), modelReady: ready } : null;
+    return Number.isFinite(x) && Number.isFinite(y) ? { top: Math.max(x, y), bottom: Math.min(x, y), modelReady: ready,pd } : null;
   };
   const armed = st[0] === '1';
   const signals: SbtSignal[] = [];
@@ -280,23 +285,47 @@ export function parseOut(text: string, symbol: string) {
     if (zoneOk) { const z = ev.filter((x) => ZONE_SLOTS[level].includes(x[0])).pop(); if (z) models.push(MODEL_NAMES[z[0]]); }
     if (liqOk) for (const x of ev) if (LIQ_SLOTS[level].includes(x[0]) && x[2] >= bosTime && !models.includes(MODEL_NAMES[x[0]])) models.push(MODEL_NAMES[x[0]]);
     const zt = num(f[8]), zb = num(f[9]);
-    signals.push({ time, dir: d as 1 | -1, level: level as 1 | 2, price: num(f[3]), stop: num(f[4]), target: num(f[5]), zoneTop: Math.max(zt, zb), zoneBottom: Math.min(zt, zb), bosTime, models });
+    signals.push({ pd:num(f[11]),time, dir: d as 1 | -1, level: level as 1 | 2, price: num(f[3]), stop: num(f[4]), target: num(f[5]), zoneTop: Math.max(zt, zb), zoneBottom: Math.min(zt, zb), bosTime, models });
   }
   return {
-    symbol, lastCandle, trend, armed, dir: armed ? dir : 0 as -1 | 0 | 1,
-    level1: armed ? zone(st[2], st[3], flags[0] === '1' || flags[2] === '1') : null,
-    level2: armed ? zone(st[4], st[5], flags[1] === '1' || flags[3] === '1') : null,
+    symbol, lastCandle, trend,shift:st[9]==='1', armed, dir: armed ? dir : 0 as -1 | 0 | 1,
+    level1: armed ? zone(st[2], st[3], flags[0] === '1' || flags[2] === '1',num(st[7])) : null,
+    level2: armed ? zone(st[4], st[5], flags[1] === '1' || flags[3] === '1',num(st[8])) : null,
     level1Done: flags[4] === '1', htfWait: flags[6] === '1', inTrade: flags[7] === '1', signals,
   };
 }
 
-// ───────────────────────────── scan
+// scan
+export function readState(model:any,symbol:string){
+ const label=[...(model.labels||[])].reverse().find((l:any)=>l?.text?.startsWith('PPFXOUT#'))
+ return label?parseOut(label.text,symbol):null
+}
+export function m5Frame(symbol:string,end:number,deadline:number){
+ return oneAtATime(async()=>{
+   if(Date.now()>=deadline)return null
+   const script=await loadScript()
+   const bars=await loadSbtBars(symbol,'m5',end,H1_BARS)
+   if(!script||bars.length<300||bars.at(-1)?.time!==end-300000)return null
+   const e=CATALOG.find(c=>c.ticker===symbol)
+   const digits=e?.pricePrecision??(['XPTUSD','XPDUSD'].includes(symbol)?2:5)
+   const market={symbol,timeframe:'5',symbolInfo:{ticker:symbol,description:e?.name||symbol,type:e?.market||'forex',currency:symbol.endsWith('USDT')?'USDT':'USD',mintick:10**-digits,pricescale:10**digits,minmov:1}}
+   const out=await runScript({source:script.src,market,bars,series:{},inputs:scannerInputs()})
+   if(!out.ok||!out.model||out.need?.length||Date.now()>=deadline)return null
+   const state=readState(out.model,symbol)
+   if(!state||state.lastCandle!==bars.at(-1)!.time)return null
+   return {state,h1:bars,model:out.model,digits}
+ })
+}
 const results = new Map<string, SbtScan>();
 // The host has 512 MB: each scan loads thousands of candles and runs the strategy in the worker, so
 // scans run strictly one after another (a burst of requests used to run them all at once and exhaust memory).
 let chain: Promise<unknown> = Promise.resolve();
 function oneAtATime<T>(fn: () => Promise<T>): Promise<T> {
-  const guarded = () => Promise.race([fn(), new Promise<T>((_, rej) => setTimeout(() => rej(new Error('The scan took too long')), 150_000))]);
+  const guarded = async () => {
+    let timer:ReturnType<typeof setTimeout>|undefined
+    try{return await Promise.race([fn(),new Promise<T>((_,reject)=>{timer=setTimeout(()=>reject(Error('The scan took too long')),150000)})])}
+    finally{clearTimeout(timer)}
+  }
   const next = chain.then(guarded, guarded);
   chain = next.catch(() => undefined);
   return next;
@@ -353,7 +382,16 @@ async function doScan(symbol: string, bar: number, execute = runScript): Promise
     sg.depthPips = Math.round((depth / pip) * 10) / 10;
   }
   console.log(`[SBT] ${symbol} scan done in ${ms} ms`);
-  return { ok: true, ...parsed, pip, lastClose: lastBar?.close, lastHigh: lastBar?.high, lastLow: lastBar?.low, bar, bars: h1.length, ms, source, guarded, stale };
+  const context=stale?{}:await result.context().catch(()=>({} as Context))
+  const lastBuy=parsed.signals.find(s=>s.time===parsed.lastCandle&&s.dir===1&&s.level===1)
+  const first=lastBuy?.zoneBottom??parsed.level1?.bottom
+  let suppressLong=false
+  if(parsed.trend===1&&parsed.level2&&first)for(const b of h1.slice().reverse()){
+    if(lastBuy&&b.time<lastBuy.bosTime)break
+    if(b.low<=parsed.level2.top&&b.high>=parsed.level2.bottom){suppressLong=true;break}
+    if(b.low>(lastBuy?.zoneTop??parsed.level1?.top??first))break
+  }
+  return { ok: true, ...parsed,context,barData:lastBar,digits,suppressLong,pip, lastClose: lastBar?.close, lastHigh: lastBar?.high, lastLow: lastBar?.low, bar, bars: h1.length, ms, source, guarded, stale };
 }
 
 /** Run the actual private indicator on broker history and the streamed candle. */
@@ -407,9 +445,9 @@ async function evaluateH1(symbol: string, bar: number, live?: Bar, deadline = In
   const byTf: Record<Tf, Bar[]> = { h1, h4, d1, w1, mn1: mn } as any;
   const series: Record<string, Bar[]> = {};
   for (const [ptf, tf] of Object.entries(PINE_TF)) if (byTf[tf]?.length) series[seriesKey(symbol, ptf)] = byTf[tf];
-  const run = async (source: string) => {
+  const run = async (source: string,bars=h1,timeframe='60') => {
     for (let round = 0; round < 4; round++) {
-      const out = await execute({ source, market, bars: h1, series, inputs:scannerInputs() });
+      const out = await execute({ source, market:{...market,timeframe}, bars, series, inputs:scannerInputs() });
       if (!out.ok || !out.need?.length) return out;
       for (const n of out.need) {
         const tf = PINE_TF[String(n.timeframe).toUpperCase()];
@@ -423,5 +461,25 @@ async function evaluateH1(symbol: string, bar: number, live?: Bar, deadline = In
   let guarded = false;
   if (!out.ok && /out of bounds/i.test(out.error || '') && script.guarded) { out = await run(script.guarded); guarded = out.ok; }
   if (!out.ok || !out.model || out.need?.length) return { ok: false, symbol, error: 'The strategy did not finish on this pair.', code: 'run_failed' } satisfies SbtFail;
-  return { ok: true as const, model: out.model, h1, digits, source: script.source, guarded, ms: Date.now() - t0 };
+  async function context(){
+    const frames:Context={}
+    const session=BROKER_SESSION.has(String(e!.market))
+    for(const [name,tf,history,unit] of [['H4','240',h4,'h4'],['Daily','D',d1,'d1'],['Weekly','W',w1,'w1']] as const){
+      const boundary=session?sessionAggregate([{time:bar,open:1,high:1,low:1,close:1,volume:0}],unit)[0].time:
+        unit==='w1'?Math.floor((bar+72*H1)/(168*H1))*168*H1-72*H1:Math.floor(bar/((unit==='h4'?4:24)*H1))*(unit==='h4'?4:24)*H1
+      const bars=history.filter(v=>v.time<boundary).slice(-600)
+      if(bars.length<20)continue
+      const result=await run(script!.src,bars,tf)
+      if(!result.ok||!result.model||result.need?.length)continue
+      const state=readState(result.model,symbol)
+      if(!state||state.lastCandle!==bars.at(-1)?.time)continue
+      const close=bars.at(-1)!.close,previousClose=bars.at(-2)!.close
+      const beyond=(z:SbtZone|null,v:number)=>z&&(state.trend<0?v>z.top:v<z.bottom)
+      frames[name]={time:state.lastCandle,dir:state.trend,close,previousClose,
+        level1:beyond(state.level1,close)?null:state.level1,
+        level2:beyond(state.level2,close)&&beyond(state.level2,previousClose)?null:state.level2,shift:state.shift}
+    }
+    return frames
+  }
+  return { ok: true as const,context, model: out.model, h1, digits, source: script.source, guarded, ms: Date.now() - t0 };
 }

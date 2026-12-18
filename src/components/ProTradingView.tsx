@@ -2865,10 +2865,10 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
     const take = (sym?: string | null, interval?: string | null) => {
       if (!sym) return;
       if (hasPrimeChartAction()) setChartEngine('pro');
-      const broker = interval === '60' ? sbtFeed(sym).split(':')[0] : undefined;
+      const broker = interval === '60' || interval === '5' ? sbtFeed(sym).split(':')[0] : undefined;
       if (broker) {
         setChartEngine('pro');
-        setSelectedInterval('60');
+        setSelectedInterval(interval==='5'?'5':'60');
         setProFeed(broker);
       }
       selectRef.current(sym, broker);

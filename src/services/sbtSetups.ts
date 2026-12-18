@@ -133,7 +133,7 @@ export interface PairScan {
   /** The strategy is in a trade on this pair right now. */
   inTrade?: boolean;
 }
-export interface LevelAlert { id: string; symbol: string; display: string; side: 1 | -1; level: 1 | 2; price: number; zoneTop: number; zoneBottom: number; models: string[]; time: number; score: number; depthPips?: number; stop?: number; target?: number; crowd?: string; news?: string; checked?: string[] }
+export interface LevelAlert { frame?:string;digits?:number;contextLabel?:string;breakeven?:number; id: string; symbol: string; display: string; side: 1 | -1; level: 1 | 2; price: number; zoneTop: number; zoneBottom: number; models: string[]; time: number; score: number; depthPips?: number; stop?: number; target?: number; crowd?: string; news?: string; checked?: string[] }
 export interface LevelState { status: 'idle' | 'loading' | 'ready' | 'not_configured' | 'waiting'; pairs: PairScan[]; alerts: LevelAlert[]; events: LevelEvent[]; marketOpen: boolean; updatedAt: number; unseen: number }
 
 const read = <T,>(k: string, d: T): T => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v ?? d; } catch { return d; } };
@@ -161,8 +161,8 @@ async function notify(title: string, body: string) {
 /** Plain-language summary covering the technical and the fundamental side (used for the notification). */
 export function alertSummary(a: LevelAlert): string {
   const parts = [
-    `Technical: H1 candle closed at ${fmtPrice(a.price)} in the Level ${a.level} ${a.side > 0 ? 'buy' : 'sell'} zone ${fmtPrice(a.zoneBottom)} – ${fmtPrice(a.zoneTop)}${a.models.length ? ` (${a.models.join(' + ')} complete)` : ''}.`,
-    Number.isFinite(a.stop) && Number.isFinite(a.target) ? `Entry next H1 open · stop ${fmtPrice(a.stop as number)} · take profit 1:2 ${fmtPrice(a.target as number)}.` : '',
+    `Technical: ${a.frame||'H1'} candle closed at ${fmtPrice(a.price)} in the Level ${a.level} ${a.side > 0 ? 'buy' : 'sell'} zone ${fmtPrice(a.zoneBottom)} – ${fmtPrice(a.zoneTop)}${a.models.length ? ` (${a.models.join(' + ')} complete)` : ''}.`,
+    Number.isFinite(a.stop) && Number.isFinite(a.target) ? `Reference entry ${a.price} · stop ${fmtPrice(a.stop as number)} · take profit 1:2 ${fmtPrice(a.target as number)}.` : '',
     `Fundamental: long-term ${a.side > 0 ? 'bullish' : 'bearish'} (score ${a.score > 0 ? '+' : ''}${a.score.toFixed(0)}).`,
     a.crowd || '', a.news ? `⚠ ${a.news}` : '',
   ];
@@ -249,7 +249,7 @@ function applyLevels(j: any) {
     // The alert list shows setups that are active now (activation events), never an old log.
     const alerts: LevelAlert[] = events.filter((e) => e.kind === 'ACTIVATED' && Date.now() - e.time < 3 * H1).map((e: any) => ({
       id: e.id, symbol: e.symbol, display: e.display, side: e.side, level: e.level, price: e.price, zoneTop: e.zoneTop, zoneBottom: e.zoneBottom,
-      models: e.models || [], time: e.time, score: e.score ?? 0, stop: e.stop, target: e.target,
+      frame:e.frame,digits:e.digits,contextLabel:e.contextLabel,breakeven:e.breakeven,models: e.models || [], time: e.time, score: e.score ?? 0, stop: e.stop, target: e.target,
     }));
     if (fresh.length) {
       speakEvents(fresh);

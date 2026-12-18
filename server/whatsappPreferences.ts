@@ -5,7 +5,7 @@ import { getDataDir } from './dataPath.js';
 import { durableEnabled, redisCmd } from './durableStore.js';
 
 type Target = { number: string; kind: 'member' | 'owner' | 'custom' };
-export type Preferences = { custom?: string[]; revision: string; students: boolean; overrides: Record<string, boolean> };
+export type Preferences = { markets?:Record<string,{announce:boolean;whatsapp:boolean}>; custom?: string[]; revision: string; students: boolean; overrides: Record<string, boolean> };
 const key = 'ppfx:wa:delivery:v1';
 export function recipientId(number: string) {
   return createHash('sha256')
@@ -30,18 +30,29 @@ export function decode(raw: unknown): Preferences {
     Object.entries(p.overrides).some(([k, v]) => !/^[a-f0-9]{64}$/.test(k) || typeof v !== 'boolean')
   )
     throw Error('Invalid settings');
+  if(p.markets!==undefined&&(!p.markets||typeof p.markets!=='object'||Array.isArray(p.markets)||Object.entries(p.markets).some(([key,v]:[string,any])=>!validMarket(key)||typeof v?.announce!=='boolean'||typeof v.whatsapp!=='boolean')))throw Error('Invalid market settings')
   return p;
 }
 export function withCustom<T extends Target>(people:T[],p?:Preferences|null){
   const extra=(p?.custom??[]).filter(n=>!people.some(r=>r.number===n)).map(number=>({number,kind:'custom' as const,name:'Additional recipient'}));
   return [...people,...extra];
 }
+const validMarket=(s:string)=>/^[A-Z0-9]{2,22}$/.test(s)
+export function marketEnabled(p:Preferences,symbol:string,wa=false){
+ const rule=p.markets?.[symbol]
+ return !rule||rule.announce&&(!wa||rule.whatsapp)
+}
 export function update(p: Preferences, people: Target[], body: any): Preferences {
   if (typeof body?.enabled !== 'boolean' || typeof body.target !== 'string') throw Error('Invalid switch');
   if (body.revision !== p.revision) throw Error('Conflict');
   const next = { ...p, overrides: { ...p.overrides }, revision: randomUUID() };
   const all=withCustom(people,p);
-  if(body.target==='add'){
+  if(body.target==='market'){
+    const {symbol,channel}=body
+    if(typeof symbol!=='string'||!validMarket(symbol)||!['announce','whatsapp'].includes(channel))throw Error('Invalid switch')
+    const old=p.markets?.[symbol]??{announce:true,whatsapp:true}
+    next.markets={...p.markets,[symbol]:{...old,[channel]:body.enabled}}
+  }else if(body.target==='add'){
     const n=typeof body.number==='string'?body.number.replace(/[ ()-]/g,'').replace(/^\+/,''):'';
     if(!/^[1-9]\d{7,14}$/.test(n)||all.some(x=>x.number===n)||(p.custom?.length??0)>=50||body.enabled!==true)throw Error('Invalid switch');
     next.custom=[...(p.custom??[]),n];

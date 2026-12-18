@@ -9,8 +9,8 @@ export function TradeChatCard({ event }: { event: LevelEvent }) {
   const details = [
     ['Model', event.models?.join(' + ')],
     ['Level zone', event.zoneBottom !== undefined && event.zoneTop !== undefined ? `${fmtP(event.zoneBottom)} – ${fmtP(event.zoneTop)}` : ''],
-    ['Stop loss', fmtP(event.stop)],
-    ['Take profit', fmtP(event.target)],
+    ['Stop loss', event.stop?.toFixed(event.digits??5)],
+    ['Take profit', event.target?.toFixed(event.digits??5)],
   ].filter(([, value]) => Boolean(value));
   return (
     <article aria-label="Live Chat trade alert" style={{ boxSizing: 'border-box', width: '100%', maxWidth: 560, padding: 16,
@@ -27,7 +27,7 @@ export function TradeChatCard({ event }: { event: LevelEvent }) {
           <dd style={{ margin: 0, fontWeight: 700 }}>{value}</dd>
         </div>)}
       </dl>}
-      {event.feed && <div style={{ marginTop: 8, color: '#b0c2d8', fontSize: 12 }}>{event.feed.replace('FOREXCOM:', 'FOREX.com · ').replace('BINANCE:', 'Binance · ')} · H1</div>}
+      {event.feed && <div style={{ marginTop: 8, color: '#b0c2d8', fontSize: 12 }}>{event.feed.replace('FOREXCOM:', 'FOREX.com · ').replace('BINANCE:', 'Binance · ')} · {event.frame||'H1'}</div>}
     </article>
   );
 }

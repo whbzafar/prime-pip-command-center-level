@@ -254,7 +254,7 @@ import { historyRouter } from "./server/routes/historyRoutes.js";
 import { createPineRouter } from "./server/routes/pineRoutes.js";
 import { sbtGrants } from "./server/pine/sbtGrants.js";
 import { sbtRouter, uploadStrategy } from "./server/routes/sbtRoutes.js";
-import { deliverLiveLevelEvents, levelPushRouter, loadLevels, loadPublishedLevels } from "./server/routes/levelPushRoutes.js";
+import { publicAlerts,deliverLiveLevelEvents, levelPushRouter, loadLevels, loadPublishedLevels } from "./server/routes/levelPushRoutes.js";
 import { getLiveLevels, onLiveLevels, startLiveLevels } from "./server/sbt/liveLevels.js";
 import { liveChatTradeKind } from "./src/components/alerts/TradeChatCard.js";
 import { registerWhatsAppRoutes, startWhatsAppWatcher } from "./server/whatsapp.js";
@@ -6014,7 +6014,7 @@ function readLiveChatFeed() {
     const messages = isSupabaseCommunityEnabled
       ? await readCommunityMessagesSupabase()
       : readCommunityMessages().slice(-LIVE_CHAT_LIMIT);
-    const alerts = (getLiveLevels()?.events ?? []).filter(event => liveChatTradeKind(event.kind) && Date.now() - event.time < 24 * 3_600_000).slice(0, 40);
+    const alerts = (await publicAlerts(getLiveLevels()||{})).events.filter(event => liveChatTradeKind(event.kind) && Date.now() - event.time < 24 * 3_600_000).slice(0, 40);
     const cards: typeof messages = alerts.map(event => ({
       id: `trade-alert-${event.id}`, userId: 'primepipfx-trade-desk', userRole: 'ADMIN', username: 'primepipfx-trade-desk',
       displayName: 'PrimePipFX Trade Desk', text: event.text, tradeAlert: event, timestamp: event.time, timePkt: '', datePkt: '',
