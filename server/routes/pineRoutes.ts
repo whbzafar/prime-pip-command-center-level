@@ -43,10 +43,10 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
   r.get('/scripts', async (req, res) => {
     const user = await auth(req, res); if (!user) return;
     try {
-      const rows = await readScripts();
       const admin = isPineAdmin(user);
+      const [rows, access] = await Promise.all([readScripts(), admin || sbtAccess(user)]);
       const sbt = current(rows);
-      const granted = Boolean(sbt && (admin || await sbtAccess(user)));
+      const granted = Boolean(sbt && access);
       const scripts = rows.filter(s => isSbt(s) ? granted && s.id === sbt?.id : admin || s.published)
         .map(s => admin && !isSbt(s) ? s : toPublic(s));
       return res.json({ ok:true, isAdmin:admin, backend:admin ? pineStoreBackend() : undefined,
