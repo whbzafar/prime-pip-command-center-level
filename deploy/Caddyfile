@@ -5,7 +5,7 @@
 	# Only content-hashed public assets can skip revalidation. Keep HTML and version.json fresh.
 	@versionedAssets {
 		method GET HEAD
-		path_regexp built ^/assets/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8,}[.](js|css|woff2?|webp|png|svg|jpg|jpeg|wasm)$
+		path_regexp built ^/assets/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8,}[.](js|css|woff2?|webp|png|svg|jpg|jpeg|wasm|task)$
 		file {path}
 	}
 	handle @versionedAssets {

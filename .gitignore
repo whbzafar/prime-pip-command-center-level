@@ -19,3 +19,4 @@ e2e/out/
 /data/wa-delivery.json*
 
 /public/hand_landmarker.task
+/public/assets/hand_landmarker-*.task

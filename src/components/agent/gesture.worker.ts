@@ -12,7 +12,7 @@ self.onmessage = async ({ data }: { data: ImageBitmap | null }) => {
           wasmBinaryPath: new URL(binary, self.location.href).href,
         },
         {
-          baseOptions: { modelAssetPath: "/hand_landmarker.task" },
+          baseOptions: { modelAssetPath: "/assets/hand_landmarker-fbc2a30080c3c557.task" },
           runningMode: "VIDEO",
           numHands: 1,
         },

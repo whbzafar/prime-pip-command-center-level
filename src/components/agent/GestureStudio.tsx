@@ -210,7 +210,11 @@ export default function GestureStudio({ close }: { close: () => void }) {
         held = down;
         setStatus(down ? "Pinched" : "Hand detected");
       };
-      timer = window.setTimeout(fail, 60000);
+      timer = window.setTimeout(() => {
+        if (stale()) return;
+        setStatus("Still loading the hand model…");
+        timer = window.setTimeout(fail, 105000);
+      }, 15000);
       worker.postMessage(null);
     } catch {
       fail();
