@@ -1,3 +1,5 @@
+import {colourPattern} from '../../utils/lessonExample'
+import {LessonChart} from './LessonChart'
 import {InkLayer,InkTools} from './LessonInk'
 import {replayDiagram,describeInk,paintInk,type Mark,type Pen} from '../../utils/lessonInk'
 import {ExternalImplementation} from './ExternalImplementation';
@@ -21,11 +23,11 @@ function download(name:string,text:string){
 function load(key:string){
   try{return parseLessons(JSON.parse(sessionStorage.getItem(key)||localStorage.getItem(key)||'[]'))}catch{return []}
 }
-export function CourseMap({guest=false,source='',query=''}:{guest?:boolean;source?:string;query?:string}){
+export function CourseMap({guest=false,source='',query='',guestChat=''}:{guest?:boolean;guestChat?:string;source?:string;query?:string}){
   const key='prime-lessons-v1:'+(guest?'guest':getStoredUser()?.id||'visitor');
-  return <Notebook key={key} storage={key} source={source} query={query}/>;
+  return <Notebook guestChat={guestChat} key={key} storage={key} source={source} query={query}/>;
 }
-function Notebook({storage,source,query}:{key?:string;storage:string;source:string;query:string}){
+function Notebook({storage,source,query,guestChat}:{guestChat:string;key?:string;storage:string;source:string;query:string}){
   const [items,change]=useState(()=>load(storage)),[tab,select]=useState(query==='recap'?'Review':query&&!source&&!/screen|teach|course map/i.test(query)?(/build|create|make/i.test(query)?'Build':'Discuss'):'Teach');
   const [notes,write]=useState(''),[url,link]=useState(source),[rights,allow]=useState(false);
   const [minutes,duration]=useState(0);
@@ -113,7 +115,7 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
     if(!s||!v?.videoWidth||pending.current||items.length>=300)return false;
     const diagramKey=JSON.stringify([marks,focus])
     if((!force||explicit)&&!available())return false
-    if(!force&&Date.now()-lastRead.current<4000)return false
+    if(!force&&Date.now()-lastRead.current<(reads.current.length>=8?6000:1100))return false
     if(explicit&&lastDiagram.current===diagramKey)return false
     const thumb=document.createElement('canvas');thumb.width=192;thumb.height=108
     const small=thumb.getContext('2d',{willReadFrequently:true})!
@@ -174,7 +176,7 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
   }
   useEffect(()=>{
     if(!auto||!live)return;
-    return followFrames(()=>latestCapture.current(false),Date.now,4200);
+    return followFrames(()=>latestCapture.current(false),Date.now,1100);
   },[auto,live]);
   function edit(i:number,patch:Partial<Lesson>){
     restore(null);result(null);change(old=>old.map((x,j)=>j===i?{...x,...patch}:x));
@@ -184,7 +186,7 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
       approvedRules(items);
       const correction=revision&&draft?'Revise this draft to fix the following issue. Keep the approved rules and citations. Ask for clarification if they conflict.\n'+fix+'\nPrior source:\n'+draft.code+'\nOriginal goal:\n':''
       if(correction.length+task.length>23900)throw Error('Draft too long for a revision. Shorten the source or rebuild from approved rules.')
-      const r=await request({mode:mt5?'mt5':app?'app':bot?'bot':'pine',question:visual?'Visualize these approved rules as an interactive step-by-step SVG diagram with labels and a separate example for each rule. No invented prices. '+task:correction+task,lessons:items.map(x=>({approved:x.approved,notes:x.approved?x.notes:'',source:''}))});
+      const r=await request({mode:mt5?'mt5':app?'app':bot?'bot':'pine',illustrate:!mt5&&!app&&!bot,question:visual?'Visualize these approved rules as an interactive step-by-step SVG diagram with labels and a separate example for each rule. No invented prices. '+task:correction+task,lessons:items.map(x=>({approved:x.approved,notes:x.approved?x.notes:'',source:'',diagram:x.approved?x.diagram:undefined}))});
       if(r.question)throw Error('Please clarify — '+r.question);
       restore(draft);correct('')
       result({app,bot,mt5,code:app?parseApp(r.text).html:r.text});
@@ -214,7 +216,7 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
     {storageError&&<p role="alert">Tab storage unavailable. Export your map before leaving.</p>}
     {busy&&<p role="status">{busy}</p>}{error&&<p role="alert">{error}</p>}
     <div hidden={tab!=='Teach'}>
-      <p>Share one window to send changed frames to AI every few seconds. Top and bottom edges are masked. Tap to focus, or select Pencil or a candle and drag. Marks stay fixed on the screen. Clear them before moving the chart. Voice uses browser recognition and sends text with the next frame. Review before approving.</p>
+      <p>Share one window to send changed frames to AI as often as every 1.1 seconds (14 automatic reads per minute). Top and bottom edges are masked. Tap to focus, or select Pencil or a candle and drag. Marks stay fixed on the screen. Clear them before moving the chart. Voice uses browser recognition and sends text with the next frame. Review before approving.</p>
       <div hidden={!live} style={{position:'relative',maxWidth:460,margin:'auto',width:'100%'}}>
         <video ref={video} playsInline muted style={{display:'block',width:'100%',height:'auto',cursor:'crosshair'}} onClick={e=>{
           const b=e.currentTarget.getBoundingClientRect(),x=(e.clientX-b.left)/b.width,y=(e.clientY-b.top)/b.height
@@ -280,6 +282,10 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
         }
         allow(false)
       })}>Study videos</button></div>
+      {guestChat&&<button disabled={!!busy||!!notes} onClick={()=>{
+        if(guestChat.length>24000){warn('Copy a shorter section of the conversation into notes.');return}
+        write(guestChat)
+      }}>Copy current call or chat into notes</button>}
       {storage!=='prime-lessons-v1:guest'&&<div className="pa-actions"><button disabled={!!busy||!!notes} onClick={()=>run('Reading the current chat…',async()=>{
         const {liveSession}=await import('../../utils/liveSession');
         const {userId,lines}=liveSession.snap;
@@ -326,7 +332,7 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
     {tab==='Build'&&<>
       <p>Only approved lessons are used. Check every reference and test output independently before use. Pine drafts are uncompiled and never place orders.</p>
       <label>Build goal<textarea value={task} disabled={!!busy} maxLength={1600} onChange={e=>{assign(e.target.value);result(null)}} placeholder="Turn the approved rules into an overlay"/></label>
-      <div className="pa-actions"><button disabled={!count||!!busy} onClick={()=>build(false)}>Indicator Builder · Pine</button><button disabled={!count||!!busy} onClick={()=>build(true)}>Website Builder</button>
+      <div className="pa-actions"><button disabled={!count||!!busy} onClick={()=>build(false)}>Indicator Builder · Visual + Pine</button><button disabled={!count||!!busy} onClick={()=>build(true)}>Website Builder</button>
       {items.some(x=>x.approved&&x.diagram?.length)&&<details open><summary>Exact replay · teacher drawings only</summary>
         <p>Rebuild the saved candles and pencil strokes. The original screen and market data are excluded.</p>
         <div className="pa-actions">{items.map((x,i)=>x.approved&&x.diagram?.length?<button key={i} disabled={!!busy} onClick={()=>{
@@ -334,12 +340,20 @@ function Notebook({storage,source,query}:{key?:string;storage:string;source:stri
           catch(e:any){warn(e.message)}
         }}>Replay L{i+1}</button>:null)}</div>
       </details>}
+      {items.map((x,i)=>x.approved&&x.diagram?.some(m=>m.tool!=='pencil')&&<button key={i} disabled={!!busy} onClick={()=>{
+        try{
+          const code=colourPattern(x,i)
+          restore(draft);result({code,app:false,bot:false,mt5:false});correct('');warn('')
+        }catch(e:any){warn(e.message)}
+      }}>L{i+1} · Instant Pine (candle colours only)</button>)}
       <button disabled={!count||!!busy} onClick={()=>build(true,false,true)}>Visualize lessons with AI</button>
       <button disabled={!count||!!busy} onClick={()=>build(false,true)}>Backtest bot · Pine</button>
       <button disabled={!count||!!busy} onClick={()=>build(false,true,false,true)}>Bot Builder · MT5 Tester</button>
       <button disabled={!count||!!busy} onClick={()=>film(!movie)}>Lesson video</button></div>
       {movie&&count>0&&<React.Suspense fallback={<p>Opening…</p>}><Movie title={items.filter(x=>x.approved).map(x=>x.notes).join('\n').slice(0,3000)}/></React.Suspense>}
+      <button disabled={!count||!!busy} onClick={()=>{restore(draft);result({app:false,bot:false,mt5:false,code:''});correct('');warn('Paste your existing Pine code in Generated source, then describe the correction.') }}>Paste Pine for correction</button>
       {draft&&<><h3>Review draft</h3>
+        {!draft.app&&!draft.bot&&<LessonChart items={items} code={draft.code}/>}
         {feedback&&<article role="status">{feedback.text}{feedback.kind==='error'&&<button onClick={()=>correct(('Correct the chart error '+(feedback.line?'at line '+feedback.line:'')+' — '+feedback.text).slice(0,1600))}>Use chart error for correction</button>}</article>}
         <label>Correct the result<textarea disabled={!!busy} value={fix} maxLength={1600} onChange={e=>correct(e.target.value)} placeholder="Paste the compiler error or describe which rule is wrong…"/></label>
         <div className="pa-actions"><button disabled={!!busy||!fix.trim()} onClick={()=>build(draft.app,draft.bot,false,draft.mt5,true)}>Revise with approved rules</button>

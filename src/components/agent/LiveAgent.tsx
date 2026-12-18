@@ -199,19 +199,10 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
   const icons = [ChartNoAxesCombined, Pencil, Newspaper, Info];
   return <>{studio}{createPortal(
     <section className="prime-dock" role="dialog" aria-label="Ask Prime" data-testid="live-dock" onKeyDown={e => { if (e.key === 'Escape') dismiss(false); }}>
-      <header className="prime-head">
-        <span className="prime-mark"><Sparkles size={27} /></span>
-        <div className="prime-heading"><strong>Ask Prime</strong><small aria-live="polite">{status}</small></div>
-        <button title="New chat" aria-label="New chat" disabled={busy || dictating} onClick={() => void manage('new')}><Plus /></button>
-        <button title="Chat history" aria-label="Chat history" aria-pressed={history} onClick={() => { setHistory(!history); setDeleting(''); if (!history) void liveSession.loadChats(); }}><History /></button>
-        <button title="Minimize" aria-label="Minimize" onClick={() => dismiss(false)}><Minus /></button>
-        <button title={onCall ? 'Close and end call' : 'Close'} aria-label={onCall ? 'Close and end call' : 'Close'} onClick={() => dismiss(true)}><X /></button>
-      </header>
-      <div className="pa-shelf">
-        <button aria-expanded={!!workspace} onClick={()=>setWorkspace(workspace?null:{page:'tools'})}><SlidersHorizontal size={14}/>Tools</button>
-        <button aria-label="Music player" title="Music player" onClick={()=>setWorkspace({page:'music'})}><Music2 size={15}/></button>
-        <SpeechSpeed/><Soundscape duck={s.speaking || onCall || dictating || speak}/>
-      </div>
+      <PrimeControls status={status} busy={busy||dictating} history={history} onCall={onCall} toolsOpen={!!workspace}
+        onNew={()=>void manage('new')} onHistory={()=>{setHistory(!history);setDeleting('');if(!history)void liveSession.loadChats()}}
+        dismiss={dismiss} onTools={()=>setWorkspace(workspace?null:{page:'tools'})}
+        onMusic={()=>setWorkspace({page:'music'})} duck={s.speaking||onCall||dictating||speak}/>
       {(s.err || dictError) && <p role="alert" className="prime-error">{s.err || dictError}</p>}
       {history ? <div className="prime-history">
         <div className="prime-history-title"><h3>Chat history</h3><button onClick={() => setHistory(false)}><ChevronLeft size={15}/> Back</button></div>
@@ -241,6 +232,7 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
         </div>
         <footer className="prime-foot">
           <div className="prime-controls">
+            <button onClick={()=>setWorkspace({page:"teach"})}><MonitorUp/>Teach</button>
             <button disabled={dictating || s.managing || (!onCall && s.thinking)} onClick={() => onCall ? liveSession.stop() : void liveSession.start(role, userName)}>{onCall ? <Square/> : <Mic/>}{onCall ? 'End call' : 'Voice call'}</button>
             {s.state === 'live' && <><button aria-label={s.muted ? 'Unmute microphone' : 'Mute microphone'} onClick={() => liveSession.toggleMute()}>{s.muted ? <MicOff/> : <AudioLines/>}</button>
             <button disabled={!navigator.mediaDevices?.getDisplayMedia} onClick={() => void liveSession.toggleScreen()}><MonitorUp/>{s.screen ? 'Stop sharing' : 'Share screen'}</button>{s.screen&&<button onClick={()=>void liveSession.reviewScreen()}>Analyze now</button>}</>}
@@ -262,3 +254,24 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
     </section>, document.body)}</>;
 };
 export default LiveAgent;
+
+export function PrimeControls({status,busy,history,onCall,toolsOpen,onNew,onHistory,dismiss,onTools,onMusic,duck}:{
+  status:string;busy:boolean;history:boolean;onCall:boolean;toolsOpen:boolean;duck:boolean
+  onNew:()=>void;onHistory:()=>void;dismiss:(close:boolean)=>void;onTools:()=>void;onMusic:()=>void
+}){
+  return <>
+      <header className="prime-head">
+        <span className="prime-mark"><Sparkles size={27} /></span>
+        <div className="prime-heading"><strong>Ask Prime</strong><small aria-live="polite">{status}</small></div>
+        <button title="New chat" aria-label="New chat" disabled={busy} onClick={onNew}><Plus /></button>
+        <button title="Chat history" aria-label="Chat history" aria-pressed={history} onClick={onHistory}><History /></button>
+        <button title="Minimize" aria-label="Minimize" onClick={() => dismiss(false)}><Minus /></button>
+        <button title={onCall ? 'Close and end call' : 'Close'} aria-label={onCall ? 'Close and end call' : 'Close'} onClick={() => dismiss(true)}><X /></button>
+      </header>
+      <div className="pa-shelf">
+        <button aria-expanded={toolsOpen} onClick={onTools}><SlidersHorizontal size={14}/>Tools</button>
+        <button aria-label="Music player" title="Music player" onClick={onMusic}><Music2 size={15}/></button>
+        <SpeechSpeed/><Soundscape duck={duck}/>
+      </div>
+  </>
+}
