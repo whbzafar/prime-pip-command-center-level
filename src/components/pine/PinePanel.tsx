@@ -31,7 +31,12 @@ const LEGACY_STORE = 'ppfx_pine_scripts_v1';
 
 const useLib = () => {
   const [s, setS] = useState(() => ({ ...pineLib.get() }));
-  useEffect(() => pineLib.subscribe(() => setS({ ...pineLib.get() })), []);
+  useEffect(() => {
+    const sync = () => setS({ ...pineLib.get() });
+    const off = pineLib.subscribe(sync);
+    sync();
+    return off;
+  }, []);
   return s;
 };
 
@@ -89,10 +94,17 @@ const CodeEditor: React.FC<{ value: string; onChange: (v: string) => void; onRun
 // ───────────────────────────── panel
 export const PinePanel: React.FC<{ symbol: string; interval: string; onClose: () => void; isAdminHint?: boolean }> = ({ symbol, interval, onClose, isAdminHint }) => {
   const lib = useLib();
-  useEffect(() => { loadLibrary(true); }, []);
+  useEffect(() => { void loadLibrary(); }, []);
+  if (lib.error && !lib.scripts.length) return (
+    <div role="alert" className="flex gap-3 items-center p-4 text-sm text-slate-200">
+      <span>{lib.error}</span>
+      <button type="button" className="underline" onClick={()=>void loadLibrary()}>Retry indicators</button>
+      <button type="button" onClick={onClose}>Close</button>
+    </div>
+  );
 
   if (!lib.loaded) {
-    return <div className="rounded-2xl border border-slate-800 bg-[#0b0f17] p-4 text-[12px] text-slate-400 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Loading indicators…</div>;
+    return <div className="rounded-2xl border border-slate-800 bg-[#0b0f17] p-4 text-[12px] text-slate-400 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Loading indicators...<button type="button" className="ml-auto underline" onClick={onClose}>Close</button></div>;
   }
   return lib.isAdmin || isAdminHint ? <AdminEditor symbol={symbol} interval={interval} onClose={onClose} /> : <StudentIndicators onClose={onClose} />;
 };
