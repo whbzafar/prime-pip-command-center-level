@@ -20,7 +20,7 @@ const loaders: Record<string, () => Promise<unknown>> = {
   COMMUNITY: () => import('./CommunityChat'),
   BOOK_SESSION: () => import('./BookSessionView'),
   PRO_LEARNING: () => import('./learning/LearningHub'),
-  PRO_TRADING: () => import('./ProTradingView'),
+  PRO_TRADING: () => Promise.all([import('./ProTradingView'), import('./pine/PineMainChart')]),
   BACKTEST_REPLAY: () => import('./backtest/BacktestingReplayPro'),
   BACKTESTING: () => import('./backtest/BacktestingSuite'),
   CHART_ANALYSIS: () => import('./chartAnalysis/UnlimitedChartAnalysis'),
@@ -37,5 +37,11 @@ export function categoryIntent(id: string) {
     started.add(id);
     void loaders[id]().catch(() => started.delete(id));
   };
-  return { onMouseEnter: warm, onFocus: warm, onTouchStart: warm };
+  const press = () => {
+    warm();
+    if (id === 'PRO_TRADING') {
+      void import('./pine/pineLibrary').then(lib => lib.loadLibrary()).catch(() => {});
+    }
+  };
+  return { onMouseEnter: warm, onFocus: warm, onTouchStart: warm, onPointerDown: press };
 }

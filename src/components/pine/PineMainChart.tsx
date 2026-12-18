@@ -199,7 +199,7 @@ export const PineMainChart: React.FC<{
   (globalThis as any).__velaDp = digits;
   const tf = velaTf(interval);
   const brokerSymbol = tvFeed && entry ? tvFeed(entry.ticker) : null;
-  const currentFeedFailure = feedFailure?.symbol === brokerSymbol && feedFailure.timeframe === tf ? feedFailure : null;
+  const currentFeedFailure = feedFailure?.symbol === (brokerSymbol || entry?.ticker) && feedFailure?.timeframe === tf ? feedFailure : null;
   const cbs = useRef({ onSymbolChange, onIntervalChange, onToggleFullscreen });
   cbs.current = { onSymbolChange, onIntervalChange, onToggleFullscreen };
 
@@ -349,6 +349,10 @@ export const PineMainChart: React.FC<{
     const currentMarket = () => getChart()?.market;
     const remote = new RemotePineEngine(broker, currentMarket, timeFirstSbtModel);
     remote.preloadShown();
+    const nativeHistory = (symbol:string,timeframe:string,error:string|null) => {
+      if (error) setFeedFailure({symbol,timeframe,error});
+      else setFeedFailure(old=>old?.symbol===symbol && old.timeframe===timeframe ? null : old);
+    };
     const w = new VelaWorkspace(host.current, {
       layout: false, symbol: venueSymbol(entry.ticker), timeframe: tf, bars: HISTORY_BARS, theme: savedTheme(), live: true, persist: false,
       timezone: 'Asia/Karachi', animations: { intro: false },
@@ -356,8 +360,8 @@ export const PineMainChart: React.FC<{
       drawings: { toolbar: false }, volume: false,
       timeframes: ['1', '3', '5', '15', '30', '60', '120', '240', 'D', 'W', 'M'],
       providers: {
-        dukascopy: () => makeProvider('dukascopy'),
-        binance: () => makeProvider('binance'),
+        dukascopy: () => makeProvider('dukascopy',nativeHistory),
+        binance: () => makeProvider('binance',nativeHistory),
         tradingview: () => makeTvProvider(tvFeed || (ticker => ticker), (symbol, timeframe, error) => {
           if (error) setFeedFailure({ symbol, timeframe, error });
           else {
@@ -393,7 +397,7 @@ export const PineMainChart: React.FC<{
     markOnScreen(entry.ticker, true);
     let alive = true;
     let offLook: any = null; let offGuard: any = null; let offGrab: any = null;
-    const slowT = window.setTimeout(() => { if (alive) setSlow(true); }, 20_000);
+    const slowT = window.setTimeout(() => { if (alive) setSlow(true); }, 8_000);
     const chart: any = w.chart;
     const offTheme = chart.on?.('theme:changed', (t: any) => { try { const id = t?.id || t?.name || (t?.isDark === false || t?.mode === 'light' ? 'light' : 'dark'); localStorage.setItem(THEME_KEY, String(id)); window.dispatchEvent(new Event('ppfx:pro-theme')); } catch { /* ignore */ } });
     chart.ready().then(() => {
@@ -424,7 +428,9 @@ export const PineMainChart: React.FC<{
       try { offLook = chart.renderer?.onConfigChanged?.(() => { try { localStorage.setItem(LOOK_KEY, JSON.stringify(chart.renderer.getConfig())); } catch { /* ignore */ } if (!gridOnRef.current) window.setTimeout(() => applyGrid(chart), 0); }); } catch { /* ignore */ }
       loadDrawings(tickerRef.current);
       void loadEdgeMarks(chart, tickerRef.current);
-    }).catch(() => {});
+    }).catch((error:unknown) => {
+      if (alive) setFeedFailure({symbol:brokerSymbol || entry.ticker,timeframe:tf,error:error instanceof Error ? error.message : 'Chart initialization failed.'});
+    });
     // Follow changes made from the chart's own symbol search / timeframe menu back to the terminal.
     const offMarket = chart.on?.('market:changed', () => {
       const m = chart.market || {};
@@ -521,7 +527,10 @@ export const PineMainChart: React.FC<{
       timeframe: tf,
       bars: HISTORY_BARS,
     });
-    void Promise.resolve(switched).catch(() => {}).finally(() => window.setTimeout(ensureDrawings, 0));
+    void Promise.resolve(switched).catch((err:any) => {
+      if (ws.current?.chart === chart && tickerRef.current === entry.ticker && err?.name !== 'AbortError')
+        setFeedFailure({symbol:brokerSymbol || entry.ticker,timeframe:tf,error:err?.message || 'Could not switch markets.'});
+    }).finally(() => window.setTimeout(ensureDrawings, 0));
     if (pairChanged) {
       loadDrawings(entry.ticker);
       void loadEdgeMarks(chart, entry.ticker);

@@ -154,14 +154,7 @@ export default function App() {
   // user's MT5 session survives navigating the app instead of asking for login again.
   const [mt5Visited, setMt5Visited] = useState(false);
   useEffect(() => { if (activeTab === 'META5_PREMIUM') setMt5Visited(true); }, [activeTab]);
-  // Desktop: warm the MT5 PC terminal quietly in the background (parked invisible) so it is already loaded when opened.
-  useEffect(() => {
-    if (typeof window === 'undefined' || window.matchMedia('(max-width: 768px)').matches) return;
-    const conn = (navigator as any).connection;
-    if (conn?.saveData || /2g/.test(conn?.effectiveType || '')) return;
-    const t = window.setTimeout(() => setMt5Visited(true), 12_000);
-    return () => window.clearTimeout(t);
-  }, []);
+  // Warm the code on navigation intent. Mount the live terminal only after a visit.
 
   // Health + usage signals (errors on screen, which sections are opened). Declared up here: hooks must run before any early return.
   useEffect(() => { startInsights(); }, []);
