@@ -132,6 +132,11 @@ function exactRule(rules: any[], name: string) {
   const matches = rules.filter(r => lessonKey(String(r.name)) === lessonKey(name));
   return matches.length === 1 ? matches[0] : undefined;
 }
+function drawingRequest(t:string){
+  if(/\b(?:don't|do not|no|without|mat|nahi|nahin|explain how)\b|نہیں|مت بنا|کیسے|how (?:do|can)|pine script|پائن سکرپٹ/i.test(t))return false
+  return /diagram|visual|candlestick|خاکہ|ڈایاگرام|ویژو[ئ]?ل|ویجو[ئ]?ل|تصویر/i.test(t) &&
+    /\b(?:draw|make|create|show|generate|recreate|bana\w*|dikha\w*)\b|بنا|دکھا/i.test(t)
+}
 function systemText(notes: Note[], rules: any[]) {
   const mem = currentLessons(notes).slice(0, 40).map((n) => `- ${n.title}: ${n.text.slice(0, 400)}`).join('\n').slice(0, 14000);
   return `You are Prime Agent, the live trading apprentice of Wahab, founder of PrimePipFX (he mainly trades XAUUSD gold), inside his PrimePipFX Command Center.
@@ -174,7 +179,7 @@ class Session {
   private handlers: Handlers = {};
   private ws: WebSocket | null = null; private inCtx: AudioContext | null = null; private outCtx: AudioContext | null = null; private node: AudioWorkletNode | null = null;
   private mic: MediaStream | null = null; private disp: MediaStream | null = null; video: HTMLVideoElement | null = null; private frameTimer: any = null;
-  role: Role = 'owner'; userName = ''; private chat: any[] = []; private revision = 0; private savedLines: Line[] | undefined; private saveQueue: Promise<void> = Promise.resolve(); private epoch = 0; speakReplies = false; private heard = ''; private nudged = false; private lookAhead: { ink:string; at: number; p: Promise<any> } | null = null;
+  role: Role = 'owner'; userName = ''; private chat: any[] = []; private revision = 0; private savedLines: Line[] | undefined; private saveQueue: Promise<void> = Promise.resolve(); private epoch = 0; speakReplies = false; private drawing: 'idle'|'requested'|'running'|'shown'|'failed'='idle'; private heard = ''; private nudged = false; private lookAhead: { ink:string; at: number; p: Promise<any> } | null = null;
   private liveReady = false; private warm: { p: Promise<any>; at: number; role: Role; model: string } | null = null;
   private playHead = 0; private sources: AudioBufferSourceNode[] = []; private resumeHandle: string | null = null; private wanted = false; private callId = 0; private modelIdx = 0; private hiRes = true;
 
@@ -682,6 +687,8 @@ class Session {
       this.send({clientContent:{turns:[{role:'user',parts:[{text:'[Use live_edit for this preview command. Wait for its receipt before speaking. If it fails, explain the error.]'}]}],turnComplete:false}})
       return
     }
+    if(this.drawing==='requested'&&!drawingRequest(this.heard))this.drawing='idle'
+    if(this.role==='owner' && this.voiceEdit==='idle' && this.drawing==='idle' && drawingRequest(this.heard))this.drawing='requested'
     if (this.nudged || !Session.SCREEN_Q.test(this.heard)) return;
     const canvasOpen = Array.from(document.querySelectorAll('canvas')).some((c) => { const r = c.getBoundingClientRect(); return r.width * r.height > 120_000 && !c.closest('[data-testid="chart-stage"]'); });
     if (!this.snap.screen && !canvasOpen) return;
@@ -703,12 +710,12 @@ class Session {
     const sc = m.serverContent;
     if (sc) {
       if (sc.interrupted) {
-        this.flushPlayback();this.generating=false;this.skipping=false;this.voiceEdit='idle';this.heard='';this.nudged=false
+        this.flushPlayback();this.generating=false;this.skipping=false;this.drawing='idle';this.voiceEdit='idle';this.heard='';this.nudged=false
       }
       if(sc.modelTurn&&!sc.interrupted)this.generating=true
       if(sc.inputTranscription?.text&&this.sources.length)this.interrupt()
       if (sc.inputTranscription?.text) { this.add('you', sc.inputTranscription.text); this.watchHeard(sc.inputTranscription.text); if (!this.snap.hearing) this.set({ hearing: true }); }
-      const allowReply=!this.skipping&&!sc.interrupted&&(this.voiceEdit==='idle'||this.voiceEdit==='verified')
+      const allowReply=(this.drawing==='idle'||this.drawing==='shown')&&!this.skipping&&!sc.interrupted&&(this.voiceEdit==='idle'||this.voiceEdit==='verified')
       if(allowReply)for (const p of sc.modelTurn?.parts || []) if (p.inlineData?.data && String(p.inlineData.mimeType || '').startsWith('audio')) this.play(p.inlineData.data)
       if (allowReply&&sc.outputTranscription?.text) { this.add('agent', sc.outputTranscription.text); if (this.snap.hearing) this.set({ hearing: false }); }
       if (sc.turnComplete) {
@@ -716,6 +723,17 @@ class Session {
         if(this.voiceEdit==='waiting'&&!sc.interrupted&&!m.toolCall){
           this.add('tool','No edit confirmed. Use the Live edit microphone or type the command.')
         }
+        if(this.drawing==='requested'&&!sc.interrupted&&!m.toolCall){
+          const brief=this.heard, call=this.callId, epoch=this.epoch
+          this.add('tool','Preparing diagram…')
+          void this.runTool('show_diagram',{brief,use_screen:this.snap.screen,require_candles:/candles?|کینڈل/i.test(brief)}).then(result=>{
+            if(call!==this.callId||epoch!==this.epoch)return
+            if(!result?.shown)this.add('tool',result?.error||'Diagram display not confirmed.')
+            this.persist()
+          }).catch(()=>{if(call===this.callId&&epoch===this.epoch)this.add('tool','Diagram unavailable. Please try again.')})
+        }
+        if(this.drawing==='failed'&&!sc.interrupted)this.add('tool','Diagram display not confirmed. Please check the chat or try again.')
+        this.drawing='idle'
         this.voiceEdit='idle';this.heard = ''; this.nudged = false; this.persist(); if (this.snap.hearing) this.set({ hearing: false }); }
     }
     if (m.toolCall?.functionCalls?.length && !sc?.interrupted && !this.skipping) {
@@ -723,7 +741,12 @@ class Session {
       for (const fc of m.toolCall.functionCalls) {
         const editing=fc.name==='live_edit'&&fc.args?.command
         if(editing)this.voiceEdit='sent'
-        const result=await this.runTool(fc.name,fc.args||{})
+        const drawing=fc.name==='show_diagram'
+        if(drawing)this.drawing='running'
+        const args={...(fc.args||{})}
+        if(drawing && this.snap.screen && args.use_screen===undefined && drawingRequest(this.heard))args.use_screen=true
+        const result=await this.runTool(fc.name,args)
+        if(drawing && socket===this.ws && this.drawing==='running')this.drawing=result?.shown?'shown':'failed'
         if(socket!==this.ws)return
         if(editing)this.voiceEdit=result?.verified?'verified':'failed'
         functionResponses.push({id:fc.id,name:fc.name,response:{result}})
@@ -766,7 +789,7 @@ class Session {
   async start(role: Role = 'owner', userName = '') {
     if (this.wanted || this.snap.managing || this.busy) return;
     const callId = ++this.callId;
-    this.role = role; this.userName = userName; this.voiceEdit='idle'; this.heard = ''; this.nudged = false;
+    this.role = role; this.userName = userName; this.drawing='idle';this.voiceEdit='idle'; this.heard = ''; this.nudged = false;
     this.interrupt();this.skipping=false;this.generating=false;this.wanted = true; this.modelIdx = 0; this.hiRes = true; this.resumeHandle = null; this.set({ state: 'connecting', err: '' });
     // Everything that can happen at the same time does: the token request, the microphone, the audio engine and the socket all start together
     // (they used to run one after another, which is where the slow "Connecting…" came from).
