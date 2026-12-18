@@ -1,0 +1,281 @@
+.gesture-room[open] {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  background: #081121;
+  color: #effaff;
+  font:
+    14px/1.45 system-ui,
+    sans-serif;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+  color-scheme: dark;
+}
+.gesture-room header,
+.gesture-room footer > div,
+.gesture-room form,
+.gesture-room button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gesture-room header {
+  padding: max(10px, env(safe-area-inset-top)) 16px 10px;
+  border-bottom: 1px solid #ffffff20;
+}
+.gesture-room header b {
+  font-size: 18px;
+  letter-spacing: -0.04em;
+  margin-right: auto;
+}
+.gesture-room header > svg,
+.gesture-room header span,
+.gesture-welcome div {
+  color: #7df5d4;
+}
+.gesture-room header span {
+  font-size: 12px;
+}
+.gesture-room button {
+  padding: 10px 13px;
+  border: 1px solid #a8d9ff33;
+  background: #132238ed;
+  color: #ebf5ff;
+  border-radius: 13px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  justify-content: center;
+  white-space: nowrap;
+}
+.gesture-room button:hover {
+  background: #304662;
+}
+.gesture-room button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.gesture-room button[aria-pressed="true"],
+.gesture-room form button:last-child,
+.gesture-welcome button {
+  background: #90fadc;
+  color: #09252b;
+}
+.gesture-room button svg {
+  width: 18px;
+  height: 18px;
+}
+.gesture-view {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse at 60% 35%, #164550, transparent 56%),
+    linear-gradient(150deg, #172546, #080f1d);
+}
+.gesture-view:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(#afeaff33 1px, transparent 1px) center / 25px 25px;
+}
+.gesture-view canvas,
+.gesture-view video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.gesture-view video {
+  transform: scaleX(-1);
+}
+.gesture-tools {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  gap: 6px;
+}
+.gesture-tools button {
+  flex-direction: column;
+  font-size: 11px;
+  gap: 3px;
+}
+.gesture-dot {
+  position: absolute;
+  left: -12px;
+  top: -12px;
+  width: 24px;
+  height: 24px;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 15px #44ffde;
+  background: #00112366;
+  pointer-events: none;
+}
+.gesture-dot[data-down="true"] {
+  background: #6affe4;
+}
+.gesture-welcome {
+  position: absolute;
+  inset: 0 7% 0 max(100px, 7%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  pointer-events: none;
+  z-index: 1;
+}
+.gesture-welcome div {
+  letter-spacing: 0.26em;
+  font-size: 11px;
+}
+.gesture-welcome h1 {
+  font-size: clamp(30px, 5vw, 76px);
+  font-weight: 650;
+  letter-spacing: -0.065em;
+  line-height: 1.06;
+  margin: 14px 0;
+}
+.gesture-welcome p {
+  color: #d1e2f0;
+  max-width: 420px;
+  margin: 0 0 15px;
+}
+.gesture-welcome p:last-child {
+  margin-top: 16px;
+  font-size: 12px;
+  color: #b0c8da;
+}
+.gesture-welcome button {
+  pointer-events: auto;
+}
+.gesture-note,
+.gesture-label {
+  position: absolute;
+  right: 14px;
+  padding: 9px 14px;
+  background: #081021ec;
+  border-radius: 12px;
+  max-width: min(490px, 72%);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.gesture-note {
+  bottom: 12px;
+  max-height: 45%;
+  white-space: pre-wrap;
+}
+.gesture-note button {
+  display: inline-flex;
+  margin-left: 10px;
+}
+.gesture-label {
+  top: 12px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.gesture-room footer {
+  padding: 10px 10px max(12px, env(safe-area-inset-bottom));
+  text-align: center;
+}
+.gesture-room footer > div {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.gesture-room small {
+  color: #b7cfe4;
+}
+.gesture-room form {
+  margin: 8px auto;
+  max-width: 720px;
+  padding: 5px;
+  background: #101e34;
+  border-radius: 18px;
+  border: 1px solid #6484a575;
+}
+.gesture-room input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px;
+  background: transparent;
+  font-size: 16px;
+  color: white;
+}
+@media (max-width: 620px), (max-height: 630px) {
+  .gesture-room button {
+    padding: 8px;
+    font-size: 11px;
+    gap: 4px;
+  }
+  .gesture-room header {
+    padding-inline: 7px;
+  }
+  .gesture-room header b {
+    font-size: 14px;
+  }
+  .gesture-room header span {
+    font-size: 10px;
+  }
+  .gesture-tools {
+    left: 50%;
+    top: auto;
+    bottom: 7px;
+    transform: translateX(-50%);
+    display: flex;
+  }
+  .gesture-tools button {
+    min-width: 42px;
+  }
+  .gesture-welcome {
+    inset: 0 6% 60px;
+  }
+  .gesture-note {
+    bottom: 73px;
+    max-width: 90%;
+  }
+  .gesture-room footer > div {
+    gap: 4px;
+  }
+  .gesture-room footer {
+    padding-inline: 4px;
+  }
+  .gesture-room small {
+    font-size: 11px;
+  }
+}
+@media (max-height: 520px) {
+  .gesture-room footer {
+    padding: 2px;
+  }
+  .gesture-room footer small,
+  .gesture-welcome p,
+  .gesture-welcome div {
+    display: none;
+  }
+  .gesture-room form {
+    margin: 2px auto;
+  }
+  .gesture-welcome h1 {
+    font-size: 22px;
+    margin: 4px;
+  }
+  .gesture-tools button {
+    flex-direction: row;
+  }
+  .gesture-room header {
+    padding-block: 3px;
+  }
+}

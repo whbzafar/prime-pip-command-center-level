@@ -4,7 +4,6 @@ import { MarketWatch } from './agent/MarketWatch';
 import { AgentStudio } from './agent/AgentStudio';
 import { LiveAgent } from './agent/LiveAgent';
 import { IndicatorPreview } from './agent/IndicatorPreview';
-import { Mt5BridgePanel } from './agent/Mt5BridgePanel';
 import { TeachingStudio } from './agent/TeachingStudio';
 import { CourseStudio } from './agent/CourseStudio';
 import { OmniPanel } from './agent/OmniPanel';
@@ -189,7 +188,6 @@ export const PrimeAgent: React.FC = () => {
 
       <LiveAgent onRule={agentRule} onRunBacktest={runFromAgent} onPage={setLivePage} />
       <IndicatorPreview rule={previewRule} />
-      <Mt5BridgePanel />
       {livePage && (
         <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
           <div className="mb-2 flex items-center justify-between"><h3 className="font-semibold">{livePage.title}</h3><span className="space-x-3 text-xs"><button className="text-cyan-300 underline" onClick={() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([livePage.html], { type: 'text/html' })); a.download = 'page.html'; a.click(); }}>Download .html</button><button className="text-slate-400 underline" onClick={() => setLivePage(null)}>Close</button></span></div>

@@ -39,7 +39,7 @@ export function ExternalImplementation({code,mt5,strategy,member,disabled,correc
     try{
       const bridge=await agentApi('/bridge/status')
       if(!current())return
-      if(!bridge.connected)throw Error('Open Prime Agent → MT5 bridge and connect your PC, or download the MQ5 file for MetaEditor.')
+      if(!bridge.connected)throw Error('Download the MQ5 file for MetaEditor.')
       const filename='Lesson_'+crypto.randomUUID()+'.mq5'
       if(!window.confirm('Send this reviewed source to your connected MT5 PC as '+filename+' and compile it in MetaEditor? This does not start the EA or place trades.')){
         status('Cancelled before transfer.');return

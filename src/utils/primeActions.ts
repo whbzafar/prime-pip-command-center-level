@@ -53,9 +53,9 @@ export async function executePrimeIntent(intent: PrimeIntent, question: string, 
     case 'workspace':
       if(intent.request.page==='launch'&&intent.request.query&&openLauncher(intent.request.query))return 'Opened '+intent.request.query+' in a new tab.';
       showWorkspace(intent.request);
-      if(intent.request.page==='teach')return intent.request.query==='recap'?'Opened your lesson map with reviewed rules and pending notes.':'Use Teach to study a window, review your current chat or bring in a video. Approve the rules before building.';
+      if(intent.request.page==='teach')return intent.request.query==='recap'?'Opened your lesson map with reviewed rules and pending notes.':'Use screen sharing to study a window, review your current chat or bring in a video. Approve the rules before building.';
       if(intent.request.page==='music'&&intent.request.query)return 'Searching Audius and starting the first public match. Check the player for results.';
-      return 'Opened ' + ({car:'3D object studio',music:'the music player',launch:'app shortcuts',projects:'Projects',video:'Lecture Studio',access:'your terminal',teach:'screen teaching',courses:'your course library',create:'Motion Studio'} as Record<string,string>)[intent.request.page] + '.';
+      return 'Opened ' + ({car:'3D object studio',music:'the music player',launch:'app shortcuts',projects:'Projects',gesture:'Gesture AI',video:'Tools',access:'your terminal',teach:'screen teaching',courses:'your course library',create:'Motion Studio'} as Record<string,string>)[intent.request.page] + '.';
     case 'access': {
       const {plan,features} = await agentApi('/catalog');
       return [plan.status + ' · SBT access ' + plan.sbt,
@@ -79,8 +79,7 @@ export async function executePrimeIntent(intent: PrimeIntent, question: string, 
       if (cards) {
         const lines=studyLines(String(result.answer||''));
         if (lines.length) {
-          showWorkspace({page:'video',source:result.uri,cards:lines.join('\n')});
-          return 'Prepared '+lines.length+' timestamped study cards. Review them, then select Build study app.';
+          return lines.join('\n');
         }
       }
       return result.uri + '\n\n' + result.answer;

@@ -19,7 +19,6 @@ export function studioRoute(input:string):StudioRequest|null{
  if(link&&(link.kind==='youtube'||/drive\.google\.com|\b(lecture|course|study|analy[sz]e|lesson|video|learn)\b/i.test(t))){
   return {page:'video',source:link.href,query:t.replace(url!,'').trim()}
  }
- if(/^(open |launch )?(the )?lecture studio$/i.test(t))return {page:'video'}
  if(!/\b(create|build|design|make|draw|generate|model|render|animate|produce|open|launch|show|craft|develop)\b|بناؤ|بنائیں|banao/i.test(t))return null
  if(/\b(game|website|app|application|webpage)\b/i.test(t))return null
  if(/\b(video|animation|motion studio|movie|reel|cinematic|trailer|animate|animated|film|motion graphics)\b|ویڈیو/i.test(t))

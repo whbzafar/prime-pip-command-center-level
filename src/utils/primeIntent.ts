@@ -2,7 +2,7 @@ import {courseCommand} from './courseMap';
 import {creatorIntent} from './creatorIntent';
 import { youtubeId } from './primeVideo';
 
-export type Workspace = 'discovery' | 'car' | 'tools' | 'create' | 'teach' | 'courses' | 'music' | 'projects' | 'launch' | 'access' | 'video';
+export type Workspace = 'gesture' | 'discovery' | 'car' | 'tools' | 'create' | 'teach' | 'courses' | 'music' | 'projects' | 'launch' | 'access' | 'video';
 export type StudioRequest = { pen?:import("./lessonInk").Pen; page: Workspace; cards?: string; title?: string; theme?: string; symbol?: string; query?: string; source?: string; html?: string; mode?:'new'|'edit'|'ideas'|'library' };
 export type PrimeIntent =
   | { kind: 'workspace'; request: StudioRequest }
@@ -19,6 +19,7 @@ export function primeIntent(input: string): PrimeIntent | null {
   if (!t || t.length > 1200) return null;
   if (/^(?:(?:please|can you|could you|prime|i want you to)\s+)*(?:delete|erase|clear|wipe|remove|destroy|drop|uninstall|reset)\b/i.test(t))
     return {kind:'blocked'};
+  if (/^(?:(?:open|launch|start) )?gesture ai[.!]?$/i.test(t)) return {kind:'workspace',request:{page:'gesture'}};
   const url = t.match(/https:\/\/[^\s<>"']+/i)?.[0]?.replace(/[.,!?)]+$/, '');
   if (url && youtubeId(url) && /\b(?:flash ?cards?|study cards?|study app)\b/i.test(t) && !/\b(?:don't|do not|never|ignore|admin|remove|delete)\b/i.test(t)) return {kind:'video',url};
   const course=courseCommand(t); if(course)return {kind:'workspace',request:course};
@@ -33,8 +34,6 @@ export function primeIntent(input: string): PrimeIntent | null {
   if (/\b(?:compare strategies|test strategies|run (?:strategy |a )?comparison|discover (?:a )?strateg(?:y|ies)|research strategies)\b/i.test(t))
     return symbol ? {kind:'compare', symbol} : null;
   if (!/^(?:(?:please|can you|could you|prime|let['’]s)\s+)*(?:open|show|start|draw|apply|mark|plot|add|create|design|make|build|teach)\b/i.test(t) || /\b(?:except|without|don't|do not|never|instead|delete|clear|remove|sell|buy)\b/i.test(t)) return null;
-  if (/\b(?:teach mode|teaching studio|screen lesson|screen teaching)\b/i.test(t)) return {kind:'workspace',request:{page:'teach'}};
-  if (/\b(?:course studio|courses|pdf studio)\b/i.test(t)) return {kind:'workspace',request:{page:'courses'}};
   if (/\b(?:motion poster|3d poster|3d intro|animated cover|creative studio|motion studio|3d title|soundscape)\b/i.test(t)) {
     const title = t.match(/["“]([^"”]+)["”]/)?.[1] || t.match(/\b(?:for|called|titled)\s+(.+)$/i)?.[1];
     return {kind:'workspace', request:{page:'create',title:title?.slice(0,60), theme:/sunset|ember|warm/i.test(t)?'Ember':/ocean|aqua|blue/i.test(t)?'Ocean':'Aurora'}};

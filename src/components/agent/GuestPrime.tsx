@@ -31,7 +31,8 @@ const Motion = lazy(() => import('./PrimeMotion'));
 const entries = Object.entries(CATEGORY_SUMMARIES).filter(
   ([id, c]) => !['ADMIN', 'EVOLUTION','PRIME_AGENT'].includes(id) && !/(admin|developer|owner)/i.test(c.roleRequired || ''),
 );
-const tabs = ['Chat', 'Guide', 'Lessons', 'Projects', 'Music', '3D studio', 'Motion','Discovery Lab','Launch','Lecture Studio'] as const;
+const Gesture=lazy(()=>import('./GestureStudio'))
+const tabs = ['Chat', 'Guide', 'Lessons', 'Projects', 'Music', '3D studio', 'Motion','Discovery Lab','Launch','Gesture AI'] as const;
 type Tab = (typeof tabs)[number];
 export default function GuestPrime() {
   const [open, show] = useState(false),
@@ -203,9 +204,10 @@ export default function GuestPrime() {
       return;
     }
     const route=!shared?studioRoute(t):null
-    if(route){
+    if(/^(?:(?:open|launch|start) )?gesture ai[.!]?$/i.test(t)){go('Gesture AI');return}
+    if(route&&route.page!=='video'){
       set('');detail('');respond('')
-      go(route.page==='video'?'Lecture Studio':route.page==='car'?'3D studio':'Motion',t)
+      go(route.page==='car'?'3D studio':'Motion',t)
       return
     }
     if (!shared && !wantsVisual(t)) {
@@ -284,7 +286,7 @@ export default function GuestPrime() {
       wait(false);
     }
   }
-  const destinations:Record<typeof cards[number][0],Tab>={discovery:'Discovery Lab',projects:'Projects',launch:'Launch',music:'Music',car:'3D studio',create:'Motion',teach:'Lessons',video:'Lecture Studio',access:'Guide'}
+  const destinations:Record<typeof cards[number][0],Tab>={discovery:'Discovery Lab',projects:'Projects',launch:'Launch',music:'Music',car:'3D studio',create:'Motion',gesture:'Gesture AI',access:'Guide'}
   function dismiss(close:boolean){
     stopScreen();stopMusic();if(close)attach(null);show(false)
   }
@@ -313,7 +315,7 @@ export default function GuestPrime() {
           <div className="pa-grid">{cards.map(([key,Icon,desc])=><button key={key} onFocus={()=>warmTool(key)} onPointerEnter={()=>warmTool(key)} onClick={()=>{
             go(destinations[key])
           }}><Icon/><b>{titles[key]}</b><small>{key==='access'?'Explore features. Sign in with a subscription to open them.':key==='launch'?'Open a web app in a new tab.':desc}</small></button>)}
-          <button onClick={()=>{go('Chat');respond('Sign in with an active subscription to use the MT5 bridge.')}}><Radio/><b>MT5 bridge</b><small>Subscription required</small></button></div>
+          </div>
         </div>}
         {history ? (
           <div className="pa-body">
@@ -413,8 +415,8 @@ export default function GuestPrime() {
                   </>
                 ) : page==='Launch'?(
                   <div className="pa-grid">{Object.entries(launchers).map(([name,url])=><a key={name} href={url} target="_blank" rel="noreferrer">{name}</a>)}</div>
-                ) : page==='Lecture Studio'?(
-                  <CourseMap guest lecture source={studioRoute(brief)?.source} query={studioRoute(brief)?.query}/>
+                ) : page==='Gesture AI'?(
+                  <Gesture close={()=>{go('Chat');menu(true)}}/>
                 ) : page === 'Lessons' ? (
                   <CourseMap
                     guest guestChat={thread.map((x,i)=>(i%2?'Prime: ':'Teacher: ')+x).join('\n')}
@@ -442,7 +444,6 @@ export default function GuestPrime() {
               <div className="pa-body prime-foot" style={{ display:tools?"none":undefined,padding: 10, maxHeight: '44%', flexShrink: 0 }}>
                 {page === 'Chat' && (
                   <div className="prime-controls">
-                    <button type="button" onClick={()=>go('Lessons')}><MonitorUp/>Teach</button>
                     {!tools&&<GuestCall onCall={setCalling} send={ask} busy={busy || reading} />}
                     <button aria-label="Read replies aloud" title="Read replies aloud" aria-pressed={readAloud} onClick={()=>readReplies(!readAloud)}>{readAloud?<Volume2/>:<VolumeX/>}</button>
                     <button
