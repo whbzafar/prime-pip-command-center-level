@@ -23,3 +23,10 @@ it('rejects impossible prices, unapproved IDs and unsupported drawings',()=>{
  expect(()=>colourPattern({...lesson,approved:false},0)).toThrow()
  expect(()=>colourPattern({...lesson,diagram:[]},0)).toThrow()
 })
+
+it('requires a closed bar even when the teacher specifies a candle colour',()=>{
+ const input=courseInput({mode:'pine',illustrate:true,question:'overlay',lessons:[{...lesson,notes:'Mark a confirmed red candle after a green candle.'}]})
+ const code=colourPattern(lesson,0)
+ expect(courseOutput(input,code)).toEqual({text:code})
+ expect(()=>courseOutput(input,code.replace('barstate.isconfirmed and ',''))).toThrow(/Missing close confirmation/)
+})
