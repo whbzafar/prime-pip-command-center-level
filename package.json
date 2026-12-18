@@ -4,8 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "node scripts/patch-vela.mjs && node scripts/copy-piper.mjs && tsx server.ts",
-    "build": "node scripts/patch-vela.mjs && node scripts/copy-piper.mjs && vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && esbuild server/macro/standalone.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/macro.cjs && esbuild server/pine/engineEntry.mjs --bundle --platform=node --format=esm --outfile=dist/pine-engine.mjs --log-level=warning && esbuild server/pine/pineWorker.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/pine-worker.cjs --log-level=warning && esbuild server/sbt/hourWorker.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/sbt-hour-worker.cjs --log-level=warning && node scripts/precompress.mjs",
+    "dev": "node scripts/patch-vela.mjs && node scripts/copy-piper.mjs && node scripts/gesture-model.mjs && tsx server.ts",
+    "build": "node scripts/patch-vela.mjs && node scripts/copy-piper.mjs && node scripts/gesture-model.mjs && vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && esbuild server/macro/standalone.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/macro.cjs && esbuild server/pine/engineEntry.mjs --bundle --platform=node --format=esm --outfile=dist/pine-engine.mjs --log-level=warning && esbuild server/pine/pineWorker.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/pine-worker.cjs --log-level=warning && esbuild server/sbt/hourWorker.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/sbt-hour-worker.cjs --log-level=warning && node scripts/precompress.mjs",
     "start": "node dist/server.cjs",
     "preview": "npm run build && node dist/server.cjs",
     "clean": "rm -rf dist server.js",
@@ -24,6 +24,7 @@
     "@klinecharts/pro": "^0.1.1",
     "@luxalgo/vela": "^0.10.2",
     "@luxalgo/vela-pinets": "^0.3.3",
+    "@mediapipe/tasks-vision": "0.10.35",
     "@napi-rs/canvas": "^1.2.1",
     "@supabase/supabase-js": "^2.118.0",
     "@tailwindcss/vite": "^4.1.14",

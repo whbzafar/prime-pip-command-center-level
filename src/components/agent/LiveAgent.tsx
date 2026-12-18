@@ -233,7 +233,6 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
         </div>
         <footer className="prime-foot">
           <div className="prime-controls">
-            <button onClick={()=>setWorkspace({page:"teach"})}><MonitorUp/>Teach</button>
             <LanguagePicker disabled={onCall||dictating}/><button disabled={dictating || s.managing || (!onCall && s.thinking)} onClick={() => onCall ? liveSession.stop() : void liveSession.start(role, userName)}>{onCall ? <Square/> : <Mic/>}{onCall ? 'End call' : 'Voice call'}</button>
             {s.state === 'live' && <><button aria-label={s.muted ? 'Unmute microphone' : 'Mute microphone'} onClick={() => liveSession.toggleMute()}>{s.muted ? <MicOff/> : <AudioLines/>}</button>
             <button disabled={!navigator.mediaDevices?.getDisplayMedia} onClick={() => void liveSession.toggleScreen()}><MonitorUp/>{s.screen ? 'Stop sharing' : 'Share screen'}</button>{s.screen&&<button onClick={()=>void liveSession.reviewScreen()}>Analyze now</button>}</>}

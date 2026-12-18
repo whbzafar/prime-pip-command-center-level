@@ -17,3 +17,5 @@ e2e/out/
 /data/wallet-practice.sqlite*
 /data/prime-conversations.sqlite*
 /data/wa-delivery.json*
+
+/public/hand_landmarker.task

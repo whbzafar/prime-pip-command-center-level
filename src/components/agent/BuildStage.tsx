@@ -3,7 +3,6 @@ import {previewDocument,previewSandbox} from '../../utils/projectFiles';
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { agentApi } from '../../utils/agentCloud';
-import { Mt5BridgePanel } from './Mt5BridgePanel';
 
 /**
  * BUILD STUDIO — where Prime Agent shows what it builds, live:
@@ -19,7 +18,6 @@ export type TradeTicket = { id: string; symbol: string; side: 'buy' | 'sell'; lo
 
 export const buildEvent = (d: BuildDetail | null) => window.dispatchEvent(new CustomEvent('ppfx-build', { detail: d }));
 export const tradeEvent = (t: TradeTicket) => window.dispatchEvent(new CustomEvent('ppfx-trade-ticket', { detail: t }));
-export const mt5Event = () => window.dispatchEvent(new CustomEvent('ppfx-mt5-connect'));
 
 const download = (name: string, content: string) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content], { type: 'text/plain' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
 const copy = async (t: string) => { try { await navigator.clipboard.writeText(t); return true; } catch { return false; } };
@@ -50,14 +48,12 @@ export const BuildStage: React.FC = () => {
   const [msg, setMsg] = useState('');
   const [ticket, setTicket] = useState<TradeTicket | null>(null);
   const [tMsg, setTMsg] = useState(''); const [tBusy, setTBusy] = useState(false);
-  const [mt5, setMt5] = useState(false);
 
   useEffect(() => {
     const b = (e: Event) => { expand(false); const x = (e as CustomEvent).detail as BuildDetail | null; setD((cur) => { if (x && (!cur || cur.id !== x.id)) { setFi(0); setMsg(''); setView(x.view || (x.preview ? 'preview' : 'code')); } return x; }); };
     const t = (e: Event) => { setTicket((e as CustomEvent).detail); setTMsg(''); };
-    const m = () => setMt5(true);
-    window.addEventListener('ppfx-build', b); window.addEventListener('ppfx-trade-ticket', t); window.addEventListener('ppfx-mt5-connect', m);
-    return () => { window.removeEventListener('ppfx-build', b); window.removeEventListener('ppfx-trade-ticket', t); window.removeEventListener('ppfx-mt5-connect', m); };
+    window.addEventListener('ppfx-build', b); window.addEventListener('ppfx-trade-ticket', t);
+    return () => { window.removeEventListener('ppfx-build', b); window.removeEventListener('ppfx-trade-ticket', t); };
   }, []);
   const file = d?.files[Math.min(fi, (d?.files.length || 1) - 1)];
   const lines = useMemo(() => (file?.content || '').split('\n'), [file]);
@@ -115,16 +111,7 @@ export const BuildStage: React.FC = () => {
           {tMsg && <p className="mt-2 text-xs text-emerald-200">{tMsg}</p>}
           <div className="mt-3 flex gap-2">
             <button disabled={tBusy} onClick={() => void confirmTrade()} className="flex-1 rounded-lg bg-amber-400 py-2 text-sm font-black text-black disabled:opacity-50">Confirm & place</button>
-            <button onClick={() => mt5Event()} className="rounded-lg border border-white/15 px-3 text-xs">MT5 setup</button>
             <button onClick={() => setTicket(null)} className="rounded-lg border border-white/15 px-3 text-sm">Cancel</button>
-          </div>
-        </div>
-      )}
-      {mt5 && (
-        <div className="fixed inset-0 z-[100000] grid place-items-center bg-black/60 p-3" onClick={() => setMt5(false)}>
-          <div className="max-h-[90vh] w-[min(96vw,760px)] overflow-y-auto rounded-2xl border border-emerald-400/40 bg-slate-950 p-3 text-white" onClick={(e) => e.stopPropagation()}>
-            <div className="mb-2 flex items-center"><b className="text-emerald-200">Connect your MT5</b><button onClick={() => setMt5(false)} className="ml-auto rounded-md bg-rose-500 px-2 py-0.5 text-xs font-bold">Close ✕</button></div>
-            <Mt5BridgePanel />
           </div>
         </div>
       )}

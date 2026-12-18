@@ -5,7 +5,7 @@ import {checkFile} from './projectFiles'
  * Build Studio with the trades on the chart. build_app: any HTML tool/app with Preview / Code.
  * place_trade: never places anything itself — it shows a ticket the user must confirm (their own MT5 bridge).
  */
-import { buildEvent, tradeEvent, mt5Event, type BuildDetail, type BuildFile } from '../components/agent/BuildStage';
+import { buildEvent, tradeEvent, type BuildDetail, type BuildFile } from '../components/agent/BuildStage';
 import { openStage } from '../components/agent/ChartStage';
 import { agentApi } from './agentCloud';
 import { fetchBars, normSymbol, normTf } from './marketFeed';
@@ -27,7 +27,6 @@ export const BUILDER_TOOL_DECLS = [
   { name: 'write_code', description: 'Show code the user asked for (Pine Script, MQL5, Python, JavaScript...) in the Build Studio code view with Copy / Download (and Apply on TradingView for Pine, Apply on MT5 for MQL5). Use for custom code that is not a rule-based indicator, e.g. a drawing tool, a visual-only indicator, a utility script.', parameters: { type: 'OBJECT', properties: { title: S, filename: S, language: { type: 'STRING', enum: ['pine', 'mql5', 'python', 'js', 'html', 'text'] }, code: S }, required: ['title', 'filename', 'language', 'code'] } },
   { name: 'place_trade', description: 'Prepare a trade on the user\'s OWN MT5 account (through their MT5 Bridge). It shows a ticket on screen that THEY must confirm; nothing is sent without their click. Always include a stop loss. Only use when they clearly ask to place/execute a trade.', parameters: { type: 'OBJECT', properties: { symbol: S, side: { type: 'STRING', enum: ['buy', 'sell'] }, lots: { type: 'NUMBER' }, stop_loss: { type: 'NUMBER' }, take_profit: { type: 'NUMBER' }, reason: S }, required: ['symbol', 'side', 'lots', 'stop_loss'] } },
   { name: 'mt5_account', description: 'Read the user\'s own MT5 account through their bridge: balance, equity, open positions. Use for "my balance", "my open trades".', parameters: { type: 'OBJECT', properties: {} } },
-  { name: 'connect_mt5', description: 'Open the MT5 connection panel so the user can link their own MetaTrader 5 (one small program on their PC). Needed before installing bots or placing trades.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'remember', description: 'Save a lasting fact about this user to their personal memory (their level, goals, pairs they trade, preferred timeframe, risk %, language, what they are learning). Only things they said; one fact per call.', parameters: { type: 'OBJECT', properties: { fact: S }, required: ['fact'] } },
 ];
 
@@ -135,9 +134,8 @@ export async function runBuilderTool(name: string, args: any, log: (t: string) =
     return connected ? { status: 'ticket on screen — waiting for the user to press Confirm. Nothing is placed until they do.' } : { status: 'ticket on screen, but their MT5 is not connected yet — tell them to press "MT5 setup" on the ticket (or say "connect MT5") first.' };
   }
   if (name === 'mt5_account') {
-    try { const s = await agentApi('/bridge/status'); if (!s.connected) return { connected: false, note: 'Their MT5 bridge is not running. Offer connect_mt5.' }; return { connected: true, account: s.account, openPositions: s.positions }; } catch (e: any) { return { error: e.message }; }
+    try { const s = await agentApi('/bridge/status'); if (!s.connected) return { connected: false, note: 'Their MT5 bridge is not running.' }; return { connected: true, account: s.account, openPositions: s.positions }; } catch (e: any) { return { error: e.message }; }
   }
-  if (name === 'connect_mt5') { mt5Event(); log('🔌 MT5 connection panel opened'); return { opened: 'MT5 connection panel is on screen: they press Pair, download the small bridge program, run it next to MT5.' }; }
   if (name === 'remember') { try { const j = await agentApi('/me/memory', { op: 'add', text: String(args.fact || '') }); window.dispatchEvent(new CustomEvent('ppfx-memories', { detail: j.memories })); return { saved: true }; } catch (e: any) { return { error: e.message }; } }
   return { error: `unknown tool ${name}` };
 }
