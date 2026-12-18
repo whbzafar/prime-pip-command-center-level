@@ -1,10 +1,11 @@
+import {studioRoute} from '../../utils/studioRoute'
 import {speechRate} from './SpeechSpeed'
 import {spokenLanguage} from '../../utils/primeVisual'
 import {Volume2,VolumeX} from 'lucide-react'
 import {PrimeVisual} from './PrimeVisual'
 import {wantsVisual,createDiagram,languagePrompt,prefix,diagram} from '../../utils/primeVisual'
 import {PrimeStarters,PrimeControls} from './LiveAgent'
-import {cards,titles} from './PrimeCatalog'
+import {cards,titles,warmTool} from './PrimeCatalog'
 import {Mic,ArrowLeft,Maximize2,Radio,MonitorUp,Paperclip,SendHorizontal,Info} from 'lucide-react'
 import {openLauncher,launchers} from '../../utils/creatorIntent';
 import { DiscoveryLab } from './DiscoveryLab';
@@ -30,7 +31,7 @@ const Motion = lazy(() => import('./PrimeMotion'));
 const entries = Object.entries(CATEGORY_SUMMARIES).filter(
   ([id, c]) => !['ADMIN', 'EVOLUTION','PRIME_AGENT'].includes(id) && !/(admin|developer|owner)/i.test(c.roleRequired || ''),
 );
-const tabs = ['Chat', 'Guide', 'Lessons', 'Projects', 'Music', '3D studio', 'Motion','Discovery Lab','Launch'] as const;
+const tabs = ['Chat', 'Guide', 'Lessons', 'Projects', 'Music', '3D studio', 'Motion','Discovery Lab','Launch','Lecture Studio'] as const;
 type Tab = (typeof tabs)[number];
 export default function GuestPrime() {
   const [open, show] = useState(false),
@@ -201,26 +202,17 @@ export default function GuestPrime() {
       respond('Sign in with an active subscription to open the terminal. I can explain its features here.');
       return;
     }
+    const route=!shared?studioRoute(t):null
+    if(route){
+      set('');detail('');respond('')
+      go(route.page==='video'?'Lecture Studio':route.page==='car'?'3D studio':'Motion',t)
+      return
+    }
     if (!shared && !wantsVisual(t)) {
       set('');
       detail('');
       respond('');
-      if (/\b3d\b|\b4d\b/i.test(t)) {
-        go('3D studio', t);
-        return;
-      }
-      if (courseCommand(t)) {
-        go('Lessons', t);
-        return;
-      }
-      if (youtubeId(t)) {
-        go('Lessons', 'Learn from this course ' + t);
-        return;
-      }
-      if (/^(make|create|generate|build|design)\b.*\b(video|reel|movie|trailer)\b/i.test(t)) {
-        go('Motion', t);
-        return;
-      }
+      if(courseCommand(t)){go('Lessons',t);return}
       const cmd = creatorIntent(t);
       if (cmd?.kind === 'private') {
         respond('Administration is unavailable here.');
@@ -292,7 +284,7 @@ export default function GuestPrime() {
       wait(false);
     }
   }
-  const destinations:Record<typeof cards[number][0],Tab>={discovery:'Discovery Lab',projects:'Projects',launch:'Launch',music:'Music',car:'3D studio',create:'Motion',teach:'Lessons',courses:'Chat',video:'Lessons',access:'Guide'}
+  const destinations:Record<typeof cards[number][0],Tab>={discovery:'Discovery Lab',projects:'Projects',launch:'Launch',music:'Music',car:'3D studio',create:'Motion',teach:'Lessons',video:'Lecture Studio',access:'Guide'}
   function dismiss(close:boolean){
     stopScreen();stopMusic();if(close)attach(null);show(false)
   }
@@ -318,9 +310,8 @@ export default function GuestPrime() {
           <button title="Expand or restore" onClick={()=>expand(!wide)}><Maximize2 size={14}/></button>
         </div>}
         {tools&&<div className="pa-body" style={{flex:1,overflowY:'auto'}}>
-          <div className="pa-grid">{cards.map(([key,Icon,desc])=><button key={key} onClick={()=>{
+          <div className="pa-grid">{cards.map(([key,Icon,desc])=><button key={key} onFocus={()=>warmTool(key)} onPointerEnter={()=>warmTool(key)} onClick={()=>{
             go(destinations[key])
-            if(key==='courses'){set('Build a quiz from the attached lesson and explain the answers.');respond('Attach your PDF or transcript and press Send.')}
           }}><Icon/><b>{titles[key]}</b><small>{key==='access'?'Explore features. Sign in with a subscription to open them.':key==='launch'?'Open a web app in a new tab.':desc}</small></button>)}
           <button onClick={()=>{go('Chat');respond('Sign in with an active subscription to use the MT5 bridge.')}}><Radio/><b>MT5 bridge</b><small>Subscription required</small></button></div>
         </div>}
@@ -422,6 +413,8 @@ export default function GuestPrime() {
                   </>
                 ) : page==='Launch'?(
                   <div className="pa-grid">{Object.entries(launchers).map(([name,url])=><a key={name} href={url} target="_blank" rel="noreferrer">{name}</a>)}</div>
+                ) : page==='Lecture Studio'?(
+                  <CourseMap guest lecture source={studioRoute(brief)?.source} query={studioRoute(brief)?.query}/>
                 ) : page === 'Lessons' ? (
                   <CourseMap
                     guest guestChat={thread.map((x,i)=>(i%2?'Prime: ':'Teacher: ')+x).join('\n')}
@@ -502,7 +495,7 @@ export default function GuestPrime() {
                   <input dir="auto"
                     className="flex-1 min-w-0 rounded-full px-3 bg-indigo-950/60 border border-indigo-400/50"
                     aria-label="Message Prime Agent"
-                    placeholder="Ask anything, or attach a chart / PDF…"
+
                     value={query}
                     maxLength={2400}
                     onChange={(e) => set(e.target.value)}

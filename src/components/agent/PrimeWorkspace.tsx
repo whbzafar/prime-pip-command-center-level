@@ -6,17 +6,11 @@ import { agentApi } from '../../utils/agentCloud';
 import { openPrimeTab } from '../../utils/primeTerminalActions';
 import { practiceApp } from '../../utils/practiceApp';
 import { buildEvent, mt5Event } from './BuildStage';
-import { studyLines, studyPrompt, youtubeId } from '../../utils/primeVideo';
 import { getStoredUser,isUserAdmin } from '../../utils/authClient';
 import './PrimeWorkspace.css';
 import './Creator.css';
 
-function warmTool(key:string){
-  const net=(navigator as any).connection
-  if(net?.saveData||/2g/.test(net?.effectiveType))return
-  const load=key==='teach'||key==='video'?import('./CourseMap'):key==='projects'?import('./PrimeProjects'):key==='create'?import('./PrimeMotion'):key==='car'?import('./MotorStudio'):null
-  void load?.catch(()=>{})
-}
+
 const Computer=lazy(()=>import('./PrimeComputer').then(m=>({default:m.PrimeComputer})))
 const Player=lazy(()=>import('./PrimePlayer'));
 const Projects=lazy(()=>import('./PrimeProjects'));
@@ -24,43 +18,8 @@ import { launchers } from '../../utils/creatorIntent';
 import { stopMusic } from '../../utils/primeMusic';
 const Car = lazy(()=>import('./MotorStudio'));
 const Motion = lazy(()=>import('./PrimeMotion'));
-const Courses = lazy(()=>import('./CourseStudio').then(m=>({default:m.CourseStudio})));
 const CourseMap=lazy(()=>import('./CourseMap').then(m=>({default:m.CourseMap})));
-import {cards,titles} from './PrimeCatalog';
-function Video({close,request}:{close:()=>void;request:StudioRequest}) {
-  const [url,setUrl]=useState(request.source||'');
-  const [notes,setNotes]=useState(request.cards||'');
-  const [busy,setBusy]=useState(false);
-  const [error,setError]=useState('');
-  const analyze=async()=>{
-    setBusy(true);setError('');
-    try {
-      const r=await agentApi('/workspace/video',{url,question:studyPrompt});
-      const lines=studyLines(String(r.answer||''));
-      if(!lines.length){setNotes(String(r.answer||''));setError('Review the notes and add missing timestamps.');return}
-      setNotes(n=>[...new Set([...n.split('\n'),...lines].filter(Boolean))].join('\n'));
-    } catch(e:any){setError(e.message);}
-    finally{setBusy(false);}
-  };
-  const build=()=>{
-    let html: string;
-    try { html=practiceApp(notes); } catch(e:any) {setError(e.message);return;}
-    buildEvent({id:crypto.randomUUID(),title:'Recall · study cards',kind:'app',files:[{name:'Recall.html',content:html,lang:'html'}],
-      steps:[{text:'Created an offline study app from your notes',state:'ok'}],preview:html,view:'preview'});
-    close();
-  };
-  return <>
-    <p>Use a single public video you have permission to process, or start directly with notes. Video analysis sends the video ID to the configured AI service.</p>
-    <label>YouTube link<input disabled={busy} value={url} onChange={e=>setUrl(e.target.value.trim())} placeholder="https://www.youtube.com/watch?v=…"/></label>
-    <div className="pa-actions"><button disabled={busy || !youtubeId(url)} onClick={()=>void analyze()}><Film/>{busy?'Analyzing…':'Analyze video'}</button></div>
-    {url && !youtubeId(url) && <p>Use a video link instead of a channel or playlist.</p>}
-    {error && <p role="alert">{error}</p>}
-    <label>Study cards · one question | answer per line<textarea rows={7} value={notes} maxLength={20000} onChange={e=>setNotes(e.target.value)} placeholder="Which candle is complete? | The previous hourly candle."/></label>
-    <div className="pa-actions"><button disabled={!notes.trim() || busy} onClick={build}><Code2/>Build study app</button></div>
-    <p>Review generated notes first. Preview, inspect the HTML and download the app for offline use. Up to 60 cards.</p>
-  </>;
-}
-
+import {cards,titles,warmTool} from './PrimeCatalog';
 function Directory({close}:{close:()=>void}) {
   const [query,setQuery]=useState('');
   const [result,setResult]=useState<any>();
@@ -138,11 +97,10 @@ export default function PrimeWorkspace({request,owner,close}:{request:StudioRequ
           <button onClick={()=>setPage('access')}><AppWindow/>Terminal categories</button></div>
         </>}
         {page==='discovery'&&<DiscoveryLab initial={request.query||''} build={v=>{setPage('projects');setDiscovery(v)}}/>}
-        {page==='car'&&<Car initial={request.query}/>}
-        {page==='create'&&<Motion {...request}/>}
-        {page==='courses'&&<Courses initiallyOpen/>}
+        {page==='car'&&<Car initial={request.page==='car'?request.query:undefined}/>}
+        {page==='create'&&<Motion {...(request.page==='create'?request:{})}/>}
         {page==='teach'&&<CourseMap source={request.source} query={request.query}/>}
-        {page==='video'&&<><CourseMap source={request.source||request.query?.match(/https?:\/\/\S+/)?.[0]} query=""/><details><summary>Optional · build flashcards</summary><Video request={request} close={close}/></details></>}
+        {(page==='video'||page==='courses')&&<CourseMap lecture source={request.source} query={request.page==='video'?request.query:''}/>}
         {page==='access'&&<Directory close={close}/>}
       </Suspense>
     </div>

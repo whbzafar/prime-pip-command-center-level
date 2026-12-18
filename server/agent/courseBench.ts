@@ -7,6 +7,16 @@ export function courseInput(body:any) {
   const {mode,question,image,url}=body||{};
   if(!['style','study','ask','pine','app','object','motion','bot','mt5'].includes(mode)||typeof question!=='string'||question.length>24000)throw Error('Invalid lesson request.');
   const parts:any[]=[];
+  if(body.clip!==undefined){
+    const {mimeType,data}=body.clip||{}
+    const magic=mimeType==='video/webm'?'1a45dfa3':mimeType==='video/mp4'?'66747970':''
+    if(mode!=='study'||body.rights!==true||url||image!==undefined||body.attachment!==undefined||
+       !magic||typeof data!=='string'||data.length>13981016||data.length<20||data.length%4||
+       !/^[A-Za-z0-9+/]+=*$/.test(data)||
+       Buffer.from(data.slice(0,16),'base64').toString('hex').slice(mimeType==='video/mp4'?8:0,mimeType==='video/mp4'?16:8)!==magic)
+      throw Error('Select an authorized MP4 or WebM lecture clip up to 10 MB.')
+    parts.push({inlineData:{mimeType,data}})
+  }
   if(body.attachment!==undefined){
     const file=body.attachment;
     const formats:Record<string,string>={'application/pdf':'JVBERi0','image/jpeg':'/9j/','image/png':'iVBORw0KGgo'};
@@ -72,6 +82,7 @@ export function courseOutput(input:ReturnType<typeof courseInput>,raw:string) {
   if(input.mode==='mt5'&&(!/int\s+OnInit\s*\(\s*\)\s*\{\s*if\s*\(\s*!MQLInfoInteger\(MQL_TESTER\)\s*\)\s*return\s+INIT_FAILED\s*;/.test(text)||!/void\s+OnTick\s*\(/.test(text)||!/CTrade/.test(text)||/WebRequest|FileOpen|#import|SocketCreate/i.test(text)))throw Error('Incomplete tester draft. Please retry.');
   if(input.mode==='bot'&&(!/^\/\/@version=6/.test(text)||!/^strategy\s*\(/m.test(text)||!/strategy\.entry\s*\(/.test(text)||!/strategy\.(?:exit|close)\s*\(/.test(text)||/lookahead_on|\balert\s*\(/.test(text)))throw Error('Incomplete strategy');
   if(input.mode==='app'&&!/<\/html>/i.test(text))throw Error('Incomplete');
+  if(input.mode==='study'&&input.parts.some(p=>p.fileData||p.inlineData?.mimeType?.startsWith('video/'))&&!/\d+:[0-5]\d/.test(text))throw Error('Missing video timestamps')
   if(input.mode==='study'&&text.length>8000)throw Error('Too long');
   return {text};
 }

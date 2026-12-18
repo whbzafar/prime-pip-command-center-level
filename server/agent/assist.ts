@@ -286,7 +286,7 @@ async function draftProject(system: string, input: string, clients: any[], backu
 }
 // Public, isolated course drafts. No member state or tools. Keep capacity for signed-in chat.
 let courseBusy=0;
-assistRouter.post('/course-bench',express.json({limit:'1600kb'}),async(req,res)=>{
+assistRouter.post('/course-bench',express.json({limit:'14mb'}),async(req,res)=>{
   res.set('Cache-Control','no-store');
   if(courseBusy>=2||inflight>=MAX_INFLIGHT-1||limited('bench:'+req.ip,16)||limited('bench-global',48))
     return res.status(429).json({error:'Lesson capacity reached. Your notes are safe here. Retry in a minute.'});
@@ -298,14 +298,14 @@ assistRouter.post('/course-bench',express.json({limit:'1600kb'}),async(req,res)=
   let acquired=false;
   try{
     await acquire(1000);acquired=true;
-    const end=Date.now()+(req.body.url?90000:55000);
+    const end=Date.now()+((req.body.url||req.body.clip)?90000:55000);
     for(const model of ['gemini-flash-lite-latest','gemini-flash-latest','gemini-3.1-flash-lite']){
       if(res.destroyed||end-Date.now()<2500)break;
       try{
         const result=await client.models.generateContent({model,contents:[{role:'user',parts:input.parts}],
           config:{systemInstruction:input.system,temperature:0.1,maxOutputTokens:input.building||input.mode==='object'?8000:2300,
           ...(input.mode==='object'?{responseMimeType:'application/json'}:{}),
-          httpOptions:{timeout:Math.min(end-Date.now(),req.body.url?52000:26000)}}});
+          httpOptions:{timeout:Math.min(end-Date.now(),(req.body.url||req.body.clip)?52000:26000)}}});
         if(result.candidates?.[0]?.finishReason && result.candidates[0].finishReason!=='STOP')continue;
         return res.json({ok:true,source:input.parts[0]?.fileData?.fileUri,...courseOutput(input,String(result.text||''))});
       }catch{ /* Try the next configured model without logging private lessons. */ }

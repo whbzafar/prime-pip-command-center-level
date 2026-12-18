@@ -47,3 +47,14 @@ it('passes 18 consecutive 20-minute sections for a six-hour video and rejects in
  expect(()=>courseInput({...params,segment:{start:0,end:21600}})).toThrow()
  expect(()=>courseInput({...params,segment:{start:1,end:0}})).toThrow()
 })
+
+it('requires permission, matching clip headers and timestamped notes',()=>{
+ const clip={mimeType:'video/webm',data:'GkXfowAAAAAAAAAAAAAA'}
+ const req={clip,mode:'study',question:'summarize',rights:true}
+ expect(()=>courseInput({...req,rights:false})).toThrow()
+ expect(()=>courseInput({...req,clip:{...clip,mimeType:'video/mp4'}})).toThrow()
+ const input=courseInput(req)
+ expect(input.parts[0].inlineData).toEqual(clip)
+ expect(()=>courseOutput(input,'No video')).toThrow()
+ expect(courseOutput(input,'00:01 A diagram').text).toContain('diagram')
+})
