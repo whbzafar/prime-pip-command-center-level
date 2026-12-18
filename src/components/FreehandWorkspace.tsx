@@ -461,23 +461,7 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
     }, 2200);
   }, []);
 
-  // Ask Prime can create simple, editable canvas primitives. Keep this bridge intentionally
-  // narrow: it accepts only supported drawing tools and finite canvas coordinates.
-  useEffect(() => {
-    const applyAgentItems = () => {
-      const action = takePrimeCanvasAction();
-      if (!action) return;
-      if (isLocked) { action.complete(0); return; }
-      const valid = action.items;
-      setItems((current) => [...current, ...valid]);
-      setSelectedItemId(valid[0].id); setSelectedItemIds(valid.map((item) => item.id));
-      showToast(`Ask Prime added ${valid.length} item${valid.length === 1 ? '' : 's'} to the canvas`, 'success');
-      action.complete(valid.length);
-    };
-    window.addEventListener('ppfx-agent-canvas-create', applyAgentItems);
-    applyAgentItems();
-    return () => window.removeEventListener('ppfx-agent-canvas-create', applyAgentItems);
-  }, [showToast, isLocked]);
+
 
   const [isDraggingSelected, setIsDraggingSelected] = useState<boolean>(false);
   // Fibonacci Retracement: default settings used for every new drawing (persisted); a selected drawing carries its own copy
@@ -723,6 +707,37 @@ export const FreehandWorkspace: React.FC<FreehandWorkspaceProps> = ({
     showToast(newItems.length > 1 ? `Duplicated ${newItems.length} items` : 'Duplicated item', 'success');
   }, [selectedItemIds, selectedItemId, items, pushHistory, showToast]);
 
+  const agentSlot=useRef(2)
+  // Ask Prime can create simple, editable canvas primitives. Keep this bridge intentionally
+  // narrow: it accepts only supported drawing tools and finite canvas coordinates.
+  useEffect(() => {
+    const applyAgentItems = () => {
+      const action = takePrimeCanvasAction();
+      if (!action) return;
+      if (isLocked) { action.complete(0); return; }
+      const canvas=canvasRef.current
+      if(!canvas){action.complete(0);return}
+      const rect=canvas.getBoundingClientRect()
+      const dock=document.querySelector('.prime-dock')?.getBoundingClientRect()
+      const available=dock&&dock.left-rect.left>180?Math.min(rect.width,dock.left-rect.left):rect.width
+      const shift=(agentSlot.current++%5-2)*Math.min(28,available*.06)
+      const scale=Math.min(1,available/350,rect.height/280)
+      const valid=action.items.map(item=>{
+        const x=(v:number)=>(available*.47+shift+(v-155)*scale-panOffset.x)/zoom
+        const y=(v:number)=>(rect.height*.48+shift+(v-155)*scale-panOffset.y)/zoom
+        return {...item,x1:x(75),y1:y(90),x2:x(235),y2:y(220)}
+      })
+      canvas.scrollIntoView({block:'center',behavior:'instant'})
+      pushHistory()
+      setItems((current) => [...current, ...valid]);
+      setSelectedItemId(valid[0].id); setSelectedItemIds(valid.map((item) => item.id));
+      showToast(`Ask Prime added ${valid.length} item${valid.length === 1 ? '' : 's'} to the canvas`, 'success');
+      action.complete(valid.length);
+    };
+    window.addEventListener('ppfx-agent-canvas-create', applyAgentItems);
+    applyAgentItems();
+    return () => window.removeEventListener('ppfx-agent-canvas-create', applyAgentItems);
+  }, [showToast, isLocked, panOffset, zoom, pushHistory]);
   // Quick Candle Injector: Drops a realistic candlestick in the center of the viewport
   const handleInsertCandle = useCallback(
     (type: 'BULLISH' | 'BEARISH') => {

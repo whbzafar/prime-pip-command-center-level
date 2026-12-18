@@ -40,7 +40,7 @@ export function toolSession(tools:Tool[],task:string,preview:boolean,user=''){
     try{localStorage.setItem(memoryKey(user),JSON.stringify(latest))}catch{}
   }
   const allowed=new Map(tools.map(t=>[t.name,t]))
-  const active=new Set(['open_category','terminal_guide','open_studio','member_catalog','terminal_action','look_closely','search_memory','use_skills'])
+  const active=new Set(['show_diagram','open_category','terminal_guide','open_studio','member_catalog','terminal_action','look_closely','search_memory','use_skills'])
   if(preview)active.add('live_edit')
   function discover(query:string){
     const tokens=[...new Set(words(query.slice(0,600)))].slice(0,40)

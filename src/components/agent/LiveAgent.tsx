@@ -1,3 +1,5 @@
+import {LanguagePicker,PrimeVisual} from './PrimeVisual'
+import {prefix,language} from '../../utils/primeVisual'
 import {resetToolLearning} from '../../utils/primeToolSearch'
 import {SpeechSpeed} from './SpeechSpeed';
 import {stopMusic} from '../../utils/primeMusic';
@@ -35,7 +37,7 @@ export const LiveAgent: React.FC<Handlers> = ({ onRule, onRunBacktest, onPage, o
     <div className="rounded-2xl border border-fuchsia-400/30 bg-gradient-to-br from-fuchsia-500/[0.07] via-slate-950 to-cyan-500/[0.06] p-4" data-testid="live-agent">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <h2 className="mr-auto font-semibold">⚡ Realtime Agent <span className="ml-1 text-xs font-normal text-slate-400">instant voice · sees your screen · acts while it talks · stays on when you change category</span></h2>
-        <select value={s.voice} disabled={!idle} onChange={(e) => liveSession.setVoice(e.target.value)} className="rounded-lg border border-white/15 bg-slate-900 px-2 py-1 text-sm">{LIVE_VOICES.map((v) => <option key={v}>{v}</option>)}</select>
+        <LanguagePicker disabled={!idle}/><select value={s.voice} disabled={!idle} onChange={(e) => liveSession.setVoice(e.target.value)} className="rounded-lg border border-white/15 bg-slate-900 px-2 py-1 text-sm">{LIVE_VOICES.map((v) => <option key={v}>{v}</option>)}</select>
         {!idle && <button onClick={() => void liveSession.toggleScreen()} className="rounded-xl border border-white/15 px-3 py-1.5 text-sm">{s.screen ? '■ Stop screen' : '🖥 Share screen'}</button>}
         {!idle && <button onClick={() => liveSession.toggleMute()} className="rounded-xl border border-white/15 px-3 py-1.5 text-sm">{s.muted ? '🔇 Unmute mic' : '🎙 Mute mic'}</button>}
         <button data-testid="live-toggle" onClick={() => (idle ? void liveSession.start() : liveSession.stop())} className={`rounded-xl px-5 py-2 text-sm font-black ${idle ? 'bg-gradient-to-r from-fuchsia-400 to-cyan-400 text-black' : 'bg-rose-500 text-white'}`}>
@@ -53,7 +55,7 @@ export const LiveAgent: React.FC<Handlers> = ({ onRule, onRunBacktest, onPage, o
       <div ref={preview} className="mb-2 empty:hidden" />
       <div className="max-h-72 min-h-[90px] space-y-1.5 overflow-y-auto rounded-xl bg-black/25 p-3 text-sm">
         {s.lines.length === 0 && <p className="text-slate-500">Press <b>Start realtime call</b> and just talk, in any language. Teach, share your canvas or MT5, move to any category — the call stays on. Try: "what do you see?", "read the market", "build this rule and show it on the chart", "send it to MT5", "put it on TradingView", "open Freehand Canvas".</p>}
-        {s.lines.map((l, i) => <div key={i} dir="auto" className={l.who === 'you' ? 'text-cyan-100' : l.who === 'tool' ? 'text-xs text-emerald-300' : 'text-slate-100'}><span className="mr-1 text-[10px] uppercase tracking-wider text-slate-500">{l.who === 'you' ? 'You' : l.who === 'tool' ? 'Action' : 'Agent'}</span>{l.text}</div>)}
+        {s.lines.map((l, i) => <div key={i} dir="auto" className={l.who === 'you' ? 'text-cyan-100' : l.who === 'tool' ? 'text-xs text-emerald-300' : 'text-slate-100'}><span className="mr-1 text-[10px] uppercase tracking-wider text-slate-500">{l.who === 'you' ? 'You' : l.who === 'tool' ? 'Action' : 'Agent'}</span>{l.who!=='you'&&l.text.startsWith(prefix)?<PrimeVisual text={l.text}/>:l.text}</div>)}
         <div ref={bottom} />
       </div>
       {live && <div className="mt-2 flex gap-2"><input dir="auto" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { liveSession.sendText(typed); setTyped(''); } }} placeholder="…or type here while on the call" className="flex-1 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-sm outline-none" /><button onClick={() => { liveSession.sendText(typed); setTyped(''); }} className="rounded-xl bg-cyan-500 px-3 text-sm font-bold text-black">Send</button></div>}
@@ -98,6 +100,7 @@ function Soundscape({duck}:{duck:boolean}) {
 export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: 'owner' | 'student'; userId?: string; userName?: string; locked?: boolean; onLocked?: () => void }> = ({ hidden, onOpen, role, userId, userName, locked, onLocked }) => {
   const s = useLiveSession();
   const [open, setOpen] = useState(false);
+  const [wide,expand]=useState(false);
   const [workspace,setWorkspace] = useState<StudioRequest|null>(null);
   const closeWorkspace = () => setWorkspace(null);
   useEffect(()=>{if(!workspace||locked)stopMusic();},[workspace,locked]);
@@ -131,7 +134,7 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
     const Speech = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!Speech) { setDictError('Dictation is unavailable in this browser. You can type or start a voice call.'); return; }
     const r = new Speech(); recognition.current = r;
-    r.lang = navigator.language; r.interimResults = true;
+    r.lang = language()==='auto'?navigator.language:language(); r.interimResults = true;
     let final = '';
     r.onresult = (e: any) => {
       const words = Array.from(e.results, (result: any) => result[0].transcript).join(' ');
@@ -196,9 +199,9 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
         setOpen(true);
       }}><Mic size={20} fill="currentColor" />{locked && <LockKeyhole size={12} className="prime-lock" />}</button>, document.body);
   const status = onCall ? (s.state === 'connecting' ? 'Connecting voice…' : s.screen ? 'Sharing your screen' : s.speaking ? 'Speaking' : s.muted ? 'Microphone muted' : 'Listening') : s.thinking ? 'Working…' : 'Your AI Market Assistant';
-  const icons = [ChartNoAxesCombined, Pencil, Newspaper, Info];
+
   return <>{studio}{createPortal(
-    <section className="prime-dock" role="dialog" aria-label="Ask Prime" data-testid="live-dock" onKeyDown={e => { if (e.key === 'Escape') dismiss(false); }}>
+    <section className="prime-dock" style={wide?{width:"min(720px,calc(100vw - 24px))",height:"calc(100dvh - 24px)"}:undefined} role="dialog" aria-label="Ask Prime" data-testid="live-dock" onKeyDown={e => { if (e.key === 'Escape') dismiss(false); }}>
       <PrimeControls status={status} busy={busy||dictating} history={history} onCall={onCall} toolsOpen={!!workspace}
         onNew={()=>void manage('new')} onHistory={()=>{setHistory(!history);setDeleting('');if(!history)void liveSession.loadChats()}}
         dismiss={dismiss} onTools={()=>setWorkspace(workspace?null:{page:'tools'})}
@@ -224,21 +227,21 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
       </div> : <>
         <div ref={scroller} className="prime-thread">
           <div className="prime-bubble prime-greeting">Hi! <span aria-hidden="true">👋</span><br/>How can I help you today?</div>
-          {!s.lines.length && <div className="prime-starters">{STARTERS.map((q, i) => {
-            const Icon = icons[i]; return <button key={q} disabled={s.thinking || s.managing} onClick={() => liveSession.sendText(q)}><Icon size={15}/>{q}</button>;
-          })}</div>}
-          <div role="log" aria-live="polite" aria-relevant="additions text">{s.lines.map((l,i) => <div key={i} dir="auto" className={'prime-bubble prime-' + l.who}><Fmt t={l.text}/></div>)}</div>
+          {!s.lines.length&&<PrimeStarters busy={s.thinking||s.managing} ask={q=>liveSession.sendText(q)}/>}
+          <div role="log" aria-live="polite" aria-relevant="additions text">{s.lines.map((l,i) => <div key={i} dir="auto" className={'prime-bubble prime-' + l.who}>{l.who!=='you'&&l.text.startsWith(prefix)?<PrimeVisual text={l.text}/>:<Fmt t={l.text}/>}</div>)}</div>
           {s.thinking && <div className="prime-thinking" role="status">Working…</div>}
         </div>
         <footer className="prime-foot">
           <div className="prime-controls">
             <button onClick={()=>setWorkspace({page:"teach"})}><MonitorUp/>Teach</button>
-            <button disabled={dictating || s.managing || (!onCall && s.thinking)} onClick={() => onCall ? liveSession.stop() : void liveSession.start(role, userName)}>{onCall ? <Square/> : <Mic/>}{onCall ? 'End call' : 'Voice call'}</button>
+            <LanguagePicker disabled={onCall||dictating}/><button disabled={dictating || s.managing || (!onCall && s.thinking)} onClick={() => onCall ? liveSession.stop() : void liveSession.start(role, userName)}>{onCall ? <Square/> : <Mic/>}{onCall ? 'End call' : 'Voice call'}</button>
             {s.state === 'live' && <><button aria-label={s.muted ? 'Unmute microphone' : 'Mute microphone'} onClick={() => liveSession.toggleMute()}>{s.muted ? <MicOff/> : <AudioLines/>}</button>
             <button disabled={!navigator.mediaDevices?.getDisplayMedia} onClick={() => void liveSession.toggleScreen()}><MonitorUp/>{s.screen ? 'Stop sharing' : 'Share screen'}</button>{s.screen&&<button onClick={()=>void liveSession.reviewScreen()}>Analyze now</button>}</>}
             {s.speaking && <button aria-label="Interrupt reply" title="Interrupt reply" onClick={() => liveSession.interrupt()}><Square/></button>}
             {!onCall && <button disabled={s.thinking || s.managing} aria-label="Dictate a message" title="Dictate a message" aria-pressed={dictating} onClick={dictate}><AudioLines/></button>}
             <button aria-label="Read replies aloud" title="Read replies aloud" aria-pressed={speak} onClick={() => setSpeak(!speak)}>{speak ? <Volume2/> : <VolumeX/>}</button>
+            {!onCall&&<button onClick={()=>setWorkspace({page:'teach'})} title="Share a screen for study"><MonitorUp/>Share screen</button>}
+            <button type="button" onClick={()=>expand(!wide)} title="Expand or restore"><Maximize2/></button>
             {onOpen && <button aria-label="Open Prime Agent workspace" title="Open workspace" onClick={onOpen}><Maximize2/></button>}
           </div>
           {(files.length > 0 || fileErr) && <div className="prime-files">{files.map((f, i) => <span key={i} className="prime-file">📎 {f.name}<button type="button" aria-label={'Remove ' + f.name} onClick={() => setFiles(files.filter((_, k) => k !== i))}>×</button></span>)}{fileErr && <em role="alert">{fileErr}</em>}</div>}
@@ -274,4 +277,12 @@ export function PrimeControls({status,busy,history,onCall,toolsOpen,onNew,onHist
         <SpeechSpeed/><Soundscape duck={duck}/>
       </div>
   </>
+}
+
+export function PrimeStarters({busy,ask}:{busy:boolean;ask:(q:string)=>void}){
+ const icons=[ChartNoAxesCombined,Pencil,Newspaper,Info]
+ return <div className="prime-starters">{STARTERS.map((q,i)=>{
+  const Icon=icons[i]
+  return <button key={q} disabled={busy} onClick={()=>ask(q)}><Icon size={15}/>{q}</button>
+ })}</div>
 }

@@ -1,3 +1,6 @@
+import {language,spokenLanguage} from '../../utils/primeVisual'
+import {LanguagePicker} from './PrimeVisual'
+import {Mic,Square,AudioLines} from 'lucide-react'
 import {speechRate} from './SpeechSpeed';
 import React,{useEffect,useRef,useState} from 'react';
 
@@ -21,8 +24,8 @@ export async function guestFile(file:File):Promise<GuestFile>{
 }
 
 // Turn-taking avoids transcribing the assistant's own voice. Closing the panel ends the call.
-export function GuestCall({send,busy}:{send:(s:string)=>Promise<string|undefined>,busy:boolean}){
- const [status,setStatus]=useState(''),[calling,setCalling]=useState(false),[lang,setLang]=useState('en-US');
+export function GuestCall({send,busy,onCall}:{onCall:(v:boolean)=>void;send:(s:string)=>Promise<string|undefined>,busy:boolean}){
+ const [status,setStatus]=useState(''),[calling,setCalling]=useState(false);
  const session=useRef(0),mic=useRef<any>(null),speaking=useRef(false);
  const latest=useRef(send);latest.current=send;
  function stop(reason=''){
@@ -32,25 +35,28 @@ export function GuestCall({send,busy}:{send:(s:string)=>Promise<string|undefined
   speaking.current=false;setCalling(false);setStatus(reason)
  }
  useEffect(()=>()=>stop(),[]);
- function start(){
+ useEffect(()=>{onCall(calling);return ()=>onCall(false)},[calling,onCall])
+ function start(once=false){
+  const lang=language();let misses=0
   const Recognition=(window as any).SpeechRecognition||(window as any).webkitSpeechRecognition;
   if(!Recognition||!window.speechSynthesis){setStatus('Voice calling needs speech recognition and playback. Try Chrome or Edge.');return}
-  const key=++session.current;setCalling(true);
+  window.speechSynthesis.cancel();const key=++session.current;setCalling(true);
   function listen(){
    if(key!==session.current)return;
    const r=new Recognition();mic.current=r;
-   r.lang=lang;r.interimResults=false;r.continuous=false;
+   r.lang=lang==='auto'?navigator.language:lang;r.interimResults=false;r.continuous=false;
    let used=false;
    r.onstart=()=>{if(key===session.current)setStatus('Listening…')};
-   r.onerror=(e:any)=>{if(!used&&key===session.current)stop(e.error==='not-allowed'?'Allow microphone access to call.':'Microphone stopped. Start a call to retry.')};
-   r.onend=()=>{if(!used&&key===session.current)stop('No speech detected. Call again to resume.')};
+   r.onerror=(e:any)=>{if(e.error==='no-speech')return;if(!used&&key===session.current)stop(e.error==='not-allowed'?'Allow microphone access to call.':'Microphone stopped. Start a call to retry.')};
+   r.onend=()=>{if(!used&&key===session.current){if(++misses<=3)setTimeout(listen,250);else stop('No speech detected. Call again to resume.')}};
    r.onresult=async(e:any)=>{
     if(used||key!==session.current)return;
-    used=true;r.stop();setStatus('Thinking…');
+    misses=0;used=true;r.stop();setStatus('Thinking…');
     const answer=await latest.current(e.results[0][0].transcript);
     if(key!==session.current)return;
-    if(!answer){stop('See the chat for the result.');return}
-    const line=new SpeechSynthesisUtterance(answer.slice(0,900));line.lang=lang;line.rate=speechRate();
+    if(once){stop();return}
+    if(!answer){listen();return}
+    const line=new SpeechSynthesisUtterance(answer.slice(0,900));line.lang=spokenLanguage(answer,lang);line.rate=speechRate();
     line.onend=()=>{if(key===session.current){speaking.current=false;listen()}};
     line.onerror=()=>{if(key===session.current)stop('Playback failed. The reply is in chat.')};
     speaking.current=true;setStatus('Speaking…');window.speechSynthesis.speak(line);
@@ -59,7 +65,9 @@ export function GuestCall({send,busy}:{send:(s:string)=>Promise<string|undefined
   }
   listen()
  }
- return <><button type="button" disabled={busy&&!calling} onClick={()=>calling?stop():start()}>{calling?'End call':'Voice call'}</button>
- <select aria-label="Call language" disabled={calling} value={lang} onChange={e=>setLang(e.target.value)} className="rounded-lg bg-slate-900 text-xs p-2"><option value="en-US">English</option><option value="ur-PK">اردو</option><option value="hi-IN">हिन्दी</option></select>
- <small role="status">{status}</small></>
+ return <><LanguagePicker disabled={calling}/>
+ <button type="button" disabled={busy&&!calling} onClick={()=>calling?stop():start()}>{calling?<Square/>:<Mic/>}{calling?'End call':'Voice call'}</button>
+ {!calling&&<button type="button" title="Dictate a message" aria-label="Dictate a message" disabled={busy} onClick={()=>start(true)}><AudioLines/></button>}
+ {calling&&speaking.current&&<button title="Interrupt reply" aria-label="Interrupt reply" onClick={()=>{stop();start()}}><Square/></button>}
+ {status&&<small role="status">{status}</small>}</>
 }
