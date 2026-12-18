@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalizePhone, setupCaption } from '../whatsapp';
 import { renderSetupImage } from '../setupChart';
-import { cleanSetupModel, renderSetupShot } from '../setupShot';
+import { browserAvailable, cleanSetupModel, renderSetupShot } from '../setupShot';
 
 describe('WhatsApp numbers', () => {
   it('normalises Pakistani and international formats', () => {
@@ -37,22 +37,29 @@ describe('setup message', () => {
     expect(model.priceLines).toEqual([]);
     expect(model.trades).toEqual([]);
   });
-  it('renders the real model through native canvas when browser capture would miss the deadline', async () => {
+  it('requires a Premium browser and never falls back to a reconstruction', async () => {
     const bars = Array.from({ length: 30 }, (_, i) => ({
       time: Date.UTC(2026, 11, 1) + i * 3_600_000,
       open: 1.06 + i / 1000, high: 1.065 + i / 1000, low: 1.058 + i / 1000, close: 1.064 + i / 1000,
     }));
     const model = {
-      title: 'SBT fixture',
+      title: 'SBT fixture', backgrounds: [], barColors: [], candles: [], markers: [], hlines: [], plots: [], overlay: true, series: [], lines: [], tables: [], linefills: [], polylines: [], fills: [],
       boxes: [{ left: bars[20].time, right: bars[29].time, xloc: 'bar_time', top: 1.087, bottom: 1.08, bgColor: '#d9d1f3', text: 'L2 / SBT 7A' }],
       labels: [1, 2, 3].map((number, i) => ({
         x: i + 23, xloc: 'bar_index', y: bars[i + 23].low, text: String(number), style: 'label_up',
       })),
     };
+    const trade = {feed:'FOREXCOM:EURUSD',digits:5,liveBar:bars.at(-1)} as any
+    await expect(renderSetupShot('FOREXCOM:GBPUSD',bars,model,5,Infinity,trade)).rejects.toThrow('Chart and alert differ')
+    await expect(renderSetupShot(trade.feed,bars,model,5,Infinity,{...trade,liveBar:{...trade.liveBar,low:1}})).rejects.toThrow('Chart and alert differ')
+    if(!browserAvailable()){
+      await expect(renderSetupShot('FOREXCOM:EURUSD',bars,model,5)).rejects.toThrow('Premium browser capture unavailable')
+      return
+    }
     const result = await renderSetupShot('FOREXCOM:EURUSD', bars, model, 5, Date.now() + 15_000);
     expect(result.subarray(0, 2).toString('hex')).toBe('ffd8');
     expect(result.length).toBeGreaterThan(15_000);
-  });
+  },20000);
   it('draws a PNG picture', async () => {
     const bars = Array.from({ length: 60 }, (_, i) => ({ time: Date.UTC(2026, 11, 1) + i * 3_600_000, open: 4200 + i, high: 4206 + i, low: 4195 + i, close: 4203 + i }));
     const img = await renderSetupImage({ symbol: 'XAUUSD', display: 'XAUUSD', side: 1, level: 2, kind: 'ACTIVATED', models: ['SBT 7A'], price: 4260, stop: 4250, target: 4280, zoneTop: 4262, zoneBottom: 4256, asOf: bars[59].time + 3_600_000 }, bars);
