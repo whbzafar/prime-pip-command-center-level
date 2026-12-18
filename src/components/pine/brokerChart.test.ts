@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chooseChartSurface } from './chartSurface';
-import { chartCatalogFor, makeTvProvider } from './pineData';
+import { FullHistoryDatafeed } from '../chartAnalysis/fullHistoryDatafeed';
+import { chartCatalogFor, makeProvider, makeTvProvider, normTf } from './pineData';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {vi.restoreAllMocks();vi.unstubAllGlobals()});
 
 describe('TradingView indicator chart', () => {
   const tradingView = { selection: 'tv' as const, supported: true, selected: 0, restoring: false, originalWidget: false };
@@ -34,14 +35,14 @@ describe('TradingView indicator chart', () => {
       const q = new URL(url, 'https://example.test').searchParams;
       const count = Number(q.get('count'));
       requests.push(`${q.get('symbol')}|${q.get('tf')}|${count}`);
-      return Response.json({ ok: true, bars: count === 800 ? [candle] : [{ ...candle, time: 500 }, candle] });
+      return Response.json({ ok: true, bars: count === 1200 ? [candle] : [{ ...candle, time: 500 }, candle] });
     }));
     const forex = makeTvProvider(ticker => `FOREXCOM:${ticker}`, onHistory, onLoad);
     const oanda = makeTvProvider(ticker => `OANDA:${ticker}`);
     const progress = forex as typeof forex & { getBarsProgressive: (...args: any[]) => Promise<unknown> };
     await progress.getBarsProgressive('TRADINGVIEW:GBPNZD', '4h', { limit: 5000 }, onBatch);
     await oanda.getBars('TRADINGVIEW:GBPNZD', '4h', { limit: 800 });
-    expect(requests).toEqual(['FOREXCOM:GBPNZD|240|800', 'FOREXCOM:GBPNZD|240|5000', 'OANDA:GBPNZD|240|800']);
+    expect(requests).toEqual(['FOREXCOM:GBPNZD|240|1200', 'FOREXCOM:GBPNZD|240|5000', 'OANDA:GBPNZD|240|800']);
     expect(onBatch.mock.calls.map(([bars]) => bars.length)).toEqual([1, 2]);
     expect(onHistory).toHaveBeenCalledWith('FOREXCOM:GBPNZD', '240', null);
     expect(onLoad).toHaveBeenCalledExactlyOnceWith('FOREXCOM:GBPNZD', '240');
@@ -58,6 +59,29 @@ describe('TradingView indicator chart', () => {
     expect(fetchBars).toHaveBeenCalledTimes(1);
   });
 
+  it('recovers a transient gateway error without changing broker or timeframe', async()=>{
+    const fetchBars = vi.fn().mockResolvedValueOnce(new Response('',{status:503})).mockResolvedValueOnce(Response.json({ok:true,bars:[{time:10,close:9}]}));
+    vi.stubGlobal('fetch',fetchBars);
+    const provider=makeTvProvider(()=> 'FOREXCOM:USDJPY');
+    expect(normTf('4H')).toBe('240');
+    expect(await provider.getBars('USDJPY','4H',{limit:1200})).toHaveLength(1);
+    expect(fetchBars).toHaveBeenCalledTimes(2);
+    expect(fetchBars.mock.calls[1][0]).toBe(fetchBars.mock.calls[0][0]);
+  });
+  it('shares the Pro download while a cancelled chart cannot paint over the next chart', async()=>{
+    const api = vi.spyOn(FullHistoryDatafeed.prototype,'getHistoryKLineData').mockResolvedValue([{timestamp:1234,open:1,high:3,low:1,close:2,volume:0}] as any);
+    const p = makeProvider() as any;
+    const a=new AbortController(), b=new AbortController();
+    const left=vi.fn(),right=vi.fn();
+    const first=p.getBarsProgressive('EURUSD','1H',{limit:1},left,{signal:a.signal});
+    const second=p.getBarsProgressive('EURUSD','60',{limit:1},right,{signal:b.signal});
+    a.abort();
+    expect(await first).toEqual([]);
+    expect(await second).toHaveLength(1);
+    expect(api).toHaveBeenCalledTimes(1);
+    expect(left).not.toHaveBeenCalled();
+    expect(right).toHaveBeenCalledTimes(1);
+  });
   it('reports an unavailable broker without silently using another feed', async () => {
     const fetchBars = vi.fn(async () => Response.json({ ok: false, error: 'Symbol unavailable' }, { status: 502 }));
     vi.stubGlobal('fetch', fetchBars);

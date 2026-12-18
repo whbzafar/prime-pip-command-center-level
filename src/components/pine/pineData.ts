@@ -24,7 +24,7 @@ export function chartCatalogFor(symbol: string, broker?: string): CatalogEntry |
 export const velaTf = (iv: string) => ({ '1': '1', '3': '3', '5': '5', '15': '15', '30': '30', '60': '60', '120': '120', '180': '180', '240': '240', D: 'D', '1D': 'D', W: 'W', '1W': 'W', M: 'M', '1M': 'M' } as Record<string, string>)[iv] || '60';
 export const PERIOD_TEXT: Record<string, string> = { '1': '1m', '3': '3m', '5': '5m', '15': '15m', '30': '30m', '60': '1H', '120': '2H', '240': '4H', D: 'D', W: 'W', M: 'M' };
 export const normTf = (tf: string) => {
-  const t = String(tf).trim();
+  const t = String(tf).trim().replace(/H$/, 'h');
   const m = t.match(/^(\d+)\s*([mhdwM]?)$/);
   if (m) { const n = Number(m[1]); const u = m[2]; if (u === 'h') return String(n * 60); if (u === 'd') return 'D'; if (u === 'w') return 'W'; if (u === 'M') return 'M'; return String(n); }
   return t.toUpperCase().replace(/^1/, '');
@@ -39,9 +39,10 @@ export const venueSymbol = (ticker: string) => `${sourceOf(ticker).toUpperCase()
 /** Vela data provider backed by the app's full-history feed (same data as Unlimited Charts / replay). */
 // Speed: bars just loaded for a pair/timeframe are kept for a minute, and a request already in flight is shared,
 // so flipping between pairs (or re-opening one) paints at once instead of re-downloading the history.
-const BARS_TTL = 5 * 60_000;
+const BARS_TTL = 60_000;
 const barsCache = new Map<string, { at: number; bars: OHLCV[] }>();
-const barsInflight = new Map<string, Promise<OHLCV[]>>();
+type HistoryJob = { controller: AbortController; promise: Promise<OHLCV[]>; latest?: OHLCV[]; listeners: Set<(bars: OHLCV[])=>void> };
+const barsInflight = new Map<string, HistoryJob>();
 export function prewarmBars(ticker: string, timeframe: string, limit = 1500) {
   try { void makeProvider(sourceOf(ticker)).getBars(ticker, timeframe, { limit } as any); } catch { /* ignore */ }
 }
@@ -63,7 +64,7 @@ export function prewarmPopular(current: string, timeframe: string, limit: number
   return () => { stopped = true; window.clearTimeout(timer); };
 }
 
-export function makeProvider(source: 'dukascopy' | 'binance' = 'dukascopy'): DataProvider {
+export function makeProvider(source: 'dukascopy' | 'binance' = 'dukascopy', onHistory?: BrokerFeedStatus): DataProvider {
   const fetchBarsRaw = async (ticker: string, timeframe: string, range: any, onBatch?: (bars: OHLCV[]) => void, signal?: AbortSignal) => {
     const entry = CATALOG.find((e) => e.ticker === ticker.replace(/^[A-Z]+:/i, '').toUpperCase());
     const text = PERIOD_TEXT[normTf(timeframe)];
@@ -80,12 +81,13 @@ export function makeProvider(source: 'dukascopy' | 'binance' = 'dukascopy'): Dat
     // A fresh feed per request (the feed keeps paging state). Big pages: 2,000 bars per request.
     for (let page = 0; page < 12 && !signal?.aborted; page++) {
       const feed = new FullHistoryDatafeed(() => {});
-      feed.pageSize = page === 0 ? 1500 : 2500;
+      feed.pageSize = Math.min(page === 0 ? 1500 : 2500, want || 2500);
       let rows: any[] = [];
-      for (let attempt = 0; attempt < 2 && !rows.length; attempt++) {
+      for (let attempt = 0; attempt < 2 && !rows.length && !signal?.aborted; attempt++) {
         try { rows = (await feed.getHistoryKLineData(entry as any, period, 0, cursor)) || []; } catch { rows = []; }
       }
-      if (!rows.length) break;
+      feed.destroy();
+      if (!rows.length || signal?.aborted) break;
       for (const r of rows) if (r.timestamp < (range.to ?? Infinity) + 1) all.set(r.timestamp, { time: r.timestamp, open: r.open, high: r.high, low: r.low, close: r.close, volume: r.volume ?? 0 });
       onBatch?.(sorted());
       const oldest = rows[0].timestamp;
@@ -98,23 +100,55 @@ export function makeProvider(source: 'dukascopy' | 'binance' = 'dukascopy'): Dat
     return sorted();
   };
   const fetchBars = async (ticker: string, timeframe: string, range: any, onBatch?: (bars: OHLCV[]) => void, signal?: AbortSignal): Promise<OHLCV[]> => {
+    if (signal?.aborted) return [];
     const latest = range.to === undefined && range.from === undefined;
     if (!latest) return fetchBarsRaw(ticker, timeframe, range, onBatch, signal);
     const key = `${ticker.replace(/^[A-Z]+:/i, '').toUpperCase()}|${normTf(timeframe)}|${range.limit ?? 0}`;
     const hit = barsCache.get(key);
     if (hit && Date.now() - hit.at < BARS_TTL && hit.bars.length) { const copy = [...hit.bars]; onBatch?.(copy); return copy; }
-    let p = barsInflight.get(key);
-    if (!p || signal) {
-      p = fetchBarsRaw(ticker, timeframe, range, onBatch, signal).then((bars) => { if (bars.length && !signal?.aborted) barsCache.set(key, { at: Date.now(), bars }); return bars; }).finally(() => { barsInflight.delete(key); });
-      if (!signal) barsInflight.set(key, p);
+    let job = barsInflight.get(key);
+    if (!job) {
+      const created: HistoryJob = { controller:new AbortController(), listeners: new Set(), promise: Promise.resolve([]) };
+      barsInflight.set(key, created);
+      created.promise = fetchBarsRaw(ticker, timeframe, range, batch => {
+        created.latest = batch;
+        for (const deliver of created.listeners) deliver(batch.slice());
+      }, created.controller.signal).then(rows => {
+        if (rows.length && !created.controller.signal.aborted) {
+          barsCache.delete(key);
+          barsCache.set(key, {at:Date.now(),bars:rows});
+          if (barsCache.size > 24) barsCache.delete(barsCache.keys().next().value!);
+        }
+        return rows;
+      }).finally(() => { if (barsInflight.get(key) === created) barsInflight.delete(key); });
+      job = created;
     }
-    return p;
+    const notify = (batch: OHLCV[]) => { if (!signal?.aborted) onBatch?.(batch); };
+    const cancel = () => {
+      job.listeners.delete(notify);
+      if (!job.listeners.size && barsInflight.get(key) === job) {
+        barsInflight.delete(key);
+        job.controller.abort();
+      }
+    };
+    signal?.addEventListener('abort',cancel,{once:true});
+    job.listeners.add(notify);
+    try {
+      if (job.latest) notify(job.latest.slice());
+      const result = await job.promise;
+      return signal?.aborted ? [] : result.slice();
+    } finally { signal?.removeEventListener('abort',cancel); job.listeners.delete(notify); }
   };
   return {
     info: () => ({ name: source, displayName: SOURCE_LABEL[source], capabilities: {} }) as any,
     getBars: (ticker, timeframe, range) => fetchBars(ticker, timeframe, range),
     /** Paints the first page at once, then fills the rest of the history behind it. */
-    getBarsProgressive: (ticker: string, timeframe: string, range: any, onBatch: (bars: OHLCV[]) => void, opts?: { signal?: AbortSignal }) => fetchBars(ticker, timeframe, range, onBatch, opts?.signal),
+    async getBarsProgressive(ticker: string, timeframe: string, range: any, onBatch: (bars: OHLCV[]) => void, opts?: { signal?: AbortSignal }) {
+      const result = await fetchBars(ticker, timeframe, range, onBatch, opts?.signal);
+      if (!opts?.signal?.aborted && range.from === undefined && range.to === undefined)
+        onHistory?.(ticker.replace(/^[A-Z]+:/i, '').toUpperCase(), normTf(timeframe), result.length ? null : 'History unavailable. Please retry.');
+      return result;
+    },
     /** True live stream: Binance WebSocket for crypto, a 5-second poll for everything else. Also feeds price alerts. */
     subscribe(ticker: string, timeframe: string, onBar: (bar: OHLCV) => void) {
       const t = ticker.replace(/^[A-Z]+:/i, '').toUpperCase();
@@ -156,15 +190,23 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
     const symbol = ticker.toUpperCase().replace(/^TRADINGVIEW:/, '');
     return symbol.includes(':') ? symbol : feedFor(symbol);
   };
-  const get = async (symbol: string, timeframe: string, count: number, signal?: AbortSignal): Promise<OHLCV[]> => {
-    const timeout = AbortSignal.timeout(10_000);
+  const requestBars = async (symbol: string, timeframe: string, count: number, signal?: AbortSignal): Promise<OHLCV[]> => {
+    const timeout = AbortSignal.timeout(14_000);
     const q = new URLSearchParams({ symbol, tf: normTf(timeframe), count: String(count) });
     const response = await fetch(`/api/tv/bars?${q}`, authInit({ signal: signal ? AbortSignal.any([signal, timeout]) : timeout }));
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.ok || !Array.isArray(data.bars) || !data.bars.length) {
-      throw new Error(data?.error || 'The selected feed returned no candles.');
+      throw Object.assign(new Error(data?.error || 'The selected feed returned no candles.'), {status:response.status});
     }
     return data.bars;
+  };
+  const get = async (symbol:string, timeframe:string, count:number, signal?:AbortSignal) => {
+    try { return await requestBars(symbol,timeframe,count,signal); }
+    catch (err:any) {
+      if (signal?.aborted || count <= 5 || /invalid symbol|symbol unavailable|unknown symbol/i.test(err.message) ||
+          (err.status && ![502,503,504].includes(err.status))) throw err;
+      return requestBars(symbol,timeframe,count,signal);
+    }
   };
   const historySize = (range: BarsRange) => Math.max(50, Math.min(5000, range.limit || 1500));
   const load = async (symbol: string, timeframe: string, count: number, range: BarsRange, signal?: AbortSignal) => {
@@ -227,7 +269,7 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
       const symbol = feedSymbol(ticker);
       const signal = opts?.signal;
       const size = historySize(range);
-      const firstSize = range.from === undefined && range.to === undefined ? Math.min(800, size) : size;
+      const firstSize = range.from === undefined && range.to === undefined ? Math.min(1200, size) : size;
       const fullHit = brokerBarsCache.get(`${symbol}|${normTf(timeframe)}|${size}`);
       if (signal?.aborted) return [];
       if (range.from === undefined && range.to === undefined) onLoad?.(symbol, normTf(timeframe));
@@ -300,7 +342,7 @@ export function prewarmBrokerTimeframes(symbol: string, current: string, alterna
     if (canceled || document.hidden || !next.length) return;
     const slow = /2g|3g/.test((navigator as any).connection?.effectiveType || '');
     await Promise.all(next.splice(0, slow ? 1 : 2).map(target =>
-      provider.getBars(target.symbol, target.timeframe, { limit: 800 }).catch(() => [])));
+      provider.getBars(target.symbol, target.timeframe, { limit: 1200 }).catch(() => [])));
     if (!canceled && next.length) timer = setTimeout(loadNext, slow ? 350 : 100);
   };
   timer = setTimeout(loadNext, 100);
@@ -312,5 +354,5 @@ let hover:ReturnType<typeof setTimeout>|undefined;
 export function warmSelection(symbol:string,timeframe:string){
   clearTimeout(hover);
   if(!symbol||document.hidden||(navigator as any).connection?.saveData)return;
-  hover=setTimeout(()=>{void makeTvProvider(()=>symbol).getBars(symbol,timeframe,{limit:800}).catch(()=>{})},90);
+  hover=setTimeout(()=>{void makeTvProvider(()=>symbol).getBars(symbol,timeframe,{limit:1200}).catch(()=>{})},90);
 }

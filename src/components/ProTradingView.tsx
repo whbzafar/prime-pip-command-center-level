@@ -1616,7 +1616,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
     };
     const off = pineLib.subscribe(sync);
     sync();
-    if (pineLib.get().shown.length) void loadPineMainChart().catch(() => {});
+    void loadPineMainChart().catch(() => {});
     loadPineLibrary();
     return off;
   }, [currentUser?.id]);
@@ -1628,12 +1628,12 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
     try { return localStorage.getItem('ppfx_pro_chart_feed') || 'auto'; } catch { return 'auto'; }
   });
   useEffect(() => { try { localStorage.setItem('ppfx_pro_chart_feed', proFeed); } catch {} }, [proFeed]);
-  const proBroker = proFeed === 'auto' ? (pineSelection.sbt ? 'FOREXCOM' : '') : proFeed === 'native' ? '' : proFeed;
+  const proBroker = proFeed === 'auto' ? (pineSelection.sbt || pineSelection.restoring ? sbtFeed(selectedSymbol).split(':')[0] : '') : proFeed === 'native' ? '' : proFeed;
   const chartBroker = chartEngine === 'pro' ? proBroker : selectedBroker;
   const chartSupported = Boolean(chartCatalogFor(selectedSymbol, chartBroker));
-  const surface = chartEngine === 'pro' && proFeed === 'auto' && pineSelection.restoring ? 'loading' : chooseChartSurface({
+  const surface = chooseChartSurface({
     selection: chartEngine, supported: chartSupported,
-    selected: pineShownCount, restoring: pineSelection.restoring, originalWidget,
+    selected: pineShownCount, restoring: false, originalWidget,
   });
   const pineOnChart = surface === 'pro' || surface === 'broker';
   const widgetOnChart = surface === 'widget';

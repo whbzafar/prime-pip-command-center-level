@@ -74,7 +74,7 @@ export const remoteRef = (id: string) => `ppfx:${id}`;
 const idOf = (source: string) => source.replace(/^ppfx:/, '');
 
 const MAX_BARS = 5000;
-const QUICK_BARS = 800;
+const QUICK_BARS = 1200;
 const TICK_RERUN_MS = 20_000;
 
 type Handlers = { onModel(m: any): void; onError?(e: Error): void; onWarning?(w: any): void; onAlert?(a: any): void; onDone?(): void };
@@ -195,6 +195,8 @@ export class RemotePineEngine {
       }
     };
     let firstRound = true;
+    let lastDelivered = '';
+    let deliveredAt = 0;
     const run = async () => {
       if (stopped) return;
       if (running) { dirty = true; return; }
@@ -205,6 +207,9 @@ export class RemotePineEngine {
         const quick=isSbtIndicator(id)&&!inputs.useDR&&inputs.visWin!==false&&limit>QUICK_BARS&&firstRound&&all.length>QUICK_BARS;
         const bars = all.slice(quick ? -QUICK_BARS : -limit).map(compact);
         if (!bars.length) return;
+        // Backfill often appends only older history. Do not send the same private calculation twice.
+        const signature = isSbtIndicator(id) ? JSON.stringify([bars,inputs,props]) : '';
+        if (signature && signature === lastDelivered && Date.now()-deliveredAt < 5000) return;
         lastAttemptAt = Date.now();
         lastBarTime = bars[bars.length - 1][0] as number;
         const opening = firstRound;
@@ -220,7 +225,7 @@ export class RemotePineEngine {
             if (rows.length) ready.set(key, rows)
           }))
           if (opening) await Promise.race([preload, new Promise(resolve => setTimeout(resolve, 55))])
-          else await preload
+          else await Promise.race([preload, new Promise(resolve => setTimeout(resolve, 100))])
           for (const [key, rows] of ready) series[key] = rows
         }
         for (let round = 0; round < 4 && !stopped; round++) {
@@ -244,12 +249,15 @@ export class RemotePineEngine {
           for (const a of j.alerts || []) handlers.onAlert?.(a);
           const out = { ...(isSbtIndicator(id) ? sbtChartModel(j.model) : leanModel(j.model)), id: instanceId };
           handlers.onModel(out);
+          lastDelivered = signature;
+          deliveredAt = Date.now();
           if (pineLib.get().shown.includes(id)) setIndicatorStatus(id, { kind: 'ok', text: 'Indicator is on the chart' });
           handlers.onDone?.();
           lastRunAt = Date.now();
           if (quick) {dirty = true; refine=true;} // follow up with the full-history run
           return;
         }
+        if (!stopped) reportFailure(new Error('Missing indicator history. Retry this timeframe.'));
       } catch (err: any) {
         if (!stopped && err?.name !== 'AbortError') {
           reportFailure(new Error(err?.name === 'TimeoutError' ? 'The indicator calculation timed out. It will retry on the next update.' : 'Could not reach the indicator server. It will retry on the next update.'));

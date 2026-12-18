@@ -15,17 +15,36 @@ historyRouter.use('/candles', (req: Request, res: Response, next) => {
   if (req.method !== 'GET') return next();
   const q = req.query;
   const before = Number(q.before) || Date.now();
-  const live = before > Date.now() - 3 * 86_400_000;
-  const b = live ? Math.floor(before / 15_000) : before; // live requests differ by a few ms; group them
-  const key = [q.src, q.id, q.tf, q.count, q.alt, q.arch, q.feed, b].join('|');
+  const live = before >= Date.now() && before <= Date.now() + 65_000 || !q.before;
+  const b = live ? 'latest' : before; // Never share a later range with a historical query.
+  const key = JSON.stringify([q.src, q.id, q.tf, q.count, q.alt, q.arch, q.feed, b]);
   const hit = CANDLE_MEM.get(key);
   if (hit && Date.now() - hit.t < hit.ttl) return res.json(hit.body);
+  const pending = CANDLE_RUNNING.get(key);
+  if (pending) {
+    void pending.then(result => {
+      if (res.destroyed) return;
+      if (!result) return next();
+      if (result.cache) res.setHeader('Cache-Control',result.cache);
+      res.status(result.status).json(result.body);
+    });
+    return;
+  }
+  let finish!: (value: any) => void;
+  const job = new Promise(resolve => { finish = resolve; });
+  CANDLE_RUNNING.set(key,job);
+  const settle = (value:any) => {
+    if (CANDLE_RUNNING.get(key) === job) CANDLE_RUNNING.delete(key);
+    finish(value);
+  };
+  res.once('close', () => settle(null));
   const origJson = res.json.bind(res);
   res.json = ((body: any) => {
     if (body && body.ok && Array.isArray(body.candles) && body.candles.length) {
       if (CANDLE_MEM.size > 300) CANDLE_MEM.delete(CANDLE_MEM.keys().next().value as string);
-      CANDLE_MEM.set(key, { t: Date.now(), ttl: live ? 15_000 : 600_000, body });
+      CANDLE_MEM.set(key, { t: Date.now(), ttl: live || before > Date.now()-3*86_400_000 ? 5000 : 600_000, body });
     }
+    settle({body,status:res.statusCode,cache:res.getHeader('Cache-Control')});
     return origJson(body);
   }) as any;
   next();
@@ -66,6 +85,15 @@ historyRouter.get('/candles', async (req: Request, res: Response) => {
         return res.json({ ok: true, src: fxSrc, id, tf, candles: fx.candles, reachedStart: fx.reachedStart, fallback: false });
       }
     }
+    // Overlap slow upstreams for the visible page only. Preserve source priority.
+    const edge = before >= Date.now()-5000 && count >= 100 && src === 'duka';
+    const direct = () => dukaBefore(id.toLowerCase(), tf, before, count, edge ? 4500 : 7000);
+    const backup = () => withDeadline(yahooAny(alt, tf, before, count), 10_000, 'Yahoo');
+    const fastPrimary = edge && arch ? direct() : null;
+    const fastBackup = edge && alt ? backup() : null;
+    // A preferred source can win before the speculative promises settle.
+    fastPrimary?.catch(()=>{});
+    fastBackup?.catch(()=>{});
     // 1) Deep-history archive (Dukascopy datafeed mirrored by GitHub Actions) — full depth on Vercel.
     if (src === 'duka' && arch) {
       try {
@@ -92,7 +120,7 @@ historyRouter.get('/candles', async (req: Request, res: Response) => {
             return d.concat(tailY.map((c: any) => ({ ...c, open: c.open + off, high: c.high + off, low: c.low + off, close: c.close + off })));
           }
           return d;
-        }), 9_000, 'Archive');
+        }), edge ? 3500 : 9000, 'Archive');
         if (a && a.candles.length) {
           const historicA = before < Date.now() - 3 * 86_400_000;
           res.setHeader('Cache-Control', historicA ? 'public, max-age=86400, s-maxage=604800' : 'public, max-age=5, s-maxage=10, stale-while-revalidate=30');
@@ -101,14 +129,14 @@ historyRouter.get('/candles', async (req: Request, res: Response) => {
       } catch (err: any) { primaryError = `Archive: ${err?.message || err}`; }
     }
     try {
-      r = src === 'duka' ? await dukaBefore(id.toLowerCase(), tf, before, count) : await yahooBefore(id, tf, before, count);
+      r = src === 'duka' ? await (fastPrimary ?? direct()) : await yahooBefore(id, tf, before, count);
     } catch (err: any) {
       primaryError = `${src === 'duka' ? 'Dukascopy' : 'Yahoo'}: ${err?.message || err}`;
       r = { candles: [], reachedStart: false };
     }
     // Primary failed, or returned nothing although history should exist → automatic fallback.
     if ((primaryError || (!r.candles.length && !r.reachedStart)) && alt && src === 'duka') {
-      try { r = await withDeadline(yahooAny(alt, tf, before, count), 10_000, 'Yahoo'); used = 'yahoo'; }
+      try { r = await (fastBackup ?? backup()); used = 'yahoo'; }
       catch (err: any) { if (primaryError) throw new Error(`${primaryError} · Yahoo: ${err?.message || err}`); }
     } else if (primaryError) throw new Error(primaryError);
     if (used === 'yahoo' && /^xauusd$/i.test(id) && r.candles.length) { try { r = { ...r, candles: (await fillGoldGaps(r.candles, tf)).slice(-count) }; } catch { /* unfilled holes are still honest */ } }
