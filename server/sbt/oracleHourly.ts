@@ -32,7 +32,7 @@ export function scanOnOracle(symbol: string, bar: number): Promise<FinishedScan>
       outcome = { stopped };
       child.kill('SIGKILL');
     };
-    const watchdog = setTimeout(() => stop('timed-out'), 40_000);
+    const watchdog = setTimeout(() => stop('timed-out'), 150_000);
     const memoryWatch = setInterval(() => {
       if (freeMiB() < 110) stop('paused-for-memory');
       else if (isMediaActive()) stop('paused-for-media');
