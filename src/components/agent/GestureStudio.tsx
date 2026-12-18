@@ -33,35 +33,6 @@ const hints = {
   Size: "Pinch and lift to enlarge. Lower to shrink.",
   Write: "Pinch thumb and index to draw. Open to lift the pen.",
 };
-function planet() {
-  const bands = [
-    "#cb9367",
-    "#ffd79a",
-    "#ecd1bd",
-    "#9c664d",
-    "#edb582",
-    "#ffd394",
-  ];
-  return [
-    {
-      kind: "sphere",
-      color: "#e7a567",
-      size: [2, 1.88, 2],
-      rotation: [0, 0, 0],
-      at: [0, 0, 0],
-    },
-    ...Array.from({ length: 42 }, (_, i) => {
-      const d = 3.2 + i * 0.048 + (i >= 31 ? 0.12 : 0);
-      return {
-        kind: "ring",
-        color: bands[Math.floor(i / 7)],
-        size: [d, d, 0.18],
-        rotation: [90, 0, 0],
-        at: [0, 0, 0],
-      };
-    }),
-  ];
-}
 export default function GestureStudio({ close }: { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null),
     video = useRef<HTMLVideoElement>(null),
@@ -249,6 +220,11 @@ export default function GestureStudio({ close }: { close: () => void }) {
     const e = engine.current,
       q = raw.trim().slice(0, 800);
     if (!e || pending.current || (!q && !scan)) return;
+    if (!scan && e.command(q)) {
+      setPrompt("");
+      report("");
+      return;
+    }
     const pick = modes.find(([m]) => m.toLowerCase() === q.toLowerCase());
     if (!scan && pick) {
       choose(pick[0]);
@@ -284,7 +260,7 @@ export default function GestureStudio({ close }: { close: () => void }) {
           /^(?:(?:build|create|make|show) )?(?:a )?(?:saturn|ringed planet)$/i.test(
             q,
           )
-            ? planet()
+            ? []
             : await assemble(q);
         if (engine.current !== e) return;
         e.add(q, parts);
@@ -466,7 +442,10 @@ export default function GestureStudio({ close }: { close: () => void }) {
         )}
       </div>
       <footer>
-        <small>{hints[tool]} Touch and mouse work too.</small>
+        <small>
+          {hints[tool]} Drag with touch or mouse, or say “move left” or
+          “bigger”.
+        </small>
         <form
           onSubmit={(ev) => {
             ev.preventDefault();

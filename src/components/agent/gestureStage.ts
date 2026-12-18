@@ -14,6 +14,63 @@ export function cover(w: number, h: number, vw: number, vh: number) {
   const k = Math.max(w / vw, h / vh);
   return { x: (w - vw * k) / 2, y: (h - vh * k) / 2, w: vw * k, h: vh * k };
 }
+// Latitude bands and radial density variation keep the local scene to two draw calls.
+function saturn(body: T.Group) {
+  const surface = new T.SphereGeometry(1, 112, 192);
+  surface.scale(1, 0.92, 1);
+  const rings = new T.RingGeometry(1.22, 2.31, 144, 220);
+  for (const geo of [surface, rings]) {
+    const a = geo.getAttribute("position"),
+      rgb = [];
+    for (let i = 0; i < a.count; i++) {
+      const x = a.getX(i),
+        y = a.getY(i),
+        z = a.getZ(i);
+      const c = new T.Color();
+      if (geo === surface) {
+        const t = y + 0.006 * Math.sin(x * 14 + z * 6) * Math.sin(y * 32);
+        const band =
+          0.55 +
+          0.12 * Math.sin(t * 22) +
+          0.05 * Math.sin(t * 76) +
+          0.028 * Math.cos(t * 165) -
+          0.28 * t * t;
+        c.setHSL(0.098 + 0.025 * Math.sin(t * 9), 0.42, band, T.SRGBColorSpace);
+      } else {
+        const r = Math.hypot(x, y);
+        const shade =
+          0.54 +
+          0.08 * Math.sin(r * 213) +
+          0.06 * Math.sin(r * 56) +
+          (r > 1.53 && r < 1.97 ? 0.15 : 0);
+        c.setHSL(0.105, 0.29, shade, T.SRGBColorSpace);
+        if (r > 1.97 && r < 2.04) c.multiplyScalar(0.07);
+        if (x < 0 && Math.abs(y) < 0.83) c.multiplyScalar(0.33);
+      }
+      rgb.push(c.r, c.g, c.b);
+    }
+    geo.setAttribute("color", new T.Float32BufferAttribute(rgb, 3));
+  }
+  const globe = new T.Mesh(
+    surface,
+    new T.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 1,
+      envMapIntensity: 0.21,
+    }),
+  );
+  const disc = new T.Mesh(
+    rings,
+    new T.MeshBasicMaterial({
+      vertexColors: true,
+      side: T.DoubleSide,
+      transparent: true,
+      opacity: 0.87,
+    }),
+  );
+  disc.rotation.x = Math.PI / 2;
+  body.add(globe, disc);
+}
 export function stage(
   surface: HTMLCanvasElement,
   ink: HTMLCanvasElement,
@@ -100,6 +157,7 @@ export function stage(
       throw Error("Remove an object first. This scene holds ten.");
     const g = new T.Group(),
       body = new T.Group();
+    if (!parts.length) saturn(body);
     for (const p of parts) {
       const geo =
         p.kind === "box"
@@ -131,7 +189,8 @@ export function stage(
     g.add(body);
     g.name = name;
     g.rotation.set(0.24, -0.64, /saturn|ringed planet/i.test(name) ? -0.36 : 0);
-    g.userData.base = 0.5 / box.getSize(new T.Vector3()).length();
+    g.userData.base =
+      (parts.length ? 0.6 : 0.94) / box.getSize(new T.Vector3()).length();
     g.scale.setScalar(g.userData.base * Math.min(w, h));
     g.position.x = objects.length
       ? (objects.length % 2 ? 1 : -1) * w * 0.21
@@ -220,6 +279,44 @@ export function stage(
     input,
     up,
     remove,
+    command(text: string) {
+      if (!active) return false;
+      const q = text
+        .toLowerCase()
+        .replace(
+          /^(?:please )?(?:move |turn |make )?(?:it |this )?(?:to the )?/,
+          "",
+        );
+      if (q === "center" || q === "centre") active.position.set(0, 0, 0);
+      else if (["left", "right", "up", "down"].includes(q)) {
+        const x =
+          active.position.x +
+          (q === "left" ? -1 : q === "right" ? 1 : 0) * w * 0.14;
+        const y =
+          active.position.y +
+          (q === "up" ? 1 : q === "down" ? -1 : 0) * h * 0.14;
+        active.position.set(
+          T.MathUtils.clamp(x, -0.45 * w, 0.45 * w),
+          T.MathUtils.clamp(y, -0.45 * h, 0.45 * h),
+          0,
+        );
+      } else if (
+        ["bigger", "smaller", "larger", "zoom in", "zoom out"].includes(q)
+      ) {
+        const base = active.userData.base * Math.min(w, h);
+        active.scale.setScalar(
+          T.MathUtils.clamp(
+            active.scale.x * (q === "smaller" || q === "zoom out" ? 0.8 : 1.25),
+            base * 0.18,
+            base * 4,
+          ),
+        );
+      } else if (q === "rotate left" || q === "rotate right")
+        active.rotation.y += q.endsWith("left") ? -0.52 : 0.52;
+      else return false;
+      draw();
+      return true;
+    },
     undo() {
       up();
       strokes.pop();
