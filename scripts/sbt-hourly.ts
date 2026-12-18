@@ -74,7 +74,7 @@ async function main() {
       const t = Date.now();
       let scan: any;
       try { scan = await scanSymbol(m.symbol, bar); } catch { scan = { ok: false, code: 'run_failed' }; }
-      const st = toState(m, scan.ok || scan.code !== 'run_failed' ? scan : { ...scan, error: 'The strategy could not evaluate this market.' });
+      const st = toState(m, scan.ok || scan.code !== 'run_failed' ? scan : { ...scan, error: 'The strategy could not evaluate this market.' },prevMap[m.symbol]);
       states.push(st);
       console.log(`${m.symbol.padEnd(8)} ${String(Date.now() - t).padStart(6)}ms ${st.ok ? `dir ${st.dir} L1 ${st.level1 ? 'y' : '-'} L2 ${st.level2 ? 'y' : '-'} trade ${st.inTrade ? 'y' : '-'} hit ${st.hit ? `L${st.hit.level}` : '-'}${st.stale ? ' STALE' : ''}` : `ERR ${st.error}`}`);
     }

@@ -14,6 +14,8 @@ import webpush from 'web-push';
 import { redisCmd } from '../durableStore.js';
 import { rawStrategySource } from '../sbt/sbtScanner.js';
 import { verifyGithubOidc } from '../sbt/githubOidc.js';
+import {readDelivery,marketEnabled} from '../whatsappPreferences.js'
+import {confirmed} from '../sbt/position.js'
 import { matchesStrategy, acceptPublishedLevels, getLiveLevels, onLiveLevels } from '../sbt/liveLevels.js';
 import type { LevelEvent } from '../sbt/levelEvents.js';
 
@@ -24,6 +26,15 @@ const K_LEVELS = 'ppfx:sbt:levels:v2', K_SUBS = 'ppfx:push:subs', K_SENT = 'ppfx
 
 // ───────── levels
 let mem: { at: number; body: any } | null = null;
+export async function publicAlerts(b:any){
+  const prefs=await readDelivery().catch(()=>null)
+  const allowed=(symbol:string)=>!!prefs&&marketEnabled(prefs,symbol)
+  const events=(b.events||[]).filter((e:LevelEvent)=>allowed(e.symbol)&&(e.kind!=='ACTIVATED'||confirmed(e)))
+  const pairs=(b.pairs||[]).filter((p:any)=>allowed(p.symbol)).map((p:any)=>({...p,
+    hit:p.hit&&events.some((e:LevelEvent)=>e.kind==='ACTIVATED'&&e.frame==='H1'&&e.symbol===p.symbol&&e.liveBar?.time===p.hit.time)?p.hit:null,
+    level1:p.level1?.pd&&!p.suppressLong?p.level1:null,level2:p.level2?.pd?p.level2:null}))
+  return {...b,events,pairs}
+}
 export async function loadLevels(force = false): Promise<any | null> {
   return getLiveLevels() ?? loadPublishedLevels(force);
 }
@@ -44,9 +55,14 @@ levelPushRouter.get('/sbt/levels', async (_req: Request, res: Response) => {
   const b = await loadLevels();
   if (!b) return res.status(503).json({ ok: false, error: 'The hourly level scan has not published a result yet.' });
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ ok: true, ...b, ageMin: Math.round((Date.now() - Date.parse(b.generatedAt)) / 60_000) });
+  res.json({ ok: true, ...await publicAlerts(b), ageMin: Math.round((Date.now() - Date.parse(b.generatedAt)) / 60_000) });
 });
 
+const views=new WeakMap<object,Promise<any>>()
+function sharedView(value:object){
+  if(!views.has(value))views.set(value,publicAlerts(value))
+  return views.get(value)!
+}
 levelPushRouter.get('/sbt/levels/live', (_req, res) => {
   res.set({
     'Content-Type': 'text/event-stream',
@@ -54,7 +70,8 @@ levelPushRouter.get('/sbt/levels/live', (_req, res) => {
     'X-Accel-Buffering': 'no',
   });
   res.flushHeaders();
-  const send = (value: ReturnType<typeof getLiveLevels>) => {
+  const send = async (value: ReturnType<typeof getLiveLevels>) => {
+    if(value)value=await sharedView(value)
     if (value && !res.writableEnded && res.writableLength < 256 * 1024) res.write(`data: ${JSON.stringify({ ok: true, ...value })}\n\n`);
   };
   send(getLiveLevels());
@@ -103,6 +120,7 @@ levelPushRouter.post('/push/test', async (req, res) => {
 });
 
 async function pushEvents(events: any[]) {
+  events=(await publicAlerts({events})).events
   if (!events.length) return { sent: 0, devices: 0 };
   await getVapid();
   const all: Record<string, string> = {};

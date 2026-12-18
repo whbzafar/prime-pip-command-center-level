@@ -15,16 +15,16 @@ type Sub = 'UPCOMING' | 'READY' | 'DEACTIVATED' | 'LOCKED' | 'LOG';
 const ago = (t: number) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`; };
 const KIND: Record<string, { label: string; cls: string }> = {
   APPROACHING: { label: 'APPROACHING', cls: 'bg-cyan-400 text-cyan-950' }, TOUCHED: { label: 'AT LEVEL', cls: 'bg-amber-400 text-amber-950' },
-  ACTIVATED: { label: 'H1 CONFIRMED', cls: 'bg-emerald-400 text-emerald-950' }, READY: { label: 'MODEL READY', cls: 'bg-cyan-400 text-cyan-950' },
+  ACTIVATED: { label: 'CONFIRMED', cls: 'bg-emerald-400 text-emerald-950' }, READY: { label: 'MODEL READY', cls: 'bg-cyan-400 text-cyan-950' },
   DEACTIVATED: { label: 'DEACTIVATED', cls: 'bg-slate-500 text-white' }, TRADE_CLOSED: { label: 'CLOSED', cls: 'bg-slate-600 text-slate-100' },
   MARKET_OPEN: { label: 'MARKET', cls: 'bg-emerald-500 text-emerald-950' }, MARKET_CLOSED: { label: 'MARKET', cls: 'bg-slate-700 text-slate-200' },
 };
 
-const EventRow: React.FC<{ e: LevelEvent; onOpen: (s: string) => void }> = ({ e, onOpen }) => {
+const EventRow: React.FC<{ e: LevelEvent; onOpen: (s: string,tf?:'5'|'60') => void }> = ({ e, onOpen }) => {
   const k = KIND[e.kind] || { label: e.kind, cls: 'bg-slate-600 text-white' };
   const click = e.symbol && e.symbol !== 'FX';
   return (
-    <button type="button" disabled={!click} onClick={() => click && onOpen(e.symbol)} className="w-full text-left rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 cursor-pointer disabled:cursor-default hover:border-slate-600">
+    <button type="button" disabled={!click} onClick={() => click && onOpen(e.symbol,e.frame==='M5'?'5':'60')} className="w-full text-left rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 cursor-pointer disabled:cursor-default hover:border-slate-600">
       <div className="flex items-center gap-2 flex-wrap">
         <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${k.cls}`}>{k.label}</span>
         {e.side !== 0 && <span className={`text-[10.5px] font-black ${e.side > 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{e.side > 0 ? 'BUY' : 'SELL'}{e.level ? ` · L${e.level}` : ''}</span>}
@@ -36,7 +36,7 @@ const EventRow: React.FC<{ e: LevelEvent; onOpen: (s: string) => void }> = ({ e,
   );
 };
 
-const UpcomingRow: React.FC<{ p: PairScan; onOpen: (s: string) => void }> = ({ p, onOpen }) => {
+const UpcomingRow: React.FC<{ p: PairScan; onOpen: (s: string,tf?:'5'|'60') => void }> = ({ p, onOpen }) => {
   const up = p.side > 0;
   const zones = ([[1, p.level1], [2, p.level2]] as const).filter(([, z]) => z) as Array<[1 | 2, NonNullable<PairScan['level1']>]>;
   const px = p.lastClose;
@@ -57,7 +57,7 @@ const UpcomingRow: React.FC<{ p: PairScan; onOpen: (s: string) => void }> = ({ p
   );
 };
 
-export const TradeBoard: React.FC<{ onOpen: (s: string) => void }> = ({ onOpen }) => {
+export const TradeBoard: React.FC<{ onOpen: (s: string,tf?:'5'|'60') => void }> = ({ onOpen }) => {
   const st = useLevelAlerts();
   const [sub, setSub] = useState<Sub>('UPCOMING');
   const muted = !getLevelSettings().sound;
@@ -71,6 +71,7 @@ export const TradeBoard: React.FC<{ onOpen: (s: string) => void }> = ({ onOpen }
     const active = new Map(st.pairs.map(pair => [pair.symbol, pair]));
     const closed = st.events.filter(e => e.kind === 'DEACTIVATED' || e.kind === 'TRADE_CLOSED');
     const confirmed = new Map(st.alerts.filter(alert => {
+      if(alert.frame==='M5')return Date.now()-alert.time<300000
       const pair = active.get(alert.symbol);
       return pair?.state === 'ok' && pair.side === alert.side &&
         (pair.inTrade || alert.time === (pair.lastCandle ?? 0) + 3_600_000) &&
@@ -101,7 +102,7 @@ export const TradeBoard: React.FC<{ onOpen: (s: string) => void }> = ({ onOpen }
     <div className="space-y-2.5" data-testid="trade-board">
       <div className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 ${muted ? 'border-rose-500/40 bg-rose-500/[0.07]' : 'border-emerald-500/30 bg-emerald-500/[0.05]'}`}>
         <Crosshair className="w-4 h-4 text-amber-300 shrink-0" />
-        <div className="min-w-0 text-[11px] text-slate-300"><b className="text-slate-100">Trade setups</b> · long-term bullish pairs at their buy level, bearish pairs at their sell level (H1){st.updatedAt ? ` · checked ${levelTime(st.updatedAt)} PKT` : ''}</div>
+        <div className="min-w-0 text-[11px] text-slate-300"><b className="text-slate-100">Trade setups</b> · H1 entries and M5 shifts at H4 zones{st.updatedAt ? ` · checked ${levelTime(st.updatedAt)} PKT` : ''}</div>
         <button type="button" data-testid="trade-mute" aria-pressed={muted} onClick={() => setLevelSettings({ sound: muted })} title={muted ? 'Unmute sound' : 'Mute sound'}
           className={`ml-auto shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10.5px] font-bold cursor-pointer ${muted ? 'border-rose-400/60 text-rose-100 bg-rose-500/15' : 'border-emerald-400/50 text-emerald-100 bg-emerald-500/10'}`}>
           {muted ? <><BellOff className="w-3 h-3" />Unmute sound</> : <><BellRing className="w-3 h-3" />Mute sound</>}
@@ -121,9 +122,9 @@ export const TradeBoard: React.FC<{ onOpen: (s: string) => void }> = ({ onOpen }
         {!upcoming.length && <div className="text-[12px] text-slate-500 py-4 text-center">{st.status === 'ready' ? 'No upcoming setup right now.' : 'Checking the top pairs…'}</div>}
       </>)}
       {sub === 'READY' && (<>
-        <div className="text-[10.5px] text-slate-500">Price has reached the Level 1 / Level 2 zone — ready for execution (entry on the next H1 open).</div>
+        <div className="text-[10.5px] text-slate-500">Confirmed H1 or M5 setup. Entry is the confirmation close.</div>
         <LevelAlertsPanelHits onOpen={onOpen} ready={ready} />
-        {!ready.length && <div className="text-[12px] text-slate-500 py-4 text-center">No H1-confirmed setup is active right now.</div>}
+        {!ready.length && <div className="text-[12px] text-slate-500 py-4 text-center">No confirmed setup is active right now.</div>}
       </>)}
       {sub === 'DEACTIVATED' && (<>
         <div className="text-[10.5px] text-slate-500 flex items-center gap-1"><XCircle className="w-3 h-3" />Setups that were cancelled or invalidated, and trades that have closed.</div>
@@ -146,19 +147,20 @@ export const TradeBoard: React.FC<{ onOpen: (s: string) => void }> = ({ onOpen }
 };
 
 /** Compact cards for pairs whose level was reached on the last closed H1 candle. */
-const LevelAlertsPanelHits: React.FC<{ ready: LevelAlert[]; onOpen: (s: string) => void }> = ({ ready, onOpen }) => (
+const LevelAlertsPanelHits: React.FC<{ ready: LevelAlert[]; onOpen: (s: string,tf?:'5'|'60') => void }> = ({ ready, onOpen }) => (
   <>{ready.map((h) => {
     const up = h.side > 0;
     return (
-      <button key={h.id} type="button" data-testid="trade-ready" onClick={() => onOpen(h.symbol)} className={`w-full text-left rounded-xl border-2 p-2.5 cursor-pointer ${up ? 'border-emerald-400/60 bg-emerald-950/60' : 'border-rose-400/60 bg-rose-950/60'}`}>
+      <button key={h.id} type="button" data-testid="trade-ready" onClick={() => onOpen(h.symbol,h.frame==='M5'?'5':'60')} className={`w-full text-left rounded-xl border-2 p-2.5 cursor-pointer ${up ? 'border-emerald-400/60 bg-emerald-950/60' : 'border-rose-400/60 bg-rose-950/60'}`}>
         <div className="flex items-center gap-2 flex-wrap">
           <span className={`px-2 py-0.5 rounded-md text-[12px] font-black ${up ? 'bg-emerald-400 text-emerald-950' : 'bg-rose-400 text-rose-950'}`}>{up ? 'BUY' : 'SELL'}</span>
           <span className="text-[15px] font-extrabold text-white">{h.display}</span>
           <span className="text-[11px] font-bold text-amber-200">Level {h.level} reached</span>
           <span className="ml-auto text-[10px] text-slate-400">{ago(h.time)}</span>
         </div>
-        <div className="mt-1 text-[11px] text-slate-200">H1 close {fmtPrice(h.price)} · zone {fmtPrice(h.zoneBottom)} – {fmtPrice(h.zoneTop)}{h.models.length ? ` · ${h.models.join(' + ')}` : ''}</div>
-        {Number.isFinite(h.stop) && Number.isFinite(h.target) && <div className="text-[11px] font-semibold text-white">Stop {fmtPrice(h.stop as number)} · take profit 1:2 {fmtPrice(h.target as number)}</div>}
+        <div className="mt-1 text-[11px] text-slate-200">{h.frame||'H1'} entry {h.digits?h.price.toFixed(h.digits):fmtPrice(h.price)} · zone {fmtPrice(h.zoneBottom)} – {fmtPrice(h.zoneTop)}{h.models.length ? ` · ${h.models.join(' + ')}` : ''}</div>
+        {h.contextLabel&&<div className="text-xs text-slate-300">{h.contextLabel}{h.breakeven?' | BE at '+h.breakeven.toFixed(h.digits):''}</div>}
+        {Number.isFinite(h.stop) && Number.isFinite(h.target) && <div className="text-[11px] font-semibold text-white">SL {h.digits?h.stop!.toFixed(h.digits):fmtPrice(h.stop as number)} · TP {h.digits?h.target!.toFixed(h.digits):fmtPrice(h.target as number)} | 1:2</div>}
       </button>
     );
   })}</>

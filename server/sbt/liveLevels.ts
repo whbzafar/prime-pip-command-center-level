@@ -1,3 +1,5 @@
+import {confirmed,period} from './position.js'
+import {watchM5} from './m5Alerts.js'
 import { EventEmitter } from 'node:events';
 import { safeReadJsonFile, safeWriteJsonFile } from '../dataPath.js';
 import { followTvH1, type TvBar } from '../tvFeed.js';
@@ -61,7 +63,7 @@ export function onLiveLevels(listener: (state: Snapshot) => void) {
 
 export function currentH1Notices(now = Date.now()) {
   for (const [id, event] of notices) {
-    if (!event.liveBar || event.liveBar.time + H1 <= now) notices.delete(id);
+    if (!event.liveBar || (event.kind==='ACTIVATED'?event.time+period(event.frame):event.liveBar.time+H1) <= now) notices.delete(id);
   }
   return [...notices.values()];
 }
@@ -120,16 +122,28 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
   const record = (item: LevelEvent, deliverable: boolean) => {
     if (events.has(item.id)) return;
     const event = item.level ? { ...item, feed: sbtFeed(item.symbol) } : item;
+    if(event.kind==='ACTIVATED'){
+      if(!confirmed(event))return
+      if(deliverable&&event.time<=Date.now()&&Date.now()<event.time+period(event.frame)){
+        notices.set(event.id,event)
+        change.emit('h1-notice',event)
+      }
+    }
+    if(event.kind==='TRADE_CLOSED'||event.kind==='DEACTIVATED')for(const [id,v] of notices){
+      if(v.symbol===event.symbol&&v.frame!=='M5'&&v.time<event.time&&(!event.level||v.level===event.level))notices.delete(id)
+    }
     events.set(event.id, event);
     if (deliverable) waitingForPublication.push(event);
     publish();
   };
 
+  const watch=watchM5(e=>record(e,true),p=>pairs.includes(p))
   const checkQuote = (feed: string, bar: TvBar, now: number) => {
     const hour = currentBar(now);
     if (bar.time !== hour) return;
     const pair = pairs.find(value => sbtFeed(value.symbol) === feed);
     if (!pair || !isFresh(pair, hour)) return;
+    watch(pair,bar.close,now)
     for (const [level, zone] of [[1, pair.level1], [2, pair.level2]] as const) {
       if (!zone) continue;
       const event = liveLevelEvent(pair, level, zone, bar, now);
@@ -154,7 +168,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
   };
 
   const subscribe = () => {
-    const feeds = [...new Set(pairs.filter(pair => pair.ok && !pair.stale && (pair.level1 || pair.level2))
+    const feeds = [...new Set(pairs.filter(pair => pair.ok && !pair.stale && (pair.level1 || pair.level2 || pair.context?.H4))
       .map(pair => sbtFeed(pair.symbol)))].sort();
     const key = feeds.join(',');
     if (key === subscribed) return;
@@ -221,7 +235,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
       if (result.stale || result.lastCandle !== hour - H1 || currentBar() !== hour) { status('stale-candle'); return; }
       const current = pairs.find(p => p.symbol === pair.symbol);
       if (!current || isFresh(current, hour)) { status('already-refreshed'); return; }
-      const next = toState({ symbol: current.symbol, display: current.display, market: current.market, side: current.side, score: current.score }, result);
+      const next = toState({ symbol: current.symbol, display: current.display, market: current.market, side: current.side, score: current.score }, result,current);
       pairs = pairs.map(p => p.symbol === next.symbol ? next : p);
       lastOracleScanAt = new Date().toISOString();
       status('refreshed');

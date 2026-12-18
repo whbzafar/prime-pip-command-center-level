@@ -16,13 +16,13 @@ describe('WhatsApp numbers', () => {
 });
 describe('setup message', () => {
   const ev: any = { id: 'x', kind: 'ACTIVATED', symbol: 'XAUUSD', display: 'XAUUSD', side: 1, level: 2, time: Date.UTC(2026, 11, 4, 9), price: 4286.2, stop: 4277.2, target: 4304.2, zoneTop: 4287.2, zoneBottom: 4281.2, models: ['SBT 7A', 'SBT 9B'] };
-  it('includes the level, source, disclaimer and coming-soon note without order details', () => {
-    const t = setupCaption(ev);
-    expect(t).toContain('Level 2 reached');
+  it('matches confirmed position levels and broker', () => {
+    const t = setupCaption({...ev,frame:'H1',digits:2});
+    expect(t).toContain('H1 | Level 2');
     expect(t).toContain('FOREX.com');
-    expect(t).toContain('TP/SL coming soon');
-    expect(t).toContain('This is not a direct trade signal. Verify the setup yourself.');
-    expect(t).not.toMatch(/BUY|SELL|4286|4277|4304/);
+    expect(t).toContain('BUY')
+    expect(t).toContain('Entry 4286.20 | SL 4277.20 | TP 4304.20 | 1:2')
+    expect(t).toContain('Verify independently')
   });
   it('keeps SBT marks and removes private metadata and order annotations', () => {
     const model = cleanSetupModel({

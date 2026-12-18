@@ -1,5 +1,5 @@
 import {chartMedia,chartUploadCache} from './waChartMedia.js';
-import {withCustom,enabled,readDelivery,saveDelivery,recipientId} from './whatsappPreferences.js';
+import {marketEnabled,withCustom,enabled,readDelivery,saveDelivery,recipientId} from './whatsappPreferences.js';
 /** Linked WhatsApp delivery for H1 SBT level notices. */
 import type { Express, RequestHandler } from 'express';
 import QRCode from 'qrcode';
@@ -14,7 +14,8 @@ import { renderSetupShot } from './setupShot.js';
 import { sbtFeed } from '../src/utils/sbtMarket';
 import { createHash, randomBytes } from 'node:crypto';
 import type { LevelEvent } from './sbt/levelEvents.js';
-import { captureH1Model, H1 } from './sbt/sbtScanner.js';
+import {confirmed,period,lines} from './sbt/position.js'
+import { captureH1Model, H1, m5Frame,readState } from './sbt/sbtScanner.js';
 import { currentH1Notices, onH1Notice } from './sbt/liveLevels.js';
 
 const dyn: (m: string) => Promise<any> = new Function('m', 'return import(m)') as any;
@@ -266,7 +267,7 @@ async function startSocket(): Promise<void> {
 export async function initWhatsApp() { try { if (await hasSession()) { void startSocket(); } } catch { /* optional feature */ } }
 
 // ───────── queue
-interface Job { number: string; text: string; image: Buffer; deadline?: number; tries: number; claim?: string; label: string; at?: number; messageId?: string }
+interface Job { noticeId?:string; symbol?:string; number: string; text: string; image: Buffer; deadline?: number; tries: number; claim?: string; label: string; at?: number; messageId?: string }
 const queue: Job[] = []; let pumping = false; const exists = new Map<string, boolean>();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // Keep receipt evidence on the persistent volume even without Redis.
@@ -352,7 +353,7 @@ async function pump() {
         // Check again after network lookups and on retries, just before submission.
         const preferences=await readDelivery();
         const current=withCustom(collectRecipients(),preferences).find(p=>p.number===j.number);
-        if((j.claim&&!current)||!enabled(preferences,current??{number:j.number,kind:'member'})||(j.deadline&&Date.now()>=j.deadline)){
+        if((j.noticeId&&!currentH1Notices().some(e=>e.id===j.noticeId))||(j.symbol&&!marketEnabled(preferences,j.symbol,true))||(j.claim&&!current)||!enabled(preferences,current??{number:j.number,kind:'member'})||(j.deadline&&Date.now()>=j.deadline)){
           queue.shift();stats.skipped++;await finishClaim(j,false);
           await logLine({to:mask(j.number),what:j.label,ok:false,note:'Skipped · disabled, ineligible or expired'});continue;
         }
@@ -378,22 +379,26 @@ function enqueue(j: Job) { j.at = j.at || Date.now(); queue.push(j); void pump()
 export function setupCaption(ev: LevelEvent): string {
   const feed = sbtFeed(ev.symbol).replace('FOREXCOM:', 'FOREX.com · ').replace('BINANCE:', 'Binance · ');
   return [
-    `*${ev.display}* · H1 Level ${ev.level} reached`,
-    `${feed} · ${pktStamp(ev.time)}`,
-    'TP/SL coming soon.',
-    '',
-    '_The H1 candle was still open when captured. This is not a direct trade signal. Verify the setup yourself. Educational only, not financial advice._',
-  ].join('\n');
+    '*'+ev.display+' '+(ev.side===1?'BUY':'SELL')+'* | '+ev.frame+' | '+(ev.frame==='M5'?'H4 ':'')+'Level '+ev.level,
+    feed+' | '+pktStamp(ev.time),
+    ev.contextLabel,ev.models?.join(' + '),lines(ev),
+    ev.breakeven?'Break-even at '+ev.breakeven.toFixed(ev.digits):'',
+    '_Educational only. Verify independently._'
+  ].filter(Boolean).join('\n');
 }
 async function setupImageFor(ev: LevelEvent, deadline = Infinity) {
   const feed = sbtFeed(ev.symbol);
-  if (!ev.liveBar || ev.feed !== feed || ev.kind !== 'TOUCHED') return { error: 'There is no recorded H1 touch from this broker.' };
+  if (!confirmed(ev)||!ev.liveBar) return {error:'No verified confirmed setup.'}
   let failure = 'The private SBT indicator could not complete this calculation.';
   try {
-    const result = await captureH1Model(ev.symbol, ev.liveBar, deadline);
+    const result = ev.frame==='M5'?await m5Frame(ev.symbol,ev.time,deadline):await captureH1Model(ev.symbol, ev.liveBar, deadline);
     if (!result) return { error: 'The H1 candle closed before the chart was ready.' };
     failure = 'Oracle could not render the SBT chart.';
-    return { image: await renderSetupShot(feed, result.h1, result.model, result.digits, deadline) };
+    const s=readState(result.model,ev.symbol)
+    if(!s||s.lastCandle!==ev.liveBar.time||s.trend!==ev.side||
+      (ev.frame==='M5'?!s.shift:!s.signals.some(sig=>sig.time===s.lastCandle&&sig.level===ev.level&&sig.dir===ev.side&&sig.pd===ev.pd&&sig.zoneTop===ev.zoneTop&&sig.zoneBottom===ev.zoneBottom)))
+      return {error:'Chart no longer matches this confirmed setup.'}
+    return { image: await renderSetupShot(feed, result.h1, result.model, result.digits, deadline,ev) };
   } catch (e) {
     const reason = (e as Error).message;
     console.warn('[WhatsApp] chart image failed:', feed, reason);
@@ -447,14 +452,16 @@ const retryAfter = new Map<string, number>();
 /** Only the live quote watcher can authorize subscriber delivery. */
 async function broadcastSetups(events: LevelEvent[], now = Date.now()) {
   const eligible = new Set(currentH1Notices(now));
-  const todo = events.filter(event => eligible.has(event));
+  const todo = events.filter(event => confirmed(event)&&eligible.has(event));
   if (!todo.length || state !== 'open') return { events: todo.length, queued: 0 };
   await syncUsersFromDurable().catch(() => null);
   const preferences=await readDelivery();
   const people = withCustom(collectRecipients(),preferences).filter(p=>enabled(preferences,p)).sort((x, y) => Number(y.kind === 'owner') - Number(x.kind === 'owner'));
+  if(!people.length)return {events:todo.length,queued:0}
   let queued = 0;
   for (const ev of todo) {
-    const deadline = ev.liveBar!.time + H1;
+    if(!marketEnabled(preferences,ev.symbol,true))continue
+    const deadline = ev.time + period(ev.frame);
     if (Date.now() >= deadline || sendingEvents.has(ev.id) || (retryAfter.get(ev.id) ?? 0) > Date.now()) continue;
     sendingEvents.add(ev.id);
     const key = `ppfx:wa:sent:${ev.id}`;
@@ -470,16 +477,16 @@ async function broadcastSetups(events: LevelEvent[], now = Date.now()) {
         if (!image) {
           lastError = result.error ?? 'The live SBT chart could not be captured.';
           retryAfter.set(ev.id, Date.now() + 10_000);
-          await logLine({ what: `TOUCHED ${ev.display} L${ev.level}`, ok: false, note: lastError });
+          await logLine({ what: `ACTIVATED ${ev.display} ${ev.frame} L${ev.level}`, ok: false, note: lastError });
           continue;
         }
         captured.set(ev.id, image);
         if (captured.size > 16) captured.delete(captured.keys().next().value!);
       }
-      if (Date.now() >= deadline) continue;
+      if (Date.now() >= deadline||!currentH1Notices().includes(ev)) continue;
       const text = setupCaption(ev);
       for (const p of fresh.splice(0)) {
-        enqueue({ number: p.number, text, image, deadline, tries: 0, claim: key, label: `TOUCHED ${ev.display} L${ev.level}` });
+        enqueue({ noticeId:ev.id,symbol:ev.symbol,number: p.number, text, image, deadline, tries: 0, claim: key, label: `ACTIVATED ${ev.display} ${ev.frame} L${ev.level}` });
         queued++;
       }
     } finally {
@@ -497,7 +504,7 @@ async function broadcastSetups(events: LevelEvent[], now = Date.now()) {
 async function sendSample(number: string, ev: LevelEvent) {
   const { image, error } = await setupImageFor(ev);
   if (!image) return error;
-  enqueue({ number, text: `Test alert\n\n${setupCaption(ev)}`, image, tries: 0, label: `TEST ${ev.display}` });
+  enqueue({ symbol:ev.symbol,number, text: `Test alert\n\n${setupCaption(ev)}`, image, tries: 0, label: `TEST ${ev.display}` });
   return null;
 }
 
@@ -506,8 +513,13 @@ export function registerWhatsAppRoutes(app: Express, requireDeveloper: RequestHa
   app.get('/api/admin/whatsapp/status', requireDeveloper, async (_req, res) => {
     res.set('Cache-Control', 'no-store');
     const prefs=await readDelivery().catch(()=>null);
+    const lv=await latestEvents().catch(()=>null)
+    const markets=[...new Set([...(lv?.pairs??[]).map(p=>p.symbol),...Object.keys(prefs?.markets??{})])].sort().map(symbol=>{
+      const p=lv?.pairs.find(p=>p.symbol===symbol)
+      return {symbol,display:p?.display||symbol,market:p?.market||'',...prefs?.markets?.[symbol]??{announce:true,whatsapp:true}}
+    })
     const people = withCustom(collectRecipients(),prefs); const hasLogin = await hasSession();
-    res.json({ ok: true, ...waStatus(), linked: hasLogin,revision:prefs?.revision,students:prefs?.students, recipients: people.map((p) => ({ id:recipientId(p.number),enabled:prefs?enabled(prefs,p):null,name: p.name, number: mask(p.number), kind: p.kind })), log: await waLog() });
+    res.json({ ok: true, ...waStatus(), linked: hasLogin,markets,revision:prefs?.revision,students:prefs?.students, recipients: people.map((p) => ({ id:recipientId(p.number),enabled:prefs?enabled(prefs,p):null,name: p.name, number: mask(p.number), kind: p.kind })), log: await waLog() });
   });
   app.post('/api/admin/whatsapp/delivery',requireDeveloper,async(req,res)=>{
     res.set('Cache-Control','no-store');
@@ -545,7 +557,7 @@ export function registerWhatsAppRoutes(app: Express, requireDeveloper: RequestHa
     const lv = await latestEvents(); const ev = pickSample(lv); if (!ev) return res.status(503).json({ ok: false, error: 'No setup data is available yet.' });
     const prefs=await readDelivery().catch(()=>null);
     const person=withCustom(collectRecipients(),prefs).find(p=>p.number===n);
-    if(!prefs||!enabled(prefs,person??{number:n,kind:'member'}))return res.status(409).json({ok:false,error:'Delivery disabled for this number or settings unavailable.'});
+    if(!prefs||!marketEnabled(prefs,ev.symbol,true)||!enabled(prefs,person??{number:n,kind:'member'}))return res.status(409).json({ok:false,error:'Delivery disabled for this number or settings unavailable.'});
     const error = await sendSample(n, ev);
     if (error) return res.status(503).json({ ok: false, error });
     res.json({ ok: true, to: mask(n), sample: `${ev.kind} ${ev.display} L${ev.level}` });
@@ -558,7 +570,7 @@ export function registerWhatsAppRoutes(app: Express, requireDeveloper: RequestHa
   });
 }
 export function pickSample(lv: { events: LevelEvent[]; pairs: any[] } | null): LevelEvent | null {
-  return [...(lv?.events ?? [])].filter(e => e.kind === 'TOUCHED' && e.liveBar && e.feed === sbtFeed(e.symbol))
+  return [...(lv?.events ?? [])].filter(confirmed)
     .sort((a, b) => b.time - a.time)[0] ?? null;
 }
 
