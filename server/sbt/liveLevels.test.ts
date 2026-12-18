@@ -109,6 +109,8 @@ it('moves to a different stale market after a timeout, with one worker at a time
     await vi.advanceTimersByTimeAsync(90000);
     expect(feeds.scan).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(5000);
+    expect(feeds.scan).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(32000);
     expect(feeds.scan).toHaveBeenNthCalledWith(1, 'ETHUSDT', bar);
     expect(feeds.scan).toHaveBeenNthCalledWith(2, 'BTCUSDT', bar);
   } finally {
