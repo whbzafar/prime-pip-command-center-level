@@ -182,12 +182,20 @@ function Notebook({lecture,storage,source,query,guestChat}:{lecture:boolean;gues
   function edit(i:number,patch:Partial<Lesson>){
     restore(null);result(null);change(old=>old.map((x,j)=>j===i?{...x,...patch}:x));
   }
+  function projectBrief(kind:string){
+    if(!kind)return ''
+    const goal=kind==='AI agent'?'Build an offline rule-based chat assistant with matching, evidence references and follow-up questions. No external actions.':
+      kind==='game'?'Build a playable learning game with controls, scoring, feedback and restart.':
+      kind==='application'?'Build a usable interactive study app with a walkthrough and self-checks.':
+      'Build a responsive teaching website with an interactive step-by-step walkthrough and original inline SVG illustrations.'
+    return goal+' Cover the verified material. Keep unrelated open questions as a clearly labeled list rather than guessing. Only ask for details essential to the requested deliverable. Use accessible controls, polished typography and touch input. '
+  }
   function build(app:boolean,bot=false,visual=false,mt5=false,revision=false,kind=''){
     void run('Checking approved lessons and drafting…',async()=>{
       approvedRules(items);
       const correction=revision&&draft?'Revise this draft to fix the following issue. Keep the approved rules and citations. Ask for clarification if they conflict.\n'+fix+'\nPrior source:\n'+draft.code+'\nOriginal goal:\n':''
       if(correction.length+task.length>23900)throw Error('Draft too long for a revision. Shorten the source or rebuild from approved rules.')
-      const r=await request({mode:mt5?'mt5':app?'app':bot?'bot':'pine',illustrate:!mt5&&!app&&!bot,question:visual?'Visualize these approved rules as an interactive step-by-step SVG diagram with labels and a separate example for each rule. No invented prices. '+task:correction+(kind==='AI agent'?'Build a local rule-based assistant with a chat interface, evidence references, matching and follow-up questions. No network access or simulated external actions. ':kind?'Create an interactive '+kind+' based on the lecture. ':'')+task,lessons:items.map(x=>({approved:x.approved,notes:x.approved?x.notes:'',source:'',diagram:x.approved?x.diagram:undefined}))});
+      const r=await request({mode:mt5?'mt5':app?'app':bot?'bot':'pine',illustrate:!mt5&&!app&&!bot,question:visual?'Visualize these approved rules as an interactive step-by-step SVG diagram with labels and a separate example for each rule. No invented prices. '+task:correction+projectBrief(kind)+task,lessons:items.map(x=>({approved:x.approved,notes:x.approved?x.notes:'',source:'',diagram:x.approved?x.diagram:undefined}))});
       if(r.question)throw Error('Please clarify — '+r.question);
       restore(draft);correct('')
       result({app,bot,mt5,code:app?parseApp(r.text).html:r.text});
@@ -311,7 +319,7 @@ function Notebook({lecture,storage,source,query,guestChat}:{lecture:boolean;gues
         const incoming=parseLessons(JSON.parse(await file.text()));
         change(parseLessons([...items,...incoming.map(x=>({source:x.source,notes:x.notes,approved:false,diagram:x.diagram}))]));result(null)
       });e.target.value=''}}/></label></div>
-      {!items.length&&<p>No lessons yet. Use Teach to add a screen, video or written rule.</p>}
+      {!items.length&&<p>No lessons yet. Add a recording or lesson before reviewing.</p>}
       <div className="pa-actions">{items.map((x,i)=><button key={i} title={x.notes.slice(0,70)} aria-pressed={x.approved} onClick={()=>document.getElementById('pcm-'+i)?.scrollIntoView({block:'center'})}>{x.approved?'✓ ':''}L{i+1}</button>)}</div>
       {items.map((x,i)=><article id={'pcm-'+i} key={i} data-approved={x.approved}><small>L{i+1} · {x.source}</small>
         {x.diagram?.length?<div style={{position:"relative",aspectRatio:"16/9",background:"#101b30"}}><InkLayer marks={x.diagram}/></div>:null}

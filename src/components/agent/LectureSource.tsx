@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react'
 import {lectureLink} from '../../utils/studioRoute'
 import {agentApi} from '../../utils/agentCloud'
 
-const question='Study the actual video and audio. Provide mm:ss timestamped evidence from beginning, middle and end. Separate what the lecturer says from what is visible on screen. Preserve exact parameters, exceptions, examples and unanswered questions. Identify gaps or absent audio explicitly. Never infer a rule from a title. If inaccessible return UNAVAILABLE.'
+const question='Study the actual video and audio. Provide mm:ss timestamped evidence from beginning, middle and end. Report three evidence tracks separately: visuals and exact on-screen text, speech, and non-speech audio (tones, music and sound changes). Do not infer silence from absent speech. Mark uncertain evidence as unknown. Preserve exact parameters, exceptions, examples and unanswered questions. Identify gaps or absent audio explicitly. Never infer a rule from a title. If inaccessible return UNAVAILABLE.'
 const maxBytes=10*1024*1024
 export function videoPayload(blob:Blob){
  if(!blob.size||blob.size>maxBytes)throw Error('Choose a nonempty clip up to 10 MB or share the lecture tab with sound.')
@@ -106,7 +106,7 @@ export function LectureSource({source,busy,used,run,add,review}:Props){
    })
  }
  return <article>
-   <h3>Lecture Studio</h3>
+   <h3>Study a video</h3>
    <p>Analyze the demonstration and spoken instructions, review the evidence, then build from approved notes.</p>
    <label>Lecture link<input type="url" value={url} disabled={busy||!!file} onChange={e=>{setUrl(e.target.value);allow(false);setShare(false)}} placeholder="YouTube, Google Drive or course page"/></label>
    {!file&&link&&(drive||link.kind==='youtube')&&<label><input type="checkbox" checked={share} disabled={busy} onChange={e=>setShare(e.target.checked)}/> Share tab with sound instead {drive?'· direct import needs a public MP4/WebM up to 10 MB':'· use if direct analysis fails'}</label>}
