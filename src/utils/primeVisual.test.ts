@@ -31,3 +31,15 @@ it('drops late audio after interrupt and releases the next reply',async()=>{
   expect(play).toHaveBeenCalledTimes(2)
  }finally{play.mockRestore();s.generating=false;s.skipping=false}
 })
+
+it('recovers a malformed diagram from a plain chat retry',async()=>{
+ const api=await import('./agentCloud')
+ const data={title:'Example',steps:['one','two'],bars:[]}
+ const call=vi.spyOn(api,'agentApi').mockResolvedValueOnce({text:'invalid'}).mockResolvedValueOnce({text:JSON.stringify(data)})
+ try{
+  const {createDiagram}=await import('./primeVisual')
+  expect(diagram(await createDiagram('show a diagram',''))).toEqual(data)
+  expect(call).toHaveBeenCalledTimes(2)
+  expect(call.mock.calls[0][1]).not.toHaveProperty('diagram')
+ }finally{call.mockRestore()}
+})

@@ -285,7 +285,6 @@ async function draftProject(system: string, input: string, clients: any[], backu
   throw Error('No complete draft available');
 }
 // Public, isolated course drafts. No member state or tools. Keep capacity for signed-in chat.
-import {diagram} from '../../src/utils/primeVisual.js';
 let courseBusy=0;
 assistRouter.post('/course-bench',express.json({limit:'14mb'}),async(req,res)=>{
   res.set('Cache-Control','no-store');
@@ -309,20 +308,14 @@ assistRouter.post('/course-bench',express.json({limit:'14mb'}),async(req,res)=>{
       try{
         const result=await (pickAi()||client).models.generateContent({model,contents:[{role:'user',parts:input.parts}],
           config:{systemInstruction:input.system,temperature:0.1,maxOutputTokens:input.building||input.mode==='object'?8000:2300,
-          ...(input.mode==='ask'&&req.body.diagram===true&&model!=='gemini-flash-latest'?{responseMimeType:'application/json',responseSchema:{type:'OBJECT',properties:{title:{type:'STRING'},steps:{type:'ARRAY',items:{type:'STRING'}},bars:{type:'ARRAY',items:{type:'ARRAY',items:{type:'NUMBER'}}},question:{type:'STRING'}}}}:input.mode==='object'?{responseMimeType:'application/json'}:{}),
+          ...(input.mode==='object'?{responseMimeType:'application/json'}:{}),
           httpOptions:{timeout:Math.min(end-Date.now(),(req.body.url||req.body.clip)?52000:26000)}}});
         if(result.candidates?.[0]?.finishReason && result.candidates[0].finishReason!=='STOP')continue;
 
-        if(input.mode==='ask'&&req.body.diagram===true){
-          const raw=String(result.text||'')
-          const parsed=JSON.parse(raw)
-          if(!parsed?.steps?.length&&typeof parsed?.question==='string'&&parsed.question.trim())return res.json({ok:true,text:parsed.question.trim()+(/[?؟]$/.test(parsed.question.trim())?'':'?')})
-          if(!diagram(raw))continue
-        }
         return res.json({ok:true,source:input.parts[0]?.fileData?.fileUri,...courseOutput(input,String(result.text||''))});
       }catch{ /* Try the next configured model without logging private lessons. */ }
     }
-    return res.status(503).json({error:req.body.diagram===true?'Diagram generation did not return a valid illustration. Try fewer steps or a closer view.':input.mode==='ask'?'Prime could not produce a response. Try again shortly.':input.building?'No complete, referenced draft. Check for missing details and retry.':'Could not verify this source. Retry or add a transcript as notes.'});
+    return res.status(503).json({error:input.mode==='ask'?'Prime could not produce a response. Try again shortly.':input.building?'No complete, referenced draft. Check for missing details and retry.':'Could not verify this source. Retry or add a transcript as notes.'});
   }catch{return res.status(503).json({error:'Lesson service busy. Please retry.'})}
   finally{courseBusy--;if(acquired)release()}
 });
