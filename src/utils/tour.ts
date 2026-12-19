@@ -447,8 +447,9 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
       let urdu: string[] = src.map((x) => x.urdu || '');
       if (useUrdu) {
         o.onProgress?.(0, 'Writing the Urdu narration');
+        if(o.short)src.forEach((line,i)=>{if(/[\u0600-\u06ff]/.test(line.en))urdu[i]=line.en});
         const need = src.map((x, i) => (urdu[i] ? -1 : i)).filter((i) => i >= 0);
-        const tr = await urduFor(need.map((i) => src[i].en)); need.forEach((i, k) => { if (/[\u0600-\u06FF]/.test(tr[k] || '')) urdu[i] = tr[k]; });
+        const tr = need.length ? await urduFor(need.map((i) => src[i].en)) : []; need.forEach((i, k) => { if (/[\u0600-\u06FF]/.test(tr[k] || '')) urdu[i] = tr[k]; });
       }
       // voices, four at a time
       const voices: (AudioBuffer | null)[] = src.map(() => null);
@@ -458,6 +459,7 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
         serverVoiceDown = false; serverFails = 0; await Promise.all([worker(), worker(), worker(), worker()]);
         // a second pass for any line that failed, one at a time, before deciding the server voice is really unavailable
         for (let i = 0; i < src.length; i++) { if (voices[i]) continue; const line = useUrdu ? (urdu[i] || (o.short ? src[i].en : '')) : src[i].en; if (!line) continue; serverVoiceDown = false; const b = await voiceFor(ac, line, useUrdu && urdu[i] ? 'ur' : 'en'); if (b) { voices[i] = b; silent = Math.max(0, silent - 1); } }
+        if(o.short && useUrdu && (urdu.some(line=>!line)||voices.some(v=>!v||v.duration<.25))){void ac.close();throw Error('Urdu narration incomplete. Nothing posted. Retry the voice test in Social Agent.')}
         if (wanted && silent === wanted) {
           // the server voices are unreachable: the browser speaks instead and its sound is captured from the shared tab
           const ts = (v.srcObject as MediaStream | null)?.getAudioTracks?.() || [];
@@ -496,7 +498,7 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
     const M = Math.round(56 * U);
     const BOX: Box = o.short
       ? (land ? { x: M, y: H * .16, w: W * .60, h: H * .68 }
-        : { x: M, y: Math.max(330 * U, H * .27), w: W * .84, h: Math.min(H * .43, H * .68 - Math.max(330 * U, H * .27)) })
+        : { x: M, y: Math.max(330 * U, H * .236), w: W * .84, h: Math.min(H * .45, H * .68 - Math.max(330 * U, H * .236)) })
       : land ? { x: M, y: Math.round(H * 0.13), w: Math.round(W * 0.64), h: Math.round(H * 0.74) }
       : { x: M, y: Math.round(H * (H / W > 1.5 ? 0.25 : H / W > 1.1 ? 0.24 : 0.22)), w: W - M * 2, h: Math.round(H * (H / W > 1.5 ? 0.52 : H / W > 1.1 ? 0.5 : 0.47)) };
     const aspect = BOX.w / BOX.h;
@@ -598,7 +600,7 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
 
         if (o.short) {
           const caption = captionTracks[i].find(c => local - .11 < c.end)?.text || '';
-          paintShortFrame(ctx, { width: W, height: H, title: o.title, headline: s.headline, caption,
+          paintShortFrame(ctx, { elapsed:local, width: W, height: H, title: o.title, headline: s.headline, caption,
             index: i, parts: partTotalShort, phase: s.kind, progress: t / total, accent: th.a, clip: v,
             crop: spot ? shot : { x: 0, y: 0, w: vw(), h: vh() }, screen: BOX, target: spot });
           if (lastReported !== i) { lastReported = i; o.onProgress?.(t / total, 'Recording scene ' + (i + 1) + ' of ' + segs.length); }
@@ -785,7 +787,7 @@ export async function streamTours(items: StreamItem[], opts: StreamOpts): Promis
   } finally { scr.stream.getTracks().forEach((t) => t.stop()); go('ADMIN'); }
 }
 
-export interface SeriesOpts { finish?: boolean; tab: string; title: string; theme: number; features?: string[]; script: () => Promise<TourScript>; voice: boolean; audio?: AudioMode; secondsPerPart?: number; voiceLang: 'ur' | 'en'; format?: VideoFormatId; stop: { stop: boolean }; returnTab?: string; onVideo: (blob: Blob, meta: { label: string; index: number; total: number }) => void | Promise<void>; onStatus: (s: string) => void }
+export interface SeriesOpts { short?: ShortScript; capture?: Awaited<ReturnType<typeof openScreen>>; finish?: boolean; tab: string; title: string; theme: number; features?: string[]; script: () => Promise<TourScript>; voice: boolean; audio?: AudioMode; secondsPerPart?: number; voiceLang: 'ur' | 'en'; format?: VideoFormatId; stop: { stop: boolean }; returnTab?: string; onVideo: (blob: Blob, meta: { label: string; index: number; total: number }) => void | Promise<void>; onStatus: (s: string) => void }
 export interface Leaf { path: string[]; label: string }
 /** Every sub-category of a category, down to the last level of tabs, read from the live screen. Empty when it has none. */
 export async function listSubTabs(tab: string): Promise<Leaf[]> {
@@ -803,14 +805,16 @@ export async function listSubTabs(tab: string): Promise<Leaf[]> {
 }
 /** One permission click, then ONE finished video that opens every sub-category and shows every option (a second video only when the category has more than 22 screens). */
 export async function recordSeries(o: SeriesOpts): Promise<number> {
-  const scr = await openScreen(); let made = 0;
+  const scr = o.capture ?? await openScreen(); let made = 0;
   try {
     for (let part = 0, parts = 1; part < parts && !o.stop.stop; part++) {
-      o.onStatus(parts > 1 ? `Recording ${o.title} · part ${part + 1}/${parts}…` : `Recording ${o.title}: opening every sub-category and option…`);
+      o.onStatus(o.short?'Preparing the Urdu edit…':parts > 1 ? `Recording ${o.title} · part ${part + 1}/${parts}…` : `Recording ${o.title}: opening every sub-category and option…`);
       try {
-        const blob = await recordTour({ tab: o.tab, title: o.title, script: await o.script(), theme: (o.theme + part) % THEMES.length, voice: o.voice, audio: o.audio, secondsPerPart: o.secondsPerPart, features: o.features, voiceLang: o.voiceLang, format: o.format, finish: o.finish, grandPart: part, onProgress: (_p, m) => o.onStatus(m) }, scr);
+        const blob = await recordTour({ tab: o.tab, title: o.title, script: await o.script(), short:o.short, theme: (o.theme + part) % THEMES.length, voice: o.voice, audio: o.audio, secondsPerPart: o.secondsPerPart, features: o.features, voiceLang: o.voiceLang, format: o.format, finish: o.finish, grandPart: part, onProgress: (_p, m) => o.onStatus(m) }, scr);
         parts = Math.max(1, tourStore.lastParts || 1);
-        await o.onVideo(blob, { label: parts > 1 ? `Part ${part + 1} of ${parts}` : 'Complete tour', index: part + 1, total: parts }); made++;
+        if(o.stop.stop)break;
+        if(!blob.size||!scr.stream.getVideoTracks().some(t=>t.readyState==="live"))throw Error("Capture interrupted. Nothing sent.");
+        await o.onVideo(blob, { label: o.short?"Urdu short":parts > 1 ? `Part ${part + 1} of ${parts}` : 'Complete tour', index: part + 1, total: parts }); made++;
         await sleep(1500); for (let k = 0; k < 200 && tourStore.uploading; k++) await sleep(3000);
       } catch (e: any) { if (!made) throw e; o.onStatus(`Skipped part ${part + 1}: ${String(e?.message || e)}`); break; }
     }

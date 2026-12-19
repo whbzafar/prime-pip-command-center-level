@@ -242,7 +242,7 @@ export const AutoStudio: React.FC = () => {
       const original = { brief, video, subtitles: tourStore.lastSrt, mastered: false, mastering: true };
       const show = (result: typeof original) => {
         latestShort = result;
-        tourStore.finished = result.video;
+        if(result.mastered)tourStore.finished = result.video;
         window.dispatchEvent(new Event('ppfx-short-result'));
       };
       show(original);
@@ -356,6 +356,7 @@ export const AutoStudio: React.FC = () => {
             <button type="button" onClick={() => { regenerate(true); if (useAI) setTimeout(() => void writeAI(), 50); }} disabled={busy} className={`${btn} bg-amber-400 text-slate-900`} data-testid="regenerate"><RefreshCw className="h-4 w-4" />Regenerate</button>
             <button type="button" onClick={() => regenerate(false)} className={`${btn} bg-slate-700/70 text-slate-100`}><Shuffle className="h-4 w-4" />Surprise me (random topic)</button>
             <label className={`${btn} cursor-pointer bg-slate-700/70 text-slate-100`}><Upload className="h-4 w-4" />Upload screenshot for this topic<input type="file" accept="image/*" className="hidden" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }} /></label>
+            <button type="button" onClick={()=>window.dispatchEvent(new CustomEvent('prime-urdu-record',{detail:topic.id}))} disabled={busy||streaming||producingShort} className={btn+' bg-emerald-500 text-slate-950'}><Film className="h-4 w-4"/>Record Urdu Reel</button>
             <button type="button" onClick={() => void startShort()} disabled={busy || producingShort || streaming || audio === 'mic'} title={audio === 'mic' ? 'Select AI voice or music for a researched short.' : undefined} className={`${btn} bg-rose-500 text-white`} data-testid="start-social-short"><Sparkles className="h-4 w-4" />Start researched short</button>
             <button type="button" onClick={() => void makeVideo()} disabled={busy} className={`${btn} bg-rose-500/30 text-rose-100`} data-testid="make-video"><Film className="h-4 w-4" />Record live tour video</button>
             <button type="button" onClick={() => void makeSeries()} disabled={busy} className={`${btn} bg-amber-500/30 text-amber-100`} data-testid="make-series" title="One video for every sub-category of this section, each posted automatically"><Film className="h-4 w-4" />Record the full series (every sub-category)</button>

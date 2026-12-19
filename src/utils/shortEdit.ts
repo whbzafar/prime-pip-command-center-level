@@ -37,6 +37,7 @@ export function shortCaptions(say: string, duration: number) {
 }
 
 interface Frame {
+  elapsed?: number;
   width: number; height: number; title: string; headline: string; caption: string; index: number;
   parts: number; phase: 'intro' | 'overview' | 'part' | 'outro'; progress: number; accent: string;
   clip: CanvasImageSource; crop: Box; screen: Box; target?: Box | null;
@@ -60,6 +61,7 @@ function titleAt(ctx: CanvasRenderingContext2D, text: string, x: number, y: numb
   shown.forEach((line, i) => ctx.fillText(i === max - 1 && lines.length > max ? line + '…' : line, x, y + i * fontSize * 1.04, width));
 }
 
+const easeIn=(t=1)=>1-(1-Math.min(1,t/.32))**3
 export function paintShortFrame(ctx: CanvasRenderingContext2D, f: Frame) {
   const { width: w, height: h, screen, crop } = f;
   const wide = w > h;
@@ -77,12 +79,24 @@ export function paintShortFrame(ctx: CanvasRenderingContext2D, f: Frame) {
   ctx.fillText('PRIMEPIPFX', margin + 38 * u, 77 * u);
   ctx.fillStyle = '#9eafbb'; ctx.fillText(f.title, margin + 225 * u, 77 * u, w * .53);
 
+  if(!wide){
+    const count=f.parts+2
+    const step=(textWidth+10*u)/count
+    for(let n=0;n<count;n++){
+      ctx.fillStyle=n<=f.index?f.accent:'#2c4352'
+      const width=(step-10*u)*(n===f.index ? .15+.85*easeIn(f.elapsed):1)
+      ctx.fillRect(margin+n*step,125*u,width,5*u)
+    }
+  }
   const actionText = f.phase === 'part' ? 'STEP ' + f.index + ' OF ' + f.parts : f.phase === 'outro' ? 'TRY IT IN THE TERMINAL' : 'TERMINAL WALKTHROUGH';
-  const headlineY = wide ? h * .27 : Math.max(146 * u, h * .102);
+  const ease= easeIn(f.elapsed);
+  ctx.save();ctx.translate(0,(1-ease)*24*u);ctx.globalAlpha=.3+.7*ease;
+  const headlineY = wide ? h * .27 : Math.max(190 * u, h * .13);
   ctx.font = '700 ' + 21 * u + 'px ' + FONT; ctx.fillStyle = f.accent;
   ctx.fillText(actionText, textX, headlineY - 38 * u, textWidth);
-  titleAt(ctx, f.headline, textX, headlineY, textWidth, (f.phase === 'intro' ? 83 : 62) * u, '#f6fafc', wide ? 5 : 2);
+  titleAt(ctx, f.headline, textX, headlineY, textWidth, (f.phase === 'intro' ? 83 : 72) * u, '#f6fafc', wide ? 5 : 2);
 
+  ctx.restore();
   ctx.save();
   rr(ctx, screen.x, screen.y, screen.w, screen.h, 21 * u);
   ctx.clip();
@@ -98,7 +112,7 @@ export function paintShortFrame(ctx: CanvasRenderingContext2D, f: Frame) {
   if (f.target && f.phase === 'part') {
     const t = f.target;
     ctx.strokeStyle = f.accent;
-    ctx.lineWidth = 4 * u;
+    ctx.lineWidth = (4+3*(1-ease))*u;ctx.shadowColor=f.accent;ctx.shadowBlur=12*u;
     rr(ctx, sx + (t.x - crop.x) * scale, sy + (t.y - crop.y) * scale,
       t.w * scale, t.h * scale, 12 * u);
     ctx.stroke();
@@ -108,21 +122,24 @@ export function paintShortFrame(ctx: CanvasRenderingContext2D, f: Frame) {
   rr(ctx, screen.x, screen.y, screen.w, screen.h, 21 * u); ctx.stroke();
 
   if (f.caption) {
-    const y = wide ? h * .69 : h * .735;
-    const captionWidth = wide ? textWidth : w * .72;
+    const y = wide ? h * .69 : h * .715;
+    const captionWidth = wide ? textWidth : w * .81;
     ctx.fillStyle = '#070e16';
-    rr(ctx, textX - 9 * u, y - 8 * u, captionWidth + 18 * u, (wide ? 102 : 94) * u, 12 * u); ctx.fill();
+    rr(ctx, textX - 9 * u, y - 8 * u, captionWidth + 18 * u, (wide ? 102 : 116) * u, 12 * u); ctx.fill();
     if (/[\u0600-\u06ff]/.test(f.caption)) {
       ctx.save(); ctx.direction = 'rtl'; ctx.textAlign = 'right';
-      ctx.font = '700 ' + 42 * u + 'px "Noto Nastaliq Urdu", "Segoe UI", sans-serif';
+      ctx.font = '700 ' + 50 * u + 'px "Noto Nastaliq Urdu", "Segoe UI", sans-serif';
       ctx.fillStyle = '#f6fafc';
-      ctx.fillText(f.caption, textX + captionWidth - 10 * u, y + 10 * u, captionWidth - 16 * u);
+      ctx.fillText(f.caption, textX + captionWidth - 10 * u, y + 15 * u, captionWidth - 16 * u);
       ctx.restore();
     } else titleAt(ctx, f.caption, textX + 5 * u, y + 5 * u, captionWidth - 10 * u, 40 * u, '#f6fafc', 2);
   }
   const footer = wide ? h * .91 : h * .82;
   ctx.fillStyle = '#aebec8'; ctx.font = '600 ' + 22 * u + 'px ' + FONT;
-  ctx.fillText('Educational only. Trading carries risk.', margin, footer, w - margin * 2);
+  if (/[\u0600-\u06ff]/.test(f.caption)) {
+    ctx.save();ctx.direction='rtl';ctx.textAlign='right';ctx.font='600 '+28*u+'px "Segoe UI",sans-serif';
+    ctx.fillText('صرف تعلیمی مقصد کے لیے۔ ٹریڈنگ میں نقصان کا خطرہ ہے۔',w-margin,footer,w-margin*2);ctx.restore();
+  } else ctx.fillText('Educational only. Trading carries risk.', margin, footer, w - margin * 2);
   ctx.fillStyle = '#2d4654'; ctx.fillRect(margin, footer + 33 * u, w - 2 * margin, 4 * u);
   ctx.fillStyle = f.accent; ctx.fillRect(margin, footer + 33 * u, (w - 2 * margin) * f.progress, 4 * u);
   ctx.restore();

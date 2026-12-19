@@ -32,23 +32,44 @@ async function ytAccess(): Promise<string> {
   if (!r.ok || !j.access_token) throw new Error(j.error === "invalid_grant" ? "YouTube sign-in expired (Google Testing mode lasts 7 days). Press Connect YouTube again, and set the consent screen to “In production” to make it permanent." : `YouTube sign-in failed: ${j.error_description || j.error || r.status}`);
   ytTok = { t: j.access_token, exp: Date.now() + Number(j.expires_in || 3600) * 1000 }; return j.access_token;
 }
+export function confirmedOffset(range:string|null,size:number){
+  if(!range)return 0
+  const match=/^bytes=0-(\d+)$/i.exec(range)
+  const next=match?Number(match[1])+1:NaN
+  if(!Number.isSafeInteger(next)||next<1||next>size)throw Error("Invalid YouTube upload range")
+  return next
+}
 export async function ytUpload(path: string, size: number, o: { title: string; description: string; tags?: string[] }): Promise<{ id: string; url: string; privacy: string }> {
   const tok = await ytAccess(); const title = (/#shorts/i.test(o.title) ? o.title : `${o.title} #Shorts`).slice(0, 100);
   const init = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", { method: "POST", headers: { Authorization: `Bearer ${tok}`, "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": "video/mp4", "X-Upload-Content-Length": String(size) },
-    body: JSON.stringify({ snippet: { title, description: o.description.slice(0, 4900), tags: (o.tags || []).slice(0, 15), categoryId: "27" }, status: { privacyStatus: "public", selfDeclaredMadeForKids: false } }), signal: AbortSignal.timeout(60_000) });
+    body: JSON.stringify({ snippet: { title:title.replace(/[<>]/g,""), description: o.description.replace(/[<>]/g,"").slice(0, 4900), tags: (o.tags || []).slice(0, 15), categoryId: "27" }, status: { privacyStatus: "public", selfDeclaredMadeForKids: false } }), signal: AbortSignal.timeout(60_000) });
   if (!init.ok) { const e: any = await init.json().catch(() => ({})); throw new Error(e?.error?.message || `YouTube refused the upload (HTTP ${init.status})`); }
   const loc = init.headers.get("location"); if (!loc) throw new Error("YouTube gave no upload address."); const fh = await openP(path, "r"); const CH = 8 * 1024 * 1024;
   try {
-    for (let pos = 0; pos < size;) {
-      const len = Math.min(CH, size - pos); const buf = Buffer.alloc(len); await fh.read(buf, 0, len, pos); let tries = 0;
-      for (;;) {
-        try {
-          const r = await fetch(loc, { method: "PUT", headers: { "Content-Length": String(len), "Content-Range": `bytes ${pos}-${pos + len - 1}/${size}` }, body: buf, signal: AbortSignal.timeout(180_000) });
-          if (r.status === 308) { pos += len; break; }
-          if (r.ok) { const j: any = await r.json(); const priv = j?.status?.privacyStatus || "public"; return { id: j.id, url: `https://youtube.com/shorts/${j.id}`, privacy: priv }; }
-          throw new Error(`HTTP ${r.status}`);
-        } catch (e) { if (++tries > 3) throw e; await sleep(3000 * tries); }
+    let pos=0, stalled=0, probe=false
+    while(stalled<4){
+      const check=probe||pos===size
+      const len=check?0:Math.min(CH,size-pos)
+      const buf=Buffer.alloc(len)
+      if(len&&(await fh.read(buf,0,len,pos)).bytesRead!==len)throw Error("Incomplete local video")
+      let r:Response
+      try{
+        r=await fetch(loc,{method:"PUT",redirect:"manual",headers:{"Content-Type":"video/mp4","Content-Length":String(len),
+          "Content-Range":check?'bytes */'+size:'bytes '+pos+'-'+(pos+len-1)+'/'+size},body:buf,signal:AbortSignal.timeout(180000)})
+      }catch{probe=true;await sleep(1000*++stalled);continue}
+      if(r.status===308){
+        const next=confirmedOffset(r.headers.get("range"),size)
+        stalled=next>pos?0:stalled+1
+        pos=next;probe=false;continue
       }
+      if(r.ok){
+        const j:any=await r.json()
+        if(!j.id)throw Error("YouTube did not return a video ID. Check Studio before retrying.")
+        return {id:j.id,url:"https://youtube.com/shorts/"+j.id,privacy:j.status?.privacyStatus||"unknown"}
+      }
+      if(r.status>=500||r.status===429){probe=true;await sleep(1000*++stalled);continue}
+      const response:any=await r.json().catch(()=>({}))
+      throw Error(response?.error?.message||"YouTube upload failed (HTTP "+r.status+")")
     }
   } finally { await fh.close(); }
   throw new Error("YouTube upload ended without a video id.");
@@ -118,20 +139,15 @@ async function ttApi(path: string, body?: any, method = "POST"): Promise<any> {
   const tok = await ttToken(); const r = await fetch(`${TT}${path}`, { method, headers: { Authorization: `Bearer ${tok}`, "Content-Type": "application/json; charset=UTF-8" }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(60_000) });
   const j: any = await r.json().catch(() => ({})); const code = j?.error?.code; if (!r.ok || (code && code !== "ok")) { const e: any = new Error(j?.error?.message || `TikTok HTTP ${r.status}`); e.ttCode = code || ""; throw e; } return j.data || {};
 }
-/** Posts the finished MP4 straight to the connected TikTok account. Apps TikTok has not audited yet can only post privately; the result says so. */
+// Academy recordings go to the creator inbox for final review and privacy selection.
 export async function ttPost(path: string, size: number, o: { title: string }): Promise<{ id: string; privacy: string; draft?: boolean }> {
-  const info = await ttApi("/v2/post/publish/creator_info/query/"); const opts: string[] = info.privacy_level_options || ["SELF_ONLY"];
-  const privacy = ["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR", "SELF_ONLY"].find((x) => opts.includes(x)) || opts[0];
   const MB = 1024 * 1024; const chunk = size <= 64 * MB ? size : 32 * MB; const total = Math.max(1, Math.floor(size / chunk));
   const srcInfo = { source: "FILE_UPLOAD", video_size: size, chunk_size: chunk, total_chunk_count: total };
-  let init: any; let draft = false;
-  try { init = await ttApi("/v2/post/publish/video/init/", { post_info: { title: o.title.slice(0, 2200), privacy_level: privacy, disable_duet: false, disable_comment: false, disable_stitch: false, video_cover_timestamp_ms: 1000 }, source_info: srcInfo }); }
-  catch (e: any) {
-    const m = String(e?.message || ""); const blocked = /unaudited|integration guidelines|private account|url_ownership|spam_risk|not_authorized|scope/i.test(`${e?.ttCode || ""} ${m}`);
-    if (!blocked) throw e;
-    // TikTok has not audited this app, so direct posting is refused. Send it to the account's TikTok drafts instead; one tap there publishes it.
-    try { init = await ttApi("/v2/post/publish/inbox/video/init/", { source_info: srcInfo }); draft = true; }
-    catch (e2: any) { throw new Error(/scope|authori/i.test(String(e2?.message || "")) ? "TikTok needs one more approval. Open Social Agent → Channels and press Connect TikTok once." : "TikTok blocks direct posting until the app passes its audit. Make the TikTok account private once, or press Connect TikTok again to enable drafts."); }
+  let init:any;
+  try{init=await ttApi("/v2/post/publish/inbox/video/init/",{source_info:srcInfo})}
+  catch(e:any){
+    if(/scope|authori/i.test(String(e.ttCode)+' '+e.message))throw Error("Reconnect TikTok in Channels and allow video.upload.")
+    throw e
   }
   if (!init.upload_url || !init.publish_id) throw new Error("TikTok gave no upload address.");
   const fh = await openP(path, "r");
@@ -148,8 +164,8 @@ export async function ttPost(path: string, size: number, o: { title: string }): 
   } finally { await fh.close(); }
   for (let i = 0; i < 60; i++) {
     await sleep(4000); const st = await ttApi("/v2/post/publish/status/fetch/", { publish_id: init.publish_id });
-    if (draft && (st.status === "SEND_TO_USER_INBOX" || st.status === "PUBLISH_COMPLETE")) return { id: String(init.publish_id), privacy: "DRAFT", draft: true };
-    if (st.status === "PUBLISH_COMPLETE") return { id: String((st.publicaly_available_post_id || st.publicly_available_post_id || [init.publish_id])[0] || init.publish_id), privacy };
+    if ((st.status === "SEND_TO_USER_INBOX" || st.status === "PUBLISH_COMPLETE")) return { id: String(init.publish_id), privacy: "DRAFT", draft: true };
+
     if (st.status === "FAILED") throw new Error(`TikTok rejected the video: ${st.fail_reason || "unknown reason"}`);
   }
   throw new Error("TikTok is still processing the video; check the TikTok app in a few minutes.");
@@ -191,7 +207,7 @@ export function registerChannelRoutes(app: Express, requireDeveloper: RequestHan
   app.get("/tiktokTccV2w1R52QMx2DFQ2exRgJgZz5vDTOv.txt", (_req, res) => { res.type("text/plain").send("tiktok-developers-site-verification=TccV2w1R52QMx2DFQ2exRgJgZz5vDTOv"); });
   app.get("/api/admin/social/tt/auth-url", requireDeveloper, async (req, res) => {
     const c = await readCh(); if (!c.ttKey || !c.ttSecret) return res.status(400).json({ ok: false, error: "Save the TikTok client key and secret first." });
-    const q = new URLSearchParams({ client_key: c.ttKey, scope: "user.info.basic,video.publish,video.upload", response_type: "code", redirect_uri: `${baseOf(req)}/api/public/oauth/tiktok`, state: newState() });
+    const q = new URLSearchParams({ client_key: c.ttKey, scope: "user.info.basic,video.upload", response_type: "code", redirect_uri: `${baseOf(req)}/api/public/oauth/tiktok`, state: newState() });
     res.json({ ok: true, url: `https://www.tiktok.com/v2/auth/authorize/?${q}`, redirect: `${baseOf(req)}/api/public/oauth/tiktok` });
   });
   app.get("/api/public/oauth/tiktok", async (req, res) => {

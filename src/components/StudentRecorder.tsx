@@ -1,14 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Clapperboard, Download, Square, X } from 'lucide-react';
-import { getTopics, templateScript, type Topic } from '../utils/topicContent';
-import { recordSeries, tourStore, type TourScript } from '../utils/tour';
+import { getTopics } from '../utils/topicContent';
+import {openScreen} from '../utils/agentCapture';
+import {urduCut, deliverySummary} from '../utils/urduDirector';
+import { recordSeries, tourStore } from '../utils/tour';
 import { metaFor, makeThumbnail } from '../utils/publishPack';
 import { noFree } from '../utils/noFree';
-import { startPublish, waitPublish, stageVideo, defaultCfg, waitServerUp, JobLostError } from '../utils/publishClient';
+import { startPublish, waitPublish, stageVideo, defaultCfg } from '../utils/publishClient';
 import { getStoredToken } from '../utils/authClient';
 import { CategoryPicker } from './CategoryPicker';
 
-/** One-click recorder for paying students. Pick a category and press Record: the app records the tour, writes the title,
+/** Admin-only Urdu recorder. Pick a category and press Record: the app records the tour, writes the title,
  *  caption and hashtags, and the server posts it to the academy channels. No key or token is ever sent to this screen. */
 const authH = (): Record<string, string> => { const t = getStoredToken(); return t ? { Authorization: `Bearer ${t}` } : {}; };
 
@@ -19,14 +21,14 @@ export const StudentRecorder: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState('');
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
-  const stopRef = useRef({ stop: false }); const mounted = useRef(true); useEffect(() => () => { mounted.current = false; }, []);
+  const stopRef = useRef({ stop: false }); const mounted = useRef(true); useEffect(() => {mounted.current=true;return ()=>{mounted.current=false;stopRef.current.stop=true}}, []);
   const [big, setBig] = useState<number | null>(null);
   const closeClips = () => { clips.forEach((c) => URL.revokeObjectURL(c.url)); setClips([]); setBig(null); };
   const [clips, setClips] = useState<{ title: string; url: string; bytes: number; ext: string }[]>([]);
   const [lockSt, setLockSt] = useState<{ busy: boolean; mine: boolean; since: number; by: string; skew: number }>({ busy: false, mine: false, since: 0, by: '', skew: 0 });
   const [tick, setTick] = useState(0); const [scanning, setScanning] = useState(false);
-  const lockCall = async (path: 'lock' | 'unlock', method: 'GET' | 'POST' = 'POST') => { try { const r = await fetch(`/api/student/social/${path}`, { method, credentials: 'include', headers: authH(), cache: 'no-store' }); const j = await r.json(); setLockSt({ busy: !!j.busy, mine: !!j.mine, since: j.since || 0, by: j.by || '', skew: j.now ? Date.now() - j.now : 0 }); return j; } catch { return { ok: true, busy: false }; } };
-  useEffect(() => { void lockCall('lock', 'GET'); const t = window.setInterval(() => { if (!busy) void lockCall('lock', 'GET'); }, 6000); return () => window.clearInterval(t); }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lockCall = async (path: 'lock' | 'unlock', method: 'GET' | 'POST' = 'POST') => { try { const r = await fetch(`/api/student/social/${path}`, { method, credentials: 'include', headers: authH(), cache: 'no-store' }); const j = await r.json(); setLockSt({ busy: !!j.busy, mine: !!j.mine, since: j.since || 0, by: j.by || '', skew: j.now ? Date.now() - j.now : 0 }); return j; } catch { return { ok: false, error:'Could not verify recorder access. Retry.' }; } };
+  useEffect(() => { if(!open)return; void lockCall('lock', 'GET'); const t = window.setInterval(() => { if (!busy) void lockCall('lock', 'GET'); }, 6000); return () => window.clearInterval(t); }, [busy,open]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!lockSt.busy && !busy) return; const t = window.setInterval(() => setTick((n) => n + 1), 1000); return () => window.clearInterval(t); }, [lockSt.busy, busy]);
   useEffect(() => { if (!busy) return; const t = window.setInterval(() => { void lockCall('lock'); }, 20_000); const off = () => { try { navigator.sendBeacon('/api/student/social/unlock'); } catch { /* ignore */ } }; window.addEventListener('pagehide', off); return () => { window.clearInterval(t); window.removeEventListener('pagehide', off); }; }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { clips.forEach((c) => URL.revokeObjectURL(c.url)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -34,59 +36,86 @@ export const StudentRecorder: React.FC = () => {
   const mmss = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
   const elapsed = lockSt.since ? mmss(Date.now() - lockSt.skew - lockSt.since) : '00:00';
 
-  const script = async (t: Topic, seed: number): Promise<TourScript> => {
-    try {
-      const r = await fetch('/api/admin/social-agent/script', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', ...authH() }, body: JSON.stringify({ topic: { id: t.id, title: t.title, short: t.short, overview: t.overview, features: t.features }, platform: 'tiktok', language: 'roman-urdu', seed }) });
-      const j = await r.json();
-      if (j.ok && j.script) { const b = j.script; const h = Math.floor(Math.random() * Math.max(1, b.hooks?.length || 1)); return { hook: b.hooks?.[h] || b.hooks?.[0], hookUrdu: b.hooksUrdu?.[h] || b.hooksUrdu?.[0], scenes: b.scenes, cta: b.cta, ctaUrdu: b.ctaUrdu }; }
-    } catch { /* the built-in writer is used */ }
-    const tpl = templateScript(t, seed); return { hook: tpl.hooks[0], scenes: tpl.scenes, cta: tpl.cta };
-  };
-
+  const [channels,setChannels]=useState<{name:string;connected:boolean;enabled:boolean}[]>([])
+  const [ready,setReady]=useState(false)
+  const [submitted,setSubmitted]=useState(false)
+  const [preview,setPreview]=useState(false)
+  const selected=topics.find(t=>t.id===tid)
+  const brief=useMemo(()=>{try{return selected?urduCut(selected):null}catch{return null}},[selected])
+  useEffect(()=>{
+    const show=(e:Event)=>{if(!busy){setTid((e as CustomEvent).detail);setOpen(true)}}
+    window.addEventListener('prime-urdu-record',show)
+    return ()=>window.removeEventListener('prime-urdu-record',show)
+  },[busy])
+  useEffect(()=>{
+    if(!open)return
+    const c=new AbortController()
+    setChannels([]);setReady(false)
+    fetch('/api/student/social/ready',{credentials:'include',headers:authH(),cache:'no-store',signal:c.signal})
+      .then(r=>r.json()).then(j=>{if(!c.signal.aborted&&j.ok&&Array.isArray(j.channels)){setChannels(j.channels);setReady(true)}}).catch(()=>{})
+    return ()=>c.abort()
+  },[open])
+  const available=channels.filter(c=>c.connected&&c.enabled)
   const record = async () => {
-    const topic = topics.find((t) => t.id === tid); if (!topic || busy) return;
-    const got = await lockCall('lock'); if (got.ok === false) { setResult({ ok: false, text: `⏳ ${got.error || 'Someone else is recording. Please wait.'}` }); setOpen(false); return; }
-    clips.forEach((c) => URL.revokeObjectURL(c.url)); setClips([]);
-    setBusy(true); setResult(null); setOpen(false); stopRef.current = { stop: false }; const seed = Math.floor(Math.random() * 1e6); const jobs: Promise<string>[] = []; const waits: Promise<{ ok: boolean; text: string }>[] = [];
-    try {
-      setStep('In the pop-up choose “This tab” and click Share once. Everything else is automatic.');
-      const n = await recordSeries({
-        tab: topic.tab, title: topic.title, theme: Math.floor(Math.random() * 6), features: topic.features, script: () => script(topic, seed + Math.floor(Math.random() * 1000)), finish: false, voice: true, audio: 'ai', secondsPerPart: 6, voiceLang: 'ur', format: '9:16', stop: stopRef.current, returnTab: 'DASHBOARD', onStatus: (m) => setStep(m),
+    const topic=selected
+    if(!topic||!brief||busy||!ready||(!available.length&&!preview))return
+    setSubmitted(false);setBusy(true);setOpen(false);setResult(null);closeClips();stopRef.current={stop:false}
+    let capture:Awaited<ReturnType<typeof openScreen>>|undefined
+    try{
+      setStep('Share this terminal tab. Keep private details off screen.')
+      capture=await openScreen()
+      if(capture.stream.getVideoTracks()[0]?.getSettings().displaySurface!=='browser')throw Error('Select the terminal tab only.')
+      const got=await lockCall('lock')
+      if(stopRef.current.stop)return
+      if(!got.ok)throw Error(got.error||'Recorder unavailable')
+      const n=await recordSeries({
+        capture,short:brief,tab:topic.tab,title:topic.title,theme:0,features:topic.features,
+        script:async()=>({hook:brief.hook,scenes:[],cta:brief.cta}),finish:preview,
+        voice:true,audio:'ai',voiceLang:'ur',format:'9:16',stop:stopRef.current,returnTab:'DASHBOARD',onStatus:setStep,
         onVideo: async (blob, meta) => {
+          capture?.stream.getTracks().forEach(t=>t.stop());
           const title = `${topic.title} — ${meta.label}`; setClips((c) => [...c, { title, url: URL.createObjectURL(blob), bytes: blob.size, ext: blob.type.includes('mp4') ? 'mp4' : 'webm' }]); const m = metaFor(topic.id, title).map((x) => ({ ...x, title: noFree(x.title), description: noFree(x.description) }));
+          if(preview){setResult({ok:true,text:'Preview ready. No posts sent.'});return}
           setStep(`Sending “${meta.label}” to the academy channels…`); tourStore.uploading = true;
-          // one attempt = upload + start posting. If the server restarts (free hosting sleeps or runs out of memory) the attempt is repeated automatically.
           const attempt = async (): Promise<string> => {
             const cover = makeThumbnail(blob, `${topic.title}: ${meta.label}`).then((th) => stageVideo(th, 'jpg')).catch(() => undefined);
-            const [id, coverId] = await Promise.all([stageVideo(blob), cover]);
-            return startPublish(id, defaultCfg(), m.find((x) => x.platform === 'facebook')!, m.find((x) => x.platform === 'instagram')!, [], coverId, undefined, { category: topic.id, title, student: true, finishFirst: !blob.type.includes('mp4') });
+            const [id, coverId] = await Promise.all([stageVideo(blob,blob.type.includes("mp4")?"mp4":"webm"), cover]);
+            if(stopRef.current.stop)throw Error('Cancelled before publishing.')
+            return startPublish(id, defaultCfg(), m.find((x) => x.platform === 'facebook')!, m.find((x) => x.platform === 'instagram')!, [], coverId, undefined, { category: topic.id, title, student: true, finishFirst: true });
           };
-          const send = async (): Promise<string> => { let last: any; for (let k = 0; k < 3; k++) { try { if (k) { setStep('The server restarted. Waiting for it, then sending again…'); await waitServerUp(); } return await attempt(); } catch (e: any) { last = e; if (/Posting is not set up|limit reached/i.test(String(e?.message))) throw e; } } throw last; };
-          let job: Promise<string>; try { job = send(); await job.catch(() => undefined); } finally { tourStore.uploading = false; }
-          jobs.push(job);
-          waits.push(job.then(async (j) => { try { return await waitPublish(j); } catch (e: any) { if (!(e instanceof JobLostError)) throw e; setStep('The server restarted while posting. Sending the video again…'); await waitServerUp(); return waitPublish(await send()); } }).then((r) => { const okN = Object.entries(r).filter(([, v]) => v.ok).length; const bad = Object.entries(r).filter(([, v]) => !v.ok).length; return { ok: okN > 0, text: bad && !okN ? 'not posted' : `${okN} platform${okN === 1 ? '' : 's'}` }; }).catch((e: any) => ({ ok: false, text: String(e?.message || e) })));
+          try{
+            const job=await attempt();setSubmitted(true)
+            setStep('Upload accepted. Checking each channel…')
+            const results=await waitPublish(job,setStep)
+            if(mounted.current)setResult(deliverySummary(results))
+          }finally{tourStore.uploading=false}
         },
-      });
-      setStep('Handing the videos to the server…'); const queued = await Promise.allSettled(jobs); const sent = queued.filter((q) => q.status === 'fulfilled').length; const bad0 = queued.find((q) => q.status === 'rejected') as PromiseRejectedResult | undefined;
-      // The server posts in the background (Instagram can take minutes): the student is released now and the final result appears when it is ready.
-      setResult(sent ? { ok: true, text: `✅ ${sent} of ${n} video${n === 1 ? '' : 's'} uploaded. Posting to the academy channels continues on our server, so you can leave this page.${bad0 ? ` (${queued.length - sent} could not be sent: ${String(bad0.reason?.message || bad0.reason)})` : ''}` } : { ok: false, text: `❌ Nothing was uploaded${bad0 ? `: ${String(bad0.reason?.message || bad0.reason)}` : ''}. Please try again.` });
-      void Promise.all(waits).then((res) => { const good = res.filter((r) => r.ok).length; if (res.length && mounted.current) setResult(good ? { ok: true, text: `✅ Done: ${good} of ${res.length} video${res.length === 1 ? '' : 's'} posted.` } : { ok: false, text: `❌ Posting did not complete${res[0] ? `: ${res[0].text}` : ''}.` }); });
-    } catch (e: any) { setResult({ ok: false, text: `❌ ${String(e?.message || e)}` }); } finally { setBusy(false); setStep(''); void lockCall('unlock'); }
-  };
+      })
+      if(!n)setResult({ok:false,text:'Recording stopped before publishing.'})
+    }catch(e:any){setResult({ok:false,text:String(e.message||e)+' Check channel history before retrying.'})}
+    finally{capture?.stream.getTracks().forEach(t=>t.stop());setBusy(false);setStep('');void lockCall('unlock')}
+  }
 
   return (
     <>
-      {!busy && <button type="button" disabled={others} onClick={() => setOpen(true)} title={others ? `${lockSt.by || 'Someone'} is recording right now` : 'Record a video'} className={`fixed bottom-4 left-4 z-[70] flex items-center gap-2 rounded-full px-4 py-3 text-sm font-bold shadow-lg ${others ? 'cursor-not-allowed bg-slate-700 text-slate-400 opacity-60' : 'bg-rose-600 text-white shadow-rose-900/40 hover:bg-rose-500'}`} data-testid="student-record-open"><Clapperboard className="h-4 w-4" /> {others ? `${lockSt.by || 'Someone'} is recording · ${elapsed}` : 'Record'}</button>}
-      {busy && <div className="fixed left-1/2 top-2 z-[80] flex w-[min(92vw,640px)] -translate-x-1/2 items-center gap-3 rounded-xl border border-rose-400/50 bg-slate-950/95 px-3 py-2 text-xs text-rose-100 shadow-xl" role="status" data-testid="student-record-status"><span className="h-2 w-2 animate-pulse rounded-full bg-rose-500" /><span className="font-mono text-rose-300">{elapsed}</span><span className="flex-1">{step || 'Working…'}</span><button type="button" onClick={() => { stopRef.current.stop = true; }} className="flex items-center gap-1 rounded bg-slate-800 px-2 py-1 font-semibold hover:bg-slate-700"><Square className="h-3 w-3" /> Stop</button></div>}
+      {!busy && <button type="button" onClick={() => setOpen(true)} title={others ? `${lockSt.by || 'Someone'} is recording right now` : 'Record a video'} className={`fixed bottom-4 left-4 z-[70] flex items-center gap-2 rounded-full px-4 py-3 text-sm font-bold shadow-lg ${others ? 'cursor-not-allowed bg-slate-700 text-slate-400 opacity-60' : 'bg-rose-600 text-white shadow-rose-900/40 hover:bg-rose-500'}`} data-testid="student-record-open"><Clapperboard className="h-4 w-4" /> {others ? `${lockSt.by || 'Someone'} is recording · ${elapsed}` : preview?'Record preview':'Record and send'}</button>}
+      {busy && <div className="fixed left-1/2 top-2 z-[80] flex w-[min(92vw,640px)] -translate-x-1/2 items-center gap-3 rounded-xl border border-rose-400/50 bg-slate-950/95 px-3 py-2 text-xs text-rose-100 shadow-xl" role="status" data-testid="student-record-status"><span className="h-2 w-2 animate-pulse rounded-full bg-rose-500" /><span className="font-mono text-rose-300">{elapsed}</span><span className="flex-1">{step || 'Working…'}</span><button type="button" disabled={submitted} onClick={() => { stopRef.current.stop = true; }} className="flex items-center gap-1 rounded bg-slate-800 px-2 py-1 font-semibold hover:bg-slate-700"><Square className="h-3 w-3" /> {submitted?'Submitted':'Stop'}</button></div>}
       {result && !busy && <div className={`fixed bottom-20 left-4 z-[70] max-w-sm rounded-xl border px-3 py-2 text-sm font-semibold shadow-lg ${result.ok ? 'border-emerald-400/50 bg-emerald-950/95 text-emerald-100' : 'border-rose-400/50 bg-rose-950/95 text-rose-100'}`} role="status">{result.text}<button type="button" className="ml-2 text-slate-300" aria-label="Close" onClick={() => setResult(null)}>×</button></div>}
       {!busy && clips.length > 0 && !open && <details open className="fixed bottom-32 left-4 z-[70] max-h-[60vh] w-[min(92vw,340px)] overflow-auto rounded-xl border border-slate-600 bg-slate-950/95 p-2 text-xs text-slate-100 shadow-xl" data-testid="student-clips"><summary className="flex cursor-pointer items-center justify-between gap-2 font-semibold"><span>🎞️ Your videos ({clips.length}) — tap a video to open it</span><button type="button" aria-label="Close videos" title="Close" data-testid="student-clips-close" onClick={(e) => { e.preventDefault(); e.stopPropagation(); closeClips(); }} className="rounded-full bg-slate-800 p-1 hover:bg-rose-700"><X className="h-4 w-4" /></button></summary>{clips.map((c, i) => <div key={c.url} className="mt-2 space-y-1 border-t border-slate-800 pt-2"><div className="font-semibold">{c.title}</div><video src={c.url} controls preload="metadata" className="w-full cursor-pointer rounded bg-black" onDoubleClick={() => setBig(i)} /><button type="button" onClick={() => setBig(i)} className="inline-flex items-center gap-1 rounded bg-sky-700 px-2 py-1 font-semibold hover:bg-sky-600" data-testid="student-clip-open">Open full screen</button><a href={c.url} download={`${c.title.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'video'}-${i + 1}.${c.ext}`} className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 font-semibold hover:bg-slate-700"><Download className="h-3 w-3" /> Download ({(c.bytes / 1048576).toFixed(1)} MB)</a></div>)}</details>}
       {open && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" data-testid="student-record-dialog">
           <div className="max-h-[94vh] w-full max-w-3xl space-y-3 overflow-auto rounded-2xl border border-slate-700 bg-slate-950 p-4 text-slate-100 sm:p-5">
-            <div className="flex items-center justify-between"><h2 className="text-lg font-bold">Record a video</h2><button type="button" aria-label="Close" onClick={() => setOpen(false)}><X className="h-5 w-5" /></button></div>
+            <div className="flex items-center justify-between"><h2 className="text-lg font-bold">Urdu Reel · 9:16</h2><button type="button" aria-label="Close" onClick={() => setOpen(false)}><X className="h-5 w-5" /></button></div>
             <CategoryPicker topics={topics} value={tid} onChange={setTid} back="DASHBOARD" onScanning={setScanning} />
-            <p className="text-xs text-slate-400">Press Record, choose “This tab” in the pop-up and click Share once. The app records ONE video that opens every sub-category and shows every option, adds the voice, title, caption and hashtags, and posts the videos to the academy channels. Keep this page open until it says Done.</p>
-            <button type="button" disabled={scanning} onClick={() => void record()} className="w-full rounded-xl bg-rose-600 py-3 text-base font-bold text-white hover:bg-rose-500 disabled:cursor-wait disabled:opacity-60" data-testid="student-record-go">{scanning ? 'Reading the category…' : 'Record'}</button>
+            <div className="flex flex-wrap gap-2 text-xs">{channels.map(c=><span key={c.name} className={c.connected&&c.enabled?'text-teal-300':'text-slate-400'}>{c.name} · {!c.enabled?'off':!c.connected?'connect':c.name==='tiktok'?'inbox':'auto'}</span>)}</div>
+            {!ready&&<p>Checking admin access and connections… If this persists, reopen after signing in.</p>}
+            {brief?<div className="space-y-2 rounded-xl border border-slate-700 bg-slate-950/80 p-3 text-sm">
+              <p className="text-xs uppercase tracking-widest text-cyan-300">Script · timed to narration</p>
+              {[brief.hook,...brief.scenes.map(s=>s.say),brief.cta].map((line,i)=><p key={i} dir="rtl" lang="ur" className="leading-7">{line}</p>)}
+            </div>:<p>Choose a category with verified narration.</p>}
+            <label className="flex gap-2 text-sm"><input type="checkbox" checked={preview} onChange={e=>setPreview(e.target.checked)}/>Preview only · no publishing</label>
+            <p className="text-xs text-slate-300">Share this terminal tab only. Hide account details first. {preview?'Download your preview after recording.':'Posts to enabled, connected channels. TikTok requires approval in its app.'}</p>
+            <button type="button" disabled={others||scanning||!ready||!brief||(!preview&&!available.length)} onClick={() => void record()} className="w-full rounded-xl bg-rose-600 py-3 text-base font-bold text-white hover:bg-rose-500 disabled:cursor-wait disabled:opacity-60" data-testid="student-record-go">{scanning ? 'Reading the category…' : 'Record'}</button>
           </div>
         </div>
       )}

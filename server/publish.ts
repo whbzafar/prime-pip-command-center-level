@@ -65,7 +65,7 @@ async function refreshAll(force = false): Promise<void> {
   } finally { refreshing = false; }
 }
 
-export function registerPublishRoutes(app: Express, requireDeveloper: RequestHandler, requireMember: RequestHandler = requireDeveloper) {
+export function registerPublishRoutes(app: Express, requireDeveloper: RequestHandler) {
   registerChannelRoutes(app, requireDeveloper);
   /* Publishing settings (Page ID, permanent Page token, auto-post choices) live in the encrypted private store, so every
      device and browser signed in as the owner sees the same connection. Never logged, never sent to other users. */
@@ -76,7 +76,7 @@ export function registerPublishRoutes(app: Express, requireDeveloper: RequestHan
   });
   app.put("/api/admin/social/publish-config", requireDeveloper, async (req, res) => {
     const c = req.body?.cfg; if (!c || typeof c !== "object") return res.status(400).json({ ok: false, error: "No settings" });
-    const clean = { ytClientId: String(c.ytClientId || "").slice(0, 300), metaPageId: String(c.metaPageId || "").slice(0, 60), metaPageToken: String(c.metaPageToken || "").slice(0, 1000), igUserId: String(c.igUserId || "").slice(0, 60), autoSet: !!c.autoSet, auto: { youtube: !!c.auto?.youtube, facebook: !!c.auto?.facebook, instagram: !!c.auto?.instagram }, at: Number(c.at) || Date.now() };
+    const clean = { ytClientId: String(c.ytClientId || "").slice(0, 300), metaPageId: String(c.metaPageId || "").slice(0, 60), metaPageToken: String(c.metaPageToken || "").slice(0, 1000), igUserId: String(c.igUserId || "").slice(0, 60), autoSet: !!c.autoSet, auto: { pinterest: c.auto?.pinterest !== false, tiktok: c.auto?.tiktok !== false, youtube: !!c.auto?.youtube, facebook: !!c.auto?.facebook, instagram: !!c.auto?.instagram }, at: Number(c.at) || Date.now() };
     try { await privateListUpdate("social_publish_cfg", () => [clean]); res.json({ ok: true }); }
     catch { res.status(503).json({ ok: false, error: "Private storage is not available on the server yet" }); }
   });
@@ -88,7 +88,7 @@ export function registerPublishRoutes(app: Express, requireDeveloper: RequestHan
   });
   /* Large videos arrive in small pieces (the host rejects single uploads over ~100 MB). Pieces are appended in order, the last one finishes the file. */
   const parts = new Map<string, { path: string; next: number; at: number; ext: string }>();
-  app.post("/api/admin/social/stage-chunk", requireMember, bufferedMediaBody("20mb"), async (req, res) => {
+  app.post("/api/admin/social/stage-chunk", requireDeveloper, bufferedMediaBody("20mb"), async (req, res) => {
     const uid = String(req.query.uid || "").replace(/[^a-z0-9]/gi, "").slice(0, 40); const i = Number(req.query.i), n = Number(req.query.n); const ext = ({ jpg: "jpg", webm: "webm" } as Record<string, string>)[String(req.query.ext || "mp4")] || "mp4"; const body = req.body as Buffer;
     if (!uid || !Number.isInteger(i) || !Number.isInteger(n) || n < 1 || n > 80 || !Buffer.isBuffer(body) || !body.length) return res.status(400).json({ ok: false, error: "Bad upload piece" });
     try {
@@ -100,7 +100,7 @@ export function registerPublishRoutes(app: Express, requireDeveloper: RequestHan
     } catch (e: any) { res.status(500).json({ ok: false, error: String(e?.message || e) }); }
   });
   /* Converts a staged recording to the MP4 (H.264 + AAC) that Instagram and Facebook accept. Runs in the background; poll publish-status. */
-  app.post("/api/admin/social/finish-staged", requireMember, async (req, res) => {
+  app.post("/api/admin/social/finish-staged", requireDeveloper, async (req, res) => {
     const id = String(req.query.id || ""); const v = staged.get(id); if (!v) return res.status(400).json({ ok: false, error: "The recording expired. Record again." });
     const jobId = randomBytes(8).toString("hex"); const out: Record<string, { ok: boolean; id?: string; error?: string }> = {}; jobs.set(jobId, { done: false, out, note: "Converting to MP4…", at: Date.now() }); const job = jobs.get(jobId)!; const studio = req.query.profile === 'studio'; res.json({ ok: true, job: jobId });
     void (async () => { try { const nid = randomBytes(8).toString("hex"); const np = join(DIR, `${nid}.mp4`); const { finishFile } = await import("./finish.js"); await finishFile(v.path, np, studio).catch(async error => { await unlink(np).catch(() => {}); throw error; }); staged.set(nid, { path: np, at: Date.now(), ext: "mp4" }); out.video = { ok: true, id: nid }; } catch (e: any) { out.video = { ok: false, error: String(e?.message || e).slice(0, 300) }; } finally { job.done = true; job.note = ""; } })();
@@ -125,11 +125,11 @@ export function registerPublishRoutes(app: Express, requireDeveloper: RequestHan
     const { id, coverId, pageId, pageToken, igUserId, title, description, caption, targets, category, videoTitle, finishFirst } = req.body || {}; let v = staged.get(String(id || "")); const cv = coverId ? staged.get(String(coverId)) : undefined;
     if (!v) return res.status(400).json({ ok: false, error: "The video expired. Record or stage it again." });
     const base = (process.env.PUBLIC_BASE_URL || `${req.headers["x-forwarded-proto"] || req.protocol}://${req.get("host")}`).replace(/\/$/, ""); let url = `${base}/api/public/staged/${id}.mp4`; const coverUrl = cv ? `${base}/api/public/staged/${coverId}.jpg` : "";
-    const out: Record<string, { ok: boolean; id?: string; error?: string }> = {}; const jobId = randomBytes(8).toString("hex"); jobs.set(jobId, { done: false, out, note: "Starting…", at: Date.now() }); const job = jobs.get(jobId)!; res.json({ ok: true, job: jobId }); void histAdd({ by: String((req as any).currentUser?.username || "").slice(0, 60), id: jobId, at: Date.now(), title: String(videoTitle || title || "Video").slice(0, 120), category: String(category || "General").slice(0, 60), targets: Array.isArray(targets) ? targets.map(String) : [], status: "pending", stage: "Uploading", results: {} }); void (async () => { try { await gate(job, () => run()); } catch (e: any) { out.error = { ok: false, error: String(e?.message || e) }; } finally { job.done = true; job.note = ""; const res: Record<string, { ok: boolean; id?: string; error?: string }> = {}; for (const k of ["facebook", "instagram", "youtube", "pinterest", "tiktok"]) if (out[k]) res[k] = out[k]; if (out.error) res.error = out.error; const any = Object.entries(res).some(([k, v]) => k !== "error" && v.ok); await histPatch(jobId, { status: any ? "done" : "failed", stage: any ? "Published" : "Failed", results: res }); if (any) setTimeout(() => { void refreshAll(true); }, 90_000); } })(); return;
+    const out: Record<string, { ok: boolean; id?: string; error?: string }> = {}; const jobId = randomBytes(8).toString("hex"); jobs.set(jobId, { done: false, out, note: "Starting…", at: Date.now() }); const job = jobs.get(jobId)!; res.json({ ok: true, job: jobId }); void histAdd({ by: String((req as any).currentUser?.username || "").slice(0, 60), id: jobId, at: Date.now(), title: String(videoTitle || title || "Video").slice(0, 120), category: String(category || "General").slice(0, 60), targets: Array.isArray(targets) ? targets.map(String) : [], status: "pending", stage: "Uploading", results: {} }); void (async () => { try { await gate(job, () => run()); } catch (e: any) { out.error = { ok: false, error: String(e?.message || e) }; } finally { job.done = true; job.note = ""; const res: Record<string, { ok: boolean; id?: string; error?: string }> = {}; for (const k of ["facebook", "instagram", "youtube", "pinterest", "tiktok"]) if (out[k]) res[k] = out[k]; if (out.error) res.error = out.error; const any = Object.entries(res).some(([k, v]) => k !== "error" && v.ok); await histPatch(jobId, { status: any ? "done" : "failed", stage: any ? Object.values(res).some(r=>!r.ok||r.error)?"Check channel results":"Uploads accepted" : "Failed", results: res }); if (any) setTimeout(() => { void refreshAll(true); }, 90_000); } })(); return;
     async function run() {
     const j0 = (n: string) => { job.note = n; void histPatch(jobId, { stage: /Instagram: sending/.test(n) ? "Processing on Instagram" : n.replace(/…$/, "") }); };
     // the raw recording was uploaded once; the MP4 (H.264 + AAC, loudness) is made here, in the background, so the student is already free
-    if (finishFirst === true && v && v.ext !== "mp4") { j0("Converting to MP4…"); const nid = randomBytes(8).toString("hex"); const np = join(DIR, `${nid}.mp4`); const { finishFile } = await import("./finish.js"); await finishFile(v.path, np); staged.set(nid, { path: np, at: Date.now(), ext: "mp4" }); v = staged.get(nid)!; url = `${base}/api/public/staged/${nid}.mp4`; }
+    if (finishFirst === true && v) { j0("Converting to MP4…"); const nid = randomBytes(8).toString("hex"); const np = join(DIR, `${nid}.mp4`); const { finishFile } = await import("./finish.js"); await finishFile(v.path, np, true); staged.set(nid, { path: np, at: Date.now(), ext: "mp4" }); v = staged.get(nid)!; url = `${base}/api/public/staged/${nid}.mp4`; }
     const want: string[] = Array.isArray(targets) ? targets : [];
     if (want.includes("facebook")) {
       try {
@@ -148,13 +148,13 @@ export function registerPublishRoutes(app: Express, requireDeveloper: RequestHan
     if (want.includes("youtube")) {
       try {
         j0("YouTube: uploading the Short…"); const sz = (await stat(v.path)).size; const r = await ytUpload(v.path, sz, { title: String(title || videoTitle || "Prime Pip"), description: String(description || caption || ""), tags: ["forex", "trading", "gold", "XAUUSD", "PrimePipFX", "Shorts"] });
-        out.youtube = { ok: true, id: r.id }; if (r.privacy !== "public") out.youtube.error = `Uploaded as ${r.privacy}: Google keeps videos of unverified projects private until the app is audited or published.`;
+        out.youtube = { ok: true, id: r.id }; if (r.privacy !== "public") out.youtube.error = `Uploaded as ${r.privacy}: check visibility and audit status in YouTube Studio.`;
       } catch (e: any) { out.youtube = { ok: false, error: String(e?.message || e) }; }
     }
     if (want.includes("tiktok")) {
       try {
         j0("TikTok: uploading the video…"); const sz = (await stat(v.path)).size; const r = await ttPost(v.path, sz, { title: String(caption || description || title || videoTitle || "Prime Pip").replace(/\s+\n/g, "\n") });
-        out.tiktok = { ok: true, id: r.id }; if (r.privacy === "DRAFT") out.tiktok.error = "Sent to your TikTok drafts (TikTok has not audited the app, so it cannot publish for you yet). Open TikTok → Inbox/Drafts and tap Post."; else if (r.privacy !== "PUBLIC_TO_EVERYONE") out.tiktok.error = `Posted to TikTok as “${r.privacy.toLowerCase().replace(/_/g, " ")}”: TikTok keeps posts from apps it has not audited private. Submit the app for audit to go public.`;
+        out.tiktok = { ok: true, id: r.id }; if (r.privacy === "DRAFT") out.tiktok.error = "Delivered to TikTok Inbox. Review, choose privacy and post in TikTok."; else if (r.privacy !== "PUBLIC_TO_EVERYONE") out.tiktok.error = `Posted to TikTok as “${r.privacy.toLowerCase().replace(/_/g, " ")}”: TikTok keeps posts from apps it has not audited private. Submit the app for audit to go public.`;
       } catch (e: any) { out.tiktok = { ok: false, error: String(e?.message || e) }; }
     }
     if (want.includes("pinterest")) {
@@ -187,13 +187,14 @@ export function registerPublishRoutes(app: Express, requireDeveloper: RequestHan
       const l = await privateListGet("social_publish_cfg"); const c: any = (l && l[0]) || {}; const ch = await readCh(); const b: any = req.body || {};
       const targets: string[] = []; const fbOk = !!(c.metaPageId && c.metaPageToken);
       if (fbOk) targets.push("facebook"); if (fbOk && c.igUserId) targets.push("instagram"); if (ch.ytRefresh) targets.push("youtube"); if (ch.pinAccess && ch.pinBoard) targets.push("pinterest"); if (ch.ttAccess) targets.push("tiktok");
-      if (!targets.length) return res.status(503).json({ ok: false, error: "Posting is not set up yet. Please tell the admin." });
+      if(c.autoSet)for(let i=targets.length-1;i>=0;i--)if(c.auto?.[targets[i]]===false)targets.splice(i,1);
+      if (!targets.length) return res.status(503).json({ ok: false, error: "No enabled channels. Check Social Agent settings." });
       const clean = (v: any, n: number) => String(v || "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").slice(0, n);
       req.body = { id: clean(b.id, 60), coverId: clean(b.coverId, 60), pageId: c.metaPageId, pageToken: c.metaPageToken, igUserId: c.igUserId, title: clean(b.title, 100), description: clean(b.description, 5000), caption: clean(b.caption, 2200), targets, category: clean(b.category, 60), videoTitle: clean(b.videoTitle, 120), finishFirst: b.finishFirst === true };
       next();
     } catch { res.status(500).json({ ok: false, error: "Could not start posting. Try again." }); }
   };
-  app.post("/api/student/social/publish", requireMember, studentCreds, publishH);
+  app.post("/api/student/social/publish", requireDeveloper, studentCreds, publishH);
   /* Only one recording at a time (the host is small, and the screen-share flow is single-user per server job queue):
      the first student to press Record holds the lock, everyone else sees a timer and a greyed-out button until it is released.
      A lock without a heartbeat for 90 s (closed tab, crash) frees itself. */
@@ -201,19 +202,19 @@ export function registerPublishRoutes(app: Express, requireDeveloper: RequestHan
   const lockLive = () => { if (lock && (Date.now() - lock.beat > LOCK_BEAT || Date.now() - lock.since > LOCK_MAX)) lock = null; return lock; };
   const who = (req: any) => { const u = req.currentUser || {}; return { uid: String(u.id || u.username || "x"), name: String(u.name || u.fullName || u.username || "A student").split(" ")[0].slice(0, 20) }; };
   const lockView = (req: any) => { const l = lockLive(); return { busy: !!l, mine: !!l && l.uid === who(req).uid, since: l?.since || 0, by: l ? l.name : "", now: Date.now() }; };
-  app.get("/api/student/social/lock", requireMember, (req, res) => { res.set("Cache-Control", "no-store"); res.json({ ok: true, ...lockView(req) }); });
-  app.post("/api/student/social/lock", requireMember, (req, res) => {
+  app.get("/api/student/social/lock", requireDeveloper, (req, res) => { res.set("Cache-Control", "no-store"); res.json({ ok: true, ...lockView(req) }); });
+  app.post("/api/student/social/lock", requireDeveloper, (req, res) => {
     const w = who(req); const l = lockLive();
     if (l && l.uid !== w.uid) return res.json({ ok: false, ...lockView(req), error: `${l.name} is recording right now. Please wait until they finish.` });
     lock = { uid: w.uid, name: w.name, since: l ? l.since : Date.now(), beat: Date.now() }; res.json({ ok: true, ...lockView(req) });
   });
-  app.post("/api/student/social/unlock", requireMember, (req, res) => { const l = lockLive(); if (l && l.uid === who(req).uid) lock = null; res.json({ ok: true, ...lockView(req) }); });
-  app.get("/api/student/social/ready", requireMember, async (_req, res) => { const l = await privateListGet("social_publish_cfg"); const c: any = (l && l[0]) || {}; const ch = await readCh(); res.json({ ok: true, ready: !!((c.metaPageId && c.metaPageToken) || ch.ytRefresh || (ch.pinAccess && ch.pinBoard) || ch.ttAccess) }); });
+  app.post("/api/student/social/unlock", requireDeveloper, (req, res) => { const l = lockLive(); if (l && l.uid === who(req).uid) lock = null; res.json({ ok: true, ...lockView(req) }); });
+  app.get("/api/student/social/ready", requireDeveloper, async (_req, res) => { const l = await privateListGet("social_publish_cfg"); const c: any = (l && l[0]) || {}; const ch = await readCh(); res.json({ ok: true, ready: !!((c.metaPageId && c.metaPageToken) || ch.ytRefresh || (ch.pinAccess && ch.pinBoard) || ch.ttAccess), channels: Object.entries({facebook:!!(c.metaPageId&&c.metaPageToken),instagram:!!(c.metaPageId&&c.metaPageToken&&c.igUserId),youtube:!!ch.ytRefresh,pinterest:!!(ch.pinAccess&&ch.pinBoard),tiktok:!!ch.ttAccess}).map(([name,connected])=>({name,connected,enabled:!c.autoSet||c.auto?.[name]!==false})) }); });
   app.get("/api/admin/social/insights", requireDeveloper, async (req, res) => {
     res.set("Cache-Control", "no-store"); if (req.query.refresh === "1") await refreshAll(true).catch(() => {}); else void refreshAll(false).catch(() => {});
     const list: PostEntry[] | null = await privateListGet(HIST); if (list === null) return res.json({ ok: false, error: "Private storage is not available on the server yet" });
     res.json({ ok: true, posts: list.slice(0, 60), advice: analyse(list) });
   });
   setInterval(() => { void refreshAll(false).catch(() => {}); }, 3 * 3600_000).unref?.();
-  app.get("/api/admin/social/meta/publish-status", requireMember, (req, res) => { const j = jobs.get(String(req.query.job || "")); if (!j) return res.json({ ok: false, error: "Unknown or expired job." }); res.json({ ok: true, done: j.done, note: j.note, results: j.out }); });
+  app.get("/api/admin/social/meta/publish-status", requireDeveloper, (req, res) => { const j = jobs.get(String(req.query.job || "")); if (!j) return res.json({ ok: false, error: "Unknown or expired job." }); res.json({ ok: true, done: j.done, note: j.note, results: j.out }); });
 }
