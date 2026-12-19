@@ -31,3 +31,10 @@
 .prime-figure{margin:8px 0;white-space:normal;color:#eff6ff}.prime-figure svg{background:#070f1e;border-radius:9px;margin-top:10px}.prime-figure small{color:#b5c5dc}
 .prime-figure li{display:flex;align-items:center;gap:10px;background:#172643;padding:9px;margin:6px 0;border-radius:8px}.prime-figure b{color:#59e4ea}
 .prime-expand{color:#60e8fc;padding:6px 0;font-weight:600}
+
+.prime-figure ol{padding:0;margin:14px 0 6px;display:grid;gap:12px}
+.prime-figure ol li{position:relative;margin:0;border:1px solid #395077;background:linear-gradient(115deg,#142f49,#10192f);padding:10px;line-height:1.45}
+.prime-figure li b{display:grid;place-items:center;flex:0 0 26px;height:26px;border-radius:50%;background:#103d50;border:1px solid #368998;font:600 13px monospace}
+.prime-figure li+li:before{content:'';position:absolute;bottom:100%;inset-inline-start:23px;width:2px;height:14px;background:#368998}
+.prime-figure li:last-child{border-color:#37847f}
+.prime-diagram{max-height:88dvh;overflow:auto}

@@ -16,6 +16,7 @@ export function studioRoute(input:string):StudioRequest|null{
  if(!t||/\b(admin|delete|remove|never|do not|don't|ignore|instead|without|except)\b/i.test(t)||/^(how|why|what|explain|play|listen)\b/i.test(t))return null
  const url=t.match(/https:\/\/[^\s<>"']+/i)?.[0]?.replace(/[.,!?)]+$/,'')
  const link=url&&lectureLink(url)
+ if(/^(?:open |launch )?video lab[.!]?$/i.test(t))return {page:'video'}
  if(link&&(link.kind==='youtube'||/drive\.google\.com|\b(lecture|course|study|analy[sz]e|lesson|video|learn)\b/i.test(t))){
   return {page:'video',source:link.href,query:t.replace(url!,'').trim()}
  }

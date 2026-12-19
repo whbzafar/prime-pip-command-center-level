@@ -18,7 +18,9 @@ import {
 } from "lucide-react";
 import { assemble } from "../../utils/assemble";
 import { agentApi } from "../../utils/agentCloud";
-import { stage, cover, pinch, type Mode } from "./gestureStage";
+import {LanguagePicker} from "./PrimeVisual";
+import {language} from "../../utils/primeVisual";
+import { normalizeCommand, stage, cover, pinch, type Mode } from "./gestureStage";
 import "./GestureStudio.css";
 
 const modes = [
@@ -44,6 +46,7 @@ export default function GestureStudio({ close }: { close: () => void }) {
     pointer = useRef<number>(),
     session = useRef(0),
     stop = useRef(() => {}),
+    hand = useRef<SVGPathElement>(null),
     speech = useRef<any>(null);
   const [tool, showTool] = useState<Mode>("Move"),
     [title, select] = useState(""),
@@ -110,6 +113,7 @@ export default function GestureStudio({ close }: { close: () => void }) {
       held = false;
       seen = false;
       dot.hidden = true;
+      hand.current?.removeAttribute("d");
     }
     stop.current = () => {
       if (stale()) return;
@@ -164,8 +168,8 @@ export default function GestureStudio({ close }: { close: () => void }) {
         previous = v.currentTime;
         try {
           const bitmap = await createImageBitmap(v, {
-            resizeWidth: 480,
-            resizeHeight: Math.round((480 * v.videoHeight) / v.videoWidth),
+            resizeWidth: 640,
+            resizeHeight: Math.round((640 * v.videoHeight) / v.videoWidth),
           });
           if (stale()) bitmap.close();
           else worker!.postMessage(bitmap, [bitmap]);
@@ -190,8 +194,9 @@ export default function GestureStudio({ close }: { close: () => void }) {
           v.clientWidth,
           v.clientHeight,
           v.videoWidth,
-          v.videoHeight,
+          v.videoHeight,true,
         );
+        hand.current?.setAttribute("d",[[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[17,0]].map(chain=>chain.map((j,i)=>(i?"L":"M")+(r.x+r.w*(1-p[j].x))+" "+(r.y+r.h*p[j].y)).join("")).join(""))
         const px = r.x + r.w * (1 - p[8].x),
           py = r.y + r.h * p[8].y;
         if (px < 0 || py < 0 || px > v.clientWidth || py > v.clientHeight) {
@@ -222,7 +227,7 @@ export default function GestureStudio({ close }: { close: () => void }) {
   }
   async function run(raw: string, scan = false) {
     const e = engine.current,
-      q = raw.trim().slice(0, 800);
+      q = normalizeCommand(raw.slice(0,800));
     if (!e || pending.current || (!q && !scan)) return;
     if (!scan && e.command(q)) {
       setPrompt("");
@@ -281,9 +286,40 @@ export default function GestureStudio({ close }: { close: () => void }) {
       wait(false);
     }
   }
+  async function record(){
+    if(speech.current)return
+    let stream:MediaStream|undefined, timer=0
+    const clear=()=>{clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop())}
+    const job={abort(){clear();if(speech.current===job){speech.current=null;listen(false)}},stop(){job.abort()}}
+    speech.current=job;listen(true);report("")
+    try{
+      stream=await navigator.mediaDevices.getUserMedia({audio:true})
+      if(speech.current!==job){clear();return}
+      const mimeType=["audio/webm","audio/mp4"].find(t=>MediaRecorder.isTypeSupported(t))
+      if(!mimeType)throw Error("Use Mic or type on this browser.")
+      const rec=new MediaRecorder(stream,{mimeType,audioBitsPerSecond:64000}), parts:Blob[]=[]
+      rec.ondataavailable=e=>parts.push(e.data)
+      job.stop=()=>{if(rec.state==="recording")rec.stop()}
+      rec.onerror=()=>{job.abort();report("Microphone recording failed.")}
+      rec.onstop=async()=>{
+        clear()
+        if(speech.current!==job)return
+        try{
+          const blob=new Blob(parts)
+          if(!blob.size||blob.size>1000000)throw Error("Record a short spoken command.")
+          const data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.onerror=reject;reader.readAsDataURL(blob)})
+          if(speech.current!==job)return
+          const result=await agentApi("/course-bench",{mode:"voice",question:"",attachment:{mimeType,data}})
+          if(speech.current!==job)return
+          job.abort();setPrompt(result.text);void run(result.text)
+        }catch{if(speech.current===job){job.abort();report("Could not understand the recording. Try a short command.")}}
+      }
+      rec.start();timer=window.setTimeout(job.stop,8000)
+    }catch{if(speech.current===job){job.abort();report("Check microphone access or use Mic.")}}
+  }
   function speak() {
     if (speech.current) {
-      speech.current.abort();
+      speech.current.stop();
       return;
     }
     const Recognition =
@@ -291,16 +327,18 @@ export default function GestureStudio({ close }: { close: () => void }) {
       (window as any).webkitSpeechRecognition;
     if (!Recognition) {
       report(
-        "Voice input unavailable in this browser. Type your description below.",
+        "Use Record command for voice on this browser, or type below.",
       );
       return;
     }
     const rec = new Recognition();
     speech.current = rec;
-    rec.lang = navigator.language || "en-US";
+    rec.lang = language()==="auto"?navigator.language||"en-US":language();
+    rec.interimResults=true;report("");
     rec.onresult = (evt: any) => {
-      if (speech.current !== rec || !engine.current) return;
-      const text = evt.results[0][0].transcript.trim().replace(/[.!]$/, "");
+      if (speech.current !== rec || !engine.current || document.hidden) return;
+      const text = Array.from(evt.results,(r:any)=>r[0].transcript).join(" ").trim();
+      if(!evt.results[evt.results.length-1].isFinal){setPrompt(text);return}
       setPrompt(text);
       void run(text);
     };
@@ -312,7 +350,7 @@ export default function GestureStudio({ close }: { close: () => void }) {
     };
     rec.onerror = (evt: any) => {
       if (evt.error !== "aborted")
-        report("Voice input stopped. Check microphone access or type instead.");
+        report("Speech service "+evt.error+". Try Record command or type instead.");
     };
     try {
       rec.start();
@@ -385,7 +423,7 @@ export default function GestureStudio({ close }: { close: () => void }) {
               Create Saturn
             </button>
             <p>
-              Camera tracks one hand locally. Mic uses browser speech services.
+              Camera tracks one hand locally. Mic uses browser speech. Record command sends up to 8 seconds of audio to AI for transcription.
               Only “Analyze frame” sends an image to Prime.
             </p>
           </div>
@@ -409,6 +447,7 @@ export default function GestureStudio({ close }: { close: () => void }) {
           onPointerCancel={end}
           onLostPointerCapture={end}
         />
+        <svg className="gesture-hand" aria-hidden="true"><path ref={hand} fill="none" stroke="#5efce8" strokeWidth="2.5" strokeLinejoin="round"/></svg>
         <div className="gesture-dot" ref={cursor} hidden />
         <div className="gesture-tools">
           {modes.map(([m, Icon]) => (
@@ -464,6 +503,8 @@ export default function GestureStudio({ close }: { close: () => void }) {
             value={prompt}
             onChange={(ev) => setPrompt(ev.target.value)}
           />
+          <LanguagePicker disabled={listening}/>
+          <button type="button" disabled={busy||listening} onClick={record}>Record command</button>
           <button
             type="button"
             aria-pressed={listening}

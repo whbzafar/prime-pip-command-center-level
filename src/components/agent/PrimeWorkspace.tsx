@@ -45,7 +45,7 @@ function Directory({close}:{close:()=>void}) {
 }
 
 export default function PrimeWorkspace({request,owner,close}:{request:StudioRequest;owner:boolean;close:()=>void}) {
-  const [page,setPage]=useState<Workspace>(['courses','video'].includes(request.page)?'tools':request.page);
+  const [page,setPage]=useState<Workspace>(request.page==='courses'?'tools':request.page);
   useEffect(()=>{if(page!=='music')return;window.addEventListener('ppfx-music-stop',close);return ()=>window.removeEventListener('ppfx-music-stop',close);},[page,close]);
   useEffect(()=>{if(page!=='music')stopMusic();},[page]);
   const [correction,setCorrection]=useState('');
@@ -89,6 +89,7 @@ export default function PrimeWorkspace({request,owner,close}:{request:StudioRequ
         {page==='discovery'&&<DiscoveryLab initial={request.query||''} build={v=>{setPage('projects');setDiscovery(v)}}/>}
         {page==='car'&&<Car initial={request.page==='car'?request.query:undefined}/>}
         {page==='create'&&<Motion {...(request.page==='create'?request:{})}/>}
+        {page==='video'&&<CourseMap lecture source={request.source} query={request.query}/>}
         {page==='teach'&&<CourseMap source={request.source} query={request.query}/>}
         {page==='access'&&<Directory close={close}/>}
       </Suspense>

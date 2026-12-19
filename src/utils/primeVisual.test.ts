@@ -2,6 +2,7 @@ import {it,expect,vi} from 'vitest'
 import {diagram,prefix,wantsVisual,spokenLanguage,languagePrompt} from './primeVisual'
 import {liveSession} from './liveSession'
 it('shows diagrams in chat unless a dedicated editor was requested',()=>{
+ expect(wantsVisual('Trading kisne ijad ki hai mujhe graphically form ke andar likhkar de.')).toBe(true)
  expect(wantsVisual('Show a visual representation of the last concept')).toBe(true)
  expect(wantsVisual('Draw an arrow in Freehand Canvas')).toBe(false)
  expect(wantsVisual('make a video about a pattern')).toBe(false)

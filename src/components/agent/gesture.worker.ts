@@ -40,6 +40,9 @@ self.onmessage = async ({ data }: { data: ImageBitmap | null }) => {
           baseOptions: { modelAssetBuffer: await modelBytes() },
           runningMode: "VIDEO",
           numHands: 1,
+          minHandDetectionConfidence: .38,
+          minHandPresenceConfidence: .38,
+          minTrackingConfidence: .42,
         },
       );
       self.postMessage("ready");

@@ -92,7 +92,7 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 .gesture-view video {
   transform: scaleX(-1);
@@ -279,3 +279,6 @@
     padding-block: 3px;
   }
 }
+
+.gesture-hand{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;filter:drop-shadow(0 1px 2px #001)}
+.gesture-room select{background:#12233e;color:white;padding:5px;border-radius:8px;max-width:95px}
