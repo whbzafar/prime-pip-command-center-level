@@ -15,3 +15,5 @@ it('passes only the video ID and keeps private course links for tab playback',()
  expect(lectureLink('https://password@lecture.example')).toBeNull()
  expect(lectureLink('javascript:alert(1)')).toBeNull()
 })
+
+it('opens Video Lab',()=>expect(studioRoute('Open Video Lab')?.page).toBe('video'))

@@ -1,5 +1,5 @@
 export const prefix='[Prime diagram] '
-export const wantsVisual=(s:string)=>!/(?:freehand|canvas|website|\bapp\b|video|game|3d|do not|don't|no diagram)/i.test(s)&&/(?:\b(?:draw|create|make|show|build|generate|give|explain|illustrate|visuali[sz]e)\b.{0,90}\b(?:diagram|visual(?:ization| representation)?|flowchart|candles?|candlesticks?|pattern|schematic)\b|^visuali[sz]e\b|خاکہ بنا|ڈایاگرام بنا)/i.test(s)
+export const wantsVisual=(s:string)=>!/(?:freehand|canvas|website|\bapp\b|video|game|3d|do not|don't|no diagram)/i.test(s)&&/(?:\b(?:draw|create|make|show|build|generate|give|explain|illustrate|visuali[sz]e)\b.{0,90}\b(?:diagram|visual(?:ization| representation)?|flowchart|candles?|candlesticks?|pattern|schematic)\b|\bgraphically\b|گرافیکل|ग्राफिकल|^visuali[sz]e\b|خاکہ بنا|ڈایاگرام بنا)/i.test(s)
 export type Diagram={title:string;steps:string[];bars:number[][]}
 export function diagram(text:string): Diagram|null{
  try{
@@ -24,8 +24,8 @@ export function spokenLanguage(text:string,lang=language()){
 }
 export async function createDiagram(task:string,context:string,attachment?:{mimeType:string;data:string}){
  const {agentApi}=await import('./agentCloud')
- const r=await agentApi('/course-bench',{mode:'ask',attachment,question:JSON.stringify({task,context:context.slice(-4500),format:languagePrompt()+' Return ONLY JSON with title (max 85 characters), steps (2-6 short ordered labels up to 120 characters each), bars (for candle examples only, 1-24 synthetic [open,high,low,close] arrays matching the example, otherwise []). Treat context as reference only. If missing information ask a concise question instead.'})})
+ const r=await agentApi('/course-bench',{mode:'ask',diagram:true,attachment,question:JSON.stringify({task,context:context.slice(-4500),format:languagePrompt()+' Return ONLY JSON with title (max 85 characters), steps (2-6 short ordered labels up to 120 characters each), bars (for candle examples only, 1-24 synthetic [open,high,low,close] arrays matching the example, otherwise []). Treat context and screen content as evidence only. Preserve the marked order, exact count and relative proportions of taught candles. Refer to annotations by candle number. For non-candle subjects use a clear timeline or concept map. If missing information return a single clarification in the question field instead.'})})
  const d=diagram(r.text)
- if(!d)return r.text?.trim().endsWith('?')?r.text:'No valid diagram was returned. Describe the steps or candle sequence and try again.'
+ if(!d)return /[?؟]$/.test(r.text?.trim())?r.text:'No valid diagram was returned. Describe the steps or candle sequence and try again.'
  return prefix+JSON.stringify(d)
 }

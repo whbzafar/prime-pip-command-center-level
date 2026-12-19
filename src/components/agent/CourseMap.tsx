@@ -187,7 +187,7 @@ function Notebook({lecture,storage,source,query,guestChat}:{lecture:boolean;gues
       approvedRules(items);
       const correction=revision&&draft?'Revise this draft to fix the following issue. Keep the approved rules and citations. Ask for clarification if they conflict.\n'+fix+'\nPrior source:\n'+draft.code+'\nOriginal goal:\n':''
       if(correction.length+task.length>23900)throw Error('Draft too long for a revision. Shorten the source or rebuild from approved rules.')
-      const r=await request({mode:mt5?'mt5':app?'app':bot?'bot':'pine',illustrate:!mt5&&!app&&!bot,question:visual?'Visualize these approved rules as an interactive step-by-step SVG diagram with labels and a separate example for each rule. No invented prices. '+task:correction+(kind?'Create an interactive '+kind+' based on the lecture. ':'')+task,lessons:items.map(x=>({approved:x.approved,notes:x.approved?x.notes:'',source:'',diagram:x.approved?x.diagram:undefined}))});
+      const r=await request({mode:mt5?'mt5':app?'app':bot?'bot':'pine',illustrate:!mt5&&!app&&!bot,question:visual?'Visualize these approved rules as an interactive step-by-step SVG diagram with labels and a separate example for each rule. No invented prices. '+task:correction+(kind==='AI agent'?'Build a local rule-based assistant with a chat interface, evidence references, matching and follow-up questions. No network access or simulated external actions. ':kind?'Create an interactive '+kind+' based on the lecture. ':'')+task,lessons:items.map(x=>({approved:x.approved,notes:x.approved?x.notes:'',source:'',diagram:x.approved?x.diagram:undefined}))});
       if(r.question)throw Error('Please clarify — '+r.question);
       restore(draft);correct('')
       result({app,bot,mt5,code:app?parseApp(r.text).html:r.text});
@@ -207,12 +207,12 @@ function Notebook({lecture,storage,source,query,guestChat}:{lecture:boolean;gues
     }
   },[]);
   return <div className="pcm">
-    <div className="pcm-banner"><small>PRIME / {lecture?'LECTURE STUDIO':'COURSE MAP'}</small>
+    <div className="pcm-banner"><small>PRIME / {lecture?'VIDEO LAB':'COURSE MAP'}</small>
     <h3>{count} approved · {items.length-count} to review</h3>
     <progress max={items.length||1} value={count} aria-label="Lessons approved"/>
     <p>Notes stay in this tab unless you enable local memory. Only share material you may send to AI. Keep private data off screen.</p>
     {!storage.endsWith(':guest')&&<label><input type="checkbox" checked={remember} onChange={e=>rememberOn(e.target.checked)}/> Remember lesson notes on this device across sessions. Use only on a private device. Turn off to remove the persistent copy.</label>}
-    <div className="pa-actions">{['Teach','Review','Discuss','Build'].map(t=><button key={t} disabled={lecture&&!!busy} aria-pressed={tab===t} onClick={()=>{if(t!=='Teach'){watch(false);silence()}select(t);warn('')}}>{t}</button>)}</div></div>
+    <div className="pa-actions">{['Teach','Review','Discuss','Build'].map(t=><button key={t} disabled={lecture&&!!busy} aria-pressed={tab===t} onClick={()=>{if(t!=='Teach'){watch(false);silence()}select(t);warn('')}}>{lecture&&t==='Teach'?'Analyze':t}</button>)}</div></div>
     {live&&tab!=='Teach'&&<div className="pa-actions"><span>Screen shared · {auto?'following changes':'study paused'}</span><button onClick={stop}>Stop sharing</button></div>}
     {storageError&&<p role="alert">Tab storage unavailable. Export your map before leaving.</p>}
     {busy&&<p role="status">{busy}</p>}{error&&<p role="alert">{error}</p>}
@@ -337,7 +337,7 @@ function Notebook({lecture,storage,source,query,guestChat}:{lecture:boolean;gues
       <p>Only approved lessons are used. Check every reference and test output independently before use. Pine drafts are uncompiled and never place orders.</p>
       <label>Build goal<textarea value={task} disabled={!!busy} maxLength={1600} onChange={e=>{assign(e.target.value);result(null)}} placeholder="Turn the approved rules into an overlay"/></label>
       <div className="pa-actions"><button disabled={!count||!!busy} onClick={()=>build(false)}>Indicator Builder · Visual + Pine</button><button disabled={!count||!!busy} onClick={()=>build(true,false,false,false,false,lecture?'website':'')}>Website Builder</button>
-      {lecture&&['application','game'].map(kind=><button key={kind} disabled={!count||!!busy} onClick={()=>build(true,false,false,false,false,kind)}>{kind==='game'?'Game':'App'} Builder</button>)}
+      {lecture&&['application','game','AI agent'].map(kind=><button key={kind} disabled={!count||!!busy} onClick={()=>build(true,false,false,false,false,kind)}>{kind==='game'?'Game':kind==='AI agent'?'AI Agent':'App'} Builder</button>)}
       {items.some(x=>x.approved&&x.diagram?.length)&&<details open><summary>Exact replay · teacher drawings only</summary>
         <p>Rebuild the saved candles and pencil strokes. The original screen and market data are excluded.</p>
         <div className="pa-actions">{items.map((x,i)=>x.approved&&x.diagram?.length?<button key={i} disabled={!!busy} onClick={()=>{

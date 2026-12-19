@@ -32,7 +32,7 @@ const entries = Object.entries(CATEGORY_SUMMARIES).filter(
   ([id, c]) => !['ADMIN', 'EVOLUTION','PRIME_AGENT'].includes(id) && !/(admin|developer|owner)/i.test(c.roleRequired || ''),
 );
 const Gesture=lazy(()=>import('./GestureStudio'))
-const tabs = ['Chat', 'Guide', 'Lessons', 'Projects', 'Music', '3D studio', 'Motion','Discovery Lab','Launch','Gesture AI'] as const;
+const tabs = ['Chat', 'Guide', 'Lessons', 'Projects', 'Music', '3D studio', 'Motion','Discovery Lab','Launch','Video Lab','Gesture AI'] as const;
 type Tab = (typeof tabs)[number];
 export default function GuestPrime() {
   const [open, show] = useState(false),
@@ -205,7 +205,8 @@ export default function GuestPrime() {
     }
     const route=!shared?studioRoute(t):null
     if(/^(?:(?:open|launch|start) )?gesture ai[.!]?$/i.test(t)){go('Gesture AI');return}
-    if(route&&route.page!=='video'){
+    if(route?.page==='video'){go('Video Lab',t);return}
+    if(route){
       set('');detail('');respond('')
       go(route.page==='car'?'3D studio':'Motion',t)
       return
@@ -286,7 +287,7 @@ export default function GuestPrime() {
       wait(false);
     }
   }
-  const destinations:Record<typeof cards[number][0],Tab>={discovery:'Discovery Lab',projects:'Projects',launch:'Launch',music:'Music',car:'3D studio',create:'Motion',gesture:'Gesture AI',access:'Guide'}
+  const destinations:Record<typeof cards[number][0],Tab>={video:'Video Lab',discovery:'Discovery Lab',projects:'Projects',launch:'Launch',music:'Music',car:'3D studio',create:'Motion',gesture:'Gesture AI',access:'Guide'}
   function dismiss(close:boolean){
     stopScreen();stopMusic();if(close)attach(null);show(false)
   }
@@ -415,6 +416,8 @@ export default function GuestPrime() {
                   </>
                 ) : page==='Launch'?(
                   <div className="pa-grid">{Object.entries(launchers).map(([name,url])=><a key={name} href={url} target="_blank" rel="noreferrer">{name}</a>)}</div>
+                ) : page==='Video Lab'?(
+                  <CourseMap guest lecture source={studioRoute(brief)?.source} query={studioRoute(brief)?.query}/>
                 ) : page==='Gesture AI'?(
                   <Gesture close={()=>{go('Chat');menu(true)}}/>
                 ) : page === 'Lessons' ? (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cover, pinch } from "./gestureStage";
+import { cover, pinch, normalizeCommand } from "./gestureStage";
 import { cards, titles } from "./PrimeCatalog";
 import { primeIntent } from "../../utils/primeIntent";
 
@@ -10,6 +10,12 @@ describe("Gesture AI", () => {
     expect(names).toContain("Gesture AI");
     expect(names.join(" ")).not.toMatch(/teach|lecture|mt5|connection provider/i);
   });
+  it("keeps the whole camera visible and interprets spoken commands",()=>{
+    expect(cover(360,720,1280,720,true)).toEqual({x:0,y:258.75,w:360,h:202.5})
+    expect(normalizeCommand('Move it to the left.')).toBe('left')
+    expect(normalizeCommand('اسے اوپر کرو')).toBe('up')
+    expect(normalizeCommand('start writing')).toBe('write')
+  })
   it("maps a landscape camera into the visible portrait crop", () => {
     expect(cover(360,720,1280,720)).toEqual({x:-460,y:0,w:1280,h:720});
     expect(cover(960,540,640,480)).toEqual({x:0,y:-90,w:960,h:720});

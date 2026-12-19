@@ -19,6 +19,10 @@ export function LectureSource({source,busy,used,run,add,review}:Props){
  const [file,choose]=useState<File|null>(null),[status,progress]=useState('')
  const stop=useRef(false),mounted=useRef(true),stream=useRef<MediaStream|null>(null),rec=useRef<MediaRecorder|null>(null)
  const link=lectureLink(url.trim())
+ const [share,setShare]=useState(false)
+ const u=link&&new URL(link.href)
+ const drive=u&&u.hostname==='drive.google.com'&&(u.pathname.match(/\/file\/d\/([\w-]+)/)?.[1]||u.searchParams.get('id'))
+ const tab=share||(!drive&&link?.kind==='tab')
  function finish(){
    stop.current=true
    if(rec.current?.state==='recording')rec.current.stop()
@@ -37,7 +41,12 @@ export function LectureSource({source,busy,used,run,add,review}:Props){
       return
      }
      if(!link)throw Error('Enter an HTTPS lecture link or a single YouTube video, not a playlist.')
-     if(link.kind==='youtube'){
+     if(drive&&!tab){
+       const r=await agentApi('/course-bench',{mode:'study',driveId:drive,rights,question})
+       if(mounted.current){add('Drive · '+drive,r.text);review()}
+       return
+     }
+     if(link.kind==='youtube'&&!tab){
       if(!Number.isInteger(minutes)||minutes<0||minutes>720)throw Error('Use a whole number of minutes up to 720.')
       const count=Math.ceil(minutes/20)||1
       let available=300-used.length
@@ -99,12 +108,13 @@ export function LectureSource({source,busy,used,run,add,review}:Props){
  return <article>
    <h3>Lecture Studio</h3>
    <p>Analyze the demonstration and spoken instructions, review the evidence, then build from approved notes.</p>
-   <label>Lecture link<input type="url" value={url} disabled={busy||!!file} onChange={e=>{setUrl(e.target.value);allow(false)}} placeholder="YouTube, Google Drive or course page"/></label>
-   {!file&&link?.kind==='youtube'&&<label>Length in minutes for long videos (optional)<input type="number" min={1} max={720} disabled={busy} value={minutes||''} onChange={e=>duration(Number(e.target.value))}/><small>Uses 20-minute sections. Reuse the same link and length to resume.</small></label>}
-   {!file&&link?.kind==='tab'&&<p><a href={link.href} target="_blank" rel="noopener noreferrer" style={{textDecoration:'underline'}}>Open {linkHost(link.href)} ↗</a> and sign in there first. Pause at the start, then choose that browser tab with audio and play the lecture. Prime sends one-minute video clips for analysis while you watch. Keep private details off screen. Protected playback may be unavailable.</p>}
+   <label>Lecture link<input type="url" value={url} disabled={busy||!!file} onChange={e=>{setUrl(e.target.value);allow(false);setShare(false)}} placeholder="YouTube, Google Drive or course page"/></label>
+   {!file&&link&&(drive||link.kind==='youtube')&&<label><input type="checkbox" checked={share} disabled={busy} onChange={e=>setShare(e.target.checked)}/> Share tab with sound instead {drive?'· direct import needs a public MP4/WebM up to 10 MB':'· use if direct analysis fails'}</label>}
+   {!file&&!tab&&link?.kind==='youtube'&&<label>Length in minutes for long videos (optional)<input type="number" min={1} max={720} disabled={busy} value={minutes||''} onChange={e=>duration(Number(e.target.value))}/><small>Uses 20-minute sections. Reuse the same link and length to resume.</small></label>}
+   {!file&&link&&tab&&<p><a href={link.href} target="_blank" rel="noopener noreferrer" style={{textDecoration:'underline'}}>Open {linkHost(link.href)} ↗</a> and sign in there first. Pause at the start, then choose that browser tab with audio and play the lecture. Prime sends one-minute video clips for analysis while you watch. Keep private details off screen. Protected playback may be unavailable.</p>}
    <label>Or upload a permitted clip (MP4 or WebM, up to 10 MB)<input type="file" accept="video/mp4,video/webm" disabled={busy} onChange={e=>{choose(e.target.files?.[0]||null);allow(false)}}/></label>
    <label><input type="checkbox" checked={rights} disabled={busy} onChange={e=>allow(e.target.checked)}/> I have permission to share this video and audio with AI for analysis.</label>
-   <div className="pa-actions"><button disabled={busy||!rights||(!file&&!link)} onClick={analyze}>{!file&&link?.kind==='tab'?'Share lecture tab with audio':'Analyze lecture'}</button>
+   <div className="pa-actions"><button disabled={busy||!rights||(!file&&!link)} onClick={analyze}>{!file&&tab?'Share lecture tab with audio':'Analyze lecture'}</button>
    {busy&&<button onClick={finish}>Stop after current section</button>}</div>
    <p role="status">{status}</p>
  </article>

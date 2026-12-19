@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {courseInput,courseOutput} from './courseBench';
+import {courseInput,courseOutput,driveClip} from './courseBench';
 import {primeIntent} from '../../src/utils/primeIntent';
 const lessons=[{source:'S',notes:'do not send',approved:false},{source:'T',notes:'plot 20 EMA',approved:true}];
 const pine=courseInput({mode:'pine',question:'overlay',lessons});
@@ -57,4 +57,16 @@ it('requires permission, matching clip headers and timestamped notes',()=>{
  expect(input.parts[0].inlineData).toEqual(clip)
  expect(()=>courseOutput(input,'No video')).toThrow()
  expect(courseOutput(input,'00:01 A diagram').text).toContain('diagram')
+})
+
+it('rejects unsafe Drive inputs before fetching and checks audio containers',async()=>{
+  for(const driveId of ['../invalid-path','abc&other=true','https://example.org']){
+    await expect(driveClip({mode:'study',rights:true,driveId})).rejects.toThrow()
+  }
+  await expect(driveClip({mode:'study',rights:false,driveId:'abcdefghijk'})).rejects.toThrow()
+  const data=Buffer.from('1a45dfa3'+'00'.repeat(20),'hex').toString('base64')
+  const input={mode:'voice',question:'',attachment:{data,mimeType:'audio/webm'}}
+  expect(courseInput(input).parts[0].inlineData.data).toBe(data)
+  expect(()=>courseInput({...input,attachment:{data,mimeType:'audio/mp4'}})).toThrow()
+  expect(()=>courseInput({...input,mode:'ask'})).toThrow()
 })

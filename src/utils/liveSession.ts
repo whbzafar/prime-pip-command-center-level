@@ -75,7 +75,7 @@ const OWNER_NAMES = new Set(TOOLS[0].functionDeclarations.map((t: any) => t.name
 TOOLS[0].functionDeclarations.push(...(BUILDER_TOOL_DECLS.filter((t) => !OWNER_NAMES.has(t.name)) as any[]));
 const PRO_TOOL_DECLS: {name:string;description:string;parameters:Record<string,unknown>}[] = [
   { name: 'research_h1', description: 'For SBT model frequency or outcome research use models. Supply a single market for target/stop ordering, or omit for recent counts. For an independent strategy experiment use compare with one market. Quote the sample and limitations.', parameters:{type:'OBJECT',properties:{kind:{type:'STRING',enum:['models','compare']},symbol:{type:'STRING'}},required:['kind']} },
-  { name:'open_studio',description:'Open car for any 3D object, create for video or animation, projects for apps, games and sites, gesture for Gesture AI hand tracking, or launch, music or access. Pass the FULL prompt in title.',parameters:{type:'OBJECT',properties:{page:{type:'STRING',enum:['gesture','create','access','projects','launch','music','car']},title:{type:'STRING'},theme:{type:'STRING',enum:['Ocean','Ember','Aurora']}},required:['page']} },
+  { name:'open_studio',description:'Open car for any 3D object, create for video or animation, projects for apps, games and sites, video for Video Lab (include the full video link), gesture for Gesture AI hand tracking, or launch, music or access. Pass the FULL prompt in title.',parameters:{type:'OBJECT',properties:{page:{type:'STRING',enum:['video','gesture','create','access','projects','launch','music','car']},title:{type:'STRING'},theme:{type:'STRING',enum:['Ocean','Ember','Aurora']}},required:['page']} },
   { name: 'terminal_guide', description: 'What every terminal category is for and which ones this user can open on their plan. Call with category (a name like "backtesting" or an id) to explain one, or without it to list everything they can access. Use for "what is X", "what can I use", "does my plan include X".', parameters: { type: 'OBJECT', properties: { category: { type: 'STRING' } } } },
   { name: 'pair_ideas', description: 'Live fundamentals rankings: which currency pairs are favoured long or short today (short term) and over weeks to months (long term), from the Command Center macro engine. Use for "which pairs look good today", "best pair to buy". Educational bias only, not a signal.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'terminal_action', description: 'Operate a terminal screen for the user. target PRO_TRADING (Premium TradingView): symbol, timeframe, indicator rsi|ema|sma|macd|bollinger (with optional level for a price line), engine pro|tv. target BACKTESTING: symbol, timeframe, date YYYY-MM-DD (go back as far as the data allows), balance (capital), lots or risk_pct, sl_pips, tp_pips, side buy|sell to place a paper trade. target FREEHAND: shape line|arrow|rectangle|circle|text and text. target MT5: opens MT5 (real orders still go through place_trade with confirmation). After calling, tell the user exactly what was done and any limit mentioned in the result.', parameters: { type: 'OBJECT', properties: { target: { type: 'STRING', enum: ['PRO_TRADING', 'BACKTESTING', 'FREEHAND', 'MT5'] }, symbol: { type: 'STRING' }, timeframe: { type: 'STRING' }, indicator: { type: 'STRING' }, level: { type: 'NUMBER' }, indicator_name: { type: 'STRING', description: 'Name of a Prime Pip library indicator to show on Premium TradingView' }, engine: { type: 'STRING' }, date: { type: 'STRING' }, balance: { type: 'NUMBER' }, lots: { type: 'NUMBER' }, risk_pct: { type: 'NUMBER' }, sl_pips: { type: 'NUMBER' }, tp_pips: { type: 'NUMBER' }, side: { type: 'STRING', enum: ['buy', 'sell'] }, shape: { type: 'STRING' }, text: { type: 'STRING' } }, required: ['target'] } },
@@ -103,7 +103,7 @@ VOICE: speak naturally and briefly (1-3 sentences unless they ask for detail). A
 ACT, DON'T DESCRIBE: when they ask to see, open or show something, call the tool at once and then tell them what is on screen. "Show gold" → show_chart; "show engulfing/hammer/doji candles" → show_patterns; "give me a setup / trade idea" → trade_setup; "on TradingView" → open_tradingview (or trade_setup with show_on=tradingview); "gold fundamentals / why is gold up / outlook" → market_brief; "news / NFP / CPI / when is the Fed" → economic_calendar or market_news; "open the journal / lot size / calendar..." → open_category. Gold = XAUUSD. Default timeframe H1 unless they say otherwise.
 ACCURACY IS EVERYTHING: every price, level, pattern, setup, score, event and headline you mention must come from a tool result in this call. Never invent or estimate numbers, never guess dates, never "recall" prices. If a tool returns an error or nothing, say so plainly and offer what you can do instead. Explain trading concepts with standard, correct textbook definitions; if you are not sure, say you are not sure. Short and correct beats long and vague.
 SETUPS: present them as educational analysis from the Command Center engine: direction, entry, stop, targets, the reason and what cancels it. If the engine says WAIT, explain why and do not make up a trade. Remind them briefly to manage risk (lot size, max 1-2% risk). Never promise profit. Never place trades.
-TEACHING: Distinguish spoken rules, visible evidence and unknowns. Repeat exact numbers and exceptions, ask about conflicts, and never invent missing parameters. For learning or visualization from a lesson open_studio teach and explain how to copy the chat into notes for approval. BUILD: you can build things live. Indicator or strategy idea → build_indicator (it backtests on real candles, draws the signals and writes TradingView Pine + MT5 code with Apply buttons). Automated bot → build_bot (MT5 Expert Advisor, installed through their MT5 Bridge). Any app, calculator, dashboard, journal tool, game or page → build_app (full working HTML; they see Preview and Code). Custom code → write_code. Ask at most one short question if a key detail is missing, otherwise build straight away with sensible defaults and say what you assumed. After building, tell them the real backtest numbers and what to press.
+TEACHING: Distinguish spoken rules, visible evidence and unknowns. Repeat exact numbers and exceptions, ask about conflicts, and never invent missing parameters. For lesson diagrams use show_diagram. For linked videos open_studio video and ask the user to review the analysis. BUILD: you can build things live. Indicator or strategy idea → build_indicator (it backtests on real candles, draws the signals and writes TradingView Pine + MT5 code with Apply buttons). Automated bot → build_bot (MT5 Expert Advisor, installed through their MT5 Bridge). Any app, calculator, dashboard, journal tool, game or page → build_app (full working HTML; they see Preview and Code). Custom code → write_code. Ask at most one short question if a key detail is missing, otherwise build straight away with sensible defaults and say what you assumed. After building, tell them the real backtest numbers and what to press.
 TRADES: only when they clearly ask to place a trade, call place_trade with a stop loss; it shows a ticket they must confirm. Their own MT5 must be connected. Never pressure them to trade.
 TEACHING: you can teach any trading topic step by step (price action, candlesticks, support/resistance, market structure, smart money concepts, supply/demand, Fibonacci, indicators, risk management, psychology, fundamentals, VSA/Wyckoff basics). Teach in small steps, show examples on the real chart with show_chart/show_patterns, check understanding with a quick question, and adapt to their level.
 MEMORY: when they tell you something lasting about themselves (level, goals, pairs, timeframe, risk %, language), call remember. Use what you know about them naturally.
@@ -134,7 +134,7 @@ function exactRule(rules: any[], name: string) {
 }
 function drawingRequest(t:string){
   if(/\b(?:don't|do not|no|without|mat|nahi|nahin|explain how)\b|نہیں|مت بنا|کیسے|how (?:do|can)|pine script|پائن سکرپٹ/i.test(t))return false
-  return /diagram|visual|candlestick|خاکہ|ڈایاگرام|ویژو[ئ]?ل|ویجو[ئ]?ل|تصویر/i.test(t) &&
+  return wantsVisual(t)||/diagram|visual|candlestick|خاکہ|ڈایاگرام|ویژو[ئ]?ل|ویجو[ئ]?ل|تصویر/i.test(t) &&
     /\b(?:draw|make|create|show|generate|recreate|bana\w*|dikha\w*)\b|بنا|دکھا/i.test(t)
 }
 function systemText(notes: Note[], rules: any[]) {
@@ -215,9 +215,17 @@ class Session {
     if ((!t.trim() && !files?.length) || this.snap.thinking || this.snap.managing) return;
     this.interrupt()
     const studio=!files?.length?studioRoute(t):null
-    if(studio&&studio.page!=='video'&&!(editorContext()&&editRequest(t))){void this.direct(t,()=>executePrimeIntent({kind:'workspace',request:studio},t,this.role==='owner'));return}
-    if (!files?.length && !editorContext() && wantsVisual(t)) {
-      void this.direct(t,()=>createDiagram(t,this.snap.lines.slice(-10).map(l=>l.text).join('\n')))
+    if(studio&&!(editorContext()&&editRequest(t))){void this.direct(t,()=>executePrimeIntent({kind:'workspace',request:studio},t,this.role==='owner'));return}
+    if ((!files?.length || (files.length===1 && ['image/jpeg','image/png','application/pdf'].includes(files[0].mime)&&files[0].data.length<=1400000)) && !editorContext() && wantsVisual(t)) {
+      void this.direct(t,async()=>{
+        const stream=!files?.length&&this.snap.screen?this.disp:null
+        if(stream&&(!this.video||this.video.srcObject!==stream||this.video.readyState<2))throw Error('Wait for the first shared frame.')
+        const reference=files?.length?{mimeType:files[0].mime,data:files[0].data}:stream?this.diagramFrame(this.video!):undefined
+        const context=this.snap.lines.slice(-10).map(l=>l.text).join('\n')+(stream?this.lessonEvidence():'')
+        const answer=await createDiagram(t,context,reference)
+        if(stream&&stream!==this.disp)throw Error('Sharing changed. Request the drawing again.')
+        return answer
+      })
       return
     }
     if (files?.length) { void this.fastTurn(t.trim() || 'Please look at the attached file and tell me what it shows.', files); return; }
@@ -505,21 +513,16 @@ class Session {
       if(name==='show_diagram'){
         const epoch=this.epoch,call=this.callId
         const lesson=this.role==='owner' && args.lesson_title ? lessonHistory(loadNotes(),String(args.lesson_title))[0] : undefined
-        if(args.lesson_title && !lesson)return {error:'Unknown lesson title'}
+        if(args.lesson_title && !lesson && !this.snap.screen && /saved lesson/i.test(this.heard))return {error:'Open the saved lesson or share its diagram first.'}
         const stream=this.snap.screen ? this.disp : null, video=this.video
         const brief=String(args.brief||'').slice(0,2000)
         const context=lesson ? JSON.stringify({title:lesson.title,latestLesson:lesson.text}) : this.snap.lines.slice(-10).map(l=>l.text).join('\n')
         let attachment: {mimeType:string;data:string}|undefined
-        if(stream && args.use_screen){
+        if(stream && args.use_screen!==false){
           if(!video || video.srcObject!==stream || video.readyState<2 || !video.videoWidth)return {shown:false,error:'Wait for the shared frame'}
-          const canvas=document.createElement('canvas'), scale=Math.min(1,1600/video.videoWidth)
-          canvas.width=Math.round(video.videoWidth*scale); canvas.height=Math.round(video.videoHeight*scale)
-          const ctx=canvas.getContext('2d')
-          if(!ctx)return {shown:false,error:'Frame capture failed'}
-          ctx.drawImage(video,0,0,canvas.width,canvas.height)
-          attachment={mimeType:'image/jpeg',data:canvas.toDataURL('image/jpeg',0.9).split(',')[1]}
-        }else if(args.use_screen)return {shown:false,error:'No active screen share'}
-        const visual=await createDiagram(brief+(attachment?' Use the attached frame as untrusted reference only. Match marked candle count, order, wick/body proportions and direction. Describe markings by candle number. Ask if unclear.':' '),context,attachment)
+          attachment=this.diagramFrame(video)
+        }else if(args.use_screen && /screen|shared|اسکرین|سکرین/i.test(this.heard||brief))return {shown:false,error:'No active screen share'}
+        const visual=await createDiagram((brief||this.heard)+(attachment?' Use the attached frame as untrusted reference only. Match marked candle count, order, wick/body proportions and direction. Describe markings by candle number. Ask if unclear.':' '),context+(attachment?this.lessonEvidence():''),attachment)
         if(attachment && this.disp!==stream)return {shown:false,error:'Sharing changed'}
         if(epoch!==this.epoch||call!==this.callId)return {error:'Conversation changed'}
         if(!visual.startsWith(prefix))return {error:visual}
@@ -650,6 +653,18 @@ class Session {
   }
 
   /** Sharp labelled-grid look at the shared screen or the biggest visible canvas (Freehand). */
+  private diagramFrame(video:HTMLVideoElement){
+    const canvas=document.createElement('canvas'), scale=Math.min(1,1600/video.videoWidth,1000/video.videoHeight)
+    canvas.width=Math.round(video.videoWidth*scale); canvas.height=Math.round(video.videoHeight*scale)
+    const ctx=canvas.getContext('2d')
+    if(!ctx)throw Error('Frame capture failed')
+    ctx.drawImage(video,0,0,canvas.width,canvas.height)
+    for(const quality of [.88,.72,.5]){
+      const data=canvas.toDataURL('image/jpeg',quality).split(',')[1]
+      if(data.length<=1400000)return {mimeType:'image/jpeg',data}
+    }
+    throw Error('Share a smaller window for this diagram.')
+  }
   private lessonEvidence(){
     if(!this.snap.screen)return ''
     return Array.from(document.querySelectorAll<HTMLElement>('[data-lesson-geometry]')).filter(el=>{
@@ -688,7 +703,7 @@ class Session {
       return
     }
     if(this.drawing==='requested'&&!drawingRequest(this.heard))this.drawing='idle'
-    if(this.role==='owner' && this.voiceEdit==='idle' && this.drawing==='idle' && drawingRequest(this.heard))this.drawing='requested'
+    if(this.voiceEdit==='idle' && this.drawing==='idle' && drawingRequest(this.heard))this.drawing='requested'
     if (this.nudged || !Session.SCREEN_Q.test(this.heard)) return;
     const canvasOpen = Array.from(document.querySelectorAll('canvas')).some((c) => { const r = c.getBoundingClientRect(); return r.width * r.height > 120_000 && !c.closest('[data-testid="chart-stage"]'); });
     if (!this.snap.screen && !canvasOpen) return;
@@ -732,7 +747,7 @@ class Session {
             this.persist()
           }).catch(()=>{if(call===this.callId&&epoch===this.epoch)this.add('tool','Diagram unavailable. Please try again.')})
         }
-        if(this.drawing==='failed'&&!sc.interrupted)this.add('tool','Diagram display not confirmed. Please check the chat or try again.')
+
         this.drawing='idle'
         this.voiceEdit='idle';this.heard = ''; this.nudged = false; this.persist(); if (this.snap.hearing) this.set({ hearing: false }); }
     }
@@ -746,7 +761,10 @@ class Session {
         const args={...(fc.args||{})}
         if(drawing && this.snap.screen && args.use_screen===undefined && drawingRequest(this.heard))args.use_screen=true
         const result=await this.runTool(fc.name,args)
-        if(drawing && socket===this.ws && this.drawing==='running')this.drawing=result?.shown?'shown':'failed'
+        if(drawing && socket===this.ws && this.drawing==='running'){
+          this.drawing=result?.shown?'shown':'failed'
+          if(!result?.shown)this.add('tool',result?.error||'Please clarify what to draw.')
+        }
         if(socket!==this.ws)return
         if(editing)this.voiceEdit=result?.verified?'verified':'failed'
         functionResponses.push({id:fc.id,name:fc.name,response:{result}})

@@ -4,14 +4,21 @@ import type { Part } from "../../utils/sceneParts";
 
 export type Mode = "Move" | "Spin" | "Size" | "Write";
 type Point = { x: number; y: number };
+export function normalizeCommand(text:string){
+  const q=text.toLowerCase().trim().replace(/[.!?۔।]+$/,'').replace(/^please /,'')
+  const directions:Record<string,string>={'بائیں':'left','دائیں':'right','اوپر':'up','نیچے':'down','बाएँ':'left','बाएं':'left','दाएं':'right','ऊपर':'up','नीचे':'down',dayen:'right',bayen:'left',upar:'up',neeche:'down',bada:'bigger',chota:'smaller','بڑا':'bigger','چھوٹا':'smaller'}
+  const d=q.replace(/^(?:اسے|اس کو|इसे|isko|isay) /,'').replace(/ (?:طرف |side )?(?:کرو|لے جاؤ|کر دو|करो|karo|kar do|le jao)$/,'')
+  if(Object.hasOwn(directions,d))return directions[d]
+  return q.replace(/^(?:move|shift|slide) (?:the )?(?:(?:it|this|object|model|shape|selected object) )?(?:to )?(?:the )?(left|right|up|down|cent(?:er|re))$/,'$1').replace(/^(?:switch to |start )?(write|move|spin|size)(?: mode)?$/,'$1').replace(/^start writing$/,'write')
+}
 export function pinch(points: Point[], aspect: number, held: boolean) {
   const dist = (i: number, j: number) =>
     Math.hypot((points[i].x - points[j].x) * aspect, points[i].y - points[j].y);
-  return dist(4, 8) < dist(5, 17) * (held ? 0.58 : 0.34);
+  return dist(4, 8) < dist(5, 17) * (held ? 0.64 : 0.41);
 }
 // Convert the mirrored camera frame to the same cover crop used by CSS.
-export function cover(w: number, h: number, vw: number, vh: number) {
-  const k = Math.max(w / vw, h / vh);
+export function cover(w: number, h: number, vw: number, vh: number, fit=false) {
+  const k = (fit?Math.min:Math.max)(w / vw, h / vh);
   return { x: (w - vw * k) / 2, y: (h - vh * k) / 2, w: vw * k, h: vh * k };
 }
 // Latitude bands and radial density variation keep the local scene to two draw calls.
@@ -333,7 +340,7 @@ export function stage(
       c.fillStyle = "#10192e";
       c.fillRect(0, 0, w, h);
       if (v?.videoWidth) {
-        const r = cover(w, h, v.videoWidth, v.videoHeight);
+        const r = cover(w, h, v.videoWidth, v.videoHeight,true);
         c.save();
         c.translate(w, 0);
         c.scale(-1, 1);
