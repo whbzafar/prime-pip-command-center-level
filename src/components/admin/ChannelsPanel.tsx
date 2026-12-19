@@ -44,7 +44,7 @@ export default function ChannelsPanel() {
         <div className="space-y-2 rounded-lg bg-slate-900/60 p-2 text-[11px] text-slate-300 md:col-span-2" data-testid="tiktok-card">
           <div className="text-xs font-bold text-slate-100">TikTok</div>
           {tt.connected ? <>
-            <div>✅ Connected{tt.user ? `: ${tt.user}` : ''}. Every recording is uploaded to TikTok automatically.</div>
+            <div>✅ Connected{tt.user ? `: ${tt.user}` : ''}. Enabled recordings go to TikTok Inbox. Review the video and choose visibility in TikTok to publish.</div>
             <div className="text-amber-200">Until TikTok audits the app, its API only allows private posts. After the audit they go public with no change here.</div>
             <button type="button" className={btn} disabled={busy} onClick={() => void run(async () => { await chApi('/channels/disconnect', 'POST', { which: 'tiktok' }); await load(); })}>Disconnect</button></> : <>
             <div>At developers.tiktok.com: create an app, add the products <b>Login Kit</b> and <b>Content Posting API</b> (turn on Direct Post), add the scopes <code className="text-amber-200">user.info.basic</code> and <code className="text-amber-200">video.publish</code>, and set this redirect URI: <code className="break-all text-amber-200">{redirect('tiktok')}</code></div>

@@ -4061,7 +4061,7 @@ app.post('/api/admin/social-agent/preview', requireDeveloper, async (req, res) =
   try { const pl = ['facebook', 'instagram', 'youtube', 'tiktok'].includes(req.body?.platform) ? req.body.platform : 'instagram'; const ex = Array.isArray(req.body?.exclude) ? req.body.exclude.map(String).slice(-6) : []; res.json({ ok: true, post: await saPreview(getGeminiClient(), pl, Number(req.body?.variant) || 0, ex) }); }
   catch (e: any) { res.status(500).json({ ok: false, error: String(e?.message || e) }); }
 });
-app.post('/api/admin/social-agent/script', requireActiveMember, async (req, res) => {
+app.post('/api/admin/social-agent/script', requireDeveloper, async (req, res) => {
   try {
     const t = req.body?.topic || {}; if (!t.title) return res.status(400).json({ ok: false, error: 'topic required' });
     const topic = { id: String(t.id || ''), title: String(t.title).slice(0, 120), short: String(t.short || '').slice(0, 300), overview: String(t.overview || '').slice(0, 900), features: (Array.isArray(t.features) ? t.features : []).map(String).slice(0, 8) };
@@ -4100,7 +4100,7 @@ app.post('/api/admin/social-brain/calendar/queue', requireDeveloper, (req, res) 
 app.delete('/api/admin/social-brain/library/:id', requireDeveloper, (req, res) => { removeAsset(req.params.id); res.json({ ok: true }); });
 const ttsCache = new Map<string, Buffer>();
 app.get('/api/admin/social-brain/tts/status', requireDeveloper, (_req, res) => res.json({ ok: true, ...voiceStatus() }));
-app.post('/api/admin/social-brain/tts', requireActiveMember, async (req, res) => {
+app.post('/api/admin/social-brain/tts', requireDeveloper, async (req, res) => {
   const text = String(req.body?.text || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 600);
   const lang = req.body?.lang === 'en' ? 'en' : 'ur';
   if (text.length < 2) return res.status(400).json({ ok: false, error: 'Text required' });
@@ -4118,7 +4118,7 @@ app.post('/api/admin/social-brain/tts/test', requireDeveloper, async (_req, res)
   const audio = await urduSpeech('پرائم پپ کمانڈ سینٹر میں خوش آمدید۔', 'ur', trace);
   return res.json({ ok: !!audio, bytes: audio?.length || 0, ms: Date.now() - t0, trace, ...voiceStatus() });
 });
-registerPublishRoutes(app, requireDeveloper, requireActiveMember);
+registerPublishRoutes(app, requireDeveloper);
 registerWhatsAppRoutes(app, requireDeveloper, async () => { const b = await loadLevels(false); return b ? { events: b.events || [], pairs: b.pairs || [] } : null; });
 startWhatsAppWatcher();
 registerChartShareRoutes(app, requireActiveMember);
@@ -4136,7 +4136,7 @@ app.post('/api/admin/social-brain/finish', requireDeveloper, bufferedMediaBody('
     res.set('Content-Type', 'video/mp4'); return res.send(mp4);
   } catch (e: any) { return res.status(500).json({ ok: false, error: String(e?.message || e).slice(0, 300) }); }
 });
-app.post('/api/admin/social-brain/urdu', requireActiveMember, async (req, res) => {
+app.post('/api/admin/social-brain/urdu', requireDeveloper, async (req, res) => {
   const list: string[] = Array.isArray(req.body?.texts) ? req.body.texts.slice(0, 40).map((x: unknown) => String(x || '').slice(0, 500)) : [];
   const out: string[] = [];
   for (const t of list) out.push(await translateUrdu(t));
