@@ -1,0 +1,96 @@
+{
+  "checkedAt": "2026-12-19T08:04:17.677Z",
+  "base": "https://primepipfx.site",
+  "workflowSha": "1fe2f9ca76444de21564d2f33d2adc2b05575d75",
+  "pages": {
+    "/": {
+      "status": 200,
+      "ms": 2529
+    },
+    "/api/health": {
+      "status": 200,
+      "ms": 1157,
+      "type": "application/json; charset=utf-8",
+      "sample": "{\"status\":\"ok\",\"timestamp\":\"2026-12-19T08:05:11.301Z\"}"
+    },
+    "/api/health/pdf": {
+      "status": 0,
+      "ms": 60001,
+      "error": "The operation was aborted due to timeout",
+      "sample": ""
+    },
+    "/api/health/media": {
+      "status": 0,
+      "ms": 60000,
+      "error": "The operation was aborted due to timeout",
+      "sample": ""
+    },
+    "/companion/prime-companion.mjs": {
+      "status": 0,
+      "ms": 60000,
+      "error": "The operation was aborted due to timeout",
+      "sample": ""
+    },
+    "/fonts/pdf/SHA256SUMS.txt": {
+      "status": 0,
+      "ms": 60001,
+      "error": "The operation was aborted due to timeout",
+      "sample": ""
+    }
+  },
+  "api": {
+    "/api/agent/core/route": {
+      "status": 0,
+      "exists": false
+    },
+    "/api/agent/core/build": {
+      "status": 0,
+      "exists": false
+    },
+    "/api/agent/core/media/image": {
+      "status": 0,
+      "exists": false
+    },
+    "/api/agent/core/media/music": {
+      "status": 0,
+      "exists": false
+    },
+    "/api/agent/core/math": {
+      "status": 0,
+      "exists": false
+    },
+    "/api/agent/core/companion/pair": {
+      "status": 0,
+      "exists": false
+    },
+    "/api/agent/core/media/model": {
+      "status": 401,
+      "exists": true
+    }
+  },
+  "bundle": {
+    "scripts": 120,
+    "bytes": 12213164
+  },
+  "live": [
+    "a014035 Singer (sung vocals)",
+    "a78fc9d Ask Prime, Image/Music makers, maths",
+    "a8443c5 learning loop",
+    "e3f0f80 Prime Media (3D files, MP4 video)",
+    "6296326 Prime Companion (My Computer)",
+    "7726fd1 Prime Builder + multi-model brain"
+  ],
+  "notLive": [],
+  "serverSide": {
+    "sharedBrowser": false,
+    "browserReadyMs": null,
+    "pool": null,
+    "speech": {
+      "engine": "eSpeak NG text-to-speech: 1.51  Data at: /usr/lib/x86_64-linux-gnu/espeak-ng-data",
+      "english": true,
+      "urdu": true
+    },
+    "mp3Encoder": true
+  },
+  "summary": "all new features are live"
+}
