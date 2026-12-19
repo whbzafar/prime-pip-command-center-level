@@ -1,0 +1,1 @@
+const n="ppfx:sbt-history-change";function s(t,e){if(!t||e.useDR||e.visWin===!1)return 5e3;try{return sessionStorage.getItem("ppfx:full-sbt")==="1"?5e3:1200}catch{return 1200}}function a(t){try{sessionStorage.setItem("ppfx:full-sbt",t?"1":"0"),window.dispatchEvent(new Event(n))}catch{}}export{s as a,a as c,n as h};
