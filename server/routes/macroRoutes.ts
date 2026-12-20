@@ -1,3 +1,4 @@
+import { issuerLink } from '../macro/sources/issuerReports.js';
 import { fundamentalSymbol } from '../../src/utils/fundamentalSymbol.js';
 import { assetBrief, pairBrief } from '../macro/brief.js';
 import { buildOutlook, gexOverlay, gexSymbolFor } from '../macro/outlook.js';
@@ -204,7 +205,7 @@ macroRouter.get('/picks', async (_req: Request, res: Response) => {
       commodities: { bullish: com.filter((a) => (a.score as number) >= 10).map(pickRow), bearish: [...com].reverse().filter((a) => (a.score as number) <= -10).map(pickRow), all: com.map(pickRow) },
       forex: { all: fx.map(pickRow) },
       crypto: { all: cry.map(pickRow) },
-      noFreeData: UNIVERSE.filter((u) => !have.has(u.s)).map((u) => ({ symbol: u.s, name: u.name, region: u.region, url: u.region === 'PK' ? `https://dps.psx.com.pk/company/${u.s}` : `https://finance.yahoo.com/quote/${encodeURIComponent(u.y)}` })),
+      noFreeData: UNIVERSE.filter((u) => !have.has(u.s)).map((u) => ({ symbol: u.s, name: u.name, region: u.region, url: issuerLink(u.s) ?? (u.region === 'PK' ? `https://dps.psx.com.pk/company/${u.s}` : `https://finance.yahoo.com/quote/${encodeURIComponent(u.y)}`) })),
     } });
   } catch (err) { fail(res, err); }
 });

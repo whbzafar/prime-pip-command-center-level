@@ -11,7 +11,7 @@
 import { startLagWatch } from '../util/calm.js';
 import { safeReadJsonFile, safeWriteJsonFile } from '../dataPath.js';
 import { CURRENCY_SPECS, COMMODITY_SPECS, CRYPTO_SPECS, INDEX_SPECS, STOCK_SPECS, buildPolicyMap } from './assets.js';
-import { GLOBAL_STOCK_SPECS, BASKET_SPECS, applyBasketConfidence } from './globalStocks.js';
+import { GLOBAL_STOCK_SPECS, BASKET_SPECS, applyBasketConfidence, explainStockCoverage } from './globalStocks.js';
 import { refreshSnapshot } from './sources/snapshot.js';
 import { CONCEPTS, CURRENCY_COUNTRY } from './concepts.js';
 import { buildCorrelation, buildPairs } from './pairs.js';
@@ -174,6 +174,7 @@ function* computeSteps(now: number): Generator<void, MacroSnapshot, void> {
   // Basket indices aggregate the stock scores above, so they are scored last.
   for (const s of BASKET_SPECS) { results.set(s.symbol, scoreAsset(s, ctx)); if (++n % 4 === 0) yield; }
   applyBasketConfidence(results as any);
+  explainStockCoverage(results, now);
   yield;
 
   const w30 = buildCorrelation(30);
