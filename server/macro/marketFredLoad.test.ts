@@ -88,3 +88,35 @@ describe('betaVs', () => {
     expect(betaVs(mk(ds, mkt), null)).toBeNull();
   });
 });
+
+describe('release integrity', () => {
+  it('rejects stale, future, empty and invalid responses and isolates network errors', async () => {
+    const result = await loadFred(deps({
+      fetchSeries: async id => {
+        if (id === 'VIXCLS') throw Error('timeout');
+        if (id === 'DGS10') return pts(2, -1);
+        if (id === 'NFCI') return pts(3, 30);
+        if (id === 'DGS2') return pts(NaN);
+        if (id === 'DFF') return [];
+        return pts(4);
+      },
+      eia: async () => pts(99, 40),
+    }));
+    expect(result.missing).toEqual(expect.arrayContaining(['VIXCLS','DGS10','NFCI','DGS2','DFF','WCESTUS1']));
+    expect(result.series.INDPRO[0].value).toBe(4);
+  });
+
+  it('keeps the most recent observation and honors same-date revisions', async () => {
+    const write = vi.fn();
+    const result = await loadFred(deps({
+      fetchSeries: async () => pts(8, 3),
+      readCache: () => ({ DGS2: pts(1, 1), DGS10: pts(2, 3) }),
+      cached: id => id === 'NFCI' ? pts(5, 1).reverse() : [],
+      writeCache: write
+    }));
+    expect(result.series.DGS2[0].value).toBe(1);
+    expect(result.series.DGS10[0].value).toBe(8);
+    expect(result.series.NFCI[0].value).toBe(5);
+    expect(write.mock.calls[0][0].DGS2[0].value).toBe(1);
+  });
+});

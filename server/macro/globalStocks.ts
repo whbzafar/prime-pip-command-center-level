@@ -37,7 +37,7 @@ export function yoy(q?: Series, a?: Series): Yoy | null {
 const last = (s?: Series) => (s && s.length ? s[s.length - 1] : null);
 const sameDate = (a: Series | undefined, d: string) => a?.find((p) => p[0] === d)?.[1] ?? null;
 
-interface Out { value: number; detail: string; reasoning: string; actual: number; previous: number | null; unit: string; asOf: string; interval?: number }
+interface Out { value: number; detail: string; reasoning: string; actual: number; previous: number | null; unit: string; asOf: string; interval?: number; revenuePeriod?: string }
 
 function ind(sym: string, rec: () => YahooRec | null, id: string, name: string, desc: string, weight: number, note: string, fn: (r: YahooRec, snapDate: string) => Out | null): CustomSpec {
   return {
@@ -51,11 +51,14 @@ function ind(sym: string, rec: () => YahooRec | null, id: string, name: string, 
       if (!o) return null;
       // Statements older than ~18 months say little about the company today; exclude rather than score them.
       if (ageOf(o.asOf.slice(0, 10), ctx.now) > 548) return null;
+      const basis = o.revenuePeriod && r.revenueBases?.[o.revenuePeriod];
+      const note = basis ? ' Revenue basis: ' + basis + '.' :
+        o.revenuePeriod && !r.revenueBases && r.revenueBasis ? ' This report includes a revenue fallback (' + r.revenueBasis + ').' : '';
       return {
         observation: { actual: o.actual, forecast: null, previous: o.previous, releasedAt: new Date(o.asOf).toISOString(), unit: o.unit, sourceTitle: `${sym} ${name}`,
           sourceName: 'Yahoo Finance (reported company statements)', sourceUrl: `https://finance.yahoo.com/quote/${encodeURIComponent(r.y)}/financials/` },
         components: [{ key: 'trend', label: name, value: o.value, weight: 1, detail: o.detail }],
-        reasoning: o.reasoning, ageDays: ageOf(o.asOf.slice(0, 10), ctx.now), intervalDays: o.interval ?? 110,
+        reasoning: o.reasoning + note, ageDays: ageOf(o.asOf.slice(0, 10), ctx.now), intervalDays: o.interval ?? 110,
       };
     },
   };
@@ -78,7 +81,7 @@ function growthInd(sym: string, rec: () => YahooRec | null, o: { id: string; nam
       const cap = Math.max(-150, Math.min(150, g));
       return { value: squash((cap - o.centre) / o.scale), detail: `${g >= 0 ? '+' : ''}${r2(g)}% YoY (${p.latestDate})`,
         reasoning: `${o.name}: ${o.money ? money(p.latest, r.currency) : r2(p.latest)} (${p.latestDate}) vs ${o.money ? money(p.prior, r.currency) : r2(p.prior)} (${p.priorDate}) → ${g >= 0 ? '+' : ''}${r2(g)}% ${p.kind === 'year' ? 'annual' : 'quarterly'} YoY.`,
-        actual: p.latest, previous: p.prior, unit: o.money ? (r.currency || '') : '', asOf: p.latestDate, interval: p.kind === 'year' ? 380 : 110 };
+        revenuePeriod: o.id === 'rev' ? (p.kind === 'year' ? 'annual' : 'quarterly') : undefined, actual: p.latest, previous: p.prior, unit: o.money ? (r.currency || '') : '', asOf: p.latestDate, interval: p.kind === 'year' ? 380 : 110 };
     }
     const fdv = o.fdKey ? r.fd[o.fdKey] : null;
     if (fdv !== null && fdv !== undefined) {
@@ -108,7 +111,7 @@ function buildPillars(sym: string, sector: string, rec: () => YahooRec | null): 
         else if (r.fd.profitMargins !== null && r.fd.profitMargins !== undefined) { m = r.fd.profitMargins * 100; label = 'trailing'; }
       }
       if (m === null) return null;
-      return { value: squash((m - 8) / 10), detail: `${r2(m)}%`, reasoning: `Net margin ${r2(m)}% (${label}).`, actual: r2(m), previous: null, unit: '%', asOf, interval: 200 };
+      return { value: squash((m - 8) / 10), detail: `${r2(m)}%`, reasoning: `Net margin ${r2(m)}% (${label}).`, revenuePeriod: label === 'latest fiscal year' ? 'annual' : label === 'trailing 12 months' ? 'trailing' : undefined, actual: r2(m), previous: null, unit: '%', asOf, interval: label === 'latest fiscal year' ? 380 : 200 };
     }),
     ind(sym, rec, 'om', 'Operating Margin Trend', 'Change in operating margin vs a year ago (percentage points).', 2, 'Expanding margins = bullish', (r) => {
       const o = yoy(r.ts.quarterlyOperatingIncome, r.ts.annualOperatingIncome);
@@ -117,7 +120,7 @@ function buildPillars(sym: string, sector: string, rec: () => YahooRec | null): 
       if (!rv || rv.latestDate !== o.latestDate || rv.priorDate !== o.priorDate || rv.latest <= 0 || rv.prior <= 0) return null;
       const now = (o.latest / rv.latest) * 100, then = (o.prior / rv.prior) * 100;
       return { value: squash((now - then) / 3), detail: `${r2(then)}% → ${r2(now)}%`, reasoning: `Operating margin ${r2(then)}% → ${r2(now)}% (${now - then >= 0 ? '+' : ''}${r2(now - then)}pp).`,
-        actual: r2(now), previous: r2(then), unit: '%', asOf: o.latestDate, interval: o.kind === 'year' ? 380 : 110 };
+        revenuePeriod: o.kind === 'year' ? 'annual' : 'quarterly', actual: r2(now), previous: r2(then), unit: '%', asOf: o.latestDate, interval: o.kind === 'year' ? 380 : 110 };
     }),
     ind(sym, rec, 'roe', 'Return on Equity', 'Profit earned per unit of shareholders’ equity.', 2, 'Higher ROE = bullish', (r, snap) => {
       let roe: number | null = null, asOf = snap, basis = 'trailing';
@@ -135,10 +138,10 @@ function buildPillars(sym: string, sector: string, rec: () => YahooRec | null): 
   const balance: PillarSpec = { id: 'balance', name: 'Cash Flow & Balance Sheet', desc: 'Free cash flow and leverage (not applicable to banks and insurers).', weight: 20, indicators: [
     ind(sym, rec, 'fcf', 'Free Cash Flow Margin', 'Operating cash flow minus capex as % of revenue (latest fiscal year).', 2, 'Higher FCF margin = bullish', (r, snap) => {
       const ocf = last(r.ts.annualOperatingCashFlow), rev = last(r.ts.annualTotalRevenue);
-      if (ocf && rev && ocf[0] === rev[0] && rev[1] > 0) {
-        const cx = sameDate(r.ts.annualCapitalExpenditure, ocf[0]);
-        const m = ((ocf[1] - (cx === null ? 0 : Math.abs(cx))) / rev[1]) * 100;
-        return { value: squash((m - 8) / 10), detail: `${r2(m)}% (${ocf[0]})`, reasoning: `Free cash flow margin ${r2(m)}% in fiscal year ending ${ocf[0]}.`, actual: r2(m), previous: null, unit: '%', asOf: ocf[0], interval: 380 };
+      const cx = ocf && sameDate(r.ts.annualCapitalExpenditure, ocf[0]);
+      if (ocf && rev && ocf[0] === rev[0] && rev[1] > 0 && cx !== null) {
+        const m = ((ocf[1] - Math.abs(cx)) / rev[1]) * 100;
+        return { value: squash((m - 8) / 10), detail: `${r2(m)}% (${ocf[0]})`, reasoning: `Free cash flow margin ${r2(m)}% in fiscal year ending ${ocf[0]}.`, actual: r2(m), previous: null, unit: '%', asOf: ocf[0], revenuePeriod: 'annual', interval: 380 };
       }
       if (r.fd.freeCashflow !== null && r.fd.freeCashflow !== undefined && r.fd.totalRevenue) {
         const m = (r.fd.freeCashflow / r.fd.totalRevenue) * 100;
@@ -149,7 +152,7 @@ function buildPillars(sym: string, sector: string, rec: () => YahooRec | null): 
     ind(sym, rec, 'de', 'Debt to Equity', 'Total debt divided by shareholders’ equity.', 1.5, 'Lower leverage = bullish', (r, snap) => {
       let de: number | null = null, asOf = snap;
       const d = last(r.ts.annualTotalDebt), e = last(r.ts.annualStockholdersEquity);
-      if (d && e && e[1] > 0) { de = d[1] / e[1]; asOf = e[0]; }
+      if (d && e && d[0] === e[0] && e[1] > 0) { de = d[1] / e[1]; asOf = e[0]; }
       else if (r.fd.debtToEquity !== null && r.fd.debtToEquity !== undefined) de = r.fd.debtToEquity / 100;
       if (de === null) return null;
       return { value: -squash((de - 0.8) / 0.8), detail: `${r2(de)}×`, reasoning: `Debt / equity = ${r2(de)}×.`, actual: r2(de), previous: null, unit: '×', asOf, interval: 380 };

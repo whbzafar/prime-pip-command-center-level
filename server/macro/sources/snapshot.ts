@@ -25,6 +25,8 @@ export interface YahooRec {
   sd: Partial<Record<'trailingPE' | 'forwardPE' | 'dividendYield' | 'payoutRatio' | 'beta', number | null>>;
   ks: Partial<Record<'pegRatio' | 'priceToBook' | 'forwardEps' | 'trailingEps', number | null>>;
   ts: Record<string, Series>;
+  revenueBasis?: string | null;
+  revenueBases?: Record<string, string>;
 }
 
 export interface FundSnapshot {

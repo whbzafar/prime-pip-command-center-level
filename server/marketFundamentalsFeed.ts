@@ -172,10 +172,12 @@ export interface FredLoad { series: Record<string, Point[]>; fetched: number; re
 /** Newest point must be recent enough for the series' own release rhythm, or it is not "current" and is not used. */
 const MAX_AGE_DAYS: Record<string, number> = { PCOPPUSDM: 75, INDPRO: 75, WM2NS: 21, NCBEILQ027S: 200, GDP: 200, NFCI: 16, DHHNGSP: 9 };
 function currentEnough(id: string, pts: Point[] | null | undefined, now: number): boolean {
-  if (!pts?.length) return false;
+  if (!Array.isArray(pts) || !pts.length || pts.some(p => !p || !Number.isFinite(p.value)
+    || !/^\d{4}-\d{2}-\d{2}$/.test(p.date) || !Number.isFinite(Date.parse(p.date))
+    || new Date(p.date).toISOString().slice(0,10) !== p.date)) return false;
   const newest = pts.reduce((m, p) => (p.date > m ? p.date : m), '');
   const age = (now - Date.parse(newest)) / 86_400_000;
-  return age >= -1 && age <= (MAX_AGE_DAYS[id] ?? 10);
+  return age >= 0 && age <= (MAX_AGE_DAYS[id] ?? (EIA_WEEKLY.includes(id) ? 16 : 10));
 }
 
 const FRED_CACHE = 'market_fred_cache.json';
@@ -190,7 +192,7 @@ async function fredCsv(id: string, years: number): Promise<Point[] | null> {
       const lines = text.trim().split('\n');
       if (lines[0]?.split(',')[1]?.trim() !== id) break; // wrong series or an error page
       const rows: Point[] = [];
-      for (const line of lines.slice(1)) { const [d, v] = line.split(','); const val = parseFloat((v || '').trim()); if (d && Number.isFinite(val)) rows.push({ date: d.trim(), value: val }); }
+      for (const line of lines.slice(1)) { const [d, v] = line.split(','); const val = Number(v); if (d && v?.trim() && Number.isFinite(val)) rows.push({ date: d.trim(), value: val }); }
       rows.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
       return rows.length ? rows : null;
     } catch { /* retry once with a longer timeout */ }
@@ -219,40 +221,52 @@ export async function loadFred(deps: FredLoadDeps = defaultFredDeps): Promise<Fr
     ...FRED_IDS.map((id) => ({ id, years: id === 'PCOPPUSDM' || id === 'INDPRO' ? 3 : 2 })),
     { id: FRED_M2, years: 3 },
   ];
-  const q = [...jobs];
-  const worker = async () => { for (let j = q.shift(); j; j = q.shift()) { await calm(); const p = await deps.fetchSeries(j.id, j.years); if (p) out[j.id] = p; } };
-  await Promise.all([worker(), worker()]);
-  await Promise.all(EIA_WEEKLY.map(async (id) => { const p = await deps.eia(id); if (p) out[id] = p; }));
-  const fetched = Object.keys(out).length;
-  // Second pass: one series at a time, spaced out, for whatever the first pass missed.
-  let retried = 0;
-  for (const j of jobs) {
-    if (out[j.id]) continue;
-    await deps.pause(1500);
-    const p = await deps.fetchSeries(j.id, j.years);
-    if (p) { out[j.id] = p; retried++; }
-  }
-  // Persist what was fetched fresh, then fall back to the last good copy of anything still missing (only if still current).
-  const freshIds = Object.keys(out);
-  const saved = deps.readCache();
-  const fromCache: string[] = [];
-  const fromMacro: string[] = [];
   const now = deps.now();
-  for (const id of [...jobs.map((j) => j.id), ...EIA_WEEKLY]) {
-    if (out[id]) continue;
-    if (currentEnough(id, saved[id], now)) { out[id] = saved[id]; fromCache.push(id); }
+  const saved = deps.readCache();
+  const fromCache: string[] = [], fromMacro: string[] = [];
+  const ordered = (rows: Point[]) => [...rows].sort((a,b) => b.date.localeCompare(a.date));
+  const accept = async (id: string, request: () => Promise<Point[] | null>) => {
+    try {
+      const rows = await request();
+      if (rows && currentEnough(id, rows, now)) out[id] = ordered(rows);
+    } catch { /* isolate individual source failures */ }
+  };
+  const batch = async (queue: typeof jobs) => {
+    const worker = async () => {
+      for (let j = queue.shift(); j; j = queue.shift()) {
+        await calm();
+        const { id, years } = j;
+        await accept(id, () => deps.fetchSeries(id, years));
+      }
+    };
+    await Promise.all([worker(), worker()]);
+  };
+  await Promise.all([batch([...jobs]), ...EIA_WEEKLY.map(id => accept(id, () => deps.eia(id)))]);
+  const fetched = Object.keys(out).length;
+  const retry = jobs.filter(j => !out[j.id]);
+  if (retry.length) { await deps.pause(1500); await batch(retry); }
+  const retried = Object.keys(out).length - fetched;
+  const next: Record<string, Point[]> = {};
+  for (const id of [...jobs.map(j => j.id), ...EIA_WEEKLY]) {
+    // A successful export can lag an earlier release. Prefer newer dates, and
+    // accept a fresh revision when dates tie. Never rewrite the source dates.
+    let origin = 'direct';
+    const prefer = (rows: Point[], via: string) => {
+      if (!currentEnough(id, rows, now)) return;
+      const sorted = ordered(rows);
+      if (!out[id] || sorted[0].date > out[id][0].date) {
+        out[id] = sorted;
+        origin = via;
+      }
+    };
+    prefer(saved[id], 'cache');
+    if (!EIA_WEEKLY.includes(id)) prefer(deps.cached(id), 'macro');
+    if (origin === 'cache') fromCache.push(id);
+    if (origin === 'macro') fromMacro.push(id);
+    if (out[id] && origin !== 'macro') next[id] = out[id].slice(0, 900);
+    else if (currentEnough(id, saved[id], now)) next[id] = saved[id];
   }
-  if (freshIds.length) {
-    const next: Record<string, Point[]> = { ...saved };
-    for (const id of freshIds) next[id] = out[id].slice(0, 900);
-    for (const id of Object.keys(next)) if (!currentEnough(id, next[id], now)) delete next[id];
-    deps.writeCache(next);
-  }
-  for (const j of jobs) {
-    if (out[j.id]) continue;
-    const c = deps.cached(j.id);
-    if (currentEnough(j.id, c, now)) { out[j.id] = [...c].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)); fromMacro.push(j.id); }
-  }
+  if (fetched + retried) deps.writeCache(next);
   const missing = [...jobs.map((j) => j.id), ...EIA_WEEKLY].filter((id) => !out[id]);
   return { series: out, fetched, retried, fromCache, fromMacro, missing };
 }
@@ -410,15 +424,16 @@ async function buildCommodities(F: Record<string, Point[]>) {
 const FRED_LONG_CACHE = 'market_fred_long_cache.json';
 /** Long FRED history: browser-style fetch, one retry after a pause, then the last good copy saved by an earlier run (only while still current). Never estimated. */
 async function fredLong(id: string, years: number): Promise<Point[] | null> {
+  const saved = safeReadJsonFile<Record<string, Point[]>>(FRED_LONG_CACHE, {})[id];
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt) await new Promise((r) => setTimeout(r, 2000 * attempt));
     const pts = (await fredCsv(id, years)) || (await fredSeries(id, years));
     if (pts?.length && currentEnough(id, pts, Date.now())) {
+      if (currentEnough(id, saved, Date.now()) && saved[0].date > pts[0].date) return saved;
       try { const c = safeReadJsonFile<Record<string, Point[]>>(FRED_LONG_CACHE, {}); c[id] = pts; safeWriteJsonFile(FRED_LONG_CACHE, c); } catch { /* disk is optional */ }
       return pts;
     }
   }
-  const saved = safeReadJsonFile<Record<string, Point[]>>(FRED_LONG_CACHE, {})[id];
   return currentEnough(id, saved, Date.now()) ? saved : null;
 }
 

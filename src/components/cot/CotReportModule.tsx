@@ -20,7 +20,8 @@ export const CotReportModule: React.FC<{ onOpenAnalysis?: () => void }> = ({ onO
 
   const [isLoading, setIsLoading] = useState(() => !peekCotSummaries());
   const [isSyncing, setIsSyncing] = useState(false);
-  const [isStale, setIsStale] = useState(false);
+  const [isStale, setIsStale] = useState(() => summaries.length > 0);
+  const fetching = useRef(false);
   const [staleDate, setStaleDate] = useState<string | undefined>();
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -30,15 +31,23 @@ export const CotReportModule: React.FC<{ onOpenAnalysis?: () => void }> = ({ onO
 
   // Load summaries
   const loadSummaries = useCallback(async (force = false) => {
+    if (fetching.current) return;
+    fetching.current = true;
     try {
       setIsSyncing(true);
       const res = await fetchCotMarketSummaries(force);
+      const incoming = res.data.find(row => row.latest?.reportDate)?.latest.reportDate;
+      if (!incoming || (lastKnownDateRef.current && incoming < lastKnownDateRef.current)) {
+        setIsStale(true);
+        return;
+      }
       setSummaries(res.data);
+      setSelectedMarket(current => current ? res.data.find(row => row.market.code === current.market.code) ?? null : null);
       setIsStale(res.isStale);
       setStaleDate(res.cachedAt);
 
-      if (res.data.length > 0 && res.data[0]?.latest?.reportDate) {
-        const newDate = res.data[0].latest.reportDate;
+      if (incoming) {
+        const newDate = incoming;
         // Check if new report appeared
         if (lastKnownDateRef.current && lastKnownDateRef.current !== newDate) {
           setToastMessage(`New COT report released – data as of ${newDate}`);
@@ -51,8 +60,10 @@ export const CotReportModule: React.FC<{ onOpenAnalysis?: () => void }> = ({ onO
         setReleaseStatus(status);
       }
     } catch (err: any) {
+      setIsStale(true);
       console.warn('[COT Module] Error loading summaries:', err);
     } finally {
+      fetching.current = false;
       setIsLoading(false);
       setIsSyncing(false);
     }
@@ -60,24 +71,28 @@ export const CotReportModule: React.FC<{ onOpenAnalysis?: () => void }> = ({ onO
 
   // Initial load
   useEffect(() => {
-    loadSummaries(false);
+    const resume = () => { if (!document.hidden && navigator.onLine) void loadSummaries(false); };
+    resume();
+    window.addEventListener('online', resume);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      window.removeEventListener('online', resume);
+      document.removeEventListener('visibilitychange', resume);
+    };
   }, [loadSummaries]);
 
   // Polling loop: every 60s when report is due, every 30m when not due
   useEffect(() => {
+    let disposed = false;
     const runPoll = async () => {
       try {
         const status = await checkCotReleaseStatus(lastKnownDateRef.current);
+        if (disposed) return;
         setReleaseStatus(status);
 
         // If new report date detected
-        if (
-          status.latestReportDate &&
-          lastKnownDateRef.current &&
-          status.latestReportDate > lastKnownDateRef.current
-        ) {
-          setToastMessage(`New COT report released – data as of ${status.latestReportDate}`);
-          loadSummaries(true);
+        if (isStale || !lastKnownDateRef.current || (status.latestReportDate && status.latestReportDate > lastKnownDateRef.current)) {
+          await loadSummaries(false);
         }
         backoffCountRef.current = 0;
       } catch {
@@ -85,21 +100,22 @@ export const CotReportModule: React.FC<{ onOpenAnalysis?: () => void }> = ({ onO
       }
 
       // Compute next interval: 60s if due, 30m if not due, with exponential backoff on errors
-      const isDue = releaseStatus?.isDue;
+      const isDue = isStale || releaseStatus?.isDue;
       const baseInterval = isDue ? 60 * 1000 : 30 * 60 * 1000;
       const backoffMultiplier = Math.pow(1.5, backoffCountRef.current);
       const interval = Math.round(baseInterval * backoffMultiplier);
 
-      pollTimerRef.current = setTimeout(runPoll, interval);
+      if (!disposed) pollTimerRef.current = setTimeout(runPoll, interval);
     };
 
-    const initialInterval = releaseStatus?.isDue ? 60 * 1000 : 30 * 60 * 1000;
+    const initialInterval = isStale || releaseStatus?.isDue ? 60 * 1000 : 30 * 60 * 1000;
     pollTimerRef.current = setTimeout(runPoll, initialInterval);
 
     return () => {
+      disposed = true;
       if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
     };
-  }, [releaseStatus?.isDue, loadSummaries]);
+  }, [isStale, releaseStatus?.isDue, loadSummaries]);
 
   return (
     <CotErrorBoundary>

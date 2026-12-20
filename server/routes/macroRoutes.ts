@@ -1,3 +1,4 @@
+import { fundamentalSymbol } from '../../src/utils/fundamentalSymbol.js';
 import { assetBrief, pairBrief } from '../macro/brief.js';
 import { buildOutlook, gexOverlay, gexSymbolFor } from '../macro/outlook.js';
 import { gexFor, SYMBOLS as GEX_SYMBOLS } from '../gexService.js';
@@ -127,7 +128,7 @@ macroRouter.post('/scenario/run', async (req: Request, res: Response) => {
 /** GET /api/macro/asset/:symbol — full drill-down (pillars → indicators → components). */
 macroRouter.get('/asset/:symbol', async (req: Request, res: Response) => {
   try {
-    const sym = String(req.params.symbol).toUpperCase();
+    const sym = fundamentalSymbol(String(req.params.symbol));
     let s = await getSnapshot();
     let a = s.assets.find((x) => x.symbol === sym);
     if (a && a.assetClass === 'STOCKS' && STOCKS.some((t) => t.ticker === sym) && a.pillars.some((p) => p.id !== 'macro' && p.score === null)) {
@@ -212,7 +213,7 @@ macroRouter.get('/picks', async (_req: Request, res: Response) => {
 macroRouter.get('/pair/:symbol', async (req: Request, res: Response) => {
   try {
     const s = await getSnapshot();
-    const sym = String(req.params.symbol).toUpperCase().replace('/', '');
+    const sym = fundamentalSymbol(String(req.params.symbol));
     const p = s.pairs.find((x) => x.symbol === sym);
     if (!p) return res.status(404).json({ ok: false, error: `Unknown pair ${sym}` });
     const base = s.assets.find((x) => x.symbol === p.base) || null;
@@ -227,7 +228,7 @@ macroRouter.get('/pair/:symbol', async (req: Request, res: Response) => {
 /** GET /api/macro/brief/:symbol — plain-language "why bullish / bearish" + outlook, English and Urdu, for any pair or asset. */
 macroRouter.get('/brief/:symbol', async (req: Request, res: Response) => {
   try {
-    const sym = String(req.params.symbol).toUpperCase().replace('/', '');
+    const sym = fundamentalSymbol(String(req.params.symbol));
     let s = await getSnapshot();
     const pair = s.pairs.find((x) => x.symbol === sym);
     if (pair) {
@@ -247,7 +248,7 @@ macroRouter.get('/brief/:symbol', async (req: Request, res: Response) => {
 /** GET /api/macro/outlook/:symbol — today / this week / long-term fundamental outlook for any pair or asset, plus a gamma-exposure overlay when available. */
 async function outlookHandler(symbol: string, res: Response) {
   const s = await getSnapshot();
-  const data = buildOutlook(s, symbol);
+  const data = buildOutlook(s, fundamentalSymbol(symbol));
   if (!data) return res.status(404).json({ ok: false, error: `Unknown symbol ${symbol}` });
   const gs = gexSymbolFor(GEX_SYMBOLS, data.symbol);
   if (gs) {

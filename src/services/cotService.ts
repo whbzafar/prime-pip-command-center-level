@@ -55,13 +55,13 @@ export async function fetchCotMarketSummaries(force = false): Promise<CotFetchRe
         try {
           localStorage.setItem(
             CACHE_KEY_LATEST,
-            JSON.stringify({ data: summaries, timestamp: new Date().toISOString() })
+            JSON.stringify({ data: summaries, timestamp: json.fetchedAt })
           );
         } catch {}
 
         return {
           data: summaries,
-          isStale: false,
+          isStale: json.stale === true,
           source: 'SERVER_PROXY',
           cachedAt: json.fetchedAt,
         };
@@ -191,15 +191,15 @@ export async function fetchCotMarketHistory(marketCode: string, force = false): 
         try {
           localStorage.setItem(
             cacheKey,
-            JSON.stringify({ data: json.data, timestamp: new Date().toISOString() })
+            JSON.stringify({ data: json.data, timestamp: json.fetchedAt })
           );
         } catch {}
 
         return {
           data: json.data,
-          isStale: false,
+          isStale: json.stale === true,
           source: 'SERVER_PROXY',
-          cachedAt: new Date().toISOString(),
+          cachedAt: json.fetchedAt,
         };
       }
     }

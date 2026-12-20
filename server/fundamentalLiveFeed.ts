@@ -675,12 +675,12 @@ export async function debugRawFetch(url: string): Promise<string> {
 /** Newest-first daily/monthly points for any FRED series (free CSV, no key). */
 export async function fredSeries(id: string, years = 3): Promise<Point[] | null> {
   const text = await fetchText(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${encodeURIComponent(id)}&cosd=${sinceDate(years)}`);
-  if (!text) return null;
+  if (!text || text.trim().split('\n', 1)[0].split(',')[1]?.trim() !== id) return null;
   const rows: Point[] = [];
   for (const line of text.trim().split('\n').slice(1)) {
     const [d, v] = line.split(',');
-    const val = parseFloat((v || '').trim());
-    if (d && Number.isFinite(val)) rows.push({ date: d.trim(), value: val });
+    const val = Number(v);
+    if (d && v?.trim() && Number.isFinite(val)) rows.push({ date: d.trim(), value: val });
   }
   rows.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   return rows.length ? rows : null;

@@ -97,7 +97,7 @@ async function main() {
   const unavailable: string[] = [];
   await mapLimit(UNIVERSE, 5, async (u) => {
     const [rawTs, sum, ch] = await Promise.all([timeseries(u.y), summary(u.y), chartPrice(u.y)]);
-    const { ts, basis: revenueBasis } = fillRevenue(rawTs);
+    const { ts, basis: revenueBasis, bases: revenueBases } = fillRevenue(rawTs);
     const fd = sum?.financialData || {};
     const sd = sum?.summaryDetail || {};
     const ks = sum?.defaultKeyStatistics || {};
@@ -116,7 +116,7 @@ async function main() {
       },
       sd: { trailingPE: raw(sd.trailingPE), forwardPE: raw(sd.forwardPE), dividendYield: raw(sd.dividendYield), payoutRatio: raw(sd.payoutRatio), beta: raw(sd.beta) },
       ks: { pegRatio: raw(ks.pegRatio), priceToBook: raw(ks.priceToBook), forwardEps: raw(ks.forwardEps), trailingEps: raw(ks.trailingEps) },
-      ts, revenueBasis,
+      ts, revenueBasis, revenueBases,
     };
     console.log('OK', u.s, hasTs ? `ts:${Object.keys(ts).length}` : '', hasFd ? 'fd' : '');
   });

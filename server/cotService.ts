@@ -273,6 +273,7 @@ router.get('/history/:marketCode', async (req: Request, res: Response) => {
       ok: true,
       cached: true,
       marketCode: code,
+      fetchedAt: new Date(cached.timestamp).toISOString(),
       data: cached.data,
     });
   }
@@ -314,6 +315,7 @@ router.get('/history/:marketCode', async (req: Request, res: Response) => {
 
     const processed = processCotHistory(rawRows);
 
+    if (!processed.length) throw Error('No CFTC history returned');
     historyCache.set(code, {
       data: processed,
       timestamp: now,
@@ -323,6 +325,7 @@ router.get('/history/:marketCode', async (req: Request, res: Response) => {
       ok: true,
       cached: false,
       marketCode: code,
+      fetchedAt: new Date(now).toISOString(),
       count: processed.length,
       data: processed,
     });
@@ -334,6 +337,7 @@ router.get('/history/:marketCode', async (req: Request, res: Response) => {
         stale: true,
         error: err?.message,
         marketCode: code,
+        fetchedAt: new Date(cached.timestamp).toISOString(),
         data: cached.data,
       });
     }
