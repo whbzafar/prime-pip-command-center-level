@@ -163,8 +163,11 @@ export interface FredLoadDeps {
   cached: (id: string) => Point[];
   pause: (ms: number) => Promise<void>;
   now: () => number;
+  /** Last good raw series saved by an earlier run (id -> points). */
+  readCache: () => Record<string, Point[]>;
+  writeCache: (c: Record<string, Point[]>) => void;
 }
-export interface FredLoad { series: Record<string, Point[]>; fetched: number; retried: number; fromMacro: string[]; missing: string[] }
+export interface FredLoad { series: Record<string, Point[]>; fetched: number; retried: number; fromCache: string[]; fromMacro: string[]; missing: string[] }
 
 /** Newest point must be recent enough for the series' own release rhythm, or it is not "current" and is not used. */
 const MAX_AGE_DAYS: Record<string, number> = { PCOPPUSDM: 75, INDPRO: 75, WM2NS: 21, NCBEILQ027S: 200, GDP: 200, NFCI: 16, DHHNGSP: 9 };
@@ -175,8 +178,30 @@ function currentEnough(id: string, pts: Point[] | null | undefined, now: number)
   return age >= -1 && age <= (MAX_AGE_DAYS[id] ?? 10);
 }
 
+const FRED_CACHE = 'market_fred_cache.json';
+/** Same plain user-agent the macro engine uses: FRED's keyless CSV export refuses some custom agents from cloud hosts. */
+async function fredCsv(id: string, years: number): Promise<Point[] | null> {
+  const since = new Date(Date.now() - years * 365.25 * 86_400_000).toISOString().slice(0, 10);
+  for (const ms of [15_000, 25_000]) {
+    try {
+      const res = await fetch(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${encodeURIComponent(id)}&cosd=${since}`, { headers: { 'User-Agent': 'Mozilla/5.0', Accept: '*/*' }, signal: AbortSignal.timeout(ms) });
+      if (!res.ok) { if (res.status >= 400 && res.status < 500 && res.status !== 429) break; continue; }
+      const text = await res.text();
+      const lines = text.trim().split('\n');
+      if (lines[0]?.split(',')[1]?.trim() !== id) break; // wrong series or an error page
+      const rows: Point[] = [];
+      for (const line of lines.slice(1)) { const [d, v] = line.split(','); const val = parseFloat((v || '').trim()); if (d && Number.isFinite(val)) rows.push({ date: d.trim(), value: val }); }
+      rows.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+      return rows.length ? rows : null;
+    } catch { /* retry once with a longer timeout */ }
+  }
+  return null;
+}
+
 const defaultFredDeps: FredLoadDeps = {
-  fetchSeries: fredSeries,
+  readCache: () => safeReadJsonFile<Record<string, Point[]>>(FRED_CACHE, {}),
+  writeCache: (c) => { try { safeWriteJsonFile(FRED_CACHE, c); } catch { /* disk is optional */ } },
+  fetchSeries: async (id, years) => (await fredCsv(id, years)) || (await fredSeries(id, years)),
   eia: (id) => eiaWeekly(id),
   cached: (id) => (id in FRED_SERIES ? getCachedFred(id as FredId) : []),
   pause: (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -207,21 +232,36 @@ export async function loadFred(deps: FredLoadDeps = defaultFredDeps): Promise<Fr
     const p = await deps.fetchSeries(j.id, j.years);
     if (p) { out[j.id] = p; retried++; }
   }
+  // Persist what was fetched fresh, then fall back to the last good copy of anything still missing (only if still current).
+  const freshIds = Object.keys(out);
+  const saved = deps.readCache();
+  const fromCache: string[] = [];
   const fromMacro: string[] = [];
   const now = deps.now();
+  for (const id of [...jobs.map((j) => j.id), ...EIA_WEEKLY]) {
+    if (out[id]) continue;
+    if (currentEnough(id, saved[id], now)) { out[id] = saved[id]; fromCache.push(id); }
+  }
+  if (freshIds.length) {
+    const next: Record<string, Point[]> = { ...saved };
+    for (const id of freshIds) next[id] = out[id].slice(0, 900);
+    for (const id of Object.keys(next)) if (!currentEnough(id, next[id], now)) delete next[id];
+    deps.writeCache(next);
+  }
   for (const j of jobs) {
     if (out[j.id]) continue;
     const c = deps.cached(j.id);
     if (currentEnough(j.id, c, now)) { out[j.id] = [...c].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)); fromMacro.push(j.id); }
   }
   const missing = [...jobs.map((j) => j.id), ...EIA_WEEKLY].filter((id) => !out[id]);
-  return { series: out, fetched, retried, fromMacro, missing };
+  return { series: out, fetched, retried, fromCache, fromMacro, missing };
 }
 
 export function fredStatusText(l: FredLoad): string {
   const n = Object.keys(l.series).length;
   const parts = [`${n} series`];
   if (l.retried) parts.push(`${l.retried} recovered on retry`);
+  if (l.fromCache.length) parts.push(`${l.fromCache.length} from the last good copy`);
   if (l.fromMacro.length) parts.push(`${l.fromMacro.length} from the macro engine`);
   if (l.missing.length) parts.push(`missing: ${l.missing.join(', ')}`);
   return parts.join(' · ');

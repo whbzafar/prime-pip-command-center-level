@@ -8,7 +8,7 @@ const NOW = Date.UTC(2026, 11, 20);
 const pts = (v: number, ageDays = 1) => [{ date: day(ageDays), value: v }, { date: day(ageDays + 1), value: v - 1 }];
 
 function deps(over: Partial<FredLoadDeps> = {}): FredLoadDeps {
-  return { fetchSeries: async () => pts(1), eia: async () => pts(2), cached: () => [], pause: async () => {}, now: () => NOW, ...over };
+  return { fetchSeries: async () => pts(1), eia: async () => pts(2), cached: () => [], readCache: () => ({}), writeCache: () => {}, pause: async () => {}, now: () => NOW, ...over };
 }
 
 describe('loadFred', () => {
@@ -49,5 +49,28 @@ describe('loadFred', () => {
   it('rejects a stale macro copy (daily series older than 10 days)', async () => {
     const r = await loadFred(deps({ fetchSeries: async (id) => (id === 'DGS10' ? null : pts(4)), cached: (id) => (id === 'DGS10' ? pts(4.1, 30) : []) }));
     expect(r.series.DGS10).toBeUndefined();
+  });
+
+  it('falls back to the last good saved copy when fetching fails, and saves fresh series for next time', async () => {
+    let written: Record<string, any> = {};
+    const saved = { VIXCLS: pts(18.2, 1), OVXCLS: pts(30, 40) };
+    const r = await loadFred(deps({
+      fetchSeries: async (id) => (id === 'DGS10' ? pts(4.2) : null),
+      eia: async () => null,
+      readCache: () => saved as any,
+      writeCache: (c) => { written = c; },
+    }));
+    expect(r.fromCache).toEqual(['VIXCLS']);
+    expect(r.series.OVXCLS).toBeUndefined();
+    expect(r.series.VIXCLS[0].value).toBe(18.2);
+    expect(Object.keys(written)).toContain('DGS10');
+    expect(Object.keys(written)).toContain('VIXCLS');
+    expect(Object.keys(written)).not.toContain('OVXCLS');
+  });
+
+  it('does not overwrite the saved copy when nothing was fetched', async () => {
+    const write = vi.fn();
+    await loadFred(deps({ fetchSeries: async () => null, eia: async () => null, readCache: () => ({ VIXCLS: pts(18, 1) }) as any, writeCache: write }));
+    expect(write).not.toHaveBeenCalled();
   });
 });
