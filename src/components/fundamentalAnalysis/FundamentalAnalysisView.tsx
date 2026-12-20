@@ -1,6 +1,5 @@
 import { adminData } from './adminData';
 import { fundamentalSymbol } from '../../utils/fundamentalSymbol';
-import { unscoredGroups, classLabel } from './unscored';
 import { isUserAdmin, getCurrentUser } from '../../utils/authClient';
 const Arcade = React.lazy(() => import('../arcade/Arcade'));
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -186,8 +185,6 @@ export const FundamentalAnalysisView: React.FC = () => {
 
   const delayed=ov && (Date.now()-Date.parse(ov.generatedAt)>180000 || !Number.isFinite(Date.parse(ov.generatedAt)));
   const affected=ov?.sources.filter(s=>!['ok','retired','not_configured'].includes(s.status))||[];
-  const missing=ov?.assets.filter(a=>a.score==null).length||0;
-  const unscored=useMemo(()=>ov?unscoredGroups(ov.assets as any):[],[ov]);
   return (
     <div className="space-y-4">
       {/* Status strip */}
@@ -205,28 +202,6 @@ export const FundamentalAnalysisView: React.FC = () => {
         </button>
       </div>
 
-      {ov && !ov.warming && ((ov as any).limited || missing>0 || delayed) && (
-        <div role="status" className="rounded-xl border border-amber-400/30 bg-slate-950/90 px-4 py-3 text-xs leading-5 text-amber-100">
-          {delayed && 'This snapshot is over three minutes old. '}
-          {(ov as any).limited && 'Some data is delayed. '}
-          {missing>0 && missing+' of '+ov.assets.length+' assets have no score. '}
-          {admin && <button type="button" className="underline text-cyan-300" onClick={()=>setTab('SOURCES')}>Check sources and dates</button>}
-          {missing>0 && (
-            <details className="mt-2 text-[11px] text-slate-300" data-testid="unscored-why">
-              <summary className="cursor-pointer text-cyan-300">Which ones, and why?</summary>
-              <p className="mt-1 text-slate-400">A score is only shown when current company reports or market data exist for it. When they are missing or too old, the asset is left unscored instead of estimated.</p>
-              {unscored.map(g=>(
-                <div key={g.assetClass} className="mt-2">
-                  <div className="font-mono-code uppercase tracking-wider text-slate-200">{classLabel(g.assetClass)} · {g.assets.length}</div>
-                  <ul className="mt-1 space-y-0.5">
-                    {g.assets.map(a=>(<li key={a.symbol}><span className="font-bold text-slate-100">{a.symbol}</span> <span className="text-slate-500">{a.name}</span> — {a.reason}</li>))}
-                  </ul>
-                </div>
-              ))}
-            </details>
-          )}
-        </div>
-      )}
       {error && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-2.5 text-[12px] text-amber-200 flex items-center gap-2">
           <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" /> {error}{ov ? ' Showing the last loaded data meanwhile.' : ''}

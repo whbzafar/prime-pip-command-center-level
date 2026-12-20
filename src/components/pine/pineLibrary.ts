@@ -9,7 +9,7 @@ import {hasFullAccess} from '../../utils/authClient';
  */
 import { getStoredToken, getStoredUser } from '../../utils/authClient';
 
-export interface LibraryScript { id: string; name: string; overlay: boolean; updatedAt: number; published?: boolean; source?: string }
+export interface LibraryScript { schema?: {prepared:Record<string,unknown>; needs:unknown[]}; id: string; name: string; overlay: boolean; updatedAt: number; published?: boolean; source?: string }
 export const DRAFT_ID = '__draft__';
 
 const SHOWN_KEY = 'ppfx_pine_shown_v2';
@@ -58,7 +58,7 @@ async function requestLibrary(signal: AbortSignal) {
     signal.throwIfAborted();
     try {
       const timeout = AbortSignal.timeout([4000, 6000, 12000][attempt]);
-      const response = await fetch('/api/pine/scripts', authInit({ signal: AbortSignal.any([signal, timeout]) }));
+      const response = await fetch('/api/pine/scripts?prepare=sbt', authInit({ signal: AbortSignal.any([signal, timeout]) }));
       const body = await response.json().catch(() => null);
       if (response.status >= 500 || (response.ok && (!body?.ok || !Array.isArray(body.scripts)))) {
         throw new Error('The indicator library is temporarily unavailable.');
@@ -119,6 +119,11 @@ export function loadLibrary(force = false): Promise<void> {
       }
       if (!r.ok || !j?.ok) throw new Error(j?.error || `HTTP ${r.status}`);
       state.scripts = j.scripts;
+      const schema = j.sbtSchema;
+      if(j.sbtGranted && schema?.prepared){
+        const match = state.scripts.find(s=>s.id===schema.id && s.updatedAt===schema.updatedAt);
+        if(match) match.schema = {prepared:schema.prepared,needs:schema.needs};
+      }
       state.isAdmin = Boolean(j.isAdmin);
       if (!state.isAdmin && (!state.draft?.lesson || !hasFullAccess(getStoredUser()))) state.draft = null;
       state.backend = String(j.backend || '');
@@ -132,10 +137,11 @@ export function loadLibrary(force = false): Promise<void> {
       if (j.sbtGranted || firstTrialLoad) {
         const sbt = state.scripts.find(s => /\bSBT\b/i.test(s.name));
         const key = 'ppfx_sbt_applied:'+nextViewer+':'+sbt?.id+':'+sbt?.updatedAt;
-        if(sbt) try {
-          if(!localStorage.getItem(key) && !kept.includes(sbt.id)) kept.push(sbt.id);
-          localStorage.setItem(key,'1');
-        } catch { /* preferences unavailable */ }
+        if(sbt) {
+          let applied=false;
+          try { applied=!!localStorage.getItem(key); localStorage.setItem(key,'1'); } catch { /* memory only */ }
+          if(!applied && !kept.includes(sbt.id)) kept.push(sbt.id);
+        }
       }
       if (kept.join() !== state.shown.join()) setShownList(kept, false);
     } catch (err: any) {
