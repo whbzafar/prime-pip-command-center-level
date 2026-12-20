@@ -1,3 +1,4 @@
+import {agentPack} from './agentTopic'
 import { PACKS, type PackLine } from '../data/urduPack'
 import type { ShortScript, ShortScene } from './shortEdit'
 import type { Topic } from './topicContent'
@@ -37,9 +38,9 @@ const replay:PackLine[]=[
   ['Buy · SL / TP','Buy par stop neeche, target upar. Replay mein target hit hua.','بائے پر سٹاپ نیچے، ٹارگٹ اوپر۔ ری پلے میں ٹارگٹ ہٹ ہوا۔'],
   ['Sell · SL / TP','Sell par stop upar, target neeche. Is baar stop laga.','سیل پر سٹاپ اوپر، ٹارگٹ نیچے۔ اس بار سٹاپ لگا۔']
 ]
-export function urduCut(topic:Pick<Topic,'id'|'tab'|'title'|'features'>,take=0,preferred=-1,angle=''):ShortScript{
+export function urduCut(topic:Pick<Topic,'id'|'tab'|'title'|'features'>,take=0,preferred=-1,angle='',tools?:string[]):ShortScript{
   if([topic.id,topic.tab].some(id=>/admin/i.test(id)))throw Error('Private category')
-  const pack=PACKS[topic.id] || PACKS[topic.tab]
+  const pack=topic.id==="PRIME_AGENT"?agentPack:PACKS[topic.id] || PACKS[topic.tab]
   const demo=/^BACKTEST(ING|_REPLAY)$/.test(topic.tab)
   const seen=new Set<string>()
   const scenes:ShortScene[]=[]
@@ -50,9 +51,11 @@ export function urduCut(topic:Pick<Topic,'id'|'tab'|'title'|'features'>,take=0,p
     scenes.push({target,caption:target,roman,say,match,step})
   }
   for(const p of pack?.parts||[]){
+    if(topic.id==="PRIME_AGENT" && tools && !tools.includes(p[0]))continue
     if(demo&&/^(Indicators|Order Ticket|Paper Trading)$/.test(p[0])){replay.forEach((r,i)=>add(r,i));continue}
     add(p)
   }
+  if(topic.id==="PRIME_AGENT"&&!scenes.length)throw Error("Select a tool")
   if(!scenes.length)for(const feature of topic.features){
     const name=feature.split(/[:—]/)[0].trim()
     add([name,'Yahan '+name+' dekhein.','یہاں '+name+' دیکھیں۔'])
@@ -66,7 +69,7 @@ export function urduCut(topic:Pick<Topic,'id'|'tab'|'title'|'features'>,take=0,p
     ['Kia aap '+topic.title+' khud kar sakte hain?', 'کیا آپ '+topic.title+' خود کر سکتے ہیں؟']
   ]
   const first=scenes[0]
-  const focus=scenes.find(s=>s.target.toLowerCase().split(/\W+/).some(w=>w.length>3&&angle.toLowerCase().includes(w)))
+  const focus=topic.id==="PRIME_AGENT"?undefined:scenes.find(s=>s.target.toLowerCase().split(/\W+/).some(w=>w.length>3&&angle.toLowerCase().includes(w)))
   // Keep prerequisite steps in order. Use research to choose the opening feature.
   const feature=focus||scenes[Math.floor(take/3)%scenes.length]||first
   const [hookRoman,hook]=question&&take%2===0? [feature.target+' mein ghalti se kaise bachein?',feature.target+' میں غلطی سے کیسے بچیں؟']:

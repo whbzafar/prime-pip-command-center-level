@@ -19,7 +19,7 @@ export const CategoryPicker: React.FC<{ topics: Topic[]; value: string; onChange
   };
   useEffect(() => {
     if (!topic) return; gen.current++; setScanning(false); const cached = readOutline(topic.tab); setOutline(cached); setMsg('');
-    if (cached || scanned.current.has(topic.tab) || disabled || !auto) return;
+    if (topic.id==="PRIME_AGENT" || cached || scanned.current.has(topic.tab) || disabled || !auto) return;
     const t = window.setTimeout(() => { scanned.current.add(topic.tab); void scan(topic); }, 900); return () => window.clearTimeout(t);
   }, [topic?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -47,8 +47,8 @@ export const CategoryPicker: React.FC<{ topics: Topic[]; value: string; onChange
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
             <span className="rounded-full bg-emerald-500/15 px-2.5 py-1 font-semibold text-emerald-200"><Layers className="mr-1 inline h-3 w-3" />{screens ? `${screens} screens` : `${topic.features.length} functions`}</span>
             {options > 0 && <span className="rounded-full bg-sky-500/15 px-2.5 py-1 font-semibold text-sky-200">{options}+ options</span>}
-            <span className="rounded-full bg-slate-700/60 px-2.5 py-1 text-slate-200">one video · about 3 min</span>
-            <button type="button" disabled={scanning || disabled} onClick={() => { scanned.current.add(topic.tab); void scan(topic); }} className="ml-auto inline-flex items-center gap-1 rounded-full border border-slate-600 px-2.5 py-1 font-semibold text-slate-200 hover:border-slate-400 disabled:opacity-50" data-testid="category-rescan">{scanning ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}{scanning ? 'Reading…' : 'Re-read'}</button>
+            <span className="rounded-full bg-slate-700/60 px-2.5 py-1 text-slate-200">timed to narration</span>
+            {topic.id!=="PRIME_AGENT" && <button type="button" disabled={scanning || disabled} onClick={() => { scanned.current.add(topic.tab); void scan(topic); }} className="ml-auto inline-flex items-center gap-1 rounded-full border border-slate-600 px-2.5 py-1 font-semibold text-slate-200 hover:border-slate-400 disabled:opacity-50" data-testid="category-rescan">{scanning ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}{scanning ? 'Reading…' : 'Re-read'}</button>}
           </div>
           {scanning && <p className="flex items-center gap-2 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-100"><Loader2 className="h-3.5 w-3.5 animate-spin" />{msg || 'Reading every sub-category…'}</p>}
           {!scanning && msg && <p className="rounded-lg bg-slate-800/70 px-3 py-2 text-xs text-slate-300">{msg}</p>}

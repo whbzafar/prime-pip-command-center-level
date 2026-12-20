@@ -315,12 +315,17 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
     catch { throw new Error('Microphone access was blocked, so your voice cannot be recorded. Allow the microphone for this site and try again.'); }
   }
   const own = shared ? null : await openScreen(); const v = shared?.video || own!.video; tourStore.running = true;
+  const agent=o.tab==='PRIME_AGENT'
+  if(agent&&!o.short)throw Error('Use the Prime Agent recorder.')
+  let demo:Awaited<ReturnType<typeof import('./agentReel').startDemo>>|undefined
   let captions: LiveCaptions | null = null;
   try {
     o.onProgress?.(0, `Opening ${o.title}`);
+    if(!agent){
     go(o.tab); await sleep(1500); window.scrollTo(0, 0); const calm = await waitCalm(v, SLOW[o.tab] || 6500);
     if (lockedNotice()) throw new Error(`“${o.title}” is locked for this account, so it cannot be recorded.`);
     if (!calm) await sleep(1500);
+    }
     if (o.sub) {
       // click down the path of sub-categories (e.g. Fundamentals › Pairs), one level at a time
       const used: HTMLElement[] = [];
@@ -348,7 +353,7 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
     const grand = views.length >= 2;
     // 1. read the section: what is actually on this screen, top to bottom
     const scroller = findScroller();
-    const allBeats = discoverBeats(scroller, o.sub?.path[o.sub.path.length - 1] || o.title, o.sub || o.short ? 40 : 9);
+    const allBeats = agent?[]:discoverBeats(scroller, o.sub?.path[o.sub.path.length - 1] || o.title, o.sub || o.short ? 40 : 9);
     // a long sub-category is told in parts of 7 shots each, so every part stays a short video and nothing is left out
     const CH = 7; const nParts = o.sub ? Math.max(1, Math.ceil(allBeats.length / CH)) : 1; const partNo = o.sub?.part || 0; tourStore.lastParts = nParts;
     const beats = o.sub ? allBeats.slice(partNo * CH, partNo * CH + CH) : allBeats;
@@ -361,7 +366,12 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
     const mix = ac.createDynamicsCompressor(); mix.threshold.value = -6; mix.knee.value = 4; mix.ratio.value = 20; mix.attack.value = 0.002; mix.release.value = 0.15; mix.connect(adest);
     const feats = (o.features || []).filter(Boolean);
     const segs: Seg[] = [];
-    const take = nextTake(o.tab); let silent = 0; let wanted = 0; let rate = 1; let browserSpeech: { lang: 'ur' | 'en'; tab: MediaStreamTrack[] } | null = null;
+    const take = nextTake(o.tab);
+    if(agent){
+      demo=await (await import('./agentReel')).startDemo(take,o.short!.scenes.map(s=>s.target))
+      if(!demo.has3D)throw Error('Enable WebGL for the 3D and motion demo. Nothing posted.')
+    }
+     let silent = 0; let wanted = 0; let rate = 1; let browserSpeech: { lang: 'ur' | 'en'; tab: MediaStreamTrack[] } | null = null;
     const per = Math.max(3, Math.min(15, o.secondsPerPart || 6));
     const useUrdu = mode === 'ai' && lang === 'ur';
     if (mode === 'mic') {
@@ -378,12 +388,12 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
         const used:HTMLElement[]=[]
         const paths=new Set<string>()
         const cached=tourStore.viewsCache?.[o.tab]
-        const viewsForTab:Pick<View,'label'|'path'>[]=cached&&Date.now()-cached.at<600000?cached.views:
+        const viewsForTab:Pick<View,'label'|'path'>[]=agent?[]:cached&&Date.now()-cached.at<600000?cached.views:
           tablists().flatMap(group=>group.tabs.map(t=>({label:t.label,path:[t.label]})))
         src.push({kind:'intro',headline:o.short.headline,label:o.title,en:o.short.hook,rm:o.short.hookRoman})
         for(const scene of o.short.scenes){
           let beat:Beat|undefined
-          if(scene.step===undefined){
+          if(!agent&&scene.step===undefined){
             const re=scene.match||new RegExp(esc(scene.target),'i')
             const view=viewsForTab.find(v=>v.path.length&&!paths.has(v.path.join('/'))&&
               !v.path.some(t=>RISKY.test(t)||/owner/i.test(t))&&re.test(v.label))
@@ -519,7 +529,19 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
     const musicBus = ac.createGain(); musicBus.gain.value = fxPick.edit.music * (o.short && mode === 'ai' ? .48 : 1); musicBus.connect(mix);
     const tempo=o.short ? [100,88,114][o.short.style||0] : MUSIC_BPM[take % MUSIC_BPM.length];
     const music = beatTrack(ac, musicBus, total + 0.3, tempo);
+    const sampleAudio=demo?await ac.decodeAudioData(await demo.wav.arrayBuffer()):null
     const t0 = ac.currentTime + 0.05;
+    if(sampleAudio){
+      const idx=segs.findIndex(s=>s.label==='Music player')
+      if(idx>=0){
+        const source=ac.createBufferSource(),gain=ac.createGain()
+        source.buffer=sampleAudio;source.connect(gain);gain.connect(mix)
+        const at=t0+starts[idx],end=at+Math.min(sampleAudio.duration,segs[idx].seconds)
+        music.gain.setValueAtTime(0,at);music.gain.setValueAtTime(.28,end)
+        gain.gain.setValueAtTime(.42,at);gain.gain.linearRampToValueAtTime(0,end)
+        source.start(at,0,end-at)
+      }
+    }
     // voice polish so the synthetic voice sits like a studio-recorded human one: warmth, presence, soft top end, gentle compression and a hint of room
     const voiceBus = (() => {
       const inp = ac.createGain(); const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 70;
@@ -615,9 +637,11 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
 
         if (o.short) {
           const caption = captionTracks[i].find(c => local - .11 < c.end)?.text || '';
-          paintShortFrame(ctx, { guide: s.kind==='part' && !spot && !s.beat?.path ? s.say : undefined, step:o.short.scenes[i-1]?.step, portion:prog, style:o.short.style, elapsed:local, width: W, height: H, title: o.title, headline: s.headline, caption,
-            index: i, parts: partTotalShort, phase: s.kind, progress: t / total, accent: th.a, clip: v,
-            crop: spot || s.beat?.path ? shot : { x: 0, y: 0, w: vw(), h: vh() }, screen: BOX, target: spot });
+          let frame:HTMLCanvasElement|undefined
+          try{frame=demo?.paint(i-1,prog,local)}catch(e){rec.stop();stopLens();void ac.close();reject(e);return}
+          paintShortFrame(ctx, { guide: !frame && s.kind==='part' && !spot && !s.beat?.path ? s.say : undefined, step:o.short.scenes[i-1]?.step, portion:prog, style:o.short.style, elapsed:local, width: W, height: H, title: o.title, headline: s.headline, caption,
+            index: i, parts: partTotalShort, phase: s.kind, progress: t / total, accent: th.a, clip: frame||v,
+            crop: frame?{x:0,y:0,w:frame.width,h:frame.height}:spot || s.beat?.path ? shot : { x: 0, y: 0, w: vw(), h: vh() }, screen: BOX, target: spot });
           if (lastReported !== i) { lastReported = i; o.onProgress?.(t / total, 'Recording scene ' + (i + 1) + ' of ' + segs.length); }
           requestAnimationFrame(tick);
           return;
@@ -769,7 +793,7 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
     if (mode === 'ai' && silent) o.onProgress?.(1, `${silent} line(s) had no Urdu voice: those use captions only`);
     return blob;
   } finally {
-    stopActiveLens(); captions?.stop(); mic?.getTracks().forEach((t) => t.stop()); setSkipTablists([]);
+    demo?.dispose();stopActiveLens(); captions?.stop(); mic?.getTracks().forEach((t) => t.stop()); setSkipTablists([]);
     tourStore.running = false; window.scrollTo(0, 0);
     if (own) { own.stream.getTracks().forEach((t) => t.stop()); go(o.returnTab || 'ADMIN'); if ((o.returnTab || 'ADMIN') === 'ADMIN') reopenStudio(); }
   }
@@ -820,7 +844,8 @@ export async function listSubTabs(tab: string): Promise<Leaf[]> {
 }
 /** One permission click, then ONE finished video that opens every sub-category and shows every option (a second video only when the category has more than 22 screens). */
 export async function recordSeries(o: SeriesOpts): Promise<number> {
-  const scr = o.capture ?? await openScreen(); let made = 0;
+  const agent=o.tab==='PRIME_AGENT'&&!!o.short
+  const scr = agent?{stream:new MediaStream(),video:document.createElement('video')}:o.capture ?? await openScreen(); let made = 0;
   try {
     for (let part = 0, parts = 1; part < parts && !o.stop.stop; part++) {
       o.onStatus(o.short?'Preparing the Urdu edit…':parts > 1 ? `Recording ${o.title} · part ${part + 1}/${parts}…` : `Recording ${o.title}: opening every sub-category and option…`);
@@ -828,12 +853,12 @@ export async function recordSeries(o: SeriesOpts): Promise<number> {
         const blob = await recordTour({ tab: o.tab, title: o.title, script: await o.script(), short:o.short, theme: (o.theme + part) % THEMES.length, voice: o.voice, audio: o.audio, secondsPerPart: o.secondsPerPart, features: o.features, voiceLang: o.voiceLang, format: o.format, finish: o.finish, grandPart: part, onProgress: (_p, m) => o.onStatus(m) }, scr);
         parts = Math.max(1, tourStore.lastParts || 1);
         if(o.stop.stop)break;
-        if(!blob.size||!scr.stream.getVideoTracks().some(t=>t.readyState==="live"))throw Error("Capture interrupted. Nothing sent.");
+        if(!blob.size||!agent&&!scr.stream.getVideoTracks().some(t=>t.readyState==="live"))throw Error("Capture interrupted. Nothing sent.");
         await o.onVideo(blob, { label: o.short?"Urdu short":parts > 1 ? `Part ${part + 1} of ${parts}` : 'Complete tour', index: part + 1, total: parts }); made++;
         await sleep(1500); for (let k = 0; k < 200 && tourStore.uploading; k++) await sleep(3000);
       } catch (e: any) { if (!made) throw e; o.onStatus(`Skipped part ${part + 1}: ${String(e?.message || e)}`); break; }
     }
-  } finally { scr.stream.getTracks().forEach((t) => t.stop()); go(o.returnTab || 'ADMIN'); if (!o.returnTab || o.returnTab === 'ADMIN') reopenStudio(); }
+  } finally { scr.stream.getTracks().forEach((t) => t.stop()); if(!agent)go(o.returnTab || 'ADMIN'); if (!o.returnTab || o.returnTab === 'ADMIN') reopenStudio(); }
   return made;
 }
 
