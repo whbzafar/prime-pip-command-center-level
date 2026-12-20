@@ -2,10 +2,10 @@
 const SHELL = 'primepipfx-shell-v4-';
 const ASSETS = 'primepipfx-assets-v4';
 const OLD_CACHE = 'primepipfx-v3';
-const limit = 90;
+const limit = 220;
 const hashed = /^\/assets\/[\w.-]+-[\w-]{8,}\.(?:js|css)$/;
 const boot = /<script\b[^>]*\bsrc=["'](\/assets\/index-[\w-]+\.js)["']/i;
-const network = (request, options = {}) => fetch(request, { ...options, signal: AbortSignal.timeout(8_000) });
+const network = (request, options = {}) => fetch(request, { ...options, signal: AbortSignal.timeout(hashed.test(typeof request==='string' ? request : new URL(request.url).pathname) ? 90_000 : 8_000) });
 const updating = new Map();
 
 async function shells() {
@@ -37,13 +37,13 @@ async function commitShell(entry, page) {
       const pending = shell.slice();
       const fill = async () => {
         for (let url; (url = pending.shift());) {
-          let asset = await caches.match(url, { cacheName: ASSETS });
-          if (!isBuildAsset(asset, url)) asset = await network(url);
+          let asset = await caches.match(url);
+          if (!isBuildAsset(asset, url)) asset = await network(url, {priority:'low'});
           if (!isBuildAsset(asset, url)) throw new Error('Missing app asset');
           await cache.put(url, asset);
         }
       };
-      const workers = await Promise.allSettled([fill(), fill(), fill()]);
+      const workers = await Promise.allSettled([fill(), fill()]);
       if (workers.some(worker => worker.status === 'rejected')) return false;
       await cache.put('/', page);
       const recent = await shells();
@@ -92,12 +92,10 @@ self.addEventListener('fetch', event => {
     event.respondWith(checkedPage(req).then(async ({ response, entry }) => {
       if (entry) {
         const check = commitShell(entry, response.clone()).catch(() => false);
-        const previous = await lastPage();
-        if (!previous) {
-          event.waitUntil(check);
-          return response;
-        }
-        return await check ? response : previous;
+        // Never block navigation on downloading every dependency of the new build.
+        // Only commitShell publishes the offline fallback after verifying all files.
+        event.waitUntil(check);
+        return response;
       }
       // Respect access restrictions and ordinary HTTP redirects. A 200 wake-up page may be transient.
       if (response.status === 429 || response.ok || response.status >= 500) return fallback();
@@ -105,13 +103,9 @@ self.addEventListener('fetch', event => {
     }).catch(fallback));
   } else if (hashed.test(url.pathname)) {
     event.respondWith((async () => {
-      const hit = await caches.match(req, { cacheName: ASSETS }) ||
-        await caches.match(req, { cacheName: OLD_CACHE });
+      // One browser cache lookup across versions for immutable public content.
+      const hit = await caches.match(req).catch(() => undefined);
       if (isBuildAsset(hit, url.pathname)) return hit;
-      for (const name of await shells()) {
-        const cached = await caches.match(req, { cacheName: name });
-        if (isBuildAsset(cached, url.pathname)) return cached;
-      }
       // Retry only immutable public chunks. A transient failure otherwise poisons
       // the browser's module cache until the user reloads the entire terminal.
       let response;
