@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CandlestickSeries, ColorType, createChart, createSeriesMarkers, LineStyle, type IChartApi, type UTCTimestamp } from 'lightweight-charts';
+import { type IChartApi, type UTCTimestamp } from 'lightweight-charts';
 import { PATTERNS, type PatternHit } from '../../utils/patterns';
 import { fetchBars, TFS, tvChartUrl, tvEmbedUrl, type Bar, type Tf } from '../../utils/marketFeed';
 import { detectPatterns, type PatternKey } from '../../utils/patterns';
@@ -38,6 +38,9 @@ export const ChartStage: React.FC = () => {
     if (!d || view !== 'chart' || !box.current || !d.bars?.length) return;
     chart.current?.remove();
     const el = box.current;
+    let closed=false, dispose:(()=>void)|undefined;
+    void import('lightweight-charts').then(({CandlestickSeries,ColorType,createChart,createSeriesMarkers,LineStyle})=>{
+    if(closed)return;
     const c = createChart(el, { width: el.clientWidth, height: el.clientHeight, layout: { background: { type: ColorType.Solid, color: '#060a13' }, textColor: '#94a3b8' }, grid: { vertLines: { color: 'rgba(255,255,255,0.04)' }, horzLines: { color: 'rgba(255,255,255,0.04)' } }, timeScale: { timeVisible: true, borderColor: '#1e293b' }, rightPriceScale: { borderColor: '#1e293b' }, crosshair: { mode: 0 } });
     chart.current = c;
     const s = c.addSeries(CandlestickSeries, { upColor: '#10b981', downColor: '#ef4444', wickUpColor: '#10b981', wickDownColor: '#ef4444', borderVisible: false });
@@ -60,7 +63,9 @@ export const ChartStage: React.FC = () => {
       c.timeScale().setVisibleLogicalRange({ from: Math.max(0, i - 60), to: Math.min(n + 5, i + 60) });
     } else c.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 120), to: n + 5 });
     const ro = new ResizeObserver(() => c.applyOptions({ width: el.clientWidth, height: el.clientHeight })); ro.observe(el);
-    return () => { ro.disconnect(); c.remove(); if (chart.current === c) chart.current = null; };
+    dispose = () => { ro.disconnect(); c.remove(); if (chart.current === c) chart.current = null; };
+    }).catch(()=>{ if(!closed)setErr('Chart could not load. Reopen the chart to retry.'); });
+    return ()=>{closed=true;dispose?.()};
   }, [d, view]);
 
   if (!d) return null;

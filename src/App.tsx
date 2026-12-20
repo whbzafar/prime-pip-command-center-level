@@ -16,18 +16,18 @@ import { useLoginLocation } from './utils/preciseLocation';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Header } from './components/Header';
-import { StudentRecorder } from './components/StudentRecorder';
+const StudentRecorder = deferredScreen(() => import('./components/StudentRecorder').then(m => ({default:m.StudentRecorder})),null);
 import { CommandCenterAtmosphere } from './components/CommandCenterAtmosphere';
 import { RiskCenter, TradeLimitAlertSystem } from './components/RiskCenter';
 import { MainNavTab } from './components/Header';
 import { popupSeen, markPopup, GATE_TTL } from './utils/popupMemory';
 import { LocationPromptModal } from './components/LocationPromptModal';
-import { AccountOnboardingModal } from './components/AccountOnboardingModal';
+const AccountOnboardingModal = deferredScreen(() => import('./components/AccountOnboardingModal').then(m => ({default:m.AccountOnboardingModal})),<TabFallback />);
 import { initialRules, initialGoals } from './data/initialTrades';
 import { Trade, TradingRule, TradingGoal, AccountSettings, UserAccount } from './types';
 import { calculateDashboardMetrics, journalChange } from './utils/tradeAnalytics';
 import { LoginModal } from './components/LoginModal';
-import { FirstOpenLoginScreen } from './components/FirstOpenLoginScreen';
+const FirstOpenLoginScreen = deferredScreen(() => import('./components/FirstOpenLoginScreen').then(m => ({default:m.FirstOpenLoginScreen})),<TabFallback />);
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { SubscriptionPage } from './components/SubscriptionPage';
 import {PrivateUpdate} from './components/pine/PrivateUpdate';
@@ -69,7 +69,7 @@ import { Loader2, Shield, AlertTriangle, X, Lock } from 'lucide-react';
 import IqbalSplash from './components/IqbalSplash';
 import { playDisciplineAlert } from './utils/audioAlerts';
 import { getKarachiDate, getKarachiTime } from './utils/time';
-import { AppearanceControls } from './components/AppearanceControls';
+const AppearanceControls = lazyModal<React.ComponentProps<typeof import('./components/AppearanceControls').AppearanceControls>>(()=>import('./components/AppearanceControls'),'AppearanceControls');
 // The category directory must stay available even while a release replaces lazy chunks.
 import { AllCategoriesModal } from './components/AllCategoriesModal';
 import { AppFooter } from './components/AppFooter';
@@ -137,12 +137,20 @@ const WalletHub = React.lazy(() => import('./components/wallet/WalletHub'));
 const ProTradingView = React.lazy(() => import('./components/ProTradingView').then((m) => ({ default: m.ProTradingView })));
 
 // Prioritize the dashboard and the last category. Other screens warm on pointer or keyboard intent.
-const TabFallback = () => (
+function TabFallback(){return (
   <div className="flex items-center justify-center gap-2 py-24 text-xs font-mono-code text-slate-400"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>
-);
+);}
+
+function deferredScreen<P extends object>(load:()=>Promise<{default:React.ComponentType<P>}>, fallback:React.ReactNode) {
+  const Screen=React.lazy(load);
+  return function Deferred(props:P){
+    return <React.Suspense fallback={fallback}><Screen {...props as any}/></React.Suspense>
+  };
+}
 
 export default function App() {
   // Navigation State
+  const [switching,startSwitch] = React.useTransition();
   const [activeTab, setActiveTab] = useState<MainNavTab>('DASHBOARD');
   const [newEraOpen, setNewEraOpen] = useState(false);
   const [founderOpen, setFounderOpen] = useState(false);
@@ -300,7 +308,11 @@ export default function App() {
   useEffect(()=>{
     if(!currentUser)return;
     categoryIntent('DASHBOARD').onFocus();
-    const timer=setTimeout(()=>{try{const last=localStorage.getItem('ppfx_recent_category'); if(last)categoryIntent(last).onFocus()}catch{}},750);
+    const timer=setTimeout(()=>{
+      const connection=(navigator as any).connection;
+      if(document.hidden||connection?.saveData||/2g|3g/.test(connection?.effectiveType)) return;
+      try{const last=localStorage.getItem('ppfx_recent_category'); if(last)categoryIntent(last).onFocus()}catch{}
+    },1800);
     return ()=>clearTimeout(timer);
   },[currentUser?.id]);
   // Predict only the most frequent next screen for this account, once the current view is idle.
@@ -455,7 +467,8 @@ export default function App() {
         setIsBackupModalOpen(true);
       } else {
         try{localStorage.setItem('ppfx_recent_category',tab)}catch{}
-        setActiveTab(tab as any);
+        categoryIntent(tab).onFocus();
+        startSwitch(()=>setActiveTab(tab as MainNavTab));
       }
       return true;
     },
@@ -1421,6 +1434,7 @@ export default function App() {
             : 'max-w-7xl'
         }`}
       >
+        {switching && <div role="status" className="fixed inset-x-0 top-0 z-[9999] pointer-events-none h-1 bg-cyan-400 animate-pulse"><span className="sr-only">Opening category…</span></div>}
         <React.Suspense fallback={<TabFallback />}>
         {activeTab === 'DASHBOARD' && <div className="mb-4 empty:hidden"><DisciplineGuard trades={trades} /></div>}
         {activeTab === 'DASHBOARD' && (

@@ -71,6 +71,33 @@ function versionFilePlugin(): Plugin {
   return {
     name: 'ppfx-version-file',
     apply: 'build',
+    transformIndexHtml(_html, ctx) {
+      if (!ctx.bundle) return;
+      const bundle=ctx.bundle;
+      const routeFiles = (name:string) => {
+        const files=new Set<string>();
+        function visit(file:string) {
+          const item=bundle[file];
+          if (!item || item.type!=='chunk' || item.isEntry || item.name==='react-runtime' || files.has('/'+file)) return;
+          files.add('/'+file);
+          item.imports.forEach(visit);
+        }
+        for(const item of Object.values(bundle)) if(item.type==='chunk' && item.name===name) visit(item.fileName);
+        return [...files];
+      };
+      // Start the likely first screen alongside the main bundle, without executing
+      // feature code or requesting any private data before authentication.
+      const routes = JSON.stringify([routeFiles('FirstOpenLoginScreen'),routeFiles('MainDashboard')]);
+      return [{tag:'script', injectTo:'head', children:`try{
+        if(!navigator.connection?.saveData && !location.search.includes('chart=')){
+          const dashboard=!!localStorage.getItem('primepipfx_session_token')||localStorage.getItem('primepipfx_demo_mode')==='true';
+          for(const href of ${routes}[Number(dashboard)]){
+            const link=document.createElement('link');
+            link.rel='modulepreload';link.crossOrigin='anonymous';link.fetchPriority='low';link.href=href;document.head.append(link);
+          }
+        }
+      }catch{}`}];
+    },
     generateBundle(_options, bundle) {
       const shell = new Set<string>();
       const visit = (name: string) => {
@@ -81,7 +108,7 @@ function versionFilePlugin(): Plugin {
         for (const asset of (chunk as typeof chunk & { viteMetadata?: { importedCss: Set<string> } }).viteMetadata?.importedCss || []) shell.add(asset);
         chunk.imports.forEach(visit);
       };
-      for (const chunk of Object.values(bundle)) if (chunk.type === 'chunk' && (chunk.isEntry || chunk.name === 'MainDashboard')) visit(chunk.fileName);
+      for (const chunk of Object.values(bundle)) if (chunk.type === 'chunk' && (chunk.isEntry || chunk.name === 'MainDashboard' || chunk.name === 'FirstOpenLoginScreen')) visit(chunk.fileName);
       this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build: BUILD_ID, at: new Date().toISOString(), shell: [...shell].map(name => '/' + name) }) });
     },
   };
@@ -89,6 +116,10 @@ function versionFilePlugin(): Plugin {
 
 export default defineConfig(() => {
   return {
+    // Stable runtime stays in the immutable browser cache across terminal updates.
+    build:{rollupOptions:{output:{manualChunks(id){
+      if (/\/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react-runtime';
+    }}}},
     define: { __PPFX_BUILD__: JSON.stringify(BUILD_ID) },
     plugins: [
       react(),

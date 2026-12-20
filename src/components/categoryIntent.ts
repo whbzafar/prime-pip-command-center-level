@@ -43,5 +43,9 @@ export function categoryIntent(id: string) {
       void import('./pine/pineLibrary').then(lib => lib.loadLibrary()).catch(() => {});
     }
   };
-  return { onMouseEnter: warm, onFocus: warm, onTouchStart: warm, onPointerDown: press };
+  // Skimming across the whole bar should not start a dozen competing downloads.
+  let wait: ReturnType<typeof setTimeout> | undefined;
+  const cancel = () => clearTimeout(wait);
+  return { onMouseEnter: () => { cancel(); wait=setTimeout(warm,100); }, onMouseLeave:cancel,
+    onFocus:warm, onTouchStart:warm, onPointerDown:press };
 }

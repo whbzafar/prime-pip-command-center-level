@@ -33,7 +33,7 @@ import {
 } from 'lucide-react';
 import { SbtIndicatorBanner } from './subscription/SbtIndicatorBanner';
 import { ExploreLockedModal } from './subscription/ExploreLockedModal';
-import { FounderExperienceModal } from './FounderExperienceModal';
+const FounderExperienceModal=React.lazy(()=>import('./FounderExperienceModal').then(m=>({default:m.FounderExperienceModal})));
 import { HeroMotion } from './login/HeroMotion';
 import {
   apiLogin,
@@ -1155,7 +1155,7 @@ export const FirstOpenLoginScreen: React.FC<FirstOpenLoginScreenProps> = ({
       />
 
       {/* Cinematic Founder Experience Modal & Floating Minimized Pill */}
-      <FounderExperienceModal
+      {isFounderModalOpen && <React.Suspense fallback={null}><FounderExperienceModal
         isOpen={isFounderModalOpen}
         isMinimized={isFounderModalMinimized}
         onClose={() => {
@@ -1170,7 +1170,7 @@ export const FirstOpenLoginScreen: React.FC<FirstOpenLoginScreenProps> = ({
         }}
         savedVideoTime={founderVideoTime}
         onUpdateVideoTime={setFounderVideoTime}
-      />
+      /></React.Suspense>}
     </div>
   );
 };
