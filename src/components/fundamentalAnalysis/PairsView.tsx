@@ -65,14 +65,16 @@ export const PairsView: React.FC<{ pairs: PairResult[]; generatedAt: string; ini
   const setDir = (d: Dir) => { setDirState(d); try { localStorage.setItem('ppfx_pairs_dir', d); } catch { /* storage blocked */ } };
   const [sel, setSel] = useState<string | null>(initial || null);
   const [detail, setDetail] = useState<{ data: PairResult; base: AssetResult | null; quote: AssetResult | null; institutional?: any; sentiment?: any } | null>(null);
+  const [issue,setIssue]=useState("");
   const [loading, setLoading] = useState(false);
 
   useEffect(() => { if (initial) setSel(initial); }, [initial]);
 
   useEffect(() => {
+    setIssue("");
     if (!sel) { setDetail(null); return; }
     let alive = true;
-    const pk = peekJson<any>(`/api/macro/pair/${encodeURIComponent(sel)}`, 6 * 3600_000);
+    const pk = peekJson<any>(`/api/macro/pair/${encodeURIComponent(sel)}`, 60_000);
     if (pk?.ok) { setDetail({ data: pk.data, base: pk.base, quote: pk.quote, institutional: pk.institutional, sentiment: pk.sentiment }); setLoading(false); }
     else {
       // Open the pair instantly from the list data we already have; the full breakdown fills in when it arrives.
@@ -81,8 +83,8 @@ export const PairsView: React.FC<{ pairs: PairResult[]; generatedAt: string; ini
       setLoading(true);
     }
     fetchJsonSafe<any>(`/api/macro/pair/${encodeURIComponent(sel)}`)
-      .then((j) => { if (alive && j?.ok) setDetail({ data: j.data, base: j.base, quote: j.quote, institutional: j.institutional, sentiment: j.sentiment }); })
-      .catch(() => undefined)
+      .then((j) => { if(!alive)return; if(!j?.ok||j.data?.symbol!==sel)throw Error(); setDetail({ data: j.data, base: j.base, quote: j.quote, institutional: j.institutional, sentiment: j.sentiment }); })
+      .catch(() => {if(alive)setIssue("Pair breakdown refresh failed. Saved details may be outdated.")})
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [sel, generatedAt, pairs]);
@@ -212,6 +214,7 @@ export const PairsView: React.FC<{ pairs: PairResult[]; generatedAt: string; ini
         ))}
         {dir !== 'ALL' && <span className="text-[10.5px] text-slate-500">sorted by {dir === 'NEUTRAL' ? 'closest to zero' : 'strongest first'}</span>}
       </div>
+      {issue && <p role="status" className="text-xs text-amber-300">{issue}</p>}
       {loading && sel && <div className="text-[11px] font-mono-code text-slate-500">Loading {sel}…</div>}
       <div className="rounded-2xl border border-slate-800 overflow-hidden">
         <div className="grid grid-cols-[1fr_90px_1.3fr_80px] sm:grid-cols-[1.1fr_80px_80px_90px_1.6fr_90px] gap-2 px-4 py-2 bg-slate-900/80 text-[10px] font-mono-code uppercase text-slate-500">

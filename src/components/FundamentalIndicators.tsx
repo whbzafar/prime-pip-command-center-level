@@ -17,7 +17,7 @@ const SECTIONS: Array<{ id: FiTab; title: string; caption: string; icon: React.C
   { id: 'SEVERITY_REPORT', title: 'CFTC COT Report', caption: 'COT positioning only — not the full picture', icon: ShieldAlert, activeBox: 'bg-gradient-to-br from-cyan-500/15 to-transparent border-cyan-400/60 shadow-cyan-500/10', activeIcon: 'bg-cyan-500 text-slate-950', bar: 'bg-cyan-400' },
   { id: 'SENTIMENT', title: 'Sentiment', caption: 'Where the retail crowd is positioned', icon: Activity, activeBox: 'bg-gradient-to-br from-blue-500/15 to-transparent border-blue-400/60 shadow-blue-500/10', activeIcon: 'bg-blue-500 text-slate-950', bar: 'bg-blue-400' },
   { id: 'GEX', title: 'GEX Radar', caption: 'Options dealer gamma: flip, walls, regime', icon: Radar, activeBox: 'bg-gradient-to-br from-violet-500/15 to-transparent border-violet-400/60 shadow-violet-500/10', activeIcon: 'bg-violet-500 text-slate-950', bar: 'bg-violet-400' },
-  { id: 'UNIVERSE', title: 'Financial Universe', caption: 'Every asset on one live map', icon: Orbit, activeBox: 'bg-gradient-to-br from-amber-400/15 to-transparent border-amber-300/60 shadow-amber-400/10', activeIcon: 'bg-amber-400 text-slate-950', bar: 'bg-amber-300' },
+  { id: 'UNIVERSE', title: 'Financial Universe', caption: 'Explore assets by market', icon: Orbit, activeBox: 'bg-gradient-to-br from-amber-400/15 to-transparent border-amber-300/60 shadow-amber-400/10', activeIcon: 'bg-amber-400 text-slate-950', bar: 'bg-amber-300' },
   { id: 'SCENARIO', title: 'Scenario Lab', caption: 'What if the Fed cuts? See what flips', icon: FlaskConical, activeBox: 'bg-gradient-to-br from-fuchsia-500/15 to-transparent border-fuchsia-400/60 shadow-fuchsia-500/10', activeIcon: 'bg-fuchsia-500 text-slate-950', bar: 'bg-fuchsia-400' },
 ];
 const readStart = (): FiTab => { try { const v = sessionStorage.getItem(FI_TAB_KEY); if (v) { sessionStorage.removeItem(FI_TAB_KEY); if (SECTIONS.some((x) => x.id === v)) return v as FiTab; } } catch { /* ignore */ } return 'ANALYSIS'; };
@@ -74,10 +74,7 @@ export const FundamentalIndicators: React.FC<FundamentalIndicatorsProps> = () =>
                 <span className="text-[10px] font-mono-code font-bold px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 tracking-wider uppercase">
                   MARKET INTELLIGENCE
                 </span>
-                <span className="text-[10px] font-mono-code text-emerald-400 flex items-center gap-1 font-bold">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  LIVE FEEDS
-                </span>
+
               </div>
               <h1 className="text-xl sm:text-2xl font-military font-bold text-slate-100 tracking-wide mt-1 flex items-center gap-2">
                 <span>FUNDAMENTAL INDICATORS</span>

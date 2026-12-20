@@ -5,12 +5,12 @@ import { fetchJsonSafe, peekJson, scoreColor } from './ui';
 interface Row {
   symbol: string; name: string; assetClass: string; score: number | null; bias: string; confidence: number;
   indicators: number; live: number; stale: number; missing: number;
-  gaps: Array<{ pillar: string; name: string; status: string }>;
+  gaps: Array<{ pillar: string; name: string; status: string; observedAt?:string|null }>;
 }
 interface Audit { ok: boolean; generatedAt: string; assets: Row[]; currencyParity: Array<{ indicator: string; byCurrency: Record<string, string> }> }
 
 const CCY = ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD'];
-const CLASS_LABEL: Record<string, string> = { FOREX: 'Currencies', COMMODITIES: 'Commodities', INDICES: 'Indices', CRYPTO: 'Crypto' };
+const CLASS_LABEL: Record<string, string> = { FOREX: 'Currencies', COMMODITIES: 'Commodities', INDICES: 'Indices', CRYPTO: 'Crypto', STOCKS:'Stocks' };
 
 const cell = (st: string) =>
   st === 'live' ? <CheckCircle2 className="mx-auto h-4 w-4 text-emerald-400" aria-label="live" />
@@ -21,18 +21,30 @@ const cell = (st: string) =>
 /** Transparency: what every score is built from, what is live, and what is not available for free. */
 export const AuditView: React.FC = () => {
   const [a, setA] = useState<Audit | null>(() => peekJson<Audit>('/api/macro/audit'));
+  const [filter,setFilter]=useState("");
+  const [gapsOnly,setGapsOnly]=useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const load = () => fetchJsonSafe<Audit>('/api/macro/audit').then(setA).catch((e) => setErr(e?.message || 'Audit unavailable'));
-  useEffect(() => { load(); const id = setInterval(() => { if (!document.hidden) load(); }, 120_000); return () => clearInterval(id); }, []);
+  const load = () => fetchJsonSafe<Audit>('/api/macro/audit').then(data=>{setA(data);setErr(null)}).catch((e) => setErr(e?.message || 'Audit unavailable'));
+  useEffect(() => { load(); const id = setInterval(() => { if (!document.hidden) load(); }, 120_000);     const resume=()=>{if(!document.hidden && navigator.onLine)void load()};
+    document.addEventListener('visibilitychange',resume);
+    window.addEventListener('online',resume);
+    return ()=>{ document.removeEventListener('visibilitychange',resume);window.removeEventListener('online',resume); clearInterval(id);}; }, []);
   if (err && !a) return <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-6 text-sm text-rose-300">{err}</div>;
   if (!a) return <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-8 text-center text-sm text-slate-500" data-testid="audit-loading">Auditing every indicator…</div>;
-  const groups = ['FOREX', 'COMMODITIES', 'INDICES', 'CRYPTO'].map((c) => ({ c, rows: a.assets.filter((r) => r.assetClass === c) }));
+  const query=filter.trim().toLowerCase();
+  const groups=['FOREX','COMMODITIES','INDICES','CRYPTO','STOCKS'].map(c=>({
+    c, rows:a.assets.filter(r=>r.assetClass===c && (!gapsOnly||r.gaps.length>0||r.score===null)
+      && (r.symbol+' '+r.name).toLowerCase().includes(query))
+  })).filter(group=>group.rows.length);
   return (
     <div className="space-y-5" data-testid="audit-view">
+      {err&&<p role="status" className="text-xs text-amber-300">Saved audit · refresh failed. Retrying automatically.</p>}
+      <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300"><span>{a.assets.length} assets · {a.assets.filter(r=>r.score===null).length} without scores · {new Date(a.generatedAt).toLocaleString()}</span><input type="search" value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Filter by symbol or name" aria-label="Filter audit by symbol or name" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"/><label><input type="checkbox" checked={gapsOnly} onChange={e=>setGapsOnly(e.target.checked)}/> Gaps only</label></div>
+      {!groups.length&&<p>No matching assets.</p>}
       <div className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-950/60 p-4">
         <div>
           <div className="text-sm font-semibold text-slate-100">Data audit — what every score is built from</div>
-          <div className="mt-1 text-xs text-slate-400">Live = released inside its normal cycle · Stale = older than expected, down-weighted · Missing = not published free. Two terminals can disagree on the same asset when they weigh different indicators or hold different release dates; this table shows exactly what this one uses.</div>
+          <div className="mt-1 text-xs text-slate-400">Live = released inside its normal cycle · Stale = outside the scoring window and excluded · Missing = no usable observation. Two terminals can disagree on the same asset when they weigh different indicators or hold different release dates; this table shows exactly what this one uses.</div>
         </div>
         <button onClick={load} className="rounded-lg border border-slate-700 p-2 text-slate-300 hover:bg-slate-800" aria-label="Refresh audit"><RefreshCw className="h-4 w-4" /></button>
       </div>
@@ -72,7 +84,7 @@ export const AuditView: React.FC = () => {
                   <td className="px-2 py-1.5 text-center text-emerald-400">{r.live}</td>
                   <td className="px-2 py-1.5 text-center text-amber-400">{r.stale}</td>
                   <td className="px-2 py-1.5 text-center text-rose-400">{r.missing}</td>
-                  <td className="px-3 py-1.5 text-slate-500">{r.gaps.length ? r.gaps.map((g) => `${g.name}${g.status === 'stale' ? ' (stale)' : ''}`).join(' · ') : 'none'}</td>
+                  <td className="px-3 py-1.5 text-slate-500">{r.gaps.length ? r.gaps.map((g) => `${g.name}${g.status === 'stale' ? ' (excluded · '+(g.observedAt?.slice(0,10)||'undated')+')' : ''}`).join(' · ') : 'none'}</td>
                 </tr>
               ))}
             </tbody>

@@ -14,6 +14,7 @@ export interface SentSnapshot {
 }
 
 let cache: SentSnapshot | null = null;
+const failures=new Set<()=>void>();
 const subs = new Set<(d: SentSnapshot) => void>();
 let timer: ReturnType<typeof setInterval> | null = null;
 let busy = false;
@@ -27,7 +28,7 @@ async function pull(force = false) {
     const j = await fetchJsonSafe<{ ok: boolean; data: SentSnapshot }>('/api/macro/sentiment');
     cache = j.data; lastAt = Date.now();
     subs.forEach((f) => f(j.data));
-  } finally { busy = false; }
+  } catch(e){failures.forEach(fn=>fn());throw e;} finally { busy = false; }
 }
 const onVis = () => { if (!document.hidden) void pull().catch(() => {}); };
 
@@ -38,12 +39,13 @@ export function useSentiment(pollMs = 90_000) {
   useEffect(() => {
     let live = true;
     const f = (d: SentSnapshot) => { if (live) { setData(d); setError(null); setLoading(false); } };
-    subs.add(f);
+    const failed=()=>{setLoading(false);setError("Sentiment refresh failed. Saved values may be outdated.")};
+    failures.add(failed);subs.add(f);
     if (cache) f(cache);
     pull(!cache).catch((e: any) => { if (live) { setError(e?.message || 'Sentiment unavailable'); setLoading(false); } });
     if (!timer) { timer = setInterval(() => { void pull().catch(() => {}); }, pollMs); document.addEventListener('visibilitychange', onVis); window.addEventListener('online', onVis); }
     return () => {
-      live = false; subs.delete(f);
+      live = false; failures.delete(failed);subs.delete(f);
       if (!subs.size && timer) { clearInterval(timer); timer = null; document.removeEventListener('visibilitychange', onVis); window.removeEventListener('online', onVis); }
     };
   }, [pollMs]);
@@ -132,7 +134,7 @@ export const SentimentBoard: React.FC<{ compactHeader?: boolean }> = ({ compactH
         <div className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-950 via-[#0c1526] to-slate-950 p-4">
           <div className="flex items-center gap-2 flex-wrap">
             <Users className="w-4.5 h-4.5 text-cyan-400" />
-            <h3 className="font-semibold text-slate-50 tracking-wide">Live trader sentiment</h3>
+            <h3 className="font-semibold text-slate-50 tracking-wide">Trader sentiment</h3>
             <span className="text-[10.5px] font-mono-code text-slate-500">{data ? `updated ${timeAgo(data.updatedAt)} · refreshes every 60 s` : ''}</span>
             {data && (
               <div className="ml-auto flex flex-wrap gap-1.5">
@@ -176,6 +178,7 @@ export const SentimentBoard: React.FC<{ compactHeader?: boolean }> = ({ compactH
       </div>
 
       {loading && !data && <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-8 text-center text-sm text-slate-400"><RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-cyan-400" />Pulling live positioning from 9 brokers and 3 crypto exchanges…</div>}
+      {error && data && <p role="status" className="text-xs text-amber-300">{error}</p>}
       {error && !data && <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-2.5 text-[12px] text-amber-200">{error} — retrying automatically.</div>}
       <div className="grid grid-cols-[minmax(0,1fr)] sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2.5">
         {rows.map((r) => <SentCard key={`${r.symbol}-${r.method}`} r={r} />)}
