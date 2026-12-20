@@ -1,3 +1,4 @@
+import { fundamentalSymbol } from '../../utils/fundamentalSymbol';
 import { unscoredGroups, classLabel } from './unscored';
 import { isUserAdmin, getCurrentUser } from '../../utils/authClient';
 const Arcade = React.lazy(() => import('../arcade/Arcade'));
@@ -151,8 +152,9 @@ export const FundamentalAnalysisView: React.FC = () => {
   const filtered = useMemo(() => {
     if (!filterable) return fullList;
     const q = query.trim().toLowerCase();
+    const exact = fundamentalSymbol(q);
     let l = fullList.filter((a) => {
-      if (q && !(`${a.symbol} ${a.name} ${(a.meta as any)?.sector ?? ''}`.toLowerCase().includes(q))) return false;
+      if (q && a.symbol !== exact && !(`${a.symbol} ${a.name} ${(a.meta as any)?.sector ?? ''}`.toLowerCase().includes(q))) return false;
       if (region === 'ALL') return true;
       if (tab === 'INDICES' && region === 'MACRO') return !isBasket(a);
       return regionOf(a) === region;
