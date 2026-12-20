@@ -1,3 +1,4 @@
+import { getStoredUser } from '../../utils/authClient';
 /** Data + symbol helpers shared by the Pine main chart and the Pine Editor. */
 import type { DataProvider, OHLCV } from '@luxalgo/vela';
 import { CATALOG, FullHistoryDatafeed, PRO_PERIODS, type CatalogEntry } from '../chartAnalysis/fullHistoryDatafeed';
@@ -211,7 +212,7 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
   const historySize = (range: BarsRange) => Math.max(50, Math.min(5000, range.limit || 1500));
   const load = async (symbol: string, timeframe: string, count: number, range: BarsRange, signal?: AbortSignal) => {
     signal?.throwIfAborted();
-    const market = `${symbol}|${normTf(timeframe)}|`;
+    const market = `${getStoredUser()?.id ?? "guest"}|${symbol}|${normTf(timeframe)}|`;
     const key = `${market}${count}`;
     const hit = brokerBarsCache.get(key);
     const now = Date.now();
@@ -270,7 +271,7 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
       const signal = opts?.signal;
       const size = historySize(range);
       const firstSize = range.from === undefined && range.to === undefined ? Math.min(1200, size) : size;
-      const fullHit = brokerBarsCache.get(`${symbol}|${normTf(timeframe)}|${size}`);
+      const fullHit = brokerBarsCache.get(`${getStoredUser()?.id ?? "guest"}|${symbol}|${normTf(timeframe)}|${size}`);
       if (signal?.aborted) return [];
       if (range.from === undefined && range.to === undefined) onLoad?.(symbol, normTf(timeframe));
       if (fullHit && firstSize < size && Date.now() - fullHit.at < 60_000) {
@@ -291,6 +292,15 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
       try {
         bars = await load(symbol, timeframe, firstSize, range, signal);
       } catch (error) {
+        if (!signal?.aborted && firstSize > 300 && error instanceof Error && !/invalid symbol|symbol unavailable|unknown symbol/i.test(error.message) && (!(error as any)?.status || [502,503,504].includes((error as any).status))) {
+          try {
+            const recent = await load(symbol,timeframe,300,range,signal);
+            if (signal?.aborted) return [];
+            onBatch(recent);
+            onHistory?.(symbol,normTf(timeframe),"Partial history. Reload to retry the full chart.");
+            return recent;
+          } catch { /* report original failure */ }
+        }
         if (!signal?.aborted) onHistory?.(symbol, normTf(timeframe), error instanceof Error ? error.message : 'The selected feed is unavailable.');
         return [];
       }

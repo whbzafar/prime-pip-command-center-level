@@ -212,7 +212,6 @@ export class RemotePineEngine {
         if (signature && signature === lastDelivered && Date.now()-deliveredAt < 5000) return;
         lastAttemptAt = Date.now();
         lastBarTime = bars[bars.length - 1][0] as number;
-        const opening = firstRound;
         firstRound = false;
         const series: Record<string, any[]> = {};
         if (isSbtIndicator(id) && needs?.length) {
@@ -224,8 +223,8 @@ export class RemotePineEngine {
             const [key, rows] = await getSeries(n, true)
             if (rows.length) ready.set(key, rows)
           }))
-          if (opening) await Promise.race([preload, new Promise(resolve => setTimeout(resolve, 55))])
-          else await Promise.race([preload, new Promise(resolve => setTimeout(resolve, 100))])
+          // Flush cache hits without delaying the primary request for network I/O.
+          await Promise.race([preload, new Promise(resolve => setTimeout(resolve, 0))])
           for (const [key, rows] of ready) series[key] = rows
         }
         for (let round = 0; round < 4 && !stopped; round++) {

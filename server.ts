@@ -7583,6 +7583,7 @@ app.use('/api/charts', chartAnalysisRouter);
 app.use('/api/dukascopy', dukascopyRouter);
 
 // Fundamental Analysis engine (macro scorecards, pairs, correlations, live release scoring)
+app.locals.macroAdmin = requireDeveloper;
 app.use('/api/macro', macroRouter);
 app.use('/api/admin/command-center', commandCenterRouter(requireDeveloper));
 app.use('/api/copilot', copilotRouter);

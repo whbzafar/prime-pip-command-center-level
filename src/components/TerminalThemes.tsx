@@ -36,6 +36,14 @@ export function TerminalThemes() {
       return '';
     }
   });
+  const [scene,setScene]=useState(()=>{try{return localStorage.getItem(key+':scene')==='yes'}catch{return false}})
+  const [compact,setCompact]=useState(()=>{try{return localStorage.getItem(key+':density')==='compact'}catch{return false}})
+  useEffect(()=>{
+    try{
+      localStorage.setItem(key+':scene',scene?'yes':'no')
+      localStorage.setItem(key+':density',compact?'compact':'regular')
+    }catch{}
+  },[scene,compact,key])
   const [contrast,setContrast]=useState(()=>{try{return Number(localStorage.getItem(key+':shade')||55)}catch{return 55}})
   useEffect(()=>{
     document.documentElement.style.setProperty('--pp-shade',contrast+'%')
@@ -51,15 +59,16 @@ export function TerminalThemes() {
       const i=palettes.indexOf(p);
       h.dataset.primePalette = name;
       h.dataset.sceneStyle=['editorial','neon','natural','cinema','breeze'][Math.floor(i/5)];
-      h.style.setProperty('--pp-landscape','url("/scenes/'+(i===20?15:i)+'.webp")');
+      h.dataset.density=compact?'compact':'regular';
+      h.style.setProperty('--pp-landscape', !scene?'radial-gradient(ellipse at 80% 0%,var(--pp-tint),transparent 75%)':'url("/scenes/'+(i===20?15:i)+'.webp")');
       h.style.setProperty('--pp-radius',[12,22,16,26,9][i%5]+'px');
       ['--pp-base', '--pp-tint', '--pp-focus'].forEach((v, i) => h.style.setProperty(v, '#' + p[i + 1]));
     }
     return () => {
-      delete h.dataset.primePalette; delete h.dataset.sceneStyle;h.style.removeProperty('--pp-landscape');h.style.removeProperty('--pp-radius');
+      delete h.dataset.density; delete h.dataset.primePalette; delete h.dataset.sceneStyle;h.style.removeProperty('--pp-landscape');h.style.removeProperty('--pp-radius');
       ['--pp-base', '--pp-tint', '--pp-focus'].forEach((v) => h.style.removeProperty(v));
     };
-  }, [name]);
+  }, [name,scene,compact]);
   useEffect(() => {
     if (show) dialog.current?.showModal();
   }, [show]);
@@ -98,7 +107,11 @@ export function TerminalThemes() {
                   <X />
                 </button>
               </div>
-              <label className="pp-shade">Scene dimming <input type="range" min="25" max="90" value={contrast} onChange={e=>setContrast(Number(e.target.value))}/> {contrast}%</label>
+              <div className="my-3 flex flex-wrap gap-4 text-sm">
+                <label><input type="checkbox" checked={scene} onChange={e=>setScene(e.target.checked)}/> Wallpaper</label>
+                <label><input type="checkbox" checked={compact} onChange={e=>setCompact(e.target.checked)}/> Compact panels</label>
+              </div>
+              {scene && <label className="pp-shade">Scene dimming <input type="range" min="25" max="90" value={contrast} onChange={e=>setContrast(Number(e.target.value))}/> {contrast}%</label>}
               {['Professional', 'Neon', 'Elements', 'Warm tones','Pakistan Day'].map((group, i) => (
                 <section className="mt-4" key={group}>
                   <h3 className="mb-2 text-xs font-bold uppercase tracking-widest text-slate-400">{group}</h3>
@@ -114,7 +127,7 @@ export function TerminalThemes() {
                         }}
                         className="pp-scene-tile rounded-xl border p-3 text-left text-xs text-white"
                       >
-                        <img alt="" loading="lazy" decoding="async" src={'/scenes/'+(i===4?15:i*5+j)+'.webp'}/>
+                        {scene ? <img alt="" loading="lazy" decoding="async" src={'/scenes/'+(i===4?15:i*5+j)+'.webp'}/> : <span aria-hidden className="mb-3 block border p-2" style={{background:'#'+a,borderColor:'#'+c+'55',borderRadius:[6,14,9,18,4][j]}}><span className="block h-1 w-3/4 rounded" style={{background:'#'+c}}/><span className="mt-2 block h-1 w-1/2 rounded bg-white/50"/></span>}
                         <span style={{ color: '#' + c }} className="mb-2 flex justify-between">
                           <i className="h-1.5 w-7 rounded-full bg-current" />
                           {name === label && <Check size={12} />}
