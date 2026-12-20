@@ -45,7 +45,8 @@ function ind(sym: string, rec: () => YahooRec | null, id: string, name: string, 
     compute: (ctx: EngineContext): CustomOut | null => {
       const r = rec();
       if (!r) return null;
-      const snapDate = snapshotMeta()?.generatedAt || new Date(ctx.now).toISOString();
+      const snapDate = snapshotMeta()?.generatedAt;
+      if(!snapDate)return null;
       const o = fn(r, snapDate);
       if (!o) return null;
       // Statements older than ~18 months say little about the company today; exclude rather than score them.
@@ -234,9 +235,10 @@ function basketSpec(b: (typeof BASKETS)[number]): AssetSpec {
       if (rows.length < need) return null;
       const o = fn(rows, ctx);
       if (!o) return null;
-      const asOf = snapshotMeta()?.generatedAt || new Date(ctx.now).toISOString();
+      const asOf = snapshotMeta()?.generatedAt;
+      if(!asOf)return null;
       return { observation: { actual: o.actual, forecast: null, previous: null, releasedAt: asOf, unit: '', sourceTitle: `${b.symbol} ${name}`, sourceName: 'Constituent fundamentals (Yahoo Finance statements + SEC EDGAR)', sourceUrl: 'https://finance.yahoo.com/' },
-        components: [{ key: 'trend', label: name, value: o.value, weight: 1, detail: o.detail }], reasoning: o.reasoning, ageDays: 0, intervalDays: 30 };
+        components: [{ key: 'trend', label: name, value: o.value, weight: 1, detail: o.detail }], reasoning: o.reasoning, ageDays: (ctx.now-Date.parse(asOf))/86400000, intervalDays: 30 };
     },
   });
   const spec: PillarSpec = { id: 'constituents', name: 'Constituent Fundamentals', desc: 'Aggregated from the fundamental scores of the companies inside the basket.', weight: 100, indicators: [

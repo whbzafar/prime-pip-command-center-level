@@ -61,12 +61,15 @@ export const FundamentalAnalysisView: React.FC = () => {
   const [showAll, setShowAll] = useState(false);
   const seenReleases = useRef<Set<string> | null>(null);
 
+  const [detailIssue,setDetailIssue]=useState('');
+  const request=useRef(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retries = useRef(0);
   const ovRef = useRef<Overview | null>(ov);
 
   const load = useCallback(async (force = false) => {
     if (retryTimer.current) { clearTimeout(retryTimer.current); retryTimer.current = null; }
+    const sequence=++request.current;
     const scheduleRetry = () => {
       // Back off 5s, 8s, 12s … up to 30s while the server warms up or recovers
       const delay = Math.min(30_000, 5_000 + retries.current * 3_000);
@@ -76,7 +79,10 @@ export const FundamentalAnalysisView: React.FC = () => {
     try {
       if (force) setRefreshing(true);
       const j = await fetchJsonSafe<{ ok: boolean; data: Overview }>(force ? '/api/macro/refresh' : '/api/macro/overview', { method: force ? 'POST' : 'GET' });
+      if(sequence!==request.current)return;
       const data: Overview = j.data;
+      if(!j.ok || !Array.isArray(data?.assets)||!Array.isArray(data.sources)||!Number.isFinite(Date.parse(data.generatedAt)))throw Error('Invalid fundamentals response.');
+      if(ovRef.current && !ovRef.current.warming && (data.warming || !data.assets.length || Date.parse(data.generatedAt)<Date.parse(ovRef.current.generatedAt)))throw Error('Waiting for a current snapshot.');
       // New-release alerts (skip on first load)
       if (seenReleases.current) {
         const fresh = data.releases.filter((r) => !seenReleases.current!.has(r.id));
@@ -89,15 +95,17 @@ export const FundamentalAnalysisView: React.FC = () => {
       if (data.warming || data.assets.length === 0) scheduleRetry();
       else retries.current = 0;
     } catch (e: any) {
+      if(sequence!==request.current)return;
       setError(e?.message || 'Could not reach the fundamentals engine — retrying automatically.');
       scheduleRetry();
     } finally {
+      if(sequence!==request.current)return;
       setLoading(false);
       setRefreshing(false);
     }
   }, []);
 
-  useEffect(() => () => { if (retryTimer.current) clearTimeout(retryTimer.current); }, []);
+  useEffect(() => () => { request.current++; if (retryTimer.current) clearTimeout(retryTimer.current); }, []);
 
   // Poll: faster when a tracked release is due within 15 minutes
   const hot = useMemo(() => !!ov?.upcoming.some((u) => Math.abs(new Date(u.scheduledAt).getTime() - Date.now()) < 15 * 60_000), [ov]);
@@ -127,12 +135,13 @@ export const FundamentalAnalysisView: React.FC = () => {
     if (!selSymbol || !ov) return;
     let alive = true;
     const pk = peekJson<any>(`/api/macro/asset/${encodeURIComponent(selSymbol)}`, 10 * 60_000);
+    setDetailIssue(pk?.ok?'Checking saved details…':'');
     if (pk?.ok) setDetail({ asset: pk.data, mirrors: pk.mirrors || {}, institutional: pk.institutional });
     fetchJsonSafe<any>(`/api/macro/asset/${encodeURIComponent(selSymbol)}`)
-      .then((j) => { if (alive && j?.ok) setDetail({ asset: j.data, mirrors: j.mirrors || {}, institutional: j.institutional }); })
-      .catch(() => undefined);
+      .then((j) => { if(!alive)return; if(!j?.ok||j.data?.symbol!==selSymbol)throw Error(); setDetailIssue(''); setDetail({ asset: j.data, mirrors: j.mirrors || {}, institutional: j.institutional }); })
+      .catch(() => {if(alive)setDetailIssue('Detail refresh failed. Any saved figures below may be out of date. Retrying automatically.');});
     return () => { alive = false; };
-  }, [selSymbol, ov?.generatedAt]);
+  }, [selSymbol, ov]);
 
   const regionOf = (a: AssetResult) => String((a.meta as any)?.region ?? '');
   const isBasket = (a: AssetResult) => (a.meta as any)?.kind === 'basket';
@@ -170,14 +179,17 @@ export const FundamentalAnalysisView: React.FC = () => {
     return () => window.removeEventListener('ppfx:fa-focus', go);
   }, []);
 
+  const delayed=ov && (Date.now()-Date.parse(ov.generatedAt)>180000 || !Number.isFinite(Date.parse(ov.generatedAt)));
+  const affected=ov?.sources.filter(s=>!['ok','retired','not_configured'].includes(s.status))||[];
+  const missing=ov?.assets.filter(a=>a.score==null).length||0;
   return (
     <div className="space-y-4">
       {/* Status strip */}
       <div className="rounded-2xl border border-slate-800 bg-slate-950/80 px-4 py-3 flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-2">
-          {online ? <StatusDot status={error ? 'degraded' : 'live'} /> : <WifiOff className="w-3.5 h-3.5 text-amber-400" />}
+          {online ? <StatusDot status={error||!ov||delayed||ov.warming||affected.length ? 'degraded' : 'live'} /> : <WifiOff className="w-3.5 h-3.5 text-amber-400" />}
           <span className="text-[11px] font-mono-code font-bold text-slate-200 uppercase tracking-wider">
-            {!online ? 'Offline — will update on reconnect' : error ? 'Reconnecting…' : ov?.warming ? 'Connecting to live sources…' : hot ? 'Live · release window (20s refresh)' : 'Live · auto-refresh 60s'}
+            {!online ? 'Offline — will update on reconnect' : error ? 'Reconnecting…' : !ov||ov.warming ? 'Checking sources…' : delayed ? 'Delayed snapshot' : hot ? 'Checking every 20s' : 'Checking every 60s'}
           </span>
         </div>
         {ov && <span className="text-[11px] font-mono-code text-slate-500">Model {ov.methodologyVersion} · computed {timeAgo(ov.generatedAt)}</span>}
@@ -187,6 +199,14 @@ export const FundamentalAnalysisView: React.FC = () => {
         </button>
       </div>
 
+      {ov && !ov.warming && (affected.length>0 || missing>0 || delayed) && (
+        <div role="status" className="rounded-xl border border-amber-400/30 bg-slate-950/90 px-4 py-3 text-xs leading-5 text-amber-100">
+          {delayed && 'This snapshot is over three minutes old. '}
+          {affected.length>0 && 'Limited feeds · '+affected.map(s=>s.name.split(' (')[0]).join(', ')+'. '}
+          {missing>0 && missing+' of '+ov.assets.length+' assets have no score. '}
+          <button type="button" className="underline text-cyan-300" onClick={()=>setTab('SOURCES')}>Check sources and dates</button>
+        </div>
+      )}
       {error && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-2.5 text-[12px] text-amber-200 flex items-center gap-2">
           <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" /> {error}{ov ? ' Showing the last loaded data meanwhile.' : ''}
@@ -319,6 +339,7 @@ export const FundamentalAnalysisView: React.FC = () => {
               {filterable && list.length === 0 && <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-[12px] text-slate-500">Nothing matches “{query}”.</div>}
             </div>
             <div className="min-w-0 space-y-3">
+              {detailIssue && <p role="status" className="text-xs text-amber-300">{detailIssue}</p>}
               {detail && detail.asset.symbol === selSymbol ? (
                 <>
                   {(tab === 'COMMODITIES' || tab === 'CRYPTO') && ov.pairs.some((p) => p.base === selSymbol) && (
@@ -404,7 +425,7 @@ const SourcesPanel: React.FC<{ ov: Overview }> = ({ ov }) => {
   {!admin ? <LockedCard title="Data sources &amp; method" /> : (
     <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 space-y-2">
       <div className="flex items-center gap-2 mb-1"><Activity className="w-4 h-4 text-cyan-400" /><span className="text-[11px] font-mono-code uppercase tracking-widest text-cyan-300">Live data sources (all free, no paid subscriptions)</span></div>
-      <div className="text-[10.5px] text-slate-500 leading-relaxed">Working = fresh data · Partly working = some of it missing · Out of date / Not available = that provider is not answering, so the indicators that depend on it are left out of the score (never guessed) · Retired = the publisher stopped the feed for good · Needs setup = an optional source that is not connected.</div>
+      <div className="text-[10.5px] text-slate-500 leading-relaxed">Working means the feed returned usable data. Partial feeds can retain prior observations within their release window. Check the observation dates before using a score.</div>
       {ov.sources.map((s) => {
         const st = String(s.status); const label = ({ ok: 'Working', live: 'Working', degraded: 'Partly working', stale: 'Out of date', down: 'Not available', retired: 'Retired by publisher', not_configured: 'Needs setup', missing: 'No data' } as Record<string, string>)[st] || st.replace('_', ' ');
         const err = s.lastError ? Array.from(new Set(String(s.lastError).split(/\s*[|·]\s*/).map((x) => x.trim()).filter(Boolean))).join(' · ').slice(0, 160) : '';
@@ -416,7 +437,7 @@ const SourcesPanel: React.FC<{ ov: Overview }> = ({ ov }) => {
             <span className="ml-auto text-[10px] font-mono-code uppercase text-slate-400">{label}</span>
           </div>
           <div className="text-[10.5px] font-mono-code text-slate-500 mt-0.5">
-            {s.status === 'retired' ? 'Feed ended — no longer updated by its publisher' : s.lastSuccess ? `Last updated ${timeAgo(s.lastSuccess)}` : s.lastAttempt ? 'No successful update yet' : 'Starting up — first update in progress'}{s.itemCount ? ` · ${s.itemCount.toLocaleString()} records` : ''}
+            {s.status === 'retired' ? 'Feed ended — no longer updated by its publisher' : s.lastSuccess ? `Last successful fetch ${timeAgo(s.lastSuccess)}` : s.lastAttempt ? 'No successful update yet' : 'Starting up — first update in progress'}{s.itemCount ? ` · ${s.itemCount.toLocaleString()} records` : ''}
           </div>
           {err && <div className="text-[10.5px] text-amber-300/80 mt-0.5">Problem: {err}</div>}
           {s.note && <div className="text-[10.5px] text-slate-400 mt-0.5">{s.note}</div>}
@@ -431,7 +452,7 @@ const SourcesPanel: React.FC<{ ov: Overview }> = ({ ov }) => {
       <p><b className="text-white">Pairs.</b> Currency pair = (base − quote) ÷ 2. Metals, energy and crypto include a “US Dollar (inverse)” pillar, so XAU/USD already nets out the dollar. Retail positioning is a 15% contrarian overlay on FX pairs when data exists.</p>
       <p><b className="text-white">Bullish % = (score + 100) ÷ 2.</b> It expresses the balance of fundamental evidence, <i>not</i> a probability that price will rise. Fundamentals set the medium-term bias; timing still comes from your technical plan and risk management.</p>
       <p><b className="text-white">Confidence</b> is the share of the model’s weight backed by live, fresh data. Below 50% the reading is provisional.</p>
-      <p className="text-slate-500 text-[11px]">Every number links to its source. If a provider is down the affected indicators show “No live data” and drop out of the score instead of being guessed. Model {ov.methodologyVersion}.</p>
+      <p className="text-slate-500 text-[11px]">Scores are model estimates. Source checks, reporting dates and publication times differ. Model {ov.methodologyVersion}.</p>
     </div>)}
     <React.Suspense fallback={null}><Arcade /></React.Suspense>
     </div>

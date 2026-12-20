@@ -29,7 +29,7 @@ export function markSuccess(id: string, itemCount: number): void {
   if (!h) return;
   const now = new Date().toISOString();
   h.status = itemCount > 0 ? 'ok' : 'degraded';
-  h.lastSuccess = now;
+  if(itemCount>0) h.lastSuccess = now;
   h.lastAttempt = now;
   h.lastError = itemCount > 0 ? null : 'Source responded but returned no usable rows';
   h.itemCount = itemCount;
@@ -132,7 +132,8 @@ export function isFiniteNumber(v: unknown): v is number {
 }
 
 export function toNum(v: unknown): number | null {
-  if (v === null || v === undefined || v === '' || v === '.') return null;
+  if (v === null || v === undefined || (typeof v!=='string'&&typeof v!=='number') || !String(v).trim() || v === '.') return null;
+  if(typeof v==='string'&&v.includes(',')&&!/^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(v.trim()))return null;
   const n = typeof v === 'number' ? v : Number(String(v).replace(/,/g, ''));
   return Number.isFinite(n) ? n : null;
 }

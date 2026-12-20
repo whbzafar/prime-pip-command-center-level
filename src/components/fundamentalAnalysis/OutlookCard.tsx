@@ -27,15 +27,17 @@ export const OutlookCard: React.FC<{ symbol: string }> = ({ symbol }) => {
     let dead = false;
     const load = () => fetchJsonSafe<{ data: Outlook }>(URL_).then((r) => { if (!dead) { setD(r.data); setErr(null); } }).catch((e) => { if (!dead) setErr(String(e?.message || e)); });
     load();
+    window.addEventListener('online',load);
     const t = window.setInterval(load, 60_000);
     const vis = () => { if (document.visibilityState === 'visible') load(); };
     document.addEventListener('visibilitychange', vis);
-    return () => { dead = true; window.clearInterval(t); document.removeEventListener('visibilitychange', vis); };
+    return () => { dead = true; window.removeEventListener('online',load); window.clearInterval(t); document.removeEventListener('visibilitychange', vis); };
   }, [URL_]);
   if (!d || d.symbol!==symbol.toUpperCase().replace('/','')) return <div className="rounded-2xl border border-amber-500/30 bg-slate-950/60 p-4 text-[12px] text-slate-400">{err || 'Loading outlook…'}</div>;
   const cur = d.horizons.find((h) => h.horizon === open) || d.horizons[0];
   return (
     <div className="rounded-2xl border border-amber-500/40 bg-gradient-to-b from-amber-500/[0.06] to-slate-950/60 p-4 space-y-3" dir={ur ? 'rtl' : 'ltr'}>
+      {(err||Date.now()-Date.parse(d.generatedAt)>180000)&&<p role="status" className="text-xs text-amber-300">{ur?"پرانا ڈیٹا، دوبارہ کوشش جاری ہے":"Last saved outlook · refresh delayed. Retrying automatically."}</p>}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div>
           <div className="text-[13px] font-bold text-amber-300">{d.display} — {ur ? 'آج، اس ہفتے، طویل مدتی' : 'Today, This Week, Long-term'}</div>

@@ -179,7 +179,7 @@ export function findLatest(events: TvEvent[], concept: string, country: string, 
   const patterns = patternsFor(concept, country);
   for (let pi = 0; pi < patterns.length; pi++) {
     const pattern = patterns[pi];
-    const best = matchesNewestFirst(events, concept, country, pi, pattern, def).find((e) => e.timestamp <= now + 60_000);
+    const best = matchesNewestFirst(events, concept, country, pi, pattern, def).find((e) => e.timestamp <= now);
     if (best) return { event: best, pattern };
   }
   return null;
@@ -288,8 +288,10 @@ export function scoreCalendar(spec: CalSpec, ctx: EngineContext): IndicatorResul
   const ageDays = (ctx.now - e.timestamp) / 86_400_000;
   // A rate stance persists between meetings; only decay after ~2 missed meetings
   const fresh = isRate ? freshnessFactor(ageDays, 75) : freshnessFactor(ageDays, interval);
+  if(!Number.isFinite(score)||!Number.isFinite(ageDays)||ageDays<0)return base;
   const status = ageDays <= (isRate ? 150 : interval * 2.2) ? 'live' : 'stale';
 
+  if(status==='stale')return {...base,status,observation:obsFromEvent(e),reasoning:name+' is out of date and excluded from the score.'};
   return {
     ...base,
     effectiveWeight: spec.weight * fresh,
@@ -342,12 +344,17 @@ export function scoreCustom(spec: CustomSpec, ctx: EngineContext): IndicatorResu
   const wsum = out.components.reduce((s, c) => s + c.weight, 0);
   const raw = out.components.reduce((s, c) => s + clamp(c.value) * c.weight, 0) / wsum;
   const score = round(clamp(raw * spec.polarity) * 100, 1);
+  const released=Date.parse(out.observation.releasedAt);
+  if(!Number.isFinite(score)||!Number.isFinite(released)||released>ctx.now||!Number.isFinite(out.observation.actual)
+      ||!Number.isFinite(out.ageDays)||!Number.isFinite(out.intervalDays)||out.intervalDays<=0||wsum<=0)return base;
+  if(out.ageDays>out.intervalDays*2.2)return {...base,status:'stale',observation:out.observation,
+    reasoning:spec.name+' is out of date and excluded from the score.'};
   const fresh = freshnessFactor(out.ageDays, out.intervalDays);
   return {
     ...base,
     effectiveWeight: spec.weight * fresh,
     score,
-    status: out.ageDays <= out.intervalDays * 2.2 ? 'live' : 'stale',
+    status: 'live',
     observation: out.observation,
     components: out.components,
     reasoning: `${out.reasoning} ${spec.polarityNote} → sub-score ${score > 0 ? '+' : ''}${score}.`,
@@ -366,7 +373,7 @@ export function aggregatePillar(spec: PillarSpec, ctx: EngineContext): PillarRes
       score: signed, bullishPct: signed === null ? null : round((signed + 100) / 2, 1),
       coverage: ref ? ref.confidence / 100 : 0,
       indicators: [],
-      reasoning: ref
+      reasoning: ref && score!==null
         ? `${ref.name} fundamental score is ${ref.score! > 0 ? '+' : ''}${ref.score} (${biasLabel(ref.bias)}). ${spec.mirror.sign < 0 ? 'A stronger dollar is a headwind for this USD-priced asset, so the sign is inverted' : 'Applied as-is'} → ${signed! > 0 ? '+' : ''}${signed}.`
         : `${spec.mirror.asset} score unavailable.`,
     };
@@ -419,7 +426,7 @@ export function scoreAsset(spec: AssetSpec, ctx: EngineContext): AssetResult {
   const pos = top.filter((d) => d.impact > 0).map((d) => d.name);
   const neg = top.filter((d) => d.impact < 0).map((d) => d.name);
   const summary = score === null
-    ? `Not enough live data to score ${spec.name} yet${spec.assetClass === 'STOCKS' ? ' — waiting for the latest company filings (SEC EDGAR)' : ''}.`
+    ? `Not enough live data to score ${spec.name} yet${spec.assetClass === 'STOCKS' ? ' — insufficient current company reports or market data' : ''}.`
     : `${spec.name} is ${biasLabel(bias)} at ${score > 0 ? '+' : ''}${score} (${round((score + 100) / 2, 0)}% bullish / ${100 - round((score + 100) / 2, 0)}% bearish), confidence ${confidence}%.` +
       (pos.length ? ` Supported by ${pos.join(', ')}.` : '') +
       (neg.length ? ` Weighed down by ${neg.join(', ')}.` : '');

@@ -8,7 +8,7 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { fetchJson, markFailure, markSuccess, registerSource } from './http.js';
+import { fetchJson, markFailure, markSuccess, registerSource, setSourceNote } from './http.js';
 import type { StockFundamentals } from './edgar.js';
 
 export const SNAPSHOT_ID = 'fund_snapshot';
@@ -39,8 +39,14 @@ let loadedAt = 0;
 let inflight: Promise<void> | null = null;
 const TTL = 30 * 60_000;
 
+// Six-hour collection cadence. Stop using the bundle after four missed updates.
+export function currentBundle(date: string, now=Date.now()){
+  const age=now-Date.parse(date);
+  return Number.isFinite(age)&&age>=0&&age<86400000;
+}
+function active(){return snap&&currentBundle(snap.generatedAt)?snap:null}
 function valid(j: any): j is FundSnapshot {
-  return j && typeof j === 'object' && j.stocks && typeof j.stocks === 'object' && Object.keys(j.stocks).length >= 10;
+  return j && currentBundle(j.generatedAt) && typeof j === 'object' && j.stocks && typeof j.stocks === 'object' && Object.keys(j.stocks).length >= 10;
 }
 
 function loadSeed(): void {
@@ -62,18 +68,20 @@ export function refreshSnapshot(force = false): Promise<void> {
   inflight = (async () => {
     try {
       const j = await fetchJson<any>(url, { timeoutMs: 15_000, retries: 1, headers: { Accept: 'application/json' } });
-      if (!valid(j)) throw new Error('Snapshot file malformed');
+      if (!valid(j)) throw new Error('Company snapshot invalid or older than 24 hours');
+      if(snap && Date.parse(j.generatedAt)<Date.parse(snap.generatedAt))throw Error('Older company snapshot rejected');
+      setSourceNote(SNAPSHOT_ID,'Collection time '+j.generatedAt+'. Company reports have individual reporting dates.');
       snap = j; loadedAt = Date.now();
       markSuccess(SNAPSHOT_ID, Object.keys(j.stocks).length);
     } catch (err) {
       loadedAt = Date.now() - TTL + 60_000; // retry in a minute
-      if (snap) { markFailure(SNAPSHOT_ID, err); } else markFailure(SNAPSHOT_ID, err);
+      markFailure(SNAPSHOT_ID, err);
     } finally { inflight = null; }
   })();
   return inflight;
 }
 
-export const getYahoo = (symbol: string): YahooRec | null => snap?.stocks[symbol] || null;
-export const getSnapshotEdgar = (ticker: string): StockFundamentals | null => snap?.edgar?.[ticker] || null;
-export const snapshotMeta = () => snap ? { generatedAt: snap.generatedAt, count: snap.count, unavailable: snap.unavailable || [] } : null;
+export const getYahoo = (symbol: string): YahooRec | null => active()?.stocks[symbol] || null;
+export const getSnapshotEdgar = (ticker: string): StockFundamentals | null => active()?.edgar?.[ticker] || null;
+export const snapshotMeta = () => snap && active() ? { generatedAt: snap.generatedAt, count: snap.count, unavailable: snap.unavailable || [] } : null;
 export function __setSnapshotForTest(s: FundSnapshot | null) { snap = s; loadedAt = Date.now(); }

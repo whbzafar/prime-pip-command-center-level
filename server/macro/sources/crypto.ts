@@ -3,7 +3,7 @@
  *  - Perpetual funding rate & open interest: Binance USDⓈ-M futures → Bybit fallback (geo-blocks)
  *  - Crypto Fear & Greed Index: alternative.me
  *  - Total stablecoin supply (on-chain liquidity): DefiLlama
- *  - Bitcoin network hash rate (miner conviction / security): blockchain.com
+ *  - Bitcoin network hash rate (miner conviction / security): mempool.space
  */
 import { fetchJson, mapLimit, markFailure, markSuccess, registerSource, toNum } from './http.js';
 
@@ -14,7 +14,7 @@ export const HASH_ID = 'btc_hashrate';
 registerSource(CRYPTO_DERIV_ID, 'Perp funding & open interest (Binance → Bybit → Hyperliquid)', 'https://www.binance.com/en/futures/funding-history');
 registerSource(FNG_ID, 'Crypto Fear & Greed Index (alternative.me)', 'https://alternative.me/crypto/fear-and-greed-index/');
 registerSource(STABLE_ID, 'Total stablecoin supply (DefiLlama)', 'https://defillama.com/stablecoins');
-registerSource(HASH_ID, 'Bitcoin hash rate (blockchain.com)', 'https://www.blockchain.com/explorer/charts/hash-rate');
+registerSource(HASH_ID, 'Bitcoin hash rate (mempool.space)', 'https://mempool.space/graphs/mining/hashrate-difficulty');
 
 export const CRYPTO_ASSETS = ['BTC', 'ETH', 'XRP', 'SOL', 'BNB', 'DOGE', 'ADA', 'LINK'] as const;
 
@@ -94,6 +94,24 @@ async function hyperliquidDeriv(sym: string): Promise<Omit<DerivSnapshot, 'asset
   return { fundingRate: x.funding, oiNow: x.oi, oi7dAgo: null, oi30dAgo: null, via: 'Hyperliquid' };
 }
 
+/** Daily H/s from mempool.space. Only compare complete seven-day windows exactly 30 days apart. */
+export function dailyHashrate(payload: unknown, now=Date.now()): SeriesValue[] {
+  const rows=(payload as {hashrates?:unknown})?.hashrates
+  if(!Array.isArray(rows))throw Error('Invalid network history')
+  const days=new Map<number,number>()
+  for(const row of rows){
+    const t=row?.timestamp*1000, rate=row?.avgHashrate
+    if(!Number.isSafeInteger(t)||t<=0||t%86400000!==0||t>=Math.floor(now/86400000)*86400000||!Number.isFinite(rate)||rate<=0)continue
+    if(days.has(t)&&days.get(t)!==rate)throw Error('Conflicting network observations')
+    days.set(t,rate)
+  }
+  const ordered=[...days.keys()].sort((a,b)=>a-b)
+  const last=ordered.at(-1)
+  if(!last||now-last>3*86400000)throw Error('Bitcoin network history is out of date')
+  for(let i=0;i<37;i++)if(!days.has(last-i*86400000))throw Error('Incomplete Bitcoin network history')
+  return ordered.map(t=>({date:new Date(t).toISOString().slice(0,10),value:days.get(t)!/1e12}))
+}
+
 export async function refreshCrypto(force = false): Promise<void> {
   if (!force && Date.now() - lastLoad < TTL) return;
   lastLoad = Date.now();
@@ -123,7 +141,7 @@ export async function refreshCrypto(force = false): Promise<void> {
     fng = rows
       .map((r) => ({ date: new Date(Number(r.timestamp) * 1000).toISOString().slice(0, 10), value: toNum(r.value) }))
       .filter((r): r is SeriesValue => r.value !== null)
-      .reverse();
+      .filter(p=>p.value>=0 && p.value<=100 && Date.parse(p.date)<=Date.now()).sort((a,b)=>a.date.localeCompare(b.date));
     markSuccess(FNG_ID, fng.length);
   } catch (err) { markFailure(FNG_ID, err); }
 
@@ -136,18 +154,15 @@ export async function refreshCrypto(force = false): Promise<void> {
       .filter((r): r is SeriesValue => r.value !== null);
     // DefiLlama's newest point is the still-incomplete current day; never score a partial value.
     const today = new Date().toISOString().slice(0, 10);
-    if (stables.length && stables[stables.length - 1].date >= today) stables.pop();
+    stables=stables.filter(p=>p.date<today && p.value>0).sort((a,b)=>a.date.localeCompare(b.date));
     markSuccess(STABLE_ID, stables.length);
   } catch (err) { markFailure(STABLE_ID, err); }
 
   // BTC hash rate
   try {
-    const j = await fetchJson<any>('https://api.blockchain.info/charts/hash-rate?timespan=120days&format=json&cors=true');
-    hashrate = (j?.values || [])
-      .map((v: any) => ({ date: new Date(Number(v.x) * 1000).toISOString().slice(0, 10), value: toNum(v.y) }))
-      .filter((r: any): r is SeriesValue => r.value !== null);
+    hashrate = dailyHashrate(await fetchJson('https://mempool.space/api/v1/mining/hashrate/3m'));
     markSuccess(HASH_ID, hashrate.length);
-  } catch (err) { markFailure(HASH_ID, err); }
+  } catch (err) { hashrate=[]; markFailure(HASH_ID, err); }
 }
 
 export const getDeriv = (asset: string) => deriv.get(asset) || null;

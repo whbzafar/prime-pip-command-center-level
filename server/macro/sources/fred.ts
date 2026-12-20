@@ -3,7 +3,7 @@
  * Works with NO key via the public fredgraph.csv download. If FRED_API_KEY is set
  * (free at fredaccount.stlouisfed.org) the official JSON API is used instead.
  */
-import { fetchJson, fetchText, mapLimit, markFailure, markSuccess, registerSource, setSourceNote, toNum } from './http.js';
+import { fetchWithRetry, fetchJson, fetchText, mapLimit, markFailure, markSuccess, registerSource, setSourceNote, toNum } from './http.js';
 
 export const FRED_SOURCE_ID = 'fred';
 registerSource(FRED_SOURCE_ID, 'FRED — Federal Reserve Bank of St. Louis', 'https://fred.stlouisfed.org/',
@@ -78,8 +78,8 @@ async function fetchSeries(id: string, startIso: string): Promise<SeriesPoint[]>
  * market twin (TIPS, breakevens, HY OAS, Fed balance sheet, NFCI) are NOT substituted.
  */
 const YAHOO_TWIN: Partial<Record<FredId, { sym: string; scale?: number }>> = {
-  DGS10: { sym: '^TNX' }, DGS2: { sym: '2YY=F' }, VIXCLS: { sym: '^VIX' }, GVZCLS: { sym: '^GVZ' },
-  DCOILWTICO: { sym: 'CL=F' }, DHHNGSP: { sym: 'NG=F' }, SP500: { sym: '^GSPC' }, NASDAQ100: { sym: '^NDX' }, DJIA: { sym: '^DJI' },
+  VIXCLS: { sym: '^VIX' }, GVZCLS: { sym: '^GVZ' },
+  SP500: { sym: '^GSPC' }, NASDAQ100: { sym: '^NDX' }, DJIA: { sym: '^DJI' },
   DEXUSEU: { sym: 'EURUSD=X' }, DEXUSUK: { sym: 'GBPUSD=X' }, DEXJPUS: { sym: 'JPY=X' }, DEXCAUS: { sym: 'CAD=X' },
   DEXSZUS: { sym: 'CHF=X' }, DEXUSAL: { sym: 'AUDUSD=X' }, DEXUSNZ: { sym: 'NZDUSD=X' }, CBBTCUSD: { sym: 'BTC-USD' }, CBETHUSD: { sym: 'ETH-USD' },
 };
@@ -88,9 +88,11 @@ export const fredFallbackUsed = new Set<string>();
 /** Where the cached points for a series actually came from (shown on every indicator). */
 export function fredSourceOf(id: FredId): { title: string; name: string; url: string } {
   if (!fredFallbackUsed.has(id)) return { title: `FRED ${id}`, name: 'FRED — Federal Reserve Bank of St. Louis', url: `https://fred.stlouisfed.org/series/${id}` };
+  if(id==='DCOILWTICO')return {title:'Cushing, OK WTI spot price FOB',name:'U.S. Energy Information Administration',url:'https://www.eia.gov/dnav/pet/hist/RWTCd.htm'};
+  if(id==='DGS2'||id==='DGS10')return {title:'Treasury par yield '+(id==='DGS2'?'2Y':'10Y'),name:'U.S. Department of the Treasury',url:'https://home.treasury.gov/resource-center/data-chart-center/interest-rates'};
   if (id === 'DFII10' || id === 'T10YIE' || id === 'T5YIFR') return { title: id === 'DFII10' ? 'US Treasury 10Y real (TIPS) par yield' : id === 'T10YIE' ? 'US Treasury 10Y nominal − 10Y real yield' : 'US Treasury 5Y5Y forward breakeven (from 5Y/10Y nominal & real par yields)', name: 'U.S. Department of the Treasury', url: 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates' };
   if (id === 'NFCI') return { title: 'Chicago Fed NFCI', name: 'Federal Reserve Bank of Chicago', url: 'https://www.chicagofed.org/research/data/nfci/current-data' };
-  if (id === 'T10Y2Y') return { title: '10Y − 2Y Treasury yield (market)', name: 'Yahoo Finance (^TNX, 2YY=F)', url: 'https://finance.yahoo.com/quote/%5ETNX/' };
+  if (id === 'T10Y2Y') return { title: '10Y − 2Y Treasury yield (market)', name: 'Derived from '+fredSourceOf('DGS10').name+' and '+fredSourceOf('DGS2').name, url: 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates' };
   const sym = YAHOO_TWIN[id]?.sym || '';
   return { title: `${sym} daily close`, name: 'Yahoo Finance', url: `https://finance.yahoo.com/quote/${encodeURIComponent(sym)}/` };
 }
@@ -100,7 +102,7 @@ export function fredSourceOf(id: FredId): { title: string; name: string; url: st
 // defines T10YIE = DGS10 − DFII10 and T5YIFR from the 5Y and 10Y nominal/real CMT rates.
 type Curve = Map<string, Record<string, number>>;
 const curveCache = new Map<string, { at: number; c: Curve }>();
-function parseTreasuryCsv(csv: string): Curve {
+export function parseTreasuryCsv(csv: string): Curve {
   const lines = csv.trim().split(/\r?\n/);
   const head = lines[0].split(',').map((h) => h.replace(/"/g, '').trim().toUpperCase());
   const out: Curve = new Map();
@@ -188,6 +190,42 @@ export async function getFredSeries(id: FredId, years = 1.6): Promise<SeriesPoin
   let points: SeriesPoint[] = [];
   let err: unknown = null;
   try { points = await fetchSeries(id, start); } catch (e) { err = e; }
+  // The full export and date-filtered export can have different availability.
+  const maxAge=(id==='NFCI'||id==='WALCL'||id==='DTWEXBGS'?16:9)*86400000;
+  const current=(rows:SeriesPoint[])=>{
+    const age=Date.now()-Date.parse(rows.at(-1)?.date||'');
+    return age>=0&&age<=maxAge;
+  };
+  if(!current(points)&&['NFCI','DTWEXBGS','DCOILWTICO','DHHNGSP'].includes(id)){
+    try{
+      const csv=await fetchText('https://fred.stlouisfed.org/graph/fredgraph.csv?id='+id+(id==='DTWEXBGS'?'&cosd='+start.slice(0,4)+'-01-01':''),{timeoutMs:10000,retries:0});
+      const rows=parseFredCsv(csv).filter(p=>p.date>=start);
+      if(current(rows))points=rows;
+    }catch{/* try publisher below */}
+  }
+  if(!current(points))points=[];
+  if(points.length)fredFallbackUsed.delete(id);
+  if(!points.length && id==='DCOILWTICO'){
+    const res=await fetchWithRetry('https://www.eia.gov/dnav/pet/hist_xls/RWTCd.xls',{timeoutMs:15000,retries:0});
+    const bytes=Buffer.from(await res.arrayBuffer());
+    if(bytes.length>2_000_000||bytes.readUInt32BE(0)!==0xd0cf11e0)throw Error('Invalid EIA workbook');
+    const xlsx=await import('xlsx');
+    const workbook=xlsx.read(bytes,{type:'buffer',sheets:['Data 1']});
+    const rows=xlsx.utils.sheet_to_json<unknown[]>(workbook.Sheets['Data 1'],{header:1});
+    if(rows[1]?.[1]!=='RWTC')throw Error('Unexpected EIA series');
+    for(const [serial,price] of rows.slice(3)){
+      if(typeof serial!=='number'||!Number.isInteger(serial)||typeof price!=='number'||!Number.isFinite(price))continue;
+      const date=new Date((serial-25569)*86400000).toISOString().slice(0,10);
+      if(date>=start)points.push({date,value:price});
+    }
+    if(points.length)fredFallbackUsed.add(id);
+  }
+  if(!points.length && (id==='DGS2'||id==='DGS10')){
+    const curve=await treasuryCurve('daily_treasury_yield_curve');
+    const key=id==='DGS2'?'2YR':'10YR';
+    points=sortPts(new Map([...curve].filter(([,row])=>Number.isFinite(row[key])).map(([date,row])=>[date,row[key]])));
+    if(points.length)fredFallbackUsed.add(id);
+  }
   if (!points.length && id === 'T10Y2Y') {
     // 10Y-2Y spread from the two market yields when FRED is unreachable.
     const [a, b] = await Promise.all([getFredSeries('DGS10', years), getFredSeries('DGS2', years)]);
@@ -206,14 +244,14 @@ export async function getFredSeries(id: FredId, years = 1.6): Promise<SeriesPoin
     points = await fetchYahooDaily(twin.sym, years);
     if (points.length) fredFallbackUsed.add(id);
   }
-  if (!points.length && err) throw err;
+  if (!current(points)) throw err||Error('Missing or dated series '+id);
   cache.set(id, { at: Date.now(), points });
   return points;
 }
 
 /** Refresh every engine series; failures are isolated per series. */
 export async function refreshFred(force = false): Promise<Record<string, SeriesPoint[]>> {
-  if (force) cache.clear();
+  if (force) for(const value of cache.values())value.at=0;
   const ids = Object.keys(FRED_SERIES) as FredId[];
   const out: Record<string, SeriesPoint[]> = {};
   let ok = 0;
@@ -232,8 +270,9 @@ export async function refreshFred(force = false): Promise<Record<string, SeriesP
     // Be explicit in the Data Audit when some series came from the same-instrument market fallback.
     const missing = ids.filter((id) => !(out[id] || []).length);
     const fb = [...fredFallbackUsed];
-    if (fb.length || missing.length) setSourceNote(FRED_SOURCE_ID,
-      `US yields, VIX, oil, indices & FX closes.${fb.length ? ` FRED download blocked from this server: ${fb.length} series served from the original publisher or the same instrument (US Treasury yield curves, Chicago Fed NFCI, Yahoo ^TNX/^VIX).` : ''}${missing.length ? ` Unavailable without a free FRED_API_KEY: ${missing.join(', ')}.` : ''}`);
+    if(ok<ids.length)markFailure(FRED_SOURCE_ID,new Error((ids.length-ok)+' series could not refresh. Check individual observation dates.'));
+    setSourceNote(FRED_SOURCE_ID,
+      `US yields, VIX, oil, indices & FX closes.${fb.length ? ` Fallback sources: ${fb.length} series served from the original publisher or the same instrument (Treasury curves, EIA spot prices, Chicago Fed NFCI, Yahoo closes).` : ''}${missing.length ? ` Unavailable: ${missing.join(', ')}.` : ''}`);
   }
   else markFailure(FRED_SOURCE_ID, lastErr || new Error('No FRED series loaded'));
   return out;
