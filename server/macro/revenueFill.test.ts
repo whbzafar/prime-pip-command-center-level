@@ -31,3 +31,14 @@ describe('fillRevenue', () => {
     expect(r.ts.trailingTotalRevenue).toEqual([['2025-12-31', 46]]);
   });
 });
+
+it('keeps annual and quarterly provenance separate and rejects reversed dates', () => {
+  const result = fillRevenue({
+    annualOperatingRevenue: [['2025-12-31', 80]],
+    quarterlyGrossProfit: [['2025-09-30', 20]],
+    quarterlyCostOfRevenue: [['2025-09-30', 2]],
+  });
+  expect(result.bases.annual).toContain('operating revenue');
+  expect(result.bases.quarterly).toContain('gross profit');
+  expect(trailingFromQuarterly([['2025-12-31',1],['2025-09-30',2],['2025-06-30',3],['2025-03-31',4]])).toEqual([]);
+});

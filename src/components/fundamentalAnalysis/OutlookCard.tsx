@@ -1,3 +1,4 @@
+import { fundamentalSymbol } from '../../utils/fundamentalSymbol';
 import React, { useEffect, useState } from 'react';
 import { fetchJsonSafe, peekJson } from './ui';
 
@@ -17,7 +18,7 @@ const Block: React.FC<{ title: string; lines: Line[]; ur: boolean }> = ({ title,
 );
 
 export const OutlookCard: React.FC<{ symbol: string }> = ({ symbol }) => {
-  const URL_ = `/api/macro/outlook/${encodeURIComponent(symbol)}`;
+  const URL_ = `/api/macro/outlook/${encodeURIComponent(fundamentalSymbol(symbol))}`;
   const [d, setD] = useState<Outlook | null>(() => peekJson<{ data: Outlook }>(URL_)?.data ?? null);
   useEffect(() => { setD(peekJson<{ data: Outlook }>(URL_)?.data ?? null); setErr(null); }, [URL_]);
   const [err, setErr] = useState<string | null>(null);
@@ -25,7 +26,25 @@ export const OutlookCard: React.FC<{ symbol: string }> = ({ symbol }) => {
   const [ur, setUr] = useState(false);
   useEffect(() => {
     let dead = false;
-    const load = () => fetchJsonSafe<{ data: Outlook }>(URL_).then((r) => { if (!dead) { setD(r.data); setErr(null); } }).catch((e) => { if (!dead) setErr(String(e?.message || e)); });
+    let loading = false;
+    let latest = Date.parse(peekJson<{ data: Outlook }>(URL_)?.data?.generatedAt || '') || 0;
+    const load = async () => {
+      if (loading || document.hidden) return;
+      loading = true;
+      try {
+        const {data} = await fetchJsonSafe<{ data: Outlook }>(URL_);
+        if (dead) return;
+        const at = Date.parse(data?.generatedAt);
+        if (!Number.isFinite(at) || at < latest || data.symbol !== fundamentalSymbol(symbol)
+          || !Array.isArray(data.horizons) || !['daily','short','long'].every(h => data.horizons.some(row => row.horizon === h))) {
+          throw Error('Waiting for the latest outlook.');
+        }
+        latest = at;
+        setD(data);
+        setErr(null);
+      } catch (e: any) { if (!dead) setErr(String(e?.message || e)); }
+      finally { loading = false; }
+    };
     load();
     window.addEventListener('online',load);
     const t = window.setInterval(load, 60_000);
@@ -33,7 +52,7 @@ export const OutlookCard: React.FC<{ symbol: string }> = ({ symbol }) => {
     document.addEventListener('visibilitychange', vis);
     return () => { dead = true; window.removeEventListener('online',load); window.clearInterval(t); document.removeEventListener('visibilitychange', vis); };
   }, [URL_]);
-  if (!d || d.symbol!==symbol.toUpperCase().replace('/','')) return <div className="rounded-2xl border border-amber-500/30 bg-slate-950/60 p-4 text-[12px] text-slate-400">{err || 'Loading outlook…'}</div>;
+  if (!d || d.symbol!==fundamentalSymbol(symbol)) return <div className="rounded-2xl border border-amber-500/30 bg-slate-950/60 p-4 text-[12px] text-slate-400">{err || 'Loading outlook…'}</div>;
   const cur = d.horizons.find((h) => h.horizon === open) || d.horizons[0];
   return (
     <div className="rounded-2xl border border-amber-500/40 bg-gradient-to-b from-amber-500/[0.06] to-slate-950/60 p-4 space-y-3" dir={ur ? 'rtl' : 'ltr'}>
@@ -45,7 +64,6 @@ export const OutlookCard: React.FC<{ symbol: string }> = ({ symbol }) => {
         </div>
         <button type="button" onClick={() => setUr((v) => !v)} className="px-2.5 py-1 rounded-lg border border-slate-700 text-[11px] text-slate-300 hover:text-white cursor-pointer">{ur ? 'English' : 'اردو'}</button>
       </div>
-      {(err||Date.now()-Date.parse(d.generatedAt)>15*60000)&&<p role="status" className="text-xs text-amber-200">Snapshot may be stale. Check its timestamp before relying on this outlook.</p>}
       <div className="grid grid-cols-3 gap-2">
         {d.horizons.map((h) => (
           <button key={h.horizon} type="button" onClick={() => setOpen(h.horizon)} aria-pressed={open === h.horizon}

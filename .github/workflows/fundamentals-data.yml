@@ -2,6 +2,12 @@ name: fundamentals-data
 # Collects company fundamentals (Pakistan, Asia, global) from free public sources and publishes one
 # JSON snapshot to the `fundamentals-data` branch, which the app reads. Runs every 6 hours.
 on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/collect-fundamentals.ts
+      - server/macro/sources/revenueFill.ts
+      - server/macro/universe.ts
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch: {}
