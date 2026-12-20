@@ -171,13 +171,14 @@ function derivedCrosses(measured: Set<string>, currencies: CurrencySentiment[], 
 
 let cache: { at: number; data: SentimentSnapshot } | null = null;
 /** Last good snapshot (synchronous, for the scoring engine). */
-export const getCachedSentiment = (): SentimentSnapshot | null => cache?.data ?? null;
+export const getCachedSentiment = (): SentimentSnapshot | null => cache && Date.now()-Date.parse(cache.data.updatedAt)<15*60_000 ? cache.data : null;
 let inflight: Promise<SentimentSnapshot> | null = null;
 
 import fs from 'node:fs';
 import path from 'node:path';
-const DISK = path.join(process.cwd(), 'data', 'sentiment-cache.json');
-try { const j = JSON.parse(fs.readFileSync(DISK, 'utf8')); if (j?.data?.rows?.length) cache = { at: j.at || 0, data: j.data }; } catch { /* cold start */ }
+const persist=process.env.NODE_ENV!=='test'&&!process.env.VITEST;
+const DISK = path.join(process.cwd(), 'data', 'sentiment-live-v2.json');
+if(persist)try { const j = JSON.parse(fs.readFileSync(DISK, 'utf8')); const age=Date.now()-Date.parse(j?.data?.updatedAt); if (j?.data?.rows?.length && age>=0 && age<900000) cache = { at: 0, data: j.data }; } catch { /* cold start */ }
 const withTimeout = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> => new Promise((res) => { const t = setTimeout(() => res(fallback), ms); p.then((v) => { clearTimeout(t); res(v); }, () => { clearTimeout(t); res(fallback); }); });
 
 async function build(): Promise<SentimentSnapshot> {
@@ -186,7 +187,8 @@ async function build(): Promise<SentimentSnapshot> {
   // FXSSI and the crypto exchanges load in PARALLEL, each bounded, so one slow host never stalls the board.
   const [fxssiRows, c] = await Promise.all([
     withTimeout(loadFxssi(now).then((r) => { markSuccess('fxssi', r.length); sources.push({ id: 'fxssi', name: 'FXSSI · 9 retail brokers', ok: r.length > 0, count: r.length, at: now }); return r; }).catch((e: any) => { markFailure('fxssi', e); sources.push({ id: 'fxssi', name: 'FXSSI · 9 retail brokers', ok: false, count: 0, error: e?.message, at: now }); return [] as SentimentRow[]; }), 12_000, [] as SentimentRow[]),
-    withTimeout(loadCrypto(now).catch(() => null), 10_000, null),
+    // Exchanges are bounded individually. Wait for all batches to preserve successful readings.
+    loadCrypto(now).catch(() => null),
   ]);
   let cryptoRows: SentimentRow[] = [];
   if (c) {
@@ -195,21 +197,28 @@ async function build(): Promise<SentimentSnapshot> {
       if (n > 0) markSuccess(id, n); else markFailure(id, c.stats.errors.find((x) => x.startsWith(name)) || 'no data');
       sources.push({ id, name, ok: n > 0, count: n, error: n ? undefined : c.stats.errors.find((x) => x.startsWith(name)), at: now });
     }
-  } else if (cache) cryptoRows = cache.data.rows.filter((r) => r.asset === 'CRYPTO'); // keep last good crypto through a blip
+  } else {
+    for(const [id,name] of [['okx-lsr','OKX'],['gate-lsr','Gate.io'],['bitget-lsr','Bitget']]){
+      markFailure(id,'Exchange data unavailable');
+      sources.push({id,name,count:0,ok:false,at:now,error:'Exchange data unavailable'});
+    }
+  }
+  if(!sources.some(s=>s.id==='fxssi')){
+    markFailure('fxssi','Request timed out');
+    sources.push({id:'fxssi',name:'FXSSI',count:0,ok:false,at:now,error:'Request timed out'});
+  }
   const fx = fxssiRows.filter((r) => r.asset === 'FOREX');
   const currencies = deriveCurrencies(fx);
   const rows = [...fxssiRows, ...derivedCrosses(new Set(fx.map((r) => r.symbol)), currencies, now), ...cryptoRows];
-  if (!fxssiRows.length && cache) return cache.data; // keep the last good snapshot through a blip
+  if (!rows.length) throw Error('No current sentiment sources');
   return { updatedAt: now, rows, currencies, sources };
 }
 
 function refresh(): Promise<SentimentSnapshot> {
   if (inflight) return inflight;
   inflight = build().then((data) => {
-    if (data.rows.length) {
-      if (data !== cache?.data) { cache = { at: Date.now(), data }; try { fs.mkdirSync(path.dirname(DISK), { recursive: true }); fs.writeFileSync(DISK, JSON.stringify(cache)); } catch { /* ephemeral disk */ } }
-      else cache = { at: Date.now(), data };
-    }
+    cache = { at: Date.now(), data };
+    if(persist)try { fs.mkdirSync(path.dirname(DISK), { recursive: true }); fs.writeFileSync(DISK, JSON.stringify(cache)); } catch { /* ephemeral disk */ }
     return data;
   }).finally(() => { inflight = null; });
   return inflight;
@@ -217,7 +226,7 @@ function refresh(): Promise<SentimentSnapshot> {
 
 /** Stale-while-revalidate: anything cached is returned INSTANTLY; stale data refreshes in the background. Only a truly cold start waits. */
 export async function getSentiment(maxAgeMs = 60_000): Promise<SentimentSnapshot> {
-  if (cache) {
+  if (cache && Date.now()-Date.parse(cache.data.updatedAt)<15*60_000) {
     if (Date.now() - cache.at >= maxAgeMs) void refresh().catch(() => {});
     return cache.data;
   }
