@@ -110,8 +110,8 @@ export async function finishOnServer(blob: Blob, studio = false): Promise<Blob> 
 let serverVoiceDown = false; let serverFails = 0;
 /** Voice-over. Urdu: server voice (Azure/Edge/Google) first; if it is unreachable, the Urdu female voice that runs inside the browser. English: server voice.
     A busy or briefly failing server is retried with a pause; only several failures in a row mark it as down, so one hiccup can no longer silence a whole video. */
-async function voiceFor(ac: AudioContext, text: string, lang: 'ur' | 'en', note?: (m: string) => void): Promise<AudioBuffer | null> {
-  const real = await loadClipBuffer(ac, text); if (real) return real; // a real recorded voice always wins
+async function voiceFor(ac: AudioContext, text: string, lang: 'ur' | 'en', note?: (m: string) => void, respectGender=false): Promise<AudioBuffer | null> {
+  const real = respectGender ? null : await loadClipBuffer(ac, text); if (real) return real; // a real recorded voice always wins
   for (let attempt = 0; attempt < 3 && !serverVoiceDown; attempt++) {
     try {
       const t = getStoredToken();
@@ -194,11 +194,11 @@ const proseOf = (el: HTMLElement) => sentence((el.innerText || '').split('\n').m
 const goodItem = (l: string) => l.length >= 3 && l.length <= 40 && !/[.:]$/.test(l) && !/[^\u0000-\u2000]/.test(l) && !/^[A-Z0-9.\-]{2,12}$/.test(l) && !/[A-Z]{2,}\/[A-Z]{2,}/.test(l) && !/refresh|auto|live ·|model|computed|score \(|sub-indicator/i.test(l) && !DANGEROUS.test(l) && !/^[\d\s.,%+\-$]+$/.test(l);
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Opens a path of tabs by name (every level), skipping tabs that are already open. */
-async function openPath(path: string[]) {
+async function openPath(path: string[],active=()=>true) {
   for (const step of path) {
     let hit: SubTabLike | undefined;
     for (let tries = 0; tries < 8 && !hit; tries++) { for (const c of tablists()) { const f = c.tabs.find((x) => x.label === step); if (f) { hit = f; break; } } if (!hit) await sleep(400); }
-    if (!hit) return false;
+    if (!hit||!active()) return false;
     if ((hit.active ?? hit.el.getAttribute('aria-selected') === 'true') === false) { try { hit.el.click(); } catch { /* ignore */ } await sleep(450); }
   }
   return true;
@@ -348,7 +348,7 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
     const grand = views.length >= 2;
     // 1. read the section: what is actually on this screen, top to bottom
     const scroller = findScroller();
-    const allBeats = discoverBeats(scroller, o.sub?.path[o.sub.path.length - 1] || o.title, o.sub ? 40 : 9);
+    const allBeats = discoverBeats(scroller, o.sub?.path[o.sub.path.length - 1] || o.title, o.sub || o.short ? 40 : 9);
     // a long sub-category is told in parts of 7 shots each, so every part stays a short video and nothing is left out
     const CH = 7; const nParts = o.sub ? Math.max(1, Math.ceil(allBeats.length / CH)) : 1; const partNo = o.sub?.part || 0; tourStore.lastParts = nParts;
     const beats = o.sub ? allBeats.slice(partNo * CH, partNo * CH + CH) : allBeats;
@@ -375,19 +375,29 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
       const src: { kind: Kind; headline: string; label: string; en: string; urdu?: string; rm?: string; beat?: Beat; feats?: string[] }[] = [];
       const pack = !o.sub && !grand && useUrdu ? PACKS[o.tab] : undefined;
       if (o.short) {
-        const cleanWords = (text: string) => new Set(text.toLowerCase().match(/[a-z0-9]{3,}/g) || []);
-        const available = beats.filter(b => !b.click);
-        src.push({ kind: 'intro', headline: o.short.headline, label: o.title, en: o.short.hook });
-        for (const scene of o.short.scenes) {
-          const target = cleanWords(scene.target);
-          const candidates = available.map((beat, i) => ({
-            beat, i, match: [...cleanWords(beat.label)].filter(w => target.has(w)).length,
-          })).sort((a, b) => b.match - a.match);
-          const best = candidates[0];
-          if (best?.match) available.splice(best.i, 1);
-          src.push({ kind: 'part', headline: scene.caption, label: scene.target, en: scene.say, beat: best?.match ? best.beat : undefined });
+        const used:HTMLElement[]=[]
+        const paths=new Set<string>()
+        const cached=tourStore.viewsCache?.[o.tab]
+        const viewsForTab:Pick<View,'label'|'path'>[]=cached&&Date.now()-cached.at<600000?cached.views:
+          tablists().flatMap(group=>group.tabs.map(t=>({label:t.label,path:[t.label]})))
+        src.push({kind:'intro',headline:o.short.headline,label:o.title,en:o.short.hook,rm:o.short.hookRoman})
+        for(const scene of o.short.scenes){
+          let beat:Beat|undefined
+          if(scene.step===undefined){
+            const re=scene.match||new RegExp(esc(scene.target),'i')
+            const view=viewsForTab.find(v=>v.path.length&&!paths.has(v.path.join('/'))&&
+              !v.path.some(t=>RISKY.test(t)||/owner/i.test(t))&&re.test(v.label))
+            if(view){
+              paths.add(view.path.join('/'))
+              beat={el:document.body,label:view.label,path:view.path}
+            }else{
+              beat=beats.find(b=>!b.click&&!used.includes(b.el)&&re.test(b.label))||findByText(re,used)||undefined
+              if(beat)used.push(beat.el)
+            }
+          }
+          src.push({kind:'part',headline:scene.caption,label:scene.target,en:scene.say,rm:scene.roman,beat})
         }
-        src.push({ kind: 'outro', headline: 'primepipfx.site', label: o.title, en: o.short.cta });
+        src.push({kind:'outro',headline:'primepipfx.site',label:o.title,en:o.short.cta,rm:o.short.ctaRoman})
       } else if (pack) {
         const opener = HOOK_OPENERS[take % HOOK_OPENERS.length]; const ov = OVERVIEW_VARIANTS[take % OVERVIEW_VARIANTS.length]; const ou = OUTRO_VARIANTS[take % OUTRO_VARIANTS.length];
         // hand-written Urdu for this category: voice speaks Urdu script, viewers read Roman Urdu captions
@@ -455,10 +465,10 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
       const voices: (AudioBuffer | null)[] = src.map(() => null);
       if (mode === 'ai') {
         let next = 0; let done = 0;
-        const worker = async () => { while (next < src.length) { const i = next++; const line = useUrdu ? (urdu[i] || (o.short ? src[i].en : '')) : src[i].en; if (!line) continue; wanted++; voices[i] = await voiceFor(ac, line, useUrdu && urdu[i] ? 'ur' : 'en', (m) => o.onProgress?.(0, m)); if (!voices[i]) silent++; o.onProgress?.(0, `Voice-over ${++done}/${src.length}`); } };
+        const worker = async () => { while (next < src.length) { const i = next++; const line = useUrdu ? (urdu[i] || (o.short ? src[i].en : '')) : src[i].en; if (!line) continue; wanted++; voices[i] = await voiceFor(ac, line, useUrdu && urdu[i] ? 'ur' : 'en', (m) => o.onProgress?.(0, m),!!o.short); if (!voices[i]) silent++; o.onProgress?.(0, `Voice-over ${++done}/${src.length}`); } };
         serverVoiceDown = false; serverFails = 0; await Promise.all([worker(), worker(), worker(), worker()]);
         // a second pass for any line that failed, one at a time, before deciding the server voice is really unavailable
-        for (let i = 0; i < src.length; i++) { if (voices[i]) continue; const line = useUrdu ? (urdu[i] || (o.short ? src[i].en : '')) : src[i].en; if (!line) continue; serverVoiceDown = false; const b = await voiceFor(ac, line, useUrdu && urdu[i] ? 'ur' : 'en'); if (b) { voices[i] = b; silent = Math.max(0, silent - 1); } }
+        for (let i = 0; i < src.length; i++) { if (voices[i]) continue; const line = useUrdu ? (urdu[i] || (o.short ? src[i].en : '')) : src[i].en; if (!line) continue; serverVoiceDown = false; const b = await voiceFor(ac, line, useUrdu && urdu[i] ? 'ur' : 'en',undefined,!!o.short); if (b) { voices[i] = b; silent = Math.max(0, silent - 1); } }
         if(o.short && useUrdu && (urdu.some(line=>!line)||voices.some(v=>!v||v.duration<.25))){void ac.close();throw Error('Urdu narration incomplete. Nothing posted. Retry the voice test in Social Agent.')}
         if (wanted && silent === wanted) {
           // the server voices are unreachable: the browser speaks instead and its sound is captured from the shared tab
@@ -472,8 +482,8 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
       }
       const ranges = voices.map(voice => o.short && voice ? readSpokenRange(voice) : undefined);
       const items: Item[] = src.map((x, i) => ({ must: !!x.beat?.path && !x.beat.focus, kind: x.kind, voice: ranges[i]?.duration ?? voices[i]?.duration ?? null, base: Math.max(x.kind === 'overview' ? 5 : 3, wordsOf(x.en).length / 2.6 + 0.9) }));
-      const plan = o.short ? planTimeline(items, 20, 54, 1.08, 2) : grand ? planTimeline(items, 150, 178, 1.12, views.length) : planTimeline(items, 40, 120, 1.12); rate = plan.rate;
-      src.forEach((x, i) => { if (!plan.keep[i]) return; const ur = undefined as string | undefined; segs.push({ spoken: browserSpeech ? (browserSpeech.lang === 'ur' ? (urdu[i] && /[\u0600-\u06FF]/.test(urdu[i]) ? urdu[i] : x.en) : x.en) : undefined, spokenLang: browserSpeech ? (browserSpeech.lang === 'ur' && urdu[i] && /[\u0600-\u06FF]/.test(urdu[i]) ? 'ur' : 'en') : undefined, kind: x.kind, beat: x.beat, headline: x.headline, label: x.label, say: o.short ? (urdu[i] || x.en) : x.rm || x.en, range: ranges[i], ur, chunks: ur ? chunkCaption(ur, 6) : undefined, feats: x.feats, voice: voices[i], seconds: plan.seconds[i] }); });
+      const plan = o.short ? planTimeline(items, 0, 58, 1.06, items.length) : grand ? planTimeline(items, 150, 178, 1.12, views.length) : planTimeline(items, 40, 120, 1.12); rate = plan.rate;
+      src.forEach((x, i) => { if (!plan.keep[i]) return; const ur = undefined as string | undefined; segs.push({ spoken: browserSpeech ? (browserSpeech.lang === 'ur' ? (urdu[i] && /[\u0600-\u06FF]/.test(urdu[i]) ? urdu[i] : x.en) : x.en) : undefined, spokenLang: browserSpeech ? (browserSpeech.lang === 'ur' && urdu[i] && /[\u0600-\u06FF]/.test(urdu[i]) ? 'ur' : 'en') : undefined, kind: x.kind, beat: x.beat, headline: x.headline, label: x.label, say: x.rm || x.en, range: ranges[i], ur, chunks: ur ? chunkCaption(ur, 6) : undefined, feats: x.feats, voice: voices[i], seconds: plan.seconds[i] }); });
     }
     const total = segs.reduce((a, s) => a + s.seconds, 0); const starts: number[] = []; segs.reduce((a, s) => { starts.push(a); return a + s.seconds; }, 0);
     const captionTracks = o.short ? segs.map(s =>
@@ -507,7 +517,8 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
     const textX = land ? BOX.x + BOX.w + M : M; const textW = land ? W - textX - M : W - M * 2; const textCX = textX + textW / 2;
 
     const musicBus = ac.createGain(); musicBus.gain.value = fxPick.edit.music * (o.short && mode === 'ai' ? .48 : 1); musicBus.connect(mix);
-    const music = beatTrack(ac, musicBus, total + 0.3, MUSIC_BPM[take % MUSIC_BPM.length]);
+    const tempo=o.short ? [100,88,114][o.short.style||0] : MUSIC_BPM[take % MUSIC_BPM.length];
+    const music = beatTrack(ac, musicBus, total + 0.3, tempo);
     const t0 = ac.currentTime + 0.05;
     // voice polish so the synthetic voice sits like a studio-recorded human one: warmth, presence, soft top end, gentle compression and a hint of room
     const voiceBus = (() => {
@@ -542,17 +553,21 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
     let chartDemoCount = 0;
     const enter = (i: number) => {
       const s = segs[i];
-      if (!o.short) try { sfx(ac, mix, i === 0 ? 'hit' : 'whoosh'); if (s.kind === 'part') window.setTimeout(() => { try { sfx(ac, mix, 'pop'); } catch { /* ignore */ } }, 380); } catch { /* ignore */ }
+      if (!o.short || i===0 || (s.kind==="part" && i%3===1)) try { sfx(ac, mix, i === 0 ? 'hit' : 'whoosh'); if (s.kind === 'part') window.setTimeout(() => { try { sfx(ac, mix, 'pop'); } catch { /* ignore */ } }, 380); } catch { /* ignore */ }
       if (s.spoken) { try { window.speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(s.spoken); const bv = browserVoice(s.spokenLang || 'en'); if (bv) u.voice = bv; u.lang = bv?.lang || (s.spokenLang === 'ur' ? 'ur-PK' : 'en-US'); u.rate = Math.min(1.35, Math.max(0.85, (s.spoken.split(/\s+/).length / 2.6) / Math.max(1, s.seconds - 0.4))); window.speechSynthesis.speak(u); } catch { /* speech unavailable */ } }
       if (!o.short && s.kind === 'part' && chartDemoCount < 3 && i >= 1) {
         const mine0 = i; const free = o.tab === 'FREEHAND_WORKSPACE';
         window.setTimeout(() => { void (free ? demoFreehand : demoChartGeneric)(() => segIdx === mine0).then((ok) => { if (ok) chartDemoCount++; }).catch(() => false); }, 2200);
       }
+      if(o.short && s.kind==='part' && !s.beat && o.short.scenes[i-1]?.step===undefined) {
+        const scene=o.short.scenes[i-1]
+        if(scene?.match)s.beat=findByText(scene.match)||undefined
+      }
       if (s.kind === 'part' && s.beat) {
         if (s.beat.path) {
           const bt = s.beat; const mine = i;
           void (async () => {
-            const ok = await openPath(bt.path!); if (!ok || segIdx !== mine) return; const sc = findScroller();
+            const ok = await openPath(bt.path!,()=>segIdx===mine); if (!ok || segIdx !== mine) return; const sc = findScroller();
             if (bt.focus) { const f = findByText(new RegExp(esc(bt.focus), 'i')); if (f) { bt.el = (f.el.closest('section, article, [class*="rounded"]') as HTMLElement | null) || f.el; bringIntoView(sc, bt.el); } return; }
             scrollToTop(sc);
             if (grand) window.setTimeout(() => { void (async () => { await safeInteract(() => segIdx === mine, 2); if (segIdx === mine) await demoCalculate(() => segIdx === mine); })(); }, 1500);
@@ -589,7 +604,7 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
         const s = segs[i]; const local = t - starts[i]; const since = t - segAt; const prog = local / s.seconds;
 
         // camera target: the part's live box on screen, else the whole screen
-        const box = s.kind === 'part' && s.beat && !(s.beat.path && !s.beat.focus) ? toVideo(s.beat.el, vw(), vh()) : null;
+        const box = s.kind === 'part' && s.beat && s.beat.el.isConnected && !(s.beat.path && !s.beat.focus) ? toVideo(s.beat.el, vw(), vh()) : null;
         const fit0 = box ? fitCrop(box, aspect, vw(), vh()) : fullCrop(aspect, vw(), vh());
         const tgt = box ? panCrop(box, fit0, vw(), vh(), ease((since - 0.8) / Math.max(0.5, s.seconds - 1.2))) : fit0;
         const k = 1 - Math.exp(-dt * (since < 1 ? 4.2 : 2.6));
@@ -600,9 +615,9 @@ export async function recordTour(o: TourOpts, shared?: { video: HTMLVideoElement
 
         if (o.short) {
           const caption = captionTracks[i].find(c => local - .11 < c.end)?.text || '';
-          paintShortFrame(ctx, { elapsed:local, width: W, height: H, title: o.title, headline: s.headline, caption,
+          paintShortFrame(ctx, { guide: s.kind==='part' && !spot && !s.beat?.path ? s.say : undefined, step:o.short.scenes[i-1]?.step, portion:prog, style:o.short.style, elapsed:local, width: W, height: H, title: o.title, headline: s.headline, caption,
             index: i, parts: partTotalShort, phase: s.kind, progress: t / total, accent: th.a, clip: v,
-            crop: spot ? shot : { x: 0, y: 0, w: vw(), h: vh() }, screen: BOX, target: spot });
+            crop: spot || s.beat?.path ? shot : { x: 0, y: 0, w: vw(), h: vh() }, screen: BOX, target: spot });
           if (lastReported !== i) { lastReported = i; o.onProgress?.(t / total, 'Recording scene ' + (i + 1) + ' of ' + segs.length); }
           requestAnimationFrame(tick);
           return;
