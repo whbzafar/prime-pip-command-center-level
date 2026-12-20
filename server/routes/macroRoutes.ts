@@ -332,13 +332,13 @@ macroRouter.get('/audit', async (_req: Request, res: Response) => {
   try {
     const s = await getSnapshot();
     res.setHeader('Cache-Control', 'no-store');
-    const rows = s.assets.filter((a) => ['FOREX', 'COMMODITIES', 'INDICES', 'CRYPTO'].includes(a.assetClass)).map((a) => {
+    const rows = s.assets.map((a) => {
       const inds = a.pillars.flatMap((p) => (p.indicators || []).map((i) => ({ pillar: p.id, ...i })));
       const count = (st: string) => inds.filter((i) => i.status === st).length;
       return {
         symbol: a.symbol, name: a.name, assetClass: a.assetClass, score: a.score, bias: a.bias, confidence: a.confidence,
         indicators: inds.length, live: count('live'), stale: count('stale'), missing: count('missing'),
-        gaps: inds.filter((i) => i.status !== 'live').map((i) => ({ pillar: i.pillar, name: i.name, status: i.status })),
+        gaps: inds.filter((i) => i.status !== 'live').map((i) => ({ pillar: i.pillar, name: i.name, status: i.status, observedAt: i.observation?.releasedAt ?? null })),
         pillars: a.pillars.map((p) => ({ id: p.id, name: p.name, weight: p.weight, coverage: p.coverage, score: p.score })),
       };
     });

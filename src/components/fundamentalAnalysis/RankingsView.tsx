@@ -92,7 +92,7 @@ export const RankingsView: React.FC<{ pairs: PairResult[]; onPair: (symbol: stri
         <Trophy className="w-5 h-5 text-amber-300" />
         <div>
           <div className="font-semibold text-slate-50">Top bullish &amp; bearish pairs</div>
-          <div className="text-[11px] text-slate-500">Ranked live from the fundamentals engine · click a pair for its full analysis, or the chart icon to open it in Premium TradingView</div>
+          <div className="text-[11px] text-slate-500">Ranked from the latest available model scores · click a pair for its full analysis, or the chart icon to open it in Premium TradingView</div>
         </div>
         <button type="button" disabled={!data} data-testid="export-rankings-pdf" onClick={() => data && import('../../utils/macroPdf').then((m) => m.exportRankingsPdf(data, horizon))}
           className="ml-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-400/50 bg-emerald-500/10 text-[12px] font-semibold text-emerald-100 hover:bg-emerald-500/20 cursor-pointer disabled:opacity-40" title="Download these rankings as a PDF to share">
@@ -106,6 +106,7 @@ export const RankingsView: React.FC<{ pairs: PairResult[]; onPair: (symbol: stri
       </div>
 
       {!data && !error && <div className="rounded-2xl border border-slate-800 p-8 text-center text-sm text-slate-400"><RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-cyan-400" />Ranking every pair…</div>}
+      {error && data && <p role="status" className="text-xs text-amber-300">Saved rankings · refresh failed. Retrying automatically.</p>}
       {error && !data && <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-2.5 text-[12px] text-amber-200">{error} — retrying automatically.</div>}
 
       {set && (

@@ -37,7 +37,10 @@ export function usePicks(pollMs = 5 * 60_000) {
     };
     if (!cache || Date.now() - cache.at > pollMs) load();
     const id = setInterval(() => { if (!document.hidden) load(); }, pollMs);
-    return () => { live = false; clearInterval(id); };
+        const resume=()=>{if(!document.hidden && navigator.onLine)void load()};
+    document.addEventListener('visibilitychange',resume);
+    window.addEventListener('online',resume);
+    return ()=>{ document.removeEventListener('visibilitychange',resume);window.removeEventListener('online',resume); live=false;clearInterval(id);};
   }, [pollMs]);
   return { data, error };
 }
@@ -102,8 +105,9 @@ export const PicksView: React.FC<{ onOpen: (r: PickRow) => void }> = ({ onOpen }
   if (!data) return <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-10 text-center text-sm text-slate-400"><RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-cyan-400" />{error || 'Ranking every tracked stock, index, commodity and currency…'}</div>;
   return (
     <div className="space-y-5" data-testid="picks-view">
+      {error&&<p role="status" className="text-xs text-amber-300">Showing saved picks. Refresh failed and will retry.</p>}
       <div className="rounded-2xl border border-cyan-500/30 bg-cyan-500/[0.05] p-4 text-[12px] text-slate-300 leading-relaxed">
-        <b className="text-white">Long-term picks.</b> Ranked from the same fundamental scores shown in every tab — reported revenue, profit, margins, debt, cash flow, analyst outlook and the country backdrop. {data.scoredStocks} of {data.tracked} tracked stocks currently have enough data to score (updated {timeAgo(data.generatedAt)}; company statements as of {data.dataAsOf ? timeAgo(data.dataAsOf) : 'n/a'}).
+        <b className="text-white">Long-term picks.</b> Ranked from the same fundamental scores shown in every tab — reported revenue, profit, margins, debt, cash flow, analyst outlook and the country backdrop. {data.scoredStocks} of {data.tracked} tracked stocks currently have enough data to score (updated {timeAgo(data.generatedAt)}; company bundle collected {data.dataAsOf ? timeAgo(data.dataAsOf) : 'n/a'}).
         <div className="mt-1 text-[11px] text-slate-400"><b className="text-amber-300">VIP</b> — {data.criteria.vip}</div>
         <div className="text-[11px] text-slate-400"><b className="text-emerald-300">Strong</b> — {data.criteria.strong}</div>
         <div className="mt-1 text-[11px] text-slate-500">Fundamentals describe business quality and direction — they are not a price forecast or personal advice. Check price, risk and your own plan before investing.</div>
@@ -121,7 +125,7 @@ export const PicksView: React.FC<{ onOpen: (r: PickRow) => void }> = ({ onOpen }
       <Section title="Strong bearish" sub="score −60 or lower" icon={<ShieldAlert className="w-4 h-4 text-rose-400" />} rows={filt(data.strongBearish)} onOpen={onOpen} empty="No strong bearish stocks in this region right now." />
       <Section title="Indices & sector baskets — most bullish" rows={data.indices.bullish} onOpen={onOpen} empty="No bullish indices right now." />
       <Section title="Indices & sector baskets — most bearish" rows={data.indices.bearish} onOpen={onOpen} empty="No bearish indices right now." />
-      <Section title="Commodities" sub="live fundamental bias" rows={data.commodities.all} onOpen={onOpen} empty="Commodity scores are loading." />
+      <Section title="Commodities" sub="model estimate" rows={data.commodities.all} onOpen={onOpen} empty="Commodity scores are loading." />
       <details className="rounded-2xl border border-slate-800 bg-slate-950/60 p-3">
         <summary className="cursor-pointer text-[12px] text-slate-300">{data.noFreeData.length} tracked companies have no free fundamentals feed (not scored — never guessed)</summary>
         <div className="mt-2 flex flex-wrap gap-1.5">

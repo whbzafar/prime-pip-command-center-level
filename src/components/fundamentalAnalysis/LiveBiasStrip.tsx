@@ -42,8 +42,10 @@ export function useRankings(pollMs = 60_000) {
     if (attempt || !cache || Date.now() - cache.at > pollMs) void load();
     const id = setInterval(() => { if (!document.hidden) load(); }, pollMs);
     const fast = setInterval(() => { if (!document.hidden && (failed || cache?.data?.warming)) load(); }, 8_000);
-    window.addEventListener('online', load);
-    return () => { live = false; clearInterval(id); clearInterval(fast); window.removeEventListener('online', load); };
+    const resume=()=>{if(!document.hidden && navigator.onLine)void load()};
+    document.addEventListener('visibilitychange',resume);
+    window.addEventListener('online',resume);
+    return ()=>{ document.removeEventListener('visibilitychange',resume);window.removeEventListener('online',resume); live=false;clearInterval(id);clearInterval(fast);};
   }, [pollMs, attempt]);
   return { data, error, retry: () => setAttempt(current => current + 1) };
 }
