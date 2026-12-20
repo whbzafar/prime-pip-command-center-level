@@ -1,3 +1,4 @@
+import { issuerQuarter, latestIncomePeriod, monitoredReports } from './sources/issuerReports.js';
 /**
  * GLOBAL STOCKS (Pakistan, Asia, Europe, US, other) and BASKET INDICES.
  *
@@ -44,10 +45,25 @@ function ind(sym: string, rec: () => YahooRec | null, id: string, name: string, 
     kind: 'custom', id: `${sym}_${id}`, name, desc, freq: 'Quarterly', polarity: 1, weight, polarityNote: note,
     compute: (ctx: EngineContext): CustomOut | null => {
       const r = rec();
-      if (!r) return null;
+      // TRG reports an equity-accounted investment and interest income.
+      // Treating that interest as sales can produce meaningless margins.
+      if (sym === 'TRG' && ['rev','nm','om','fcf'].includes(id)) return null;
       const snapDate = snapshotMeta()?.generatedAt;
-      if(!snapDate)return null;
-      const o = fn(r, snapDate);
+      const primary = r && snapDate ? fn(r, snapDate) : null;
+      const quarter = ['rev','ni','op','om'].includes(id) ? issuerQuarter(sym, r, ctx.now) : null;
+      if (quarter && (!primary || primary.asOf < quarter.end || primary.previous === null)) {
+        const result = fn(quarter.record, quarter.end);
+        if (result) return {
+          observation: { actual:result.actual, previous:result.previous, forecast:null, unit:result.unit,
+            releasedAt: new Date(quarter.approved).toISOString(), sourceTitle: sym+' '+name,
+            sourceName: quarter.issuer+' · quarterly statement', sourceUrl:quarter.url },
+          components:[{key:'trend',label:name,value:result.value,weight:1,detail:result.detail}],
+          reasoning:result.reasoning+' '+quarter.basis+' report for the three months ended '+quarter.end+'.',
+          ageDays:ageOf(quarter.end,ctx.now), intervalDays:110,
+        };
+      }
+      if (!r) return null;
+      const o = primary;
       if (!o) return null;
       // Statements older than ~18 months say little about the company today; exclude rather than score them.
       if (ageOf(o.asOf.slice(0, 10), ctx.now) > 548) return null;
@@ -240,7 +256,7 @@ function basketSpec(b: (typeof BASKETS)[number]): AssetSpec {
       if (!o) return null;
       const asOf = snapshotMeta()?.generatedAt;
       if(!asOf)return null;
-      return { observation: { actual: o.actual, forecast: null, previous: null, releasedAt: asOf, unit: '', sourceTitle: `${b.symbol} ${name}`, sourceName: 'Constituent fundamentals (Yahoo Finance statements + SEC EDGAR)', sourceUrl: 'https://finance.yahoo.com/' },
+      return { observation: { actual: o.actual, forecast: null, previous: null, releasedAt: asOf, unit: '', sourceTitle: `${b.symbol} ${name}`, sourceName: 'Constituent fundamentals (issuer reports, Yahoo Finance and SEC EDGAR)', sourceUrl: 'https://finance.yahoo.com/' },
         components: [{ key: 'trend', label: name, value: o.value, weight: 1, detail: o.detail }], reasoning: o.reasoning, ageDays: (ctx.now-Date.parse(asOf))/86400000, intervalDays: 30 };
     },
   });
@@ -279,5 +295,17 @@ export function applyBasketConfidence(results: Map<string, { confidence: number;
       ? b.name + ' needs ' + need + ' sufficiently covered companies. ' + rows.length + ' of ' + mem.length + ' currently qualify.'
       : r.summary.replace(/confidence \d+%/, 'confidence ' + r.confidence + '%');
     if (r.meta) (r.meta as any).covered = rows.length;
+  }
+}
+
+/** Explain gaps using the newest statement date, independently of collection time. */
+export function explainStockCoverage(results: Map<string, { summary: string; score: number | null }>, now:number) {
+  for (const symbol of monitoredReports) {
+    const asset = results.get(symbol);
+    if (!asset || asset.score !== null) continue;
+    const period = latestIncomePeriod(getYahoo(symbol));
+    if (!period || Date.parse(period) > now) continue;
+    asset.summary = 'Latest income statement in this feed ends ' + period +
+      '. Too little current evidence for a score. New reports are checked automatically.';
   }
 }
