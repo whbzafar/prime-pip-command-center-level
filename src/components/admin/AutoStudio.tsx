@@ -343,6 +343,7 @@ export const AutoStudio: React.FC = () => {
         {videos.length > 0 && <div className="mt-2 max-h-72 space-y-1 overflow-auto text-[12px]">{videos.map((v) => <div key={v.at} className="flex items-center gap-2 rounded-lg border border-slate-700 p-2"><span className="flex-1 text-slate-200">{v.title}</span><span className="text-[11px] text-slate-400">{(v.bytes / 1048576).toFixed(1)} MB</span><a href={v.url} download={`primepipfx-${slug(v.title)}.${v.ext}`} className="rounded bg-emerald-500 px-2 py-1 text-[11px] font-bold text-slate-950">Download</a></div>)}</div>}
       </div>
       <div className="mb-3 flex flex-wrap gap-1.5" aria-label="Topics">
+        <button type="button" disabled={busy||streaming||producingShort} onClick={()=>window.dispatchEvent(new CustomEvent('prime-urdu-record',{detail:'PRIME_AGENT'}))} className="rounded-xl bg-cyan-950 px-3 py-2 text-sm font-bold text-cyan-200">Prime Agent · Record tools</button>
         {topics.map((t) => <button key={t.id} type="button" onClick={() => { setTid(t.id); setHi(0); }} className={`rounded-lg border px-2 py-1 text-[11px] font-semibold ${tid === t.id ? 'border-amber-300 bg-amber-300/15 text-amber-100' : 'border-slate-700 text-slate-400'}`}>{shotStore.shots[t.id] ? '📸 ' : ''}{t.title}</button>)}
       </div>
 

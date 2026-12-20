@@ -122,7 +122,7 @@ export function registerPublishRoutes(app: Express, requireDeveloper: RequestHan
     } catch (e: any) { res.status(400).json({ ok: false, error: String(e?.message || e) }); }
   });
   const publishH: RequestHandler = async (req, res) => {
-    const { id, coverId, pageId, pageToken, igUserId, title, description, caption, targets, category, videoTitle, finishFirst } = req.body || {}; let v = staged.get(String(id || "")); const cv = coverId ? staged.get(String(coverId)) : undefined;
+    const { id, coverId, pageId, pageToken, igUserId, title, description, caption, targets, category, videoTitle, finishFirst, editions } = req.body || {}; let v = staged.get(String(id || "")); const cv = coverId ? staged.get(String(coverId)) : undefined;
     if (!v) return res.status(400).json({ ok: false, error: "The video expired. Record or stage it again." });
     const base = (process.env.PUBLIC_BASE_URL || `${req.headers["x-forwarded-proto"] || req.protocol}://${req.get("host")}`).replace(/\/$/, ""); let url = `${base}/api/public/staged/${id}.mp4`; const coverUrl = cv ? `${base}/api/public/staged/${coverId}.jpg` : "";
     const out: Record<string, { ok: boolean; id?: string; error?: string }> = {}; const jobId = randomBytes(8).toString("hex"); jobs.set(jobId, { done: false, out, note: "Starting…", at: Date.now() }); const job = jobs.get(jobId)!; res.json({ ok: true, job: jobId }); void histAdd({ by: String((req as any).currentUser?.username || "").slice(0, 60), id: jobId, at: Date.now(), title: String(videoTitle || title || "Video").slice(0, 120), category: String(category || "General").slice(0, 60), targets: Array.isArray(targets) ? targets.map(String) : [], status: "pending", stage: "Uploading", results: {} }); void (async () => { try { await gate(job, () => run()); } catch (e: any) { out.error = { ok: false, error: String(e?.message || e) }; } finally { job.done = true; job.note = ""; const res: Record<string, { ok: boolean; id?: string; error?: string }> = {}; for (const k of ["facebook", "instagram", "youtube", "pinterest", "tiktok"]) if (out[k]) res[k] = out[k]; if (out.error) res.error = out.error; const any = Object.entries(res).some(([k, v]) => k !== "error" && v.ok); await histPatch(jobId, { status: any ? "done" : "failed", stage: any ? Object.values(res).some(r=>!r.ok||r.error)?"Check channel results":"Uploads accepted" : "Failed", results: res }); if (any) setTimeout(() => { void refreshAll(true); }, 90_000); } })(); return;
@@ -147,19 +147,19 @@ export function registerPublishRoutes(app: Express, requireDeveloper: RequestHan
     }
     if (want.includes("youtube")) {
       try {
-        j0("YouTube: uploading the Short…"); const sz = (await stat(v.path)).size; const r = await ytUpload(v.path, sz, { title: String(title || videoTitle || "Prime Pip"), description: String(description || caption || ""), tags: ["forex", "trading", "gold", "XAUUSD", "PrimePipFX", "Shorts"] });
+        j0("YouTube: uploading the Short…"); const sz = (await stat(v.path)).size; const r = await ytUpload(v.path, sz, { title: String(editions?.youtube?.title || title || videoTitle || "Prime Pip"), description: String(editions?.youtube?.description || description || caption || ""), tags: editions?.youtube?.tags?.length ? editions.youtube.tags : ["forex", "trading", "gold", "XAUUSD", "PrimePipFX", "Shorts"] });
         out.youtube = { ok: true, id: r.id }; if (r.privacy !== "public") out.youtube.error = `Uploaded as ${r.privacy}: check visibility and audit status in YouTube Studio.`;
       } catch (e: any) { out.youtube = { ok: false, error: String(e?.message || e) }; }
     }
     if (want.includes("tiktok")) {
       try {
-        j0("TikTok: uploading the video…"); const sz = (await stat(v.path)).size; const r = await ttPost(v.path, sz, { title: String(caption || description || title || videoTitle || "Prime Pip").replace(/\s+\n/g, "\n") });
+        j0("TikTok: uploading the video…"); const sz = (await stat(v.path)).size; const r = await ttPost(v.path, sz, { title: String(editions?.tiktok?.description || caption || description || title || videoTitle || "Prime Pip").replace(/\s+\n/g, "\n") });
         out.tiktok = { ok: true, id: r.id }; if (r.privacy === "DRAFT") out.tiktok.error = "Delivered to TikTok Inbox. Review, choose privacy and post in TikTok."; else if (r.privacy !== "PUBLIC_TO_EVERYONE") out.tiktok.error = `Posted to TikTok as “${r.privacy.toLowerCase().replace(/_/g, " ")}”: TikTok keeps posts from apps it has not audited private. Submit the app for audit to go public.`;
       } catch (e: any) { out.tiktok = { ok: false, error: String(e?.message || e) }; }
     }
     if (want.includes("pinterest")) {
       try {
-        j0("Pinterest: pinning the video…"); if (!cv) throw new Error("Pinterest needs a cover image; none was staged."); const r = await pinPost(v.path, coverUrl, { title: String(title || videoTitle || "Prime Pip"), description: String(description || caption || ""), link: "https://primepipfx.site" });
+        j0("Pinterest: pinning the video…"); if (!cv) throw new Error("Pinterest needs a cover image; none was staged."); const r = await pinPost(v.path, coverUrl, { title: String(editions?.pinterest?.title || title || videoTitle || "Prime Pip"), description: String(editions?.pinterest?.description || description || caption || ""), link: "https://primepipfx.site" });
         out.pinterest = { ok: true, id: r.id }; if (r.sandbox) out.pinterest.error = "Pinterest has this app in trial access: pins are saved in its sandbox and are not public yet. Apply for Standard access to go public.";
       } catch (e: any) { const m = String(e?.message || e); out.pinterest = { ok: false, error: /authenticat|unauthori|401/i.test(m) ? `Pinterest refused the saved sign-in (${m.slice(0, 140)}). Open Channels and press Connect Pinterest once.` : m }; }
     }
@@ -190,7 +190,12 @@ export function registerPublishRoutes(app: Express, requireDeveloper: RequestHan
       if(c.autoSet)for(let i=targets.length-1;i>=0;i--)if(c.auto?.[targets[i]]===false)targets.splice(i,1);
       if (!targets.length) return res.status(503).json({ ok: false, error: "No enabled channels. Check Social Agent settings." });
       const clean = (v: any, n: number) => String(v || "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").slice(0, n);
-      req.body = { id: clean(b.id, 60), coverId: clean(b.coverId, 60), pageId: c.metaPageId, pageToken: c.metaPageToken, igUserId: c.igUserId, title: clean(b.title, 100), description: clean(b.description, 5000), caption: clean(b.caption, 2200), targets, category: clean(b.category, 60), videoTitle: clean(b.videoTitle, 120), finishFirst: b.finishFirst === true };
+      const editions = Object.fromEntries(["youtube","pinterest","tiktok"].map(channel=>{
+        const v=b.editions?.[channel];
+        return [channel,{title:clean(v?.title,100),description:clean(v?.description,channel==="pinterest"?500:channel==="tiktok"?1500:4500),
+          tags:Array.isArray(v?.tags)?v.tags.slice(0,10).map((tag:unknown)=>clean(tag,30)):[]}];
+      }));
+      req.body = { editions, id: clean(b.id, 60), coverId: clean(b.coverId, 60), pageId: c.metaPageId, pageToken: c.metaPageToken, igUserId: c.igUserId, title: clean(b.title, 100), description: clean(b.description, 5000), caption: clean(b.caption, 2200), targets, category: clean(b.category, 60), videoTitle: clean(b.videoTitle, 120), finishFirst: b.finishFirst === true };
       next();
     } catch { res.status(500).json({ ok: false, error: "Could not start posting. Try again." }); }
   };
