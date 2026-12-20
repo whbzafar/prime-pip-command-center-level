@@ -86,12 +86,17 @@ describe('private Pine indicators', () => {
     await call('admin', 'PUT', '/api/pine/scripts', { id, source: SRC.replace('Secret Indicator', 'Prime Pip SBT Pro'), published: false });
     const none = await (await call('student', 'GET', '/api/pine/scripts')).json();
     expect(none.scripts.length).toBe(0);
+    expect((await (await call('student','GET','/api/pine/scripts?prepare=sbt')).json()).sbtSchema).toBeUndefined();
     expect((await call('student', 'PUT', '/api/pine/grants/s1', { granted: true })).status).toBe(403); // students cannot self-activate
     expect((await call('admin', 'PUT', '/api/pine/grants/s1', { granted: true })).status).toBe(200);
     const t = await (await call('student', 'GET', '/api/pine/scripts')).text();
     expect(t).toContain('Prime Pip SBT Pro');
     expect(t).not.toContain('mySecretFactor');
     expect(t).not.toContain('ta.sma');
+    const ready = await (await call('student','GET','/api/pine/scripts?prepare=sbt')).json();
+    expect(ready.sbtSchema.id).toBe(id);
+    expect(ready.sbtSchema.prepared.token).toBeUndefined();
+    expect(JSON.stringify(ready)).not.toMatch(/mySecretFactor|ta\.sma/);
     expect(JSON.parse(await (await call('student2', 'GET', '/api/pine/scripts')).text()).scripts.length).toBe(0); // other students still see nothing
     expect((await call('student2', 'POST', '/api/pine/run', { id, market: { symbol: 'EURUSD', timeframe: '60' }, bars })).status).toBe(404);
     const run = await call('student', 'POST', '/api/pine/run', { id, market: { symbol: 'EURUSD', timeframe: '60' }, bars: bars.map((b) => [b.time, b.open, b.high, b.low, b.close, 0]) });

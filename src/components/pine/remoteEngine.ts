@@ -132,6 +132,10 @@ export class RemotePineEngine {
   }
 
   private async loadPrepared(id: string, instanceId: string, scope: string) {
+    const schema = pineLib.get().scripts.find(s=>s.id===id)?.schema;
+    if(schema && instanceId === 'ind_'+id) {
+      return {...structuredClone(schema.prepared), token:{id, instanceId, scope, needs:schema.needs as SeriesHint[]}};
+    }
     const r = await requestCalculation(authInit({ method: 'POST', signal: AbortSignal.timeout(15_000), body: JSON.stringify({ id, instanceId }) }), '/api/pine/prepare');
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) throw new Error(j.error || `Indicator unavailable (HTTP ${r.status})`);

@@ -49,7 +49,16 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
       const granted = Boolean(sbt && access);
       const scripts = rows.filter(s => isSbt(s) ? granted && s.id === sbt?.id : admin || s.published)
         .map(s => admin && !isSbt(s) ? s : toPublic(s));
-      return res.json({ ok:true, isAdmin:admin, backend:admin ? pineStoreBackend() : undefined,
+      // Include the same public schema as /prepare only for the entitled chart.
+      // Never expose the interpreter token or the private script.
+      let sbtSchema;
+      if (granted && sbt && req.query.prepare === 'sbt') {
+        try {
+          const prepared = await prepareScript(sbt.source, 'ind_'+sbt.id);
+          sbtSchema = { id:sbt.id, updatedAt:sbt.updatedAt, prepared, needs:needsFor(sbt.source) };
+        } catch { /* retain normal /prepare error handling */ }
+      }
+      return res.json({ ok:true, sbtSchema, isAdmin:admin, backend:admin ? pineStoreBackend() : undefined,
         sbtGranted:granted, serverTime:Date.now(), scripts });
     } catch (err: any) {
       return res.status(503).json({ ok: false, error: 'Indicator library is temporarily unavailable.', detail: isPineAdmin(user) ? err?.message : undefined });
