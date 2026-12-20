@@ -2,6 +2,10 @@ import { Router, Request, Response } from 'express';
 import { COT_MARKETS, CFTC_API_CONFIG, COT_COLUMN_MAPPINGS } from '../src/config/cotConfig.js';
 import { processCotHistory, parseAndValidateCotRow } from '../src/utils/cotCalculations.js';
 import { RawCotRow } from '../src/types/cotTypes.js';
+import { safeReadJsonFile, safeWriteJsonFile } from './dataPath.js';
+
+/** Last good CFTC snapshot, kept on disk so a restart while CFTC is unreachable still shows real (dated, labelled stale) data. */
+const COT_SNAPSHOT_FILE = 'cot_snapshot_cache.json';
 
 const router = Router();
 
@@ -210,6 +214,9 @@ router.get('/latest', async (req: Request, res: Response) => {
       records: summaries,
       timestamp: now,
     };
+    if (summaries.some((x: any) => x?.hasData)) {
+      try { safeWriteJsonFile(COT_SNAPSHOT_FILE, { records: summaries, timestamp: now }); } catch { /* disk is optional */ }
+    }
 
     if (summaries.length > 0 && summaries[0]?.latest?.reportDate) {
       cachedLatestDate = summaries[0].latest.reportDate;
@@ -233,9 +240,20 @@ router.get('/latest', async (req: Request, res: Response) => {
         data: cachedMarketSnapshots.records,
       });
     }
-    return res.status(500).json({
+    const disk = safeReadJsonFile<{ records: any[]; timestamp: number } | null>(COT_SNAPSHOT_FILE, null);
+    if (disk?.records?.length && Number.isFinite(disk.timestamp)) {
+      return res.json({
+        ok: true,
+        cached: true,
+        stale: true,
+        error: err?.message,
+        fetchedAt: new Date(disk.timestamp).toISOString(),
+        data: disk.records,
+      });
+    }
+    return res.status(503).json({
       ok: false,
-      error: err?.message || 'Failed to fetch COT market snapshots',
+      error: 'CFTC data is temporarily unreachable and no earlier snapshot is stored yet. It retries automatically.',
     });
   }
 });

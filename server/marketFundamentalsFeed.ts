@@ -8,6 +8,7 @@ import { calm } from './util/calm.js';
 import { defineJob, trackJob } from './jobsRegistry.js';
 import { safeReadJsonFile, safeWriteJsonFile } from './dataPath.js';
 import { fredSeries, fetchText, type Point } from './fundamentalLiveFeed.js';
+import { getCachedFred, FRED_SERIES, type FredId } from './macro/sources/fred.js';
 
 const STORE = 'market_fundamentals.json';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
@@ -155,17 +156,75 @@ const FRED_IDS = ['DFII10', 'DGS10', 'DGS2', 'T5YIE', 'T10YIE', 'DTWEXBGS', 'VIX
 const EIA_WEEKLY = ['WCESTUS1', 'WPULEUS3', 'WCRFPUS2', 'WGTSTUS1', 'WCSSTUS1'];
 const FRED_M2 = 'WM2NS';
 
-async function loadFred(): Promise<Record<string, Point[]>> {
+export interface FredLoadDeps {
+  fetchSeries: (id: string, years: number) => Promise<Point[] | null>;
+  eia: (id: string) => Promise<Point[] | null>;
+  /** Fresh points the macro engine already holds for the same official FRED id (newest first not required). */
+  cached: (id: string) => Point[];
+  pause: (ms: number) => Promise<void>;
+  now: () => number;
+}
+export interface FredLoad { series: Record<string, Point[]>; fetched: number; retried: number; fromMacro: string[]; missing: string[] }
+
+/** Newest point must be recent enough for the series' own release rhythm, or it is not "current" and is not used. */
+const MAX_AGE_DAYS: Record<string, number> = { PCOPPUSDM: 75, INDPRO: 75, WM2NS: 21, NCBEILQ027S: 200, GDP: 200, NFCI: 16, DHHNGSP: 9 };
+function currentEnough(id: string, pts: Point[] | null | undefined, now: number): boolean {
+  if (!pts?.length) return false;
+  const newest = pts.reduce((m, p) => (p.date > m ? p.date : m), '');
+  const age = (now - Date.parse(newest)) / 86_400_000;
+  return age >= -1 && age <= (MAX_AGE_DAYS[id] ?? 10);
+}
+
+const defaultFredDeps: FredLoadDeps = {
+  fetchSeries: fredSeries,
+  eia: (id) => eiaWeekly(id),
+  cached: (id) => (id in FRED_SERIES ? getCachedFred(id as FredId) : []),
+  pause: (ms) => new Promise((r) => setTimeout(r, ms)),
+  now: () => Date.now(),
+};
+
+/**
+ * Fetch every FRED/EIA input. FRED's CSV endpoint is slow or drops requests from shared hosts, so a series that fails is
+ * retried once after a pause; if it is still missing and the macro engine already holds a CURRENT copy of the same official
+ * series, that copy is used. Nothing is invented: a series with no current data stays absent and its score shows "—".
+ */
+export async function loadFred(deps: FredLoadDeps = defaultFredDeps): Promise<FredLoad> {
   const out: Record<string, Point[]> = {};
   const jobs: { id: string; years: number }[] = [
     ...FRED_IDS.map((id) => ({ id, years: id === 'PCOPPUSDM' || id === 'INDPRO' ? 3 : 2 })),
     { id: FRED_M2, years: 3 },
   ];
   const q = [...jobs];
-  const worker = async () => { for (let j = q.shift(); j; j = q.shift()) { await calm(); const p = await fredSeries(j.id, j.years); if (p) out[j.id] = p; } };
+  const worker = async () => { for (let j = q.shift(); j; j = q.shift()) { await calm(); const p = await deps.fetchSeries(j.id, j.years); if (p) out[j.id] = p; } };
   await Promise.all([worker(), worker()]);
-  await Promise.all(EIA_WEEKLY.map(async (id) => { const p = await eiaWeekly(id); if (p) out[id] = p; }));
-  return out;
+  await Promise.all(EIA_WEEKLY.map(async (id) => { const p = await deps.eia(id); if (p) out[id] = p; }));
+  const fetched = Object.keys(out).length;
+  // Second pass: one series at a time, spaced out, for whatever the first pass missed.
+  let retried = 0;
+  for (const j of jobs) {
+    if (out[j.id]) continue;
+    await deps.pause(1500);
+    const p = await deps.fetchSeries(j.id, j.years);
+    if (p) { out[j.id] = p; retried++; }
+  }
+  const fromMacro: string[] = [];
+  const now = deps.now();
+  for (const j of jobs) {
+    if (out[j.id]) continue;
+    const c = deps.cached(j.id);
+    if (currentEnough(j.id, c, now)) { out[j.id] = [...c].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)); fromMacro.push(j.id); }
+  }
+  const missing = [...jobs.map((j) => j.id), ...EIA_WEEKLY].filter((id) => !out[id]);
+  return { series: out, fetched, retried, fromMacro, missing };
+}
+
+export function fredStatusText(l: FredLoad): string {
+  const n = Object.keys(l.series).length;
+  const parts = [`${n} series`];
+  if (l.retried) parts.push(`${l.retried} recovered on retry`);
+  if (l.fromMacro.length) parts.push(`${l.fromMacro.length} from the macro engine`);
+  if (l.missing.length) parts.push(`missing: ${l.missing.join(', ')}`);
+  return parts.join(' · ');
 }
 
 const MON: Record<string, string> = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
@@ -542,8 +601,14 @@ export async function refreshMarketFundamentals(): Promise<MarketFundamentals | 
   const prev = getMarketFundamentals();
   const status: Record<string, string> = {};
   try {
-    const F = await loadFred();
-    status.fred = `${Object.keys(F).length} series`;
+    const fl = await loadFred();
+    const F = fl.series;
+    status.fred = fredStatusText(fl);
+    // Nothing at all came back from FRED: do not overwrite earlier real values with a run that has no macro inputs.
+    if (!Object.keys(F).length && prev) {
+      console.warn('[MARKET-FUNDAMENTALS] FRED returned no series; keeping the previous snapshot');
+      return { ...prev, status: { ...prev.status, fred: `${status.fred} — kept previous snapshot (${prev.updatedAt})` } };
+    }
     let commodities = prev?.commodities, indices = prev?.indices, crypto = prev?.crypto, stocks = prev?.stocks;
     let ndxHist: Point[] | undefined;
     await calm();
