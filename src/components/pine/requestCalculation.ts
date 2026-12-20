@@ -1,5 +1,21 @@
 // Only for read-only calculation requests. Keep the original timeout and cancellation.
 export async function requestCalculation(init: RequestInit, url = '/api/pine/run'): Promise<Response> {
+  // Express inflates gzip before parsing JSON. Compress the candle payload
+  // once and reuse the immutable Blob across transient gateway retries.
+  if (url === '/api/pine/run' && typeof init.body === 'string' &&
+      init.body.length >= 65536 && typeof CompressionStream !== 'undefined') {
+    const headers = new Headers(init.headers);
+    if (!headers.has('Content-Encoding')) {
+      try {
+        const body = await new Response(new Blob([init.body]).stream()
+          .pipeThrough(new CompressionStream('gzip'))).blob();
+        if (body.size < init.body.length) {
+          headers.set('Content-Encoding', 'gzip');
+          init = { ...init, body, headers };
+        }
+      } catch { /* Keep plain JSON for browsers without streaming gzip. */ }
+    }
+  }
   const delays = [900, 3000, 8000];
   for (let attempt = 0; ; attempt++) {
     init.signal?.throwIfAborted();

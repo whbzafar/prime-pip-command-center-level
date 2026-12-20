@@ -340,7 +340,7 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
 export function prewarmBrokerTimeframes(symbol: string, current: string, alternatives: string[] = []) {
   if (document.hidden || (navigator as any).connection?.saveData) return () => {};
   const provider = makeTvProvider(() => symbol);
-  const frames = ['60', '15', '240', '5', '1', 'D'].filter(tf => tf !== current);
+  const frames = ['60', '15', '5', '1'].filter(tf => tf !== current);
   const next = [
     ...frames.slice(0, 1).map(timeframe => ({ symbol, timeframe })),
     ...[...new Set(alternatives)].filter(other => other !== symbol).slice(0, 2).map(other => ({ symbol: other, timeframe: current })),
@@ -355,7 +355,13 @@ export function prewarmBrokerTimeframes(symbol: string, current: string, alterna
       provider.getBars(target.symbol, target.timeframe, { limit: 1200 }).catch(() => [])));
     if (!canceled && next.length) timer = setTimeout(loadNext, slow ? 350 : 100);
   };
-  timer = setTimeout(loadNext, 100);
+  // Resolve SBT dependencies before speculative pair downloads occupy connections.
+  // Same broker, size and cache key as RemotePineEngine.getSeries.
+  void Promise.all(['W','D','240'].map(frame =>
+    provider.getBars(symbol, frame, { limit: 1500 }).catch(() => [])
+  )).then(() => {
+    if (!canceled && !document.hidden) timer = setTimeout(loadNext, 1200);
+  });
   return () => { canceled = true; clearTimeout(timer); };
 }
 
