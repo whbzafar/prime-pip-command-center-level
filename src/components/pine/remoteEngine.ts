@@ -207,7 +207,7 @@ export class RemotePineEngine {
         if (!bars.length) return;
         // Backfill often appends only older history. Do not send the same private calculation twice.
         const signature = isSbtIndicator(id) ? JSON.stringify([bars,inputs,props]) : '';
-        if (signature && signature === lastDelivered && Date.now()-deliveredAt < 5000) return;
+        if (signature && signature === lastDelivered && Date.now()-deliveredAt < TICK_RERUN_MS) return;
         lastAttemptAt = Date.now();
         lastBarTime = bars[bars.length - 1][0] as number;
         firstRound = false;
@@ -221,7 +221,7 @@ export class RemotePineEngine {
             const [key,rows] = await getSeries(n,true);
             if (rows.length) ready.set(key,rows);
           }));
-          await Promise.race([preload, new Promise(resolve=>setTimeout(resolve,3500))]);
+          await Promise.race([preload, new Promise(resolve=>setTimeout(resolve,15000))]);
           if(stopped)return;
           for(const [key,rows] of ready) series[key]=rows;
         }
