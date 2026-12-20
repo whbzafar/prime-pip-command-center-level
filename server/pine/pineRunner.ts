@@ -96,6 +96,8 @@ const cleanBars = (bars: any[]) =>
 
 /** Prepare (parse) a script and return its schema WITHOUT the source-bearing token. */
 const safePrepared = new Map<string, any>();
+export const cachedSettings = (source:string) => safePrepared.get(sourceKey(source));
+const preparingSettings = new Map<string,Promise<any>>();
 // What the script asked for (other timeframes / symbols) the last time it ran: handed to the browser with the schema, so the very
 // first run already has that data and finishes in one round instead of running the whole script twice.
 const needHints = new Map<string, Array<{ symbol: string; timeframe: string; range?: any }>>();
@@ -104,9 +106,26 @@ export function recordNeeds(source: string, symbol: string, need: SeriesNeed[]) 
   for (const n of need) { const t = { symbol: String(n.symbol).toUpperCase() === String(symbol).toUpperCase() ? '$SYM' : String(n.symbol), timeframe: n.timeframe, range: n.range }; if (!cur.some((c) => c.symbol === t.symbol && c.timeframe === t.timeframe)) cur.push(t); }
   needHints.set(k, cur);
 }
-export const needsFor = (source: string) => needHints.get(sourceKey(source)) || [];
+export function needsFor(source:string) {
+  const hints = [...(needHints.get(sourceKey(source)) || [])];
+  // On cold start there is no previous run. Only hint literal, same-market
+  // requests. Dynamic requests still use the engine's normal discovery path.
+  for(const m of source.matchAll(/request\.security\(\s*syminfo\.tickerid\s*,\s*["'](\d{1,4}|D|W|M)["']/g)){
+    if(hints.length>=8)break;
+    if(!hints.some(h=>h.symbol==='$SYM' && h.timeframe===m[1]))
+      hints.push({symbol:'$SYM',timeframe:m[1]});
+  }
+  return hints;
+}
 export async function prepareScript(source: string, instanceId: string) {
   const k = sourceKey(source); const hit = safePrepared.get(k); if (hit) return hit; // parsing the script is slow; the answer never changes for the same source
+  const pending = preparingSettings.get(k);
+  if(pending) return pending;
+  const task = compileSettings(source,instanceId,k).finally(()=>preparingSettings.delete(k));
+  preparingSettings.set(k,task);
+  return task;
+}
+async function compileSettings(source:string,instanceId:string,k:string){
   const engine0 = await newEngine();
   const prepared: any = await engine0.prepare(pineCompat(source), instanceId);
   const { token: _token, ...safe } = prepared;
@@ -289,6 +308,7 @@ async function runScriptUncached(input: RunInput): Promise<RunOutput> {
 /** At boot: every worker loads the engine and compiles the published indicators, so the first student does not wait for it. */
 export async function prewarmPine(sources: string[], workerCount = POOL_SIZE) {
   const bars = Array.from({ length: 60 }, (_, k) => ({ time: 1_700_000_000_000 + k * 3_600_000, open: 2000 + k, high: 2003 + k, low: 1997 + k, close: 2001 + k, volume: 100 }));
+  for(const source of sources) void prepareScript(source,'ind_ppfx_sbt_levels').catch(()=>{});
   for (let i = 0; i < Math.min(workerCount, POOL_SIZE); i++) {
     const slot = slotFor(i); if (!slot) break;
     for (const source of sources) {
