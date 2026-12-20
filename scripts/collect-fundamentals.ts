@@ -12,6 +12,7 @@
 import fs from 'fs';
 import { UNIVERSE } from '../server/macro/universe.js';
 import { STOCKS, extractFundamentals } from '../server/macro/sources/edgar.js';
+import { fillRevenue, REVENUE_HELPERS } from '../server/macro/sources/revenueFill.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36';
 const out = process.argv[2] || 'fundamentals.json';
@@ -45,6 +46,7 @@ const TS_TYPES = [
   'annualTotalRevenue', 'annualNetIncome', 'annualOperatingIncome', 'annualOperatingCashFlow', 'annualCapitalExpenditure',
   'annualStockholdersEquity', 'annualTotalDebt', 'annualDilutedEPS',
   'trailingTotalRevenue', 'trailingNetIncome', 'trailingDilutedEPS',
+  ...REVENUE_HELPERS, // Yahoo returns no TotalRevenue now; revenue is rebuilt from these reported numbers (see revenueFill.ts)
 ];
 
 type Series = Array<[string, number]>;
@@ -94,7 +96,8 @@ async function main() {
   const stocks: Record<string, any> = {};
   const unavailable: string[] = [];
   await mapLimit(UNIVERSE, 5, async (u) => {
-    const [ts, sum, ch] = await Promise.all([timeseries(u.y), summary(u.y), chartPrice(u.y)]);
+    const [rawTs, sum, ch] = await Promise.all([timeseries(u.y), summary(u.y), chartPrice(u.y)]);
+    const { ts, basis: revenueBasis } = fillRevenue(rawTs);
     const fd = sum?.financialData || {};
     const sd = sum?.summaryDetail || {};
     const ks = sum?.defaultKeyStatistics || {};
@@ -113,7 +116,7 @@ async function main() {
       },
       sd: { trailingPE: raw(sd.trailingPE), forwardPE: raw(sd.forwardPE), dividendYield: raw(sd.dividendYield), payoutRatio: raw(sd.payoutRatio), beta: raw(sd.beta) },
       ks: { pegRatio: raw(ks.pegRatio), priceToBook: raw(ks.priceToBook), forwardEps: raw(ks.forwardEps), trailingEps: raw(ks.trailingEps) },
-      ts,
+      ts, revenueBasis,
     };
     console.log('OK', u.s, hasTs ? `ts:${Object.keys(ts).length}` : '', hasFd ? 'fd' : '');
   });
