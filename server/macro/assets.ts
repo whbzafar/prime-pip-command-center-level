@@ -137,8 +137,12 @@ function policyDiffInd(country: string, ccy: string, real: boolean): CustomSpec 
     polarityNote: 'Higher (real) rate than peers = bullish carry',
     compute: (ctx) => {
       const me = ctx.policy.get(country);
-      if (!me || me.rate === null || (real && me.cpi === null)) return null;
-      const peers = Array.from(ctx.policy.entries()).filter(([c, v]) => c !== country && v.rate !== null && (!real || v.cpi !== null));
+      const current = (event: NonNullable<typeof me>['rateEvent'],days:number) =>
+        !!event && event.timestamp<=ctx.now && ctx.now-event.timestamp<=days*DAY;
+      const eligible = (v:NonNullable<typeof me>) => v.rate!==null && current(v.rateEvent,150)
+        && (!real || (v.cpi!==null && current(v.cpiEvent,/^Q[1-4]/i.test(v.cpiEvent?.period||'')?203:68)));
+      if (!me || !eligible(me)) return null;
+      const peers = Array.from(ctx.policy.entries()).filter(([c, v]) => c !== country && eligible(v));
       if (peers.length < 4) return null;
       const val = (v: { rate: number | null; cpi: number | null }) => (real ? (v.rate as number) - (v.cpi as number) : (v.rate as number));
       const mine = val(me);
@@ -157,7 +161,7 @@ function policyDiffInd(country: string, ccy: string, real: boolean): CustomSpec 
         reasoning: real
           ? `${ccy} real policy rate is ${r2(mine)}% (rate ${me.rate}% − CPI ${me.cpi}%) vs a peer average of ${r2(avg)}% → ${diff >= 0 ? '+' : ''}${r2(diff)}pp.`
           : `${CENTRAL_BANK[ccy]} rate ${me.rate}% vs peer average ${r2(avg)}% → ${diff >= 0 ? '+' : ''}${r2(diff)}pp carry.`,
-        ageDays: 0, intervalDays: 60,
+        ageDays: (ctx.now-Math.max(...when))/DAY, intervalDays: 75,
       };
     },
   };
@@ -173,7 +177,7 @@ function yieldSpreadInd(ccy: string, tenor: Tenor, weight: number): CustomSpec {
     compute: (ctx) => {
       const local = getYield(ccy, tenor); const us = getCachedFred(usId);
       if (local.length < 10 || us.length < 10) return null;
-      const usAt = (d: string): number | null => { for (let i = us.length - 1; i >= 0; i--) if (us[i].date <= d) return us[i].value; return null; };
+      const usAt = (d: string): number | null => { for (let i = us.length - 1; i >= 0; i--) if (us[i].date <= d) return Date.parse(d)-Date.parse(us[i].date)<=4*DAY ? us[i].value : null; return null; };
       const spreads = local.map((p) => { const u = usAt(p.date); return u === null ? null : { date: p.date, local: p.value, us: u, v: p.value - u }; }).filter((x): x is { date: string; local: number; us: number; v: number } => x !== null);
       if (spreads.length < 10) return null;
       const last = spreads[spreads.length - 1];
@@ -374,7 +378,7 @@ export const COMMODITY_SPECS: AssetSpec[] = [
       indicators: [realYield(-1, 4), fedPath(-1, 2)] },
     { id: 'dollar', name: 'Dollar Momentum', desc: 'Market-based trend of the broad trade-weighted dollar (FRED, daily) — gold is priced in dollars, so a falling dollar lifts it independent of the fundamental USD score.', weight: 12,
       indicators: [fredInd({ id: 'gold_broad_usd', name: 'Broad Dollar Index Trend', desc: 'Nominal Broad US Dollar Index (Fed, trade-weighted), 21-day change.',
-        series: 'DTWEXBGS', days: 21, changeScale: 1.2, pct: true, zWeight: 0.5, polarity: -1, weight: 3, polarityNote: 'Falling dollar = bullish gold; rising dollar = bearish gold' })] },
+        series: 'DTWEXBGS', interval: 7, days: 21, changeScale: 1.2, pct: true, zWeight: 0.5, polarity: -1, weight: 3, polarityNote: 'Falling dollar = bullish gold; rising dollar = bearish gold' })] },
     { id: 'risk', name: 'Safe-Haven Demand', desc: 'Stress in equity, credit and gold-volatility markets drives haven buying.', weight: 16,
       indicators: [vixInd(1, 2, 'Rising fear = safe-haven demand = bullish gold'), hyOas(1, 2), nfci(1, 1),
         fredInd({ id: 'gold_gvz', name: 'Gold Volatility (GVZ)', desc: 'CBOE Gold ETF Volatility Index — the market’s measure of uncertainty specifically in gold.',
@@ -589,14 +593,14 @@ function cryptoSpec(asset: string, name: string): AssetSpec {
       desc: 'Total mining power securing Bitcoin — rising hash rate reflects miner conviction and investment.', polarityNote: 'Rising hash rate = bullish network health',
       compute: (ctx) => {
         const h = getHashrate();
-        if (h.length < 35) return null;
+        if (h.length < 37) return null;
         const avg = (a: typeof h) => a.reduce((s, p) => s + p.value, 0) / a.length;
         const now7 = avg(h.slice(-7)); const then7 = avg(h.slice(-37, -30));
         const pct = ((now7 - then7) / then7) * 100;
         const last = h[h.length - 1];
         return {
           observation: { actual: Math.round(now7), forecast: null, previous: Math.round(then7), releasedAt: new Date(last.date).toISOString(), unit: 'TH/s (7d avg)',
-            sourceTitle: 'Hash rate', sourceName: 'blockchain.com', sourceUrl: 'https://www.blockchain.com/explorer/charts/hash-rate' },
+            sourceTitle: 'Hash rate', sourceName: 'mempool.space', sourceUrl: 'https://mempool.space/graphs/mining/hashrate-difficulty' },
           components: [{ key: 'trend', label: '30-day change (7d avg)', value: squash(pct / 5), weight: 1, detail: `${pct >= 0 ? '+' : ''}${r2(pct)}%` }],
           reasoning: `7-day average hash rate ${pct >= 0 ? 'up' : 'down'} ${Math.abs(r2(pct))}% vs a month ago.`,
           ageDays: ageOf(last.date, ctx.now), intervalDays: 2,
