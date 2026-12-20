@@ -92,7 +92,7 @@ export const FundamentalAnalysisView: React.FC = () => {
       // Never replace good data with an empty warm-up response
       if (data.assets.length > 0 || !ovRef.current) { setOv(data); ovRef.current = data; }
       setError(null);
-      if (data.warming || data.assets.length === 0) scheduleRetry();
+      if (force || data.warming || data.assets.length === 0) scheduleRetry();
       else retries.current = 0;
     } catch (e: any) {
       if(sequence!==request.current)return;

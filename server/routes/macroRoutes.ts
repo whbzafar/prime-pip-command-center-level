@@ -319,7 +319,7 @@ macroRouter.post('/refresh', async (_req: Request, res: Response) => {
     const run = refreshAndCompute(true);
     run.catch(() => undefined);
     // Bounded wait so serverless never hits its time limit; whatever is not done lands on the next poll.
-    const s = await Promise.race([run, new Promise<MacroSnapshot>((r) => setTimeout(() => getSnapshot(Infinity).then(r), SERVERLESS ? 8_000 : 30_000))]);
+    const s = await Promise.race([run, new Promise<MacroSnapshot>((r) => setTimeout(() => getSnapshot(Infinity).then(r), SERVERLESS ? 8_000 : 2_500))]);
     res.json({ ok: true, data: overview(s) });
   } catch (err) { fail(res, err); }
 });
