@@ -1,9 +1,10 @@
+import {paintReplay} from './reelReplay'
 import { FONT, rr } from './postVisuals';
 import { chunkCaption } from './timeline';
 import type { Box } from './sectionDirector';
 
-export interface ShortScene { say: string; caption: string; target: string }
-export interface ShortScript { hook: string; headline: string; scenes: ShortScene[]; cta: string }
+export interface ShortScene { roman?:string; match?:RegExp; step?:number; say: string; caption: string; target: string }
+export interface ShortScript { hookRoman?:string; ctaRoman?:string; style?:number; hook: string; headline: string; scenes: ShortScene[]; cta: string }
 
 export function readSpokenRange(buffer: AudioBuffer) {
   // Scan both ends in 10 ms windows. Keep room around consonants.
@@ -37,7 +38,7 @@ export function shortCaptions(say: string, duration: number) {
 }
 
 interface Frame {
-  elapsed?: number;
+  elapsed?: number; guide?:string; step?:number; portion?:number; style?:number;
   width: number; height: number; title: string; headline: string; caption: string; index: number;
   parts: number; phase: 'intro' | 'overview' | 'part' | 'outro'; progress: number; accent: string;
   clip: CanvasImageSource; crop: Box; screen: Box; target?: Box | null;
@@ -89,8 +90,8 @@ export function paintShortFrame(ctx: CanvasRenderingContext2D, f: Frame) {
     }
   }
   const actionText = f.phase === 'part' ? 'STEP ' + f.index + ' OF ' + f.parts : f.phase === 'outro' ? 'TRY IT IN THE TERMINAL' : 'TERMINAL WALKTHROUGH';
-  const ease= easeIn(f.elapsed);
-  ctx.save();ctx.translate(0,(1-ease)*24*u);ctx.globalAlpha=.3+.7*ease;
+  const ease= easeIn((f.elapsed||0)*(f.style===2?1.6:1));
+  ctx.save();ctx.translate(f.style===1?(ease-1)*48*u:0,(1-ease)*24*u);ctx.globalAlpha=.3+.7*ease;
   const headlineY = wide ? h * .27 : Math.max(190 * u, h * .13);
   ctx.font = '700 ' + 21 * u + 'px ' + FONT; ctx.fillStyle = f.accent;
   ctx.fillText(actionText, textX, headlineY - 38 * u, textWidth);
@@ -108,8 +109,18 @@ export function paintShortFrame(ctx: CanvasRenderingContext2D, f: Frame) {
   const sh = crop.h * scale;
   const sx = screen.x + (screen.w - sw) / 2;
   const sy = screen.y + (screen.h - sh) / 2;
-  ctx.drawImage(f.clip, crop.x, crop.y, crop.w, crop.h, sx, sy, sw, sh);
-  if (f.target && f.phase === 'part') {
+  if(f.step!==undefined)paintReplay(ctx,screen,f.step,f.portion??0);
+  else if(f.guide){
+    // Explain an unmatched feature as a card instead of replaying an unrelated screen.
+    const left=screen.x+48*u,top=screen.y+screen.h*.18
+    ctx.fillStyle=f.accent
+    ctx.fillRect(left,top,Math.max(.1,f.portion||0)*(screen.w-96*u),6*u)
+    ctx.font='800 '+26*u+'px '+FONT
+    ctx.fillText('QUICK GUIDE   /   '+String(f.index).padStart(2,'0'),left,top+44*u)
+    titleAt(ctx,f.guide,left,top+(145-ease*24)*u,screen.w-96*u,58*u,'#f6fafc',6)
+  }
+  else ctx.drawImage(f.clip, crop.x, crop.y, crop.w, crop.h, sx, sy, sw, sh);
+  if (f.step===undefined && f.target && f.phase === 'part') {
     const t = f.target;
     ctx.strokeStyle = f.accent;
     ctx.lineWidth = (4+3*(1-ease))*u;ctx.shadowColor=f.accent;ctx.shadowBlur=12*u;
@@ -132,7 +143,10 @@ export function paintShortFrame(ctx: CanvasRenderingContext2D, f: Frame) {
       ctx.fillStyle = '#f6fafc';
       ctx.fillText(f.caption, textX + captionWidth - 10 * u, y + 15 * u, captionWidth - 16 * u);
       ctx.restore();
-    } else titleAt(ctx, f.caption, textX + 5 * u, y + 5 * u, captionWidth - 10 * u, 40 * u, '#f6fafc', 2);
+    } else {
+      ctx.fillStyle=f.accent;ctx.fillRect(textX-9*u,y-4*u,6*u,104*u);
+      titleAt(ctx, f.caption, textX + 10 * u, y + 5 * u, captionWidth - 20 * u, 46 * u, '#f6fafc', 2);
+    }
   }
   const footer = wide ? h * .91 : h * .82;
   ctx.fillStyle = '#aebec8'; ctx.font = '600 ' + 22 * u + 'px ' + FONT;

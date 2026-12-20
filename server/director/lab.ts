@@ -66,24 +66,25 @@ export function registerLabRoutes(app: Express, auth: any, getAi: () => any | nu
   app.post(`${A}/research`, auth, express.json({ limit: '20kb' }), async (req: Request, res: Response) => {
     const topic = clip(req.body?.topic, 300).trim(); if (!topic) return res.status(400).json({ ok: false, error: 'Give a topic.' });
     if (limited(8)) return res.status(429).json({ ok: false, error: 'Too many research runs this minute; wait a little.' });
-    const ai = getAi(); if (!ai) return res.status(503).json({ ok: false, error: 'GEMINI_API_KEY is not set on the server (research needs Google Search grounding).' });
+    const ai = getAi();
     const platforms = (Array.isArray(req.body?.platforms) ? req.body.platforms : ['YouTube', 'TikTok', 'Instagram', 'Facebook', 'X']).slice(0, 8).map((p: any) => clip(p, 20));
     let lastErr = ''; const errs: string[] = [];
-    for (const model of GROUNDED) {
+    for (const model of ai ? GROUNDED : []) {
       try {
         const r: any = await Promise.race([ai.models.generateContent({ model, contents: researchPrompt(topic, platforms, clip(req.body?.lang, 30)), config: { tools: [{ googleSearch: {} }], temperature: 0.3 } }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25_000))]);
         const j = parse(String(r?.text || '')); if (!j) { lastErr = 'unreadable answer'; continue; }
         const gm = r?.candidates?.[0]?.groundingMetadata;
         const sources = (gm?.groundingChunks || []).map((c: any) => ({ title: clip(c?.web?.title, 140), url: String(c?.web?.uri || '') })).filter((s: any) => /^https?:\/\//.test(s.url)).slice(0, 12);
+        if(req.body?.recorder && !sources.length)continue;
         return res.json({ ok: true, model, research: j, sources, searches: (gm?.webSearchQueries || []).slice(0, 8) });
       } catch (e: any) { lastErr = String(e?.message || e).replace(/\s+/g, ' ').slice(0, 120); errs.push(`${model}: ${lastErr}`); if (/429|quota|RESOURCE_EXHAUSTED/i.test(lastErr)) break; }
     }
     console.warn('[lab/research] grounded search failed, using free live sources', errs);
     // Fallback: real items fetched live (Google News + Reddit), summarised strictly from those items.
-    const items = await freeSources(topic);
+    const items = await freeSources(req.body?.recorder ? topic.split(' tutorial for Pakistani')[0]+' trading tutorial' : topic);
     if (!items.length) return res.status(502).json({ ok: false, error: `Live research is unavailable right now (${lastErr || 'busy'}). Try again later.` });
     const prompt = `${researchPrompt(topic, platforms, clip(req.body?.lang, 30)).replace('using Google Search NOW', 'using ONLY the live items listed below (fetched minutes ago)')}\n\nLIVE ITEMS:\n${items.map((i, k) => `${k + 1}. [${i.source}] ${i.title}${i.date ? ` (${i.date})` : ''}${i.extra ? ` — ${i.extra}` : ''}`).join('\n')}`;
-    const out = await askJson(ai, prompt, 0.3, 30_000).catch(() => null);
+    const out = ai ? await askJson(ai, prompt, 0.3, 30_000).catch(() => null) : null;
     const j = out && parse(out.text);
     if (!j) { // the AI is busy: still give the real live items, clearly labelled
       const qs = items.filter((i) => /\?\s*$/.test(i.title)).map((i) => i.title);

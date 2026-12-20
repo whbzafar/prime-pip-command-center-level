@@ -1,3 +1,5 @@
+import {simulation} from '../../src/utils/reelReplay'
+import {preference} from '../../src/utils/urduDirector'
 import {it,expect,vi} from 'vitest'
 import {urduCut,deliverySummary} from '../../src/utils/urduDirector'
 import {confirmedOffset,ytUpload,ttPost} from '../channels'
@@ -10,7 +12,11 @@ it('plans short Urdu narration for selectable categories',()=>{
  for(const t of topics){
   const cut=urduCut(t)
   expect(cut.scenes.length).toBeGreaterThan(0)
-  expect(cut.scenes.length).toBeLessThanOrEqual(3)
+  expect(new Set(cut.scenes.map(s=>s.target)).size).toBe(cut.scenes.length)
+  for(const text of [cut.hookRoman,...cut.scenes.map(s=>s.roman),cut.ctaRoman]){
+    expect(text).toBeTruthy()
+    expect(text).not.toMatch(/[\u0600-\u06ff]/)
+  }
   for(const line of [cut.hook,...cut.scenes.map(x=>x.say),cut.cta])expect(line).toMatch(/[\u0600-\u06ff]/)
  }
 })
@@ -53,3 +59,20 @@ it('resumes from YouTube acknowledgement and delivers TikTok to inbox without pu
   expect(mock.mock.calls[4][0]).toMatch(/inbox\/video\/init/)
  }finally{vi.unstubAllGlobals();read.mockRestore()}
 },15000)
+
+it('preserves every journal feature and isolates the replay from accounts',()=>{
+ const journal=getTopics().find(t=>t.id==='JOURNAL')!
+ expect(urduCut(journal).scenes.length).toBeGreaterThan(3)
+ expect(urduCut(journal,1).hook).not.toBe(urduCut(journal).hook)
+ expect(()=>urduCut({...journal,tab:'ADMIN'})).toThrow()
+ expect(simulation(2,0).balance).toBe(10000)
+ expect(simulation(2,1).balance).toBe(10150)
+ expect(simulation(3,1).balance).toBe(10075)
+})
+it('learns only from comparable successful uploads',()=>{
+ const post=(title:string,likes:number)=>({title,at:1,category:'RISK',results:{youtube:{ok:true}},metrics:{youtube:{views:100,likes}}})
+ const pair=[post('[Challenge]',15),post('[Question]',4)]
+ expect(preference(pair,'RISK',['youtube']).winner).toBe(-1)
+ expect(preference([...pair,...pair],'RISK',['youtube']).winner).toBe(2)
+ expect(preference([...pair,...pair],'RISK',['instagram']).winner).toBe(-1)
+})
