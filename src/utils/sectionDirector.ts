@@ -143,6 +143,16 @@ export function discoverTabBeats(max = 8): Beat[] {
   return out;
 }
 
+/** Each function is shown once: a part whose label (ignoring case, spacing and punctuation) was already used is dropped, keeping the first. */
+export function dedupeBeats<T extends { label: string }>(beats: T[]): T[] {
+  const seen = new Set<string>();
+  return beats.filter((b) => {
+    const key = b.label.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    if (!key || seen.has(key)) return false;
+    seen.add(key); return true;
+  });
+}
+
 export function discoverBeats(scroller: HTMLElement, sectionTitle: string, max = 9): Beat[] {
   const root = (document.querySelector('main') as HTMLElement | null) || document.body;
   const sTop = scroller === document.scrollingElement || scroller === document.documentElement ? 0 : scroller.getBoundingClientRect().top;
@@ -179,7 +189,7 @@ export function discoverBeats(scroller: HTMLElement, sectionTitle: string, max =
     .filter((t) => !outside(t) && tabVisible(t) && !skipped(t) && t.getAttribute('aria-selected') !== 'true' && !DANGEROUS.test(t.textContent || '') && clean(t.textContent).length > 1)
     .slice(0, 3);
   const tabBeats: Beat[] = tabs.map((t) => ({ el: (t.closest('[role="tablist"]') as HTMLElement | null)?.parentElement || t, label: clean(t.textContent), click: t }));
-  return [...chosen.slice(0, 2), ...tabBeats, ...chosen.slice(2)].slice(0, max);
+  return dedupeBeats([...chosen.slice(0, 2), ...tabBeats, ...chosen.slice(2)]).slice(0, max);
 }
 
 /** Splits a pattern on its top-level "|" so the most specific wording (written first) can be tried first. */
