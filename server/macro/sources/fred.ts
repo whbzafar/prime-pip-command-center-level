@@ -68,7 +68,9 @@ async function fetchSeries(id: string, startIso: string): Promise<SeriesPoint[]>
       .filter((p: any): p is SeriesPoint => p.value !== null);
   }
   const url = `https://fred.stlouisfed.org/graph/fredgraph.csv?id=${id}&cosd=${startIso}`;
-  return parseFredCsv(await fetchText(url, { timeoutMs: 12_000, retries: 1 }));
+  const csv=await fetchText(url, { timeoutMs: 12_000, retries: 1 });
+  if(csv.split(/\r?\n/,1)[0].split(',')[1]?.trim()!==id)throw Error('FRED export series mismatch');
+  return parseFredCsv(csv);
 }
 
 /**
@@ -199,9 +201,10 @@ export async function getFredSeries(id: FredId, years = 1.6): Promise<SeriesPoin
     const age=Date.now()-Date.parse(rows.at(-1)?.date||'');
     return age>=0&&age<=maxAge;
   };
-  if(!current(points)&&['NFCI','WALCL','DTWEXBGS','DCOILWTICO','DHHNGSP'].includes(id)){
+  if(!current(points)&&['NFCI','WALCL','DTWEXBGS','DCOILWTICO','DHHNGSP','BAMLH0A0HYM2'].includes(id)){
     try{
       const csv=await fetchText('https://fred.stlouisfed.org/graph/fredgraph.csv?id='+id+(id==='DTWEXBGS'||id==='DHHNGSP'?'&cosd='+start.slice(0,4)+'-01-01':''),{timeoutMs:10000,retries:0});
+      if(csv.split(/\r?\n/,1)[0].split(',')[1]?.trim()!==id)throw Error('FRED export series mismatch');
       const rows=parseFredCsv(csv).filter(p=>p.date>=start);
       if(current(rows))points=rows;
     }catch{/* try publisher below */}
