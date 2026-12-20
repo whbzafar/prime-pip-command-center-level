@@ -1,3 +1,4 @@
+import {backupSeries} from './seriesBackup.js';
 /**
  * Federal Reserve Bank of St. Louis — FRED.
  * Works with NO key via the public fredgraph.csv download. If FRED_API_KEY is set
@@ -83,10 +84,12 @@ const YAHOO_TWIN: Partial<Record<FredId, { sym: string; scale?: number }>> = {
   DEXUSEU: { sym: 'EURUSD=X' }, DEXUSUK: { sym: 'GBPUSD=X' }, DEXJPUS: { sym: 'JPY=X' }, DEXCAUS: { sym: 'CAD=X' },
   DEXSZUS: { sym: 'CHF=X' }, DEXUSAL: { sym: 'AUDUSD=X' }, DEXUSNZ: { sym: 'NZDUSD=X' }, CBBTCUSD: { sym: 'BTC-USD' }, CBETHUSD: { sym: 'ETH-USD' },
 };
+const relayed=new Set<FredId>();
 export const fredFallbackUsed = new Set<string>();
 
 /** Where the cached points for a series actually came from (shown on every indicator). */
 export function fredSourceOf(id: FredId): { title: string; name: string; url: string } {
+  if(relayed.has(id))return {title:'FRED '+id,name:'Federal Reserve Bank of St. Louis · scheduled collection',url:'https://fred.stlouisfed.org/series/'+id};
   if (!fredFallbackUsed.has(id)) return { title: `FRED ${id}`, name: 'FRED — Federal Reserve Bank of St. Louis', url: `https://fred.stlouisfed.org/series/${id}` };
   if(id==='DCOILWTICO')return {title:'Cushing, OK WTI spot price FOB',name:'U.S. Energy Information Administration',url:'https://www.eia.gov/dnav/pet/hist/RWTCd.htm'};
   if(id==='DGS2'||id==='DGS10')return {title:'Treasury par yield '+(id==='DGS2'?'2Y':'10Y'),name:'U.S. Department of the Treasury',url:'https://home.treasury.gov/resource-center/data-chart-center/interest-rates'};
@@ -196,14 +199,17 @@ export async function getFredSeries(id: FredId, years = 1.6): Promise<SeriesPoin
     const age=Date.now()-Date.parse(rows.at(-1)?.date||'');
     return age>=0&&age<=maxAge;
   };
-  if(!current(points)&&['NFCI','DTWEXBGS','DCOILWTICO','DHHNGSP'].includes(id)){
+  if(!current(points)&&['NFCI','WALCL','DTWEXBGS','DCOILWTICO','DHHNGSP'].includes(id)){
     try{
-      const csv=await fetchText('https://fred.stlouisfed.org/graph/fredgraph.csv?id='+id+(id==='DTWEXBGS'?'&cosd='+start.slice(0,4)+'-01-01':''),{timeoutMs:10000,retries:0});
+      const csv=await fetchText('https://fred.stlouisfed.org/graph/fredgraph.csv?id='+id+(id==='DTWEXBGS'||id==='DHHNGSP'?'&cosd='+start.slice(0,4)+'-01-01':''),{timeoutMs:10000,retries:0});
       const rows=parseFredCsv(csv).filter(p=>p.date>=start);
       if(current(rows))points=rows;
     }catch{/* try publisher below */}
   }
-  if(!current(points))points=[];
+  if(!current(points)){
+    points=await backupSeries(id);
+    if(points.length)relayed.add(id);
+  }else relayed.delete(id);
   if(points.length)fredFallbackUsed.delete(id);
   if(!points.length && id==='DCOILWTICO'){
     const res=await fetchWithRetry('https://www.eia.gov/dnav/pet/hist_xls/RWTCd.xls',{timeoutMs:15000,retries:0});
@@ -252,6 +258,7 @@ export async function getFredSeries(id: FredId, years = 1.6): Promise<SeriesPoin
 /** Refresh every engine series; failures are isolated per series. */
 export async function refreshFred(force = false): Promise<Record<string, SeriesPoint[]>> {
   if (force) for(const value of cache.values())value.at=0;
+  for(const id of Object.keys(FRED_SERIES) as FredId[]){if(!cache.get(id)?.points.length)cache.delete(id)}
   const ids = Object.keys(FRED_SERIES) as FredId[];
   const out: Record<string, SeriesPoint[]> = {};
   let ok = 0;
@@ -272,7 +279,7 @@ export async function refreshFred(force = false): Promise<Record<string, SeriesP
     const fb = [...fredFallbackUsed];
     if(ok<ids.length)markFailure(FRED_SOURCE_ID,new Error((ids.length-ok)+' series could not refresh. Check individual observation dates.'));
     setSourceNote(FRED_SOURCE_ID,
-      `US yields, VIX, oil, indices & FX closes.${fb.length ? ` Fallback sources: ${fb.length} series served from the original publisher or the same instrument (Treasury curves, EIA spot prices, Chicago Fed NFCI, Yahoo closes).` : ''}${missing.length ? ` Unavailable: ${missing.join(', ')}.` : ''}`);
+      `US yields, VIX, oil, indices & FX closes. ${relayed.size?'Scheduled FRED collection: '+[...relayed].join(', ')+'.':''}${fb.length ? ` Fallback sources: ${fb.length} series served from the original publisher or the same instrument (Treasury curves, EIA spot prices, Chicago Fed NFCI, Yahoo closes).` : ''}${missing.length ? ` Unavailable: ${missing.join(', ')}.` : ''}`);
   }
   else markFailure(FRED_SOURCE_ID, lastErr || new Error('No FRED series loaded'));
   return out;

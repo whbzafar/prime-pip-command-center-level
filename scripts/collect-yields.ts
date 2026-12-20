@@ -7,6 +7,7 @@
  * Each currency is collected on its own; the file is published when at least one of them succeeds.
  */
 import fs from 'fs';
+import {collectSeries,monitored} from '../server/macro/sources/seriesBackup.js';
 import { parseRba } from '../server/macro/sources/yields.js';
 import { tvDailyBars } from './tvHistory.js';
 
@@ -55,5 +56,11 @@ for (const [c, { sym, tf, maxAgeDays, label }] of Object.entries(CORE)) {
 for (const [k, v] of Object.entries(series)) console.log(`${k} ${v.length} pts, last ${JSON.stringify(v.at(-1))}`);
 if (problems.length) console.warn('Problems:', problems.join(' | '));
 if (!Object.keys(series).length) { console.error('Nothing collected — not publishing.'); process.exit(1); }
+// Keep the scheduled macro exports separate from the government curve data.
+const fred=Object.fromEntries(await Promise.all(monitored.map(async id=>{
+  const rows=await collectSeries(id);
+  console.log(id,rows.length,rows.at(-1)?.date||'unavailable');
+  return [id,rows] as const;
+})));
 fs.mkdirSync(out.split('/').slice(0, -1).join('/') || '.', { recursive: true });
-fs.writeFileSync(out, JSON.stringify({ generatedAt: new Date().toISOString(), source: 'RBA table F2 + TradingView', sources, series }));
+fs.writeFileSync(out, JSON.stringify({ generatedAt: new Date().toISOString(), source: 'RBA table F2 + TradingView', sources, series, fred }));

@@ -108,7 +108,7 @@ function recompute(): void {
 
 function sourceSucceededSince(sourceId: string, since: number): boolean {
   const h = getSourceHealth().find((x) => x.id === sourceId);
-  return !!h?.lastSuccess && Date.parse(h.lastSuccess) >= since - 1000;
+  return h?.status==='ok' && !!h.lastSuccess && Date.parse(h.lastSuccess) >= since - 1000;
 }
 
 function runJob(name: string, fn: () => Promise<unknown>, sourceId?: string, everyMs?: number): Promise<void> {
@@ -119,7 +119,7 @@ function runJob(name: string, fn: () => Promise<unknown>, sourceId?: string, eve
     try { await Promise.race([fn(), new Promise((_, rej) => setTimeout(() => rej(new Error(`${name} job timed out`)), 200_000))]); } catch { /* source health records the failure */ }
     finally {
       inflight[name] = undefined;
-      if (sourceId && everyMs) due[name] = Date.now() + (sourceSucceededSince(sourceId, started) ? everyMs : 60_000);
+      if (sourceId && everyMs) due[name] = Date.now() + (sourceSucceededSince(sourceId, started) ? everyMs : name==='fred' ? 15*60_000 : 60_000);
       recompute();
     }
   })();
@@ -370,7 +370,7 @@ export function startMacroScheduler(): void {
     deferUntil.yields = t0 + 100_000;
     deferUntil.crypto = t0 + 125_000;
     deferUntil.sentiment = t0 + 3 * 60_000;
-    deferUntil.fundsnap = t0 + 5 * 60_000;
+    deferUntil.fundsnap = t0 + 12_000;
     deferUntil.supp = t0 + 6 * 60_000;
     deferUntil.edgar = t0 + 8 * 60_000;
   }
