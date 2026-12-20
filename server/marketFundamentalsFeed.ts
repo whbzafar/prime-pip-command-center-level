@@ -407,9 +407,24 @@ async function buildCommodities(F: Record<string, Point[]>) {
 }
 
 /* ---------------------------------------------------------------- indices */
+const FRED_LONG_CACHE = 'market_fred_long_cache.json';
+/** Long FRED history: browser-style fetch, one retry after a pause, then the last good copy saved by an earlier run (only while still current). Never estimated. */
+async function fredLong(id: string, years: number): Promise<Point[] | null> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, 2000 * attempt));
+    const pts = (await fredCsv(id, years)) || (await fredSeries(id, years));
+    if (pts?.length && currentEnough(id, pts, Date.now())) {
+      try { const c = safeReadJsonFile<Record<string, Point[]>>(FRED_LONG_CACHE, {}); c[id] = pts; safeWriteJsonFile(FRED_LONG_CACHE, c); } catch { /* disk is optional */ }
+      return pts;
+    }
+  }
+  const saved = safeReadJsonFile<Record<string, Point[]>>(FRED_LONG_CACHE, {})[id];
+  return currentEnough(id, saved, Date.now()) ? saved : null;
+}
+
 /** US nonfinancial-corporate equity market value / GDP (FRED), latest value and its percentile since 1980. */
 async function equityToGdp(): Promise<{ ratio: number; pct: number; date: string } | null> {
-  const [eq, gdp] = await Promise.all([fredSeries('NCBEILQ027S', 46), fredSeries('GDP', 46)]);
+  const [eq, gdp] = await Promise.all([fredLong('NCBEILQ027S', 46), fredLong('GDP', 46)]);
   if (!eq || !gdp) return null;
   const g = new Map(gdp.map((x) => [x.date, x.value]));
   const ratios: Point[] = [];
@@ -561,6 +576,20 @@ async function buildCrypto(F: Record<string, Point[]>, ndx: Point[] | undefined)
   return out;
 }
 
+/** Beta = covariance(stock, market) / variance(market) of daily returns on the dates both traded. Needs real prices for both; null when there are too few matching days. */
+export function betaVs(stock: Point[] | null | undefined, market: Point[] | null | undefined, minObs = 120): number | null {
+  if (!stock?.length || !market?.length) return null;
+  const m = new Map(market.map((p) => [p.date, p.value]));
+  const rows = stock.filter((p) => m.has(p.date) && p.value > 0 && (m.get(p.date) as number) > 0).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const rs: number[] = [], rm: number[] = [];
+  for (let i = 1; i < rows.length; i++) { rs.push(rows[i].value / rows[i - 1].value - 1); rm.push((m.get(rows[i].date) as number) / (m.get(rows[i - 1].date) as number) - 1); }
+  if (rs.length < minObs) return null;
+  const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+  const ms = mean(rs), mm = mean(rm); let cov = 0, vr = 0;
+  for (let i = 0; i < rs.length; i++) { cov += (rs[i] - ms) * (rm[i] - mm); vr += (rm[i] - mm) ** 2; }
+  return vr > 0 ? cov / vr : null;
+}
+
 /* ---------------------------------------------------------------- stocks */
 const STOCKS: Record<string, string> = { NVDA: 'NVIDIA Corporation', AAPL: 'Apple Inc.', MSFT: 'Microsoft Corporation', AMZN: 'Amazon.com, Inc.', GOOGL: 'Alphabet Inc.', META: 'Meta Platforms, Inc.', TSLA: 'Tesla, Inc.' };
 function rowsOf(t: any): any[] { return Array.isArray(t?.rows) ? t.rows : []; }
@@ -570,6 +599,7 @@ function statementValue(table: any, labelRe: RegExp, col = 'value2'): number | n
 }
 async function buildStocks(F: Record<string, Point[]>) {
   const out: Record<string, any> = {};
+  const spy = await priceHistory('SPY', 'SPY', 'etf'); // market series for the beta calculation
   for (const sym of Object.keys(STOCKS)) {
     const [sum, est, fin, tgt, hist, sur] = await Promise.all([
       getJson(`https://api.nasdaq.com/api/quote/${sym}/summary?assetclass=stocks`, NH, 15000),
@@ -587,7 +617,9 @@ async function buildStocks(F: Record<string, Point[]>) {
     const pe = eps && eps > 0 && price ? price / eps : null;
     const target = numStr(sd?.OneYrTarget?.value) ?? numStr(tgt?.data?.consensusOverview?.priceTarget);
     const div = numStr(sd?.Yield?.value);
-    const beta = numStr(sd?.Beta?.value);
+    const published = numStr(sd?.Beta?.value);
+    const beta = published ?? betaVs(hist?.pts, spy?.pts);
+    const betaBasis = published !== null ? 'Nasdaq.com' : beta !== null ? '1-year daily returns vs SPY (computed from prices)' : null;
     // EPS growth from the two nearest fiscal-year consensus forecasts
     const yr = rowsOf(est?.data?.yearlyForecast);
     const e = yr.map((r: any) => numStr(r.consensusEPSForecast)).filter(isNum);
@@ -617,7 +649,7 @@ async function buildStocks(F: Record<string, Point[]>) {
     const b = blend(parts);
     out[sym] = { symbol: sym, name: STOCKS[sym], price: r2(price), priceDate: p ? p[0].date : null, priceSource: hist?.via || null, marketCapB: mcap ? r2(mcap / 1e9) : null,
       trailingPe: r2(pe), forwardPe: r2(fpe), forwardEpsConsensus: r2(fwdEps), pegRatio: r2(peg), epsGrowthPct: r2(epsGrowth), eps: r2(eps), operatingMarginPct: r2(opMargin), revenueGrowthPct: r2(revGrowth), fcfYieldPct: r2(fcfYield),
-      dividendYieldPct: r2(div), beta: r2(beta), analystTarget: r2(target), targetUpsidePct: r2(upside), vsSma200Pct: r2(trend200), change3mPct: p ? r2(pctChange(p, 63)) : null,
+      dividendYieldPct: r2(div), beta: r2(beta), betaBasis, analystTarget: r2(target), targetUpsidePct: r2(upside), vsSma200Pct: r2(trend200), change3mPct: p ? r2(pctChange(p, 63)) : null,
       valuationStatus: peg === null && fpe === null ? 'DATA_UNAVAILABLE' : (peg !== null ? peg < 1.1 : (fpe as number) < 18) ? 'UNDERVALUED' : (peg !== null ? peg > 2.2 : (fpe as number) > 35) ? 'OVERVALUED' : 'FAIR_VALUE',
       score: b.score, bias: biasOf(b.score), coverage: b.coverage, parts: b.parts, drivers: driversFrom(parts),
       method: 'Weights: valuation 30, margin 20, growth 15, FCF yield 10, trend 15, analyst target 10. Statements: latest fiscal year (Nasdaq.com / SEC filings); estimates: consensus.' };

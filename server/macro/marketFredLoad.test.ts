@@ -74,3 +74,17 @@ describe('loadFred', () => {
     expect(write).not.toHaveBeenCalled();
   });
 });
+
+import { betaVs } from '../marketFundamentalsFeed.js';
+describe('betaVs', () => {
+  const days = (n: number) => Array.from({ length: n }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));
+  const mk = (ds: string[], f: (i: number) => number) => { let v = 100; return ds.map((d, i) => ({ date: d, value: (v *= 1 + f(i)) })).reverse(); };
+  const ds = days(200); const mkt = (i: number) => (i % 7 === 0 ? 0.01 : -0.004) + (i % 3) * 0.001;
+  it('is about 2 for a stock that moves twice as much as the market', () => {
+    expect(betaVs(mk(ds, (i) => 2 * mkt(i)), mk(ds, mkt))!).toBeCloseTo(2, 1);
+  });
+  it('is null with too few matching days or no market data', () => {
+    expect(betaVs(mk(days(30), mkt), mk(days(30), mkt))).toBeNull();
+    expect(betaVs(mk(ds, mkt), null)).toBeNull();
+  });
+});
