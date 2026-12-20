@@ -50,3 +50,13 @@ it('rejects invalid custom observations and expires stale scores',()=>{
  expect(scoreCustom(spec,ctx)).toMatchObject({score:null,effectiveWeight:0})
  }
 })
+
+import {readBatch} from './sources/seriesBackup.js'
+it('requires fresh collection and current, strictly ordered releases',()=>{
+ const batch={generatedAt:new Date(now).toISOString(),fred:{NFCI:rows.map((r,i)=>({date:new Date(now-(i+1)*day).toISOString().slice(0,10),value:-.3})).reverse()}}
+ expect(readBatch(batch,'NFCI',now)).toHaveLength(40)
+ expect(readBatch(batch,'NFCI',now+day+1)).toHaveLength(0)
+ expect(readBatch(batch,'NFCI',now-1)).toHaveLength(0)
+ batch.fred.NFCI.reverse()
+ expect(readBatch(batch,'NFCI',now)).toHaveLength(0)
+})
