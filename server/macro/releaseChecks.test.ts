@@ -56,3 +56,13 @@ it('expires cached daily and weekly data on their own publication schedules', as
   expect(currentFred('NFCI',rows,now + 7*86400000)).toBe(false);
   expect(currentFred('DGS2',[{ date:'2026-12-21', value:3 }],now)).toBe(false);
 });
+
+it('keeps the latest H.10 through the weekend, rolls at 16:15 Eastern and respects DST', async () => {
+  const { currentFred } = await import('./sources/fred');
+  const rows = [{date:'2026-12-11',value:1.079}];
+  expect(currentFred('DEXUSEU',rows,Date.parse('2026-12-20T16:00Z'))).toBe(true);
+  expect(currentFred('DEXUSEU',rows,Date.parse('2026-12-21T21:14Z'))).toBe(true);
+  expect(currentFred('DEXUSEU',rows,Date.parse('2026-12-21T21:15Z'))).toBe(false);
+  expect(currentFred('DEXUSEU',[{date:'2026-06-05',value:1}],Date.parse('2026-06-15T20:15Z'))).toBe(false);
+  expect(currentFred('DEXUSEU',[{date:'2026-12-04',value:1}],Date.parse('2026-12-20T10:00Z'))).toBe(false);
+});

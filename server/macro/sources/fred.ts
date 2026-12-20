@@ -188,13 +188,31 @@ async function fetchYahooDaily(sym: string, years: number): Promise<SeriesPoint[
   return out;
 }
 
+// Federal Reserve H.10 reports the previous week's daily observations on
+// Monday at 16:15 Eastern (next business day on a holiday). Compare release
+// weeks, not elapsed hours since Friday midnight. Keep the observation date.
+function h10Current(stamp: number, now: number) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York', year:'numeric', month:'numeric', day:'numeric',
+    hour:'numeric', minute:'numeric', hourCycle:'h23'
+  }).formatToParts(now);
+  const field = (kind: string) => Number(parts.find(p=>p.type===kind)?.value);
+  const day = 86400000;
+  const today = Date.UTC(field('year'),field('month')-1,field('day'));
+  const weekday = (new Date(today).getUTCDay()+6)%7;
+  const beforeRelease = weekday === 0 && field('hour')*60 + field('minute') < 975;
+  const week = today - (weekday + (beforeRelease ? 14 : 7))*day;
+  // Expect Friday or the preceding trading day for a Friday holiday.
+  return stamp >= week + 3 * day;
+}
+
 export function currentFred(id: FredId, rows: SeriesPoint[], now = Date.now()): boolean {
   const last = rows.at(-1);
   if (!last || !Number.isFinite(last.value)) return false;
   const stamp = Date.parse(last.date);
-  const days = ['NFCI','WALCL','DTWEXBGS'].includes(id) ? 16 : 9;
-  return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0,10) === last.date
-    && now >= stamp && now - stamp <= days * 86400000;
+  if (!Number.isFinite(stamp) || new Date(stamp).toISOString().slice(0,10) !== last.date || stamp > now) return false;
+  if (id.startsWith('DEX') || id === 'DTWEXBGS') return h10Current(stamp, now);
+  return now - stamp <= (['NFCI','WALCL'].includes(id) ? 16 : 9) * 86400000;
 }
 
 export async function getFredSeries(id: FredId, years = 1.6): Promise<SeriesPoint[]> {
@@ -206,7 +224,7 @@ export async function getFredSeries(id: FredId, years = 1.6): Promise<SeriesPoin
   try { points = await fetchSeries(id, start); } catch (e) { err = e; }
   // The full export and date-filtered export can have different availability.
   const current = (rows: SeriesPoint[]) => currentFred(id, rows);
-  if(!current(points)&&['NFCI','WALCL','DTWEXBGS','DCOILWTICO','DHHNGSP','BAMLH0A0HYM2'].includes(id)){
+  if(!current(points)&&(id.startsWith('DEX') || ['NFCI','WALCL','DTWEXBGS','DCOILWTICO','DHHNGSP','BAMLH0A0HYM2'].includes(id))){
     try{
       const csv=await fetchText('https://fred.stlouisfed.org/graph/fredgraph.csv?id='+id+(id==='DTWEXBGS'||id==='DHHNGSP'?'&cosd='+start.slice(0,4)+'-01-01':''),{timeoutMs:10000,retries:0});
       if(csv.split(/\r?\n/,1)[0].split(',')[1]?.trim()!==id)throw Error('FRED export series mismatch');
@@ -216,7 +234,8 @@ export async function getFredSeries(id: FredId, years = 1.6): Promise<SeriesPoin
   }
   if(!current(points)){
     points=await backupSeries(id);
-    if(points.length)relayed.add(id);
+    if(current(points))relayed.add(id);
+    else { points=[]; relayed.delete(id); }
   }else relayed.delete(id);
   if(points.length)fredFallbackUsed.delete(id);
   if(!points.length && id==='DCOILWTICO'){
