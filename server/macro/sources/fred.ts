@@ -188,19 +188,24 @@ async function fetchYahooDaily(sym: string, years: number): Promise<SeriesPoint[
   return out;
 }
 
+export function currentFred(id: FredId, rows: SeriesPoint[], now = Date.now()): boolean {
+  const last = rows.at(-1);
+  if (!last || !Number.isFinite(last.value)) return false;
+  const stamp = Date.parse(last.date);
+  const days = ['NFCI','WALCL','DTWEXBGS'].includes(id) ? 16 : 9;
+  return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0,10) === last.date
+    && now >= stamp && now - stamp <= days * 86400000;
+}
+
 export async function getFredSeries(id: FredId, years = 1.6): Promise<SeriesPoint[]> {
   const hit = cache.get(id);
-  if (hit && Date.now() - hit.at < TTL) return hit.points;
+  if (hit && Date.now() - hit.at < TTL && currentFred(id, hit.points)) return hit.points;
   const start = new Date(Date.now() - years * 365.25 * 86_400_000).toISOString().slice(0, 10);
   let points: SeriesPoint[] = [];
   let err: unknown = null;
   try { points = await fetchSeries(id, start); } catch (e) { err = e; }
   // The full export and date-filtered export can have different availability.
-  const maxAge=(id==='NFCI'||id==='WALCL'||id==='DTWEXBGS'?16:9)*86400000;
-  const current=(rows:SeriesPoint[])=>{
-    const age=Date.now()-Date.parse(rows.at(-1)?.date||'');
-    return age>=0&&age<=maxAge;
-  };
+  const current = (rows: SeriesPoint[]) => currentFred(id, rows);
   if(!current(points)&&['NFCI','WALCL','DTWEXBGS','DCOILWTICO','DHHNGSP','BAMLH0A0HYM2'].includes(id)){
     try{
       const csv=await fetchText('https://fred.stlouisfed.org/graph/fredgraph.csv?id='+id+(id==='DTWEXBGS'||id==='DHHNGSP'?'&cosd='+start.slice(0,4)+'-01-01':''),{timeoutMs:10000,retries:0});
@@ -254,6 +259,9 @@ export async function getFredSeries(id: FredId, years = 1.6): Promise<SeriesPoin
     if (points.length) fredFallbackUsed.add(id);
   }
   if (!current(points)) throw err||Error('Missing or dated series '+id);
+  if (hit && current(hit.points) && hit.points.at(-1)!.date > points.at(-1)!.date) {
+    throw Error('Earlier release rejected for ' + id);
+  }
   cache.set(id, { at: Date.now(), points });
   return points;
 }
@@ -272,7 +280,7 @@ export async function refreshFred(force = false): Promise<Record<string, SeriesP
       if (out[id].length) ok++;
     } catch (err) {
       lastErr = err;
-      out[id] = cache.get(id)?.points || [];
+      out[id] = getCachedFred(id);
     }
   });
   if (ok > 0) {
@@ -289,7 +297,8 @@ export async function refreshFred(force = false): Promise<Record<string, SeriesP
 }
 
 export function getCachedFred(id: FredId): SeriesPoint[] {
-  return cache.get(id)?.points || [];
+  const rows = cache.get(id)?.points || [];
+  return currentFred(id, rows) ? rows : [];
 }
 
 export function __setFredForTest(id: FredId, points: SeriesPoint[]): void {

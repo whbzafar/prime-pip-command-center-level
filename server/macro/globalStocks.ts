@@ -274,6 +274,10 @@ export function applyBasketConfidence(results: Map<string, { confidence: number;
     const cov = mem.length ? rows.length / mem.length : 0;
     const avg = rows.length ? rows.reduce((a, x) => a + x.confidence, 0) / rows.length : 0;
     r.confidence = Math.round(cov * avg);
+    const need = Math.max(2, Math.ceil(mem.length * 0.4));
+    r.summary = r.score === null
+      ? b.name + ' needs ' + need + ' sufficiently covered companies. ' + rows.length + ' of ' + mem.length + ' currently qualify.'
+      : r.summary.replace(/confidence \d+%/, 'confidence ' + r.confidence + '%');
     if (r.meta) (r.meta as any).covered = rows.length;
   }
 }

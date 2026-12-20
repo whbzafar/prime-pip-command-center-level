@@ -6,8 +6,8 @@ import { GLOBAL_STOCK_SPECS } from './globalStocks';
 import { scoreAsset } from './scoring';
 
 it('resolves index aliases without changing stock listings or basket keys', () => {
-  expect(['Nas100','SP500','PPL','ROG.SW','PK-TECH','EUR/USD'].map(fundamentalSymbol))
-    .toEqual(['US100','US500','PPL','ROG.SW','PK-TECH','EURUSD']);
+  expect(['Nas100','SP500','PPL','NESN.SW','PK-TECH','EUR/USD'].map(fundamentalSymbol))
+    .toEqual(['US100','US500','PPL','NESN.SW','PK-TECH','EURUSD']);
 });
 
 it('keeps the server stale flag and original timestamp for COT summaries and histories', async () => {
@@ -37,4 +37,22 @@ it('never invents capex or combines debt and equity across fiscal periods', () =
     expect(find('fcf').score).toBeNull();
     expect(find('rev').reasoning).toContain('operating revenue (reported)');
   } finally { __setSnapshotForTest(null); }
+});
+
+it('resolves changed tickers and excludes delisted shares from active baskets', async () => {
+  const { basketMembers } = await import('./globalStocks');
+  expect(fundamentalSymbol('ICI')).toBe('LCI');
+  expect(fundamentalSymbol('ROG.SW')).toBe('ROP.SW');
+  expect(basketMembers('PK-AUTO')).not.toContain('PSMC');
+  expect(GLOBAL_STOCK_SPECS.map(x=>x.symbol)).toEqual(expect.arrayContaining(['LCI','ROP.SW']));
+});
+
+it('expires cached daily and weekly data on their own publication schedules', async () => {
+  const { currentFred } = await import('./sources/fred');
+  const now = Date.UTC(2026,11,20);
+  const rows = [{ date:'2026-12-09',value:1 }];
+  expect(currentFred('DGS2',rows,now)).toBe(false);
+  expect(currentFred('NFCI',rows,now)).toBe(true);
+  expect(currentFred('NFCI',rows,now + 7*86400000)).toBe(false);
+  expect(currentFred('DGS2',[{ date:'2026-12-21', value:3 }],now)).toBe(false);
 });

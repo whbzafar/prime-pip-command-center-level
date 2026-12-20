@@ -43,8 +43,8 @@ export const UNIVERSE: UniverseStock[] = [
   pk('HUBC', 'Hub Power', 'Power'), pk('KAPCO', 'Kot Addu Power', 'Power'), pk('NCPL', 'Nishat Chunian Power', 'Power'), pk('KEL', 'K-Electric', 'Power'),
   pk('SYS', 'Systems Limited', 'Technology'), pk('TRG', 'TRG Pakistan', 'Technology'), pk('AVN', 'Avanceon', 'Technology'),
   pk('NESTLE', 'Nestle Pakistan', 'Consumer'), pk('UNITY', 'Unity Foods', 'Consumer'), pk('COLG', 'Colgate-Palmolive Pakistan', 'Consumer'),
-  pk('MTL', 'Millat Tractors', 'Autos'), pk('INDU', 'Indus Motor', 'Autos'), pk('HCAR', 'Honda Atlas Cars', 'Autos'), pk('PSMC', 'Pak Suzuki Motor', 'Autos'),
-  pk('EPCL', 'Engro Polymer & Chemicals', 'Chemicals'), pk('LOTCHEM', 'Lotte Chemical Pakistan', 'Chemicals'), pk('ICI', 'ICI Pakistan', 'Chemicals'),
+  pk('MTL', 'Millat Tractors', 'Autos'), pk('INDU', 'Indus Motor', 'Autos'), pk('HCAR', 'Honda Atlas Cars', 'Autos'), // PSMC delisted in 2024.
+  pk('EPCL', 'Engro Polymer & Chemicals', 'Chemicals'), pk('LOTCHEM', 'Lotte Chemical Pakistan', 'Chemicals'), pk('LCI', 'Lucky Core Industries (formerly ICI Pakistan)', 'Chemicals'),
   pk('ISL', 'International Steels', 'Steel'), pk('ASTL', 'Amreli Steels', 'Steel'),
   pk('NML', 'Nishat Mills', 'Textile'), pk('ILP', 'Interloop', 'Textile'), pk('GATM', 'Gul Ahmed Textile', 'Textile'),
   pk('SEARL', 'The Searle Company', 'Pharma'), pk('GLAXO', 'GlaxoSmithKline Pakistan', 'Pharma'), pk('ABOT', 'Abbott Laboratories Pakistan', 'Pharma'),
@@ -87,7 +87,7 @@ export const UNIVERSE: UniverseStock[] = [
   eu('ASML', 'ASML', 'NL', 'Semiconductor equipment'), eu('SAP', 'SAP', 'DE', 'Software'), eu('NVO', 'Novo Nordisk', 'DK', 'Healthcare'),
   eu('SHEL', 'Shell', 'GB', 'Energy'), eu('AZN', 'AstraZeneca', 'GB', 'Healthcare'), eu('TTE', 'TotalEnergies', 'FR', 'Energy'),
   eu('SNY', 'Sanofi', 'FR', 'Healthcare'), eu('MC.PA', 'LVMH', 'FR', 'Luxury'), eu('SIE.DE', 'Siemens', 'DE', 'Industrials'),
-  eu('NESN.SW', 'Nestle', 'CH', 'Consumer Staples'), eu('ROG.SW', 'Roche', 'CH', 'Healthcare'), eu('OR.PA', "L'Oreal", 'FR', 'Consumer'),
+  eu('NESN.SW', 'Nestle', 'CH', 'Consumer Staples'), eu('ROP.SW', 'Roche participation certificate', 'CH', 'Healthcare'), eu('OR.PA', "L'Oreal", 'FR', 'Consumer'),
   eu('AIR.PA', 'Airbus', 'FR', 'Aerospace'),
 
   // ── Other global ───────────────────────────────────────────────
