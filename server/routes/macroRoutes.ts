@@ -1,3 +1,4 @@
+import { latestCurve } from '../macro/sources/fred.js';
 import { issuerLink } from '../macro/sources/issuerReports.js';
 import { fundamentalSymbol } from '../../src/utils/fundamentalSymbol.js';
 import { assetBrief, pairBrief } from '../macro/brief.js';
@@ -16,6 +17,12 @@ import { buildUniverseMap } from '../macro/universeMap.js';
 import { PRESETS, runScenario, type Shock } from '../macro/scenario.js';
 
 export const macroRouter = Router();
+macroRouter.use(['/audit','/diagnostics'], (req,res,next) => {
+  res.setHeader('Cache-Control','private, no-store');
+  const guard = req.app.locals.macroAdmin;
+  if (typeof guard !== 'function') return res.sendStatus(403);
+  return guard(req,res,next);
+});
 
 function lite(a: AssetResult) {
   return {
@@ -54,7 +61,9 @@ function warming(s: MacroSnapshot): boolean {
 }
 
 function overview(s: MacroSnapshot) {
-  return { ...s, assets: s.assets.map(lite), warming: warming(s) };
+  return { ...s, sources: [], methodologyVersion: undefined,
+    limited: s.sources.some(x=>!['ok','retired','not_configured'].includes(x.status)),
+    curve: latestCurve(), assets: s.assets.map(lite), warming: warming(s) };
 }
 
 /**
@@ -362,6 +371,6 @@ macroRouter.get('/diagnostics', async (_req: Request, res: Response) => {
   try {
     const s = await getSnapshot();
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ok: true, serverless: SERVERLESS, warming: warming(s), sources: s.sources, unmatchedCalendarTitles: unmatchedCalendarTitles(), generatedAt: s.generatedAt });
+    res.json({ ok: true, methodologyVersion:s.methodologyVersion, serverless: SERVERLESS, warming: warming(s), sources: s.sources, unmatchedCalendarTitles: unmatchedCalendarTitles(), generatedAt: s.generatedAt });
   } catch (err) { fail(res, err); }
 });

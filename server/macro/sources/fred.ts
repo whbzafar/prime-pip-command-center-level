@@ -121,7 +121,27 @@ export function parseTreasuryCsv(csv: string): Curve {
   }
   return out;
 }
-async function treasuryCurve(kind: 'daily_treasury_yield_curve' | 'daily_treasury_real_yield_curve'): Promise<Curve> {
+export function curveReading(rows:Curve, now=Date.now()){
+  for(const date of [...rows.keys()].sort().reverse()){
+    const stamp=Date.parse(date);
+    if(!Number.isFinite(stamp)||new Date(stamp).toISOString().slice(0,10)!==date||stamp>now||now-stamp>7*86400000)continue;
+    const {'3MO':three,'2YR':two,'10YR':ten}=rows.get(date)!;
+    if([three,two,ten].every(Number.isFinite))
+      return {date,three,two,ten,short:Math.round((ten-three)*100),long:Math.round((ten-two)*100)};
+  }
+  return null;
+}
+const nominal='daily_treasury_yield_curve';
+export const latestCurve=()=>curveReading(curveCache.get(nominal)?.c??new Map());
+const pendingCurves=new Map<string,Promise<Curve>>();
+function treasuryCurve(kind:'daily_treasury_yield_curve'|'daily_treasury_real_yield_curve'){
+  const pending=pendingCurves.get(kind);
+  if(pending)return pending;
+  const task=loadCurve(kind).finally(()=>pendingCurves.delete(kind));
+  pendingCurves.set(kind,task);
+  return task;
+}
+async function loadCurve(kind: 'daily_treasury_yield_curve' | 'daily_treasury_real_yield_curve'): Promise<Curve> {
   const hit = curveCache.get(kind);
   if (hit && Date.now() - hit.at < TTL) return hit.c;
   const y = new Date().getUTCFullYear();
@@ -130,6 +150,7 @@ async function treasuryCurve(kind: 'daily_treasury_yield_curve' | 'daily_treasur
     const url = `https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/${year}/all?type=${kind}&field_tdr_date_value=${year}&page&_format=csv`;
     try { for (const [d, r] of parseTreasuryCsv(await fetchText(url, { timeoutMs: 12_000, retries: 1 }))) merged.set(d, r); } catch { /* keep what loaded */ }
   }
+  if (hit && (!merged.size || (kind===nominal && (curveReading(hit.c)?.date||'') > (curveReading(merged)?.date||'')))) return hit.c;
   if (merged.size) curveCache.set(kind, { at: Date.now(), c: merged });
   return merged;
 }
@@ -289,6 +310,7 @@ export async function getFredSeries(id: FredId, years = 1.6): Promise<SeriesPoin
 export async function refreshFred(force = false): Promise<Record<string, SeriesPoint[]>> {
   if (force) for(const value of cache.values())value.at=0;
   for(const id of Object.keys(FRED_SERIES) as FredId[]){if(!cache.get(id)?.points.length)cache.delete(id)}
+  const treasury = treasuryCurve(nominal).catch(()=>null);
   const ids = Object.keys(FRED_SERIES) as FredId[];
   const out: Record<string, SeriesPoint[]> = {};
   let ok = 0;
@@ -302,6 +324,7 @@ export async function refreshFred(force = false): Promise<Record<string, SeriesP
       out[id] = getCachedFred(id);
     }
   });
+  await treasury;
   if (ok > 0) {
     markSuccess(FRED_SOURCE_ID, ok);
     // Be explicit in the Data Audit when some series came from the same-instrument market fallback.

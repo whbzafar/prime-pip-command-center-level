@@ -1,3 +1,4 @@
+import { adminData } from './adminData';
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, CircleDashed, RefreshCw, TriangleAlert } from 'lucide-react';
 import { fetchJsonSafe, peekJson, scoreColor } from './ui';
@@ -20,11 +21,11 @@ const cell = (st: string) =>
 
 /** Transparency: what every score is built from, what is live, and what is not available for free. */
 export const AuditView: React.FC = () => {
-  const [a, setA] = useState<Audit | null>(() => peekJson<Audit>('/api/macro/audit'));
+  const [a, setA] = useState<Audit | null>(null);
   const [filter,setFilter]=useState("");
   const [gapsOnly,setGapsOnly]=useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const load = () => fetchJsonSafe<Audit>('/api/macro/audit').then(data=>{setA(data);setErr(null)}).catch((e) => setErr(e?.message || 'Audit unavailable'));
+  const load = () => adminData<Audit>('audit').then(data=>{setA(data);setErr(null)}).catch((e) => {setA(null);setErr(e?.message || 'Audit unavailable')});
   useEffect(() => { load(); const id = setInterval(() => { if (!document.hidden) load(); }, 120_000);     const resume=()=>{if(!document.hidden && navigator.onLine)void load()};
     document.addEventListener('visibilitychange',resume);
     window.addEventListener('online',resume);

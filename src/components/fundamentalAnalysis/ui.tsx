@@ -26,7 +26,7 @@ function remember(url: string, json: any) {
 /** Warm every Fundamentals screen in the background so each category opens instantly. */
 export function prefetchFundamentals() {
   const first = ['/api/macro/overview', '/api/macro/rankings'];
-  const rest = ['/api/macro/picks', '/api/macro/sentiment', '/api/news/pakistan', '/api/macro/audit'];
+  const rest = ['/api/macro/picks', '/api/macro/sentiment', '/api/news/pakistan'];
   Promise.all(first.map((u) => fetchJsonSafe(u).catch(() => null))).then(() => rest.forEach((u, i) => window.setTimeout(() => fetchJsonSafe(u).catch(() => null), 400 * i)));
 }
 export function fetchJsonSafe<T = any>(url: string, init?: RequestInit): Promise<T> {

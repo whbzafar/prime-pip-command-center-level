@@ -1,3 +1,4 @@
+import { adminData } from './adminData';
 import { fundamentalSymbol } from '../../utils/fundamentalSymbol';
 import { unscoredGroups, classLabel } from './unscored';
 import { isUserAdmin, getCurrentUser } from '../../utils/authClient';
@@ -47,6 +48,7 @@ const POLL_NORMAL = 60_000;
 const POLL_HOT = 20_000;
 
 export const FundamentalAnalysisView: React.FC = () => {
+  const admin = isUserAdmin(getCurrentUser());
   const [ov, setOv] = useState<Overview | null>(() => { const c = peekJson<{ ok: boolean; data: Overview }>('/api/macro/overview'); return c?.data && c.data.assets?.length ? c.data : null; });
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(() => !peekJson('/api/macro/overview'));
@@ -203,12 +205,12 @@ export const FundamentalAnalysisView: React.FC = () => {
         </button>
       </div>
 
-      {ov && !ov.warming && (affected.length>0 || missing>0 || delayed) && (
+      {ov && !ov.warming && ((ov as any).limited || missing>0 || delayed) && (
         <div role="status" className="rounded-xl border border-amber-400/30 bg-slate-950/90 px-4 py-3 text-xs leading-5 text-amber-100">
           {delayed && 'This snapshot is over three minutes old. '}
-          {affected.length>0 && 'Limited feeds · '+affected.map(s=>s.name.split(' (')[0]).join(', ')+'. '}
+          {(ov as any).limited && 'Some data is delayed. '}
           {missing>0 && missing+' of '+ov.assets.length+' assets have no score. '}
-          <button type="button" className="underline text-cyan-300" onClick={()=>setTab('SOURCES')}>Check sources and dates</button>
+          {admin && <button type="button" className="underline text-cyan-300" onClick={()=>setTab('SOURCES')}>Check sources and dates</button>}
           {missing>0 && (
             <details className="mt-2 text-[11px] text-slate-300" data-testid="unscored-why">
               <summary className="cursor-pointer text-cyan-300">Which ones, and why?</summary>
@@ -251,9 +253,10 @@ export const FundamentalAnalysisView: React.FC = () => {
         </div>
       ))}
 
+      {(ov as any)?.curve && tab==='FOREX' && <CurvePanel curve={(ov as any).curve} />}
       {/* Tabs */}
       <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1" role="tablist">
-        {TABS.map((t) => {
+        {TABS.filter(t=>admin||t.id!=='AUDIT').map((t) => {
           const Icon = t.icon;
           const active = tab === t.id;
           return (
@@ -378,7 +381,7 @@ export const FundamentalAnalysisView: React.FC = () => {
       {tab === 'INDIA' && <Suspense fallback={<div className="h-64 rounded-3xl border border-slate-800 bg-slate-900/40 animate-pulse" />}><IndiaMarketsView /></Suspense>}
       {tab === 'JOBS' && <Suspense fallback={<div className="h-64 rounded-3xl border border-slate-800 bg-slate-900/40 animate-pulse" />}><AutoUpdateJobsView /></Suspense>}
       {tab === 'PKNEWS' && <PakistanNewsView />}
-      {tab === 'AUDIT' && <AuditView />}
+      {admin && tab === 'AUDIT' && <AuditView />}
       {tab === 'PICKS' && <PicksView onOpen={(r: PickRow) => {
         const t: Tab = r.assetClass === 'STOCKS' ? 'STOCKS' : r.assetClass === 'INDICES' ? 'INDICES' : r.assetClass === 'COMMODITIES' ? 'COMMODITIES' : r.assetClass === 'FOREX' ? 'FOREX' : 'CRYPTO';
         setQuery(''); setRegion('ALL'); setSelected((x) => ({ ...x, [t]: r.symbol })); setTab(t);
@@ -387,7 +390,7 @@ export const FundamentalAnalysisView: React.FC = () => {
       {tab === 'SENTIMENT' && <SentimentBoard />}
       {ov && tab === 'PAIRS' && <PairsView key={pairJump || 'all'} pairs={ov.pairs} generatedAt={ov.generatedAt} initial={pairJump} upcoming={ov.upcoming} />}
       {ov && tab === 'CORRELATIONS' && <CorrelationView w30={ov.correlations.w30} w90={ov.correlations.w90} />}
-      {ov && tab === 'SOURCES' && <SourcesPanel ov={ov} />}
+      {ov && tab === 'SOURCES' && (admin ? <SourcesPanel ov={ov} /> : <React.Suspense fallback={null}><Arcade /></React.Suspense>)}
 
       {/* Release feed + upcoming */}
       {ov && (
@@ -437,7 +440,13 @@ const LockedCard: React.FC<{ title: string }> = ({ title }) => (
 );
 
 const SourcesPanel: React.FC<{ ov: Overview }> = ({ ov }) => {
-  const admin = (() => { try { return isUserAdmin(getCurrentUser()); } catch { return false; } })();
+  const [info,setInfo]=useState<Pick<Overview,'sources'|'methodologyVersion'>|null>(null);
+  useEffect(()=>{let dead=false; const check=()=>adminData<Pick<Overview,'sources'|'methodologyVersion'>>('diagnostics')
+    .then(x=>{if(!dead)setInfo(x)}).catch(()=>{if(!dead)setInfo(null)});
+    void check(); const t=setInterval(check,60000);return ()=>{dead=true;clearInterval(t)};
+  },[]);
+  const admin=!!info;
+  if(info)ov={...ov,...info};
   return (
   <div className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-2 gap-4">
   {!admin ? <LockedCard title="Data sources &amp; method" /> : (
@@ -482,3 +491,12 @@ const SourcesPanel: React.FC<{ ov: Overview }> = ({ ov }) => {
 
 // Warm every Fundamentals screen shortly after the app's idle prefetch pulls this module in, so categories open instantly.
 if (typeof window !== 'undefined') window.setTimeout(() => { try { prefetchFundamentals(); } catch { /* ignore */ } }, 2500);
+
+function CurvePanel({curve:c}:{curve:{date:string;three:number;two:number;ten:number;short:number;long:number}}){
+ return <details className="rounded-xl border border-slate-700 bg-slate-950/70 px-4 py-3 text-xs text-slate-200">
+  <summary className="cursor-pointer font-semibold">US Treasury curve · 10Y − 3M {c.short} bp · 10Y − 2Y {c.long} bp · {c.date}</summary>
+  <div className="mt-3 grid grid-cols-3 gap-2">{[['3 months',c.three],['2 years',c.two],['10 years',c.ten]].map(([label,n])=>
+   <div key={label} className="rounded-lg bg-white/5 p-3">{label}<b className="block text-lg tabular-nums">{Number(n).toFixed(2)}%</b></div>)}</div>
+  <p className="mt-2">A negative spread means the shorter yield exceeds the longer yield. For context only. Excluded from directional scores. <a className="underline" href="https://home.treasury.gov/resource-center/data-chart-center/interest-rates" target="_blank" rel="noreferrer">US Treasury</a></p>
+ </details>
+}

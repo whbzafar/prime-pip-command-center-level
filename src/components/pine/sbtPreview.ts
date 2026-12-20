@@ -23,8 +23,11 @@ export function executeSbt(
   },
 ) {
   const viewer = getStoredUser()?.id;
-  const latestBar = () => (req.getBars?.() ?? req.bars).at(-1)?.time;
-  const key = (time: number) => JSON.stringify([
+  const latestBar = () => {
+    const bar = (req.getBars?.() ?? req.bars).at(-1);
+    return bar && JSON.stringify([bar.time,bar.open,bar.high,bar.low,bar.close,bar.volume]);
+  };
+  const key = (time: string) => JSON.stringify([
     viewer, scope, chartWindow(true,{}), req.market.symbol, req.market.timeframe, req.market.chartStyle,
     req.market.session, req.inputs, req.props, time,
   ]);
@@ -47,7 +50,7 @@ export function executeSbt(
 
   // Vela attaches the returned session before it processes a model.
   if (hit) queueMicrotask(() => {
-    if (active() && !rendered && !settingsChanged) {
+    if (active() && latestBar() === time && !rendered && !settingsChanged) {
       handlers.onModel({ ...hit, id: instanceId });
       first(true);
     }
@@ -63,7 +66,7 @@ export function executeSbt(
         if (!active()) return;
         rendered = true;
         const last = latestBar();
-        if (viewer && last && !settingsChanged) {
+        if (viewer && last && last === time && !settingsChanged) {
           const k = key(last);
           previews.delete(k);
           previews.set(k, { at: Date.now(), model });

@@ -175,3 +175,36 @@ html[data-scene-style=cinema] .prime-command-shell .glass-panel{border-top:2px s
  .pp-scene-tile:hover img{transform:scale(1.08)}
 }
 @media(max-width:640px){html[data-prime-palette] #root .prime-command-shell{background-attachment:scroll!important}.pp-pal{overscroll-behavior:contain}}
+
+html[data-prime-palette] #root .prime-command-shell {
+  --pp-control: min(12px,calc(var(--pp-radius) * .6));
+  --pp-line: color-mix(in srgb,var(--pp-focus) 36%,var(--pp-base));
+  --pp-surface: color-mix(in srgb,var(--pp-base) 80%,var(--pp-tint));
+  accent-color: var(--pp-focus);
+  scrollbar-color: var(--pp-line) var(--pp-base);
+}
+html[data-scene-style="editorial"] #root .prime-command-shell { --pp-control: 4px; }
+html[data-scene-style="natural"] #root .prime-command-shell { --pp-control: 24px; }
+html[data-scene-style="neon"] #root .prime-command-shell { --pp-control: 2px; }
+html[data-prime-palette] #root .prime-command-shell :is(nav button,header button,[role=tab],main select,main input:is([type=text],[type=search],[type=number])) {
+  border-radius:var(--pp-control);
+  border-color:var(--pp-line);
+}
+html[data-prime-palette] #root .prime-command-shell :is(main select,main input:is([type=text],[type=search],[type=number])) {
+  background-color:var(--pp-surface);
+  color:#f3f7ff;
+}
+html[data-prime-palette] #root .prime-command-shell :is(nav button:hover,header button:hover,[role=tab][aria-selected=true],nav [aria-current=page]){
+  box-shadow:inset 0 -2px var(--pp-focus);
+  background-color:var(--pp-surface);
+  color:var(--pp-focus);
+}
+html[data-prime-palette] #root .prime-command-shell :focus-visible {outline:2px solid var(--pp-focus);outline-offset:2px}
+html[data-prime-palette] #root .prime-command-shell main :is(.glass-card,.glass-panel,.pp-wallet-panel,section.rounded-xl.border) {
+  padding:clamp(14px,1.6vw,24px);
+  border-inline-start:3px solid var(--pp-line);
+}
+html[data-prime-palette][data-density=compact] #root .prime-command-shell main :is(.glass-card,.glass-panel,.pp-wallet-panel,section.rounded-xl.border) {
+  padding:10px;
+  border-radius:8px;
+}
