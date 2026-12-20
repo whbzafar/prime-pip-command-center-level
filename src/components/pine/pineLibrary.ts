@@ -52,13 +52,23 @@ let request: AbortController | null = null;
 let viewer = getStoredUser()?.id ?? null;
 let expiryTimer: ReturnType<typeof setTimeout> | undefined;
 let libraryReadyAt = 0;
+let retryCount=0;
+function scheduleLibraryRetry(id: typeof viewer) {
+  if (!id || retryCount>=3) return;
+  const epoch=request;
+  const count=++retryCount;
+  setTimeout(()=>{
+    if(!state.error || request || epoch?.signal.aborted || viewer!==id || getStoredUser()?.id!==id || retryCount!==count) return;
+    void loadLibrary(true);
+  }, 1500 * 2**count);
+}
 
 async function requestLibrary(signal: AbortSignal) {
   for (let attempt = 0; attempt < 3; attempt++) {
     signal.throwIfAborted();
     try {
-      const timeout = AbortSignal.timeout([4000, 6000, 12000][attempt]);
-      const response = await fetch('/api/pine/scripts?prepare=sbt', authInit({ signal: AbortSignal.any([signal, timeout]) }));
+      const timeout = AbortSignal.timeout([4000, 8000, 20000][attempt]);
+      const response = await fetch(attempt === 0 ? '/api/pine/scripts?prepare=sbt' : '/api/pine/scripts', authInit({ signal: AbortSignal.any([signal, timeout]) }));
       const body = await response.json().catch(() => null);
       if (response.status >= 500 || (response.ok && (!body?.ok || !Array.isArray(body.scripts)))) {
         throw new Error('The indicator library is temporarily unavailable.');
@@ -96,6 +106,7 @@ export function loadLibrary(force = false): Promise<void> {
   request = controller;
   if (viewerChanged) {
     applySbtTrial(null, 0);
+    retryCount=0;
     viewer = nextViewer;
     state.scripts = [];
     state.draft = null;
@@ -130,6 +141,7 @@ export function loadLibrary(force = false): Promise<void> {
       const firstTrialLoad = Boolean(j.sbtTrialEndsAt) && !state.sbtTrialDeadline;
       applySbtTrial(j.sbtTrialEndsAt, j.serverTime);
       state.error = null;
+      retryCount=0;
       libraryReadyAt = Date.now();
       // Drop indicators that were unpublished or deleted.
       const ids = new Set(state.scripts.map((s) => s.id));
@@ -145,7 +157,13 @@ export function loadLibrary(force = false): Promise<void> {
       }
       if (kept.join() !== state.shown.join()) setShownList(kept, false);
     } catch (err: any) {
-      if (!controller.signal.aborted) state.error = String(err?.message || err);
+      if (!controller.signal.aborted) {
+        state.error = String(err?.message || err);
+        // Recover after brief outages even when the user stays on the same chart.
+        if (err?.name==='TimeoutError' || err?.name==='TypeError') {
+          scheduleLibraryRetry(nextViewer);
+        }
+      }
     } finally {
       if (request === controller) {
         state.loaded = true;

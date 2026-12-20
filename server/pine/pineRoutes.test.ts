@@ -93,6 +93,7 @@ describe('private Pine indicators', () => {
     expect(t).toContain('Prime Pip SBT Pro');
     expect(t).not.toContain('mySecretFactor');
     expect(t).not.toContain('ta.sma');
+    expect((await call('student','POST','/api/pine/prepare',{id})).status).toBe(200);
     const ready = await (await call('student','GET','/api/pine/scripts?prepare=sbt')).json();
     expect(ready.sbtSchema.id).toBe(id);
     expect(ready.sbtSchema.prepared.token).toBeUndefined();
@@ -122,4 +123,10 @@ describe('private Pine indicators', () => {
       expect((await call(who, 'POST', '/api/pine/run', { id, market: { symbol: 'EURUSD', timeframe: '60' }, bars })).status).toBe(404);
     }
   });
+});
+
+it('discovers fixed same-market timeframes before the first chart evaluation',async()=>{
+  const {needsFor}=await import('./pineRunner');
+  const sample = ['"D"', '"240"', '"D"', 'interval'].map(tf=>'request.security(syminfo.tickerid, '+tf+', close)').join('\n');
+  expect(needsFor(sample)).toEqual([{symbol:'$SYM',timeframe:'D'},{symbol:'$SYM',timeframe:'240'}]);
 });

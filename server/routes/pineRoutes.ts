@@ -11,7 +11,7 @@
  */
 import { Router, type Request, type Response } from 'express';
 import { deleteScript, getScript, pineStoreBackend, readScripts, toPublic, upsertScript } from '../pine/pineStore.js';
-import { needsFor, prepareScript, runScript } from '../pine/pineRunner.js';
+import { cachedSettings, needsFor, prepareScript, runScript } from '../pine/pineRunner.js';
 import { sbtGrants, type GrantStore } from '../pine/sbtGrants.js';
 import { isActiveCommunityMember, type StoredUser } from '../authService.js';
 
@@ -53,10 +53,13 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
       // Never expose the interpreter token or the private script.
       let sbtSchema;
       if (granted && sbt && req.query.prepare === 'sbt') {
-        try {
-          const prepared = await prepareScript(sbt.source, 'ind_'+sbt.id);
-          sbtSchema = { id:sbt.id, updatedAt:sbt.updatedAt, prepared, needs:needsFor(sbt.source) };
-        } catch { /* retain normal /prepare error handling */ }
+        const prepared = cachedSettings(sbt.source);
+        if(prepared) {
+          sbtSchema = {id:sbt.id,updatedAt:sbt.updatedAt,prepared,needs:needsFor(sbt.source)};
+        } else {
+          // Never delay access checks for a cold compiler.
+          setImmediate(()=>void prepareScript(sbt.source,'ind_'+sbt.id).catch(()=>{}));
+        }
       }
       return res.json({ ok:true, sbtSchema, isAdmin:admin, backend:admin ? pineStoreBackend() : undefined,
         sbtGranted:granted, serverTime:Date.now(), scripts });

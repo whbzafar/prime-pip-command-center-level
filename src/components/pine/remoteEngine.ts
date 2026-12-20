@@ -80,12 +80,6 @@ const TICK_RERUN_MS = 20_000;
 type Handlers = { onModel(m: any): void; onError?(e: Error): void; onWarning?(w: any): void; onAlert?(a: any): void; onDone?(): void };
 
 type SeriesHint = { symbol: string; timeframe: string; range?: { from?: number; to?: number; limit?: number } };
-const timeframeMinutes = (timeframe: string) => {
-  const tf = timeframe.toUpperCase();
-  const unit = tf.at(-1);
-  const unitMinutes = unit === 'D' ? 1440 : unit === 'W' ? 10080 : unit === 'M' ? 43200 : 0;
-  return unitMinutes ? (Number(tf.slice(0, -1)) || 1) * unitMinutes : Number(tf);
-};
 
 export class RemotePineEngine {
   readonly language = REMOTE_LANG;
@@ -219,17 +213,17 @@ export class RemotePineEngine {
         firstRound = false;
         const series: Record<string, any[]> = {};
         if (isSbtIndicator(id) && needs?.length) {
-          const hints = needs.filter(n => n.symbol === '$SYM' &&
-            timeframeMinutes(n.timeframe) > timeframeMinutes(req.market.timeframe)).slice(0, 4);
-          // Speculative hints may be slow. Only the server's explicit needs are mandatory.
-          const ready = new Map<string,any[]>()
+          const hints = needs.filter(n => n.symbol === '$SYM').slice(0,4);
+          // Give parallel history reads time to complete before paying for
+          // a full Pine pass. Failed reads still go through explicit needs.
+          const ready = new Map<string,any[]>();
           const preload = Promise.all(hints.map(async n => {
-            const [key, rows] = await getSeries(n, true)
-            if (rows.length) ready.set(key, rows)
-          }))
-          // Flush cache hits without delaying the primary request for network I/O.
-          await Promise.race([preload, new Promise(resolve => setTimeout(resolve, 0))])
-          for (const [key, rows] of ready) series[key] = rows
+            const [key,rows] = await getSeries(n,true);
+            if (rows.length) ready.set(key,rows);
+          }));
+          await Promise.race([preload, new Promise(resolve=>setTimeout(resolve,3500))]);
+          if(stopped)return;
+          for(const [key,rows] of ready) series[key]=rows;
         }
         for (let round = 0; round < 4 && !stopped; round++) {
           ctrl = new AbortController();
