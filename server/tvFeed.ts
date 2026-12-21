@@ -2,6 +2,8 @@
  * Broker candles from TradingView's public chart feed (anonymous, same feed their website charts use), served to the
  * app's own chart so the TradingView option can show any broker's prices AND keep every marking (auto-saved per student).
  */
+import { CandleCache } from './util/candleCache.js';
+import { containerMemory } from './runtimeMemory.js';
 import WebSocket from "ws";
 import { availableParallelism, totalmem } from "node:os";
 import type { Express, RequestHandler } from "express";
@@ -216,18 +218,16 @@ export function followTvH1(symbols: string[], onBars: (symbol: string, bars: TvB
   connect();
   return () => { stopped = true; clearTimeout(retry); socket?.terminate(); };
 }
-const cache = new Map<string, { at: number; bars: TvBar[] }>();
+const memoryMiB = Math.min(totalmem()/1048576,containerMemory()?.limit ?? Infinity);
+const cache = new CandleCache<TvBar>(memoryMiB <= 768 ? 90000 : memoryMiB <= 1536 ? 180000 : 600000);
 const inflight = new Map<string, Promise<TvBar[]>>();
 export async function cachedTvBars(symbol: string, tf: string, count: number, ttl = count <= 5 ? 4_000 : 120_000): Promise<TvBar[]> {
   const key = `${symbol}|${tf}|${count}`;
-  const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < ttl) return hit.bars;
+  const hit = cache.get(key, ttl);
+  if (hit) return hit.bars;
   if (count > 5 && count < 5000) {
     const prefix = symbol + "|" + tf + "|";
-    let best: { at: number; bars: TvBar[] } | undefined;
-    for (const [candidate, entry] of cache) {
-      if (candidate.startsWith(prefix) && entry.bars.length >= count && Date.now() - entry.at < ttl && (!best || entry.at > best.at)) best = entry;
-    }
+    const best = cache.covering(prefix, count, ttl);
     if (best) return best.bars.slice(-count);
     for (const [candidate, task] of inflight) {
       if (!candidate.startsWith(prefix) || Number(candidate.slice(prefix.length)) <= count) continue;
@@ -246,7 +246,6 @@ export async function cachedTvBars(symbol: string, tf: string, count: number, tt
       return tvBars(symbol, tf, count, remaining);
     }).then(bars => {
       cache.set(key, { at: Date.now(), bars });
-      if (cache.size > 300) cache.delete(cache.keys().next().value!);
       return bars;
     }).finally(() => inflight.delete(key));
     inflight.set(key, pending);
@@ -262,7 +261,7 @@ const CONTEXT_FRESH_MS = 60_000;
 const CONTEXT_MAX_AGE_MS = 30 * 60_000;
 export async function cachedTvContext(symbol: string, tf: string, count: number): Promise<TvBar[]> {
   const key = `${symbol}|${tf}|${count}`;
-  const hit = cache.get(key);
+  const hit = cache.get(key, CONTEXT_MAX_AGE_MS);
   const age = hit ? Date.now() - hit.at : Infinity;
   if (hit && age < CONTEXT_MAX_AGE_MS) {
     if (age >= CONTEXT_FRESH_MS) void cachedTvBars(symbol, tf, count, CONTEXT_FRESH_MS).catch(() => {});
