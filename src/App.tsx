@@ -1,5 +1,5 @@
 import {calculateNextTradeReadiness} from './utils/readinessEngine';
-import { categoryIntent } from './components/categoryIntent';
+import { categoryIntent, warmNextCategories } from './components/categoryIntent';
 import { ModeTransition } from './components/ModeTransition';
 // Force HMR refresh
 import { startBackupNotice } from './utils/backupNotice';
@@ -310,7 +310,7 @@ export default function App() {
     },1800);
     return ()=>clearTimeout(timer);
   },[currentUser?.id]);
-  // Predict only the most frequent next screen for this account, once the current view is idle.
+  // Predict the most frequent next screens for this account, once the current view is idle.
   const precedingTab=React.useRef('')
   useEffect(()=>{
     if(!currentUser?.id){precedingTab.current='';return}
@@ -323,15 +323,7 @@ export default function App() {
         localStorage.setItem(before,JSON.stringify([activeTab,...previous].slice(0,8)))
       }
       const visits:string[]=JSON.parse(localStorage.getItem(precedingTab.current)||'[]')
-      const next=visits.find(t=>visits.filter(v=>v===t).length>=2)
-      if(!next||document.hidden||/2g|3g/.test((navigator as any).connection?.effectiveType))return
-      const warm=()=>{if(!document.hidden)categoryIntent(next).onFocus()}
-      if(window.requestIdleCallback){
-        const id=window.requestIdleCallback(warm,{timeout:2400})
-        return ()=>window.cancelIdleCallback(id)
-      }
-      const id=setTimeout(warm,1600)
-      return ()=>clearTimeout(id)
+      return warmNextCategories(visits)
     }catch{/* Restricted storage keeps the normal navigation behaviour. */}
   },[currentUser?.id,activeTab])
   const [lastSavedTime, setLastSavedTime] = useState<string>('');

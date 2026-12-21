@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chooseChartSurface } from './chartSurface';
 import { FullHistoryDatafeed } from '../chartAnalysis/fullHistoryDatafeed';
-import { chartCatalogFor, makeProvider, makeTvProvider, normTf } from './pineData';
+import { chartCatalogFor, makeProvider, makeTvProvider, normTf, primeMarket } from './pineData';
 
 afterEach(() => {vi.restoreAllMocks();vi.unstubAllGlobals()});
 
@@ -113,4 +113,27 @@ it('paints the first broker window before backfill and skips abandoned deep requ
   await provider.getBarsProgressive('GBPCAD','15',{limit:5000},paint,{signal:ctrl.signal});
   expect(paint).toHaveBeenCalledTimes(1);
   expect(fetchBars).toHaveBeenCalledTimes(1);
+});
+
+it('joins early selection and foreground reads with SBT context on the requested broker', async () => {
+  const send = vi.fn(async (_url:string)=>Response.json({ok:true,bars:[[15,2,3,1,2,1]]}));
+  vi.stubGlobal('fetch',send);
+  primeMarket('FOREXCOM:NZDJPY','240',true);
+  const p = makeTvProvider(()=> 'FOREXCOM:NZDJPY');
+  expect(await p.getBars('NZDJPY','4H',{limit:1200})).toHaveLength(1);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0][0]).toContain('context=sbt');
+});
+
+it('does not restore an older large snapshot after a fresh small window',async()=>{
+  let time = 5;
+  const send = vi.fn(async ()=>Response.json({ok:true,bars:[[time++,2,3,1,2,1]]}));
+  vi.stubGlobal('fetch',send);
+  const p = makeTvProvider(()=> 'FOREXCOM:AUDCHF') as any;
+  await p.getBars('AUDCHF','60',{limit:5000});
+  await p.getBars('AUDCHF','60',{limit:1200});
+  const paint = vi.fn();
+  await p.getBarsProgressive('AUDCHF','60',{limit:5000},paint);
+  expect(paint.mock.calls[0][0][0].time).toBe(6);
+  expect(paint.mock.calls[1][0][0].time).toBe(7);
 });

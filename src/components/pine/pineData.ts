@@ -240,10 +240,18 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
         bars = await get(symbol, timeframe, count, signal);
       }
       signal?.throwIfAborted();
+      // Never restore an older snapshot after switching between history sizes.
+      // A fresh large window already satisfies smaller requests via slice().
+      for (const [other, saved] of brokerBarsCache) {
+        if (other.startsWith(market) && saved.bars.at(-1)!.time <= bars.at(-1)!.time) {
+          brokerBarsCache.delete(other);
+        }
+      }
       brokerBarsCache.delete(key);
       brokerBarsCache.set(key, { at: Date.now(), bars });
       if (brokerBarsCache.size > 32) brokerBarsCache.delete(brokerBarsCache.keys().next().value!);
     }
+    if (range.from === undefined && range.to === undefined) return bars.slice();
     return bars.filter(bar => bar.time >= (range.from ?? -Infinity) && bar.time <= (range.to ?? Infinity));
   };
   return {
@@ -277,7 +285,7 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
       const fullHit = brokerBarsCache.get(`${getStoredUser()?.id ?? "guest"}|${symbol}|${normTf(timeframe)}|${size}`);
       if (signal?.aborted) return [];
       if (range.from === undefined && range.to === undefined) onLoad?.(symbol, normTf(timeframe));
-      if (fullHit && firstSize < size && Date.now() - fullHit.at < 60_000) {
+      if (range.from === undefined && range.to === undefined && fullHit && firstSize < size && Date.now() - fullHit.at < 60_000) {
         onHistory?.(symbol, normTf(timeframe), null);
         if (fullHit.bars.length > firstSize) {
           const latest = fullHit.bars.slice(-firstSize);
@@ -349,7 +357,9 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
 /** Prefetch only likely selections after the initial chart has painted. */
 export function prewarmBrokerTimeframes(symbol: string, current: string, alternatives: string[] = []) {
   if (document.hidden || (navigator as any).connection?.saveData) return () => {};
+  // Only warm higher timeframes for a different market once, never for each interval.
   const provider = makeTvProvider(() => symbol);
+  const otherMarket = makeTvProvider(() => symbol, undefined, undefined, () => true);
   const frames = ['60', '15', '5', '1'].filter(tf => tf !== current);
   const next = [
     ...frames.slice(0, 1).map(timeframe => ({ symbol, timeframe })),
@@ -362,7 +372,7 @@ export function prewarmBrokerTimeframes(symbol: string, current: string, alterna
     if (canceled || document.hidden || !next.length) return;
     const slow = /2g|3g/.test((navigator as any).connection?.effectiveType || '');
     await Promise.all(next.splice(0, slow ? 1 : 2).map(target =>
-      provider.getBars(target.symbol, target.timeframe, { limit: 1200 }).catch(() => [])));
+      (target.symbol === symbol || slow ? provider : otherMarket).getBars(target.symbol, target.timeframe, { limit: 1200 }).catch(() => [])));
     if (!canceled && next.length) timer = setTimeout(loadNext, slow ? 350 : 100);
   };
   // Broker context is resolved on the server. Defer speculative pairs until idle.
@@ -372,11 +382,15 @@ export function prewarmBrokerTimeframes(symbol: string, current: string, alterna
 
 // Warm the first visible window on deliberate hover. Foreground requests share this promise.
 let hover:ReturnType<typeof setTimeout>|undefined;
-export function warmSelection(symbol:string,timeframe:string){
+export function primeMarket(symbol: string, timeframe: string, sbt: boolean) {
+  const provider = makeTvProvider(() => symbol, undefined, undefined, () => sbt);
+  void provider.getBars(symbol, timeframe, {limit:1200}).catch(() => {});
+}
+
+export function warmSelection(symbol:string,timeframe:string,sbt=false){
   clearTimeout(hover);
   if(!symbol||document.hidden||(navigator as any).connection?.saveData)return;
   hover=setTimeout(() => {
-    const provider = makeTvProvider(() => symbol);
-    void provider.getBars(symbol,timeframe,{limit:1200}).catch(()=>{});
+    primeMarket(symbol,timeframe,sbt);
   }, 65);
 }

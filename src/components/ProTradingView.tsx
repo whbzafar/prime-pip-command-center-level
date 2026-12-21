@@ -35,7 +35,7 @@ class ProChartGuard extends React.Component<{ children: React.ReactNode; onFallb
 import { DRAFT_ID, pineLib, loadLibrary as loadPineLibrary, hideAll as hideAllPine } from './pine/pineLibrary';
 import { sbtFeed } from '../utils/sbtMarket';
 import { chooseChartSurface } from './pine/chartSurface';
-import { chartCatalogFor, warmSelection } from './pine/pineData';
+import { chartCatalogFor, warmSelection, primeMarket, velaTf } from './pine/pineData';
 import { hasPrimeChartAction } from '../utils/primeChartAction';
 import { TvChartTools } from './pine/TvChartTools';
 import { PineIndicatorChips } from './pine/PineIndicatorChips';
@@ -1648,6 +1648,13 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
     }
     return resolveTradingViewSymbol(ticker, chartBroker);
   }, [chartBroker]);
+  // Start the exact chart window in parallel with the lazy chart and private grant.
+  // The foreground provider joins this same request, including on touch devices.
+  useEffect(() => {
+    if (brokerOnChart && !document.hidden) {
+      primeMarket(tradingViewFeed(selectedSymbol), velaTf(selectedInterval), pineSelection.sbt || pineSelection.restoring);
+    }
+  }, [brokerOnChart, tradingViewFeed, selectedSymbol, selectedInterval, pineSelection.sbt, pineSelection.restoring]);
   const chooseTradingView = () => { setOriginalWidget(false); setChartEngine('tv'); };
   // TradingView feed: volume on/off is remembered for every pair (TradingView itself forgets it on each load).
   // Keep drawings on the TradingView chart: its own timeframe bar switches timeframe INSIDE the chart (drawings stay);
@@ -3675,7 +3682,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
                 return (
                   <div
                     key={item.symbol}
-                    onPointerEnter={()=>{if(!isSelected&&brokerOnChart&&pineSelection.sbt)warmSelection(tradingViewFeed(item.symbol),selectedInterval)}}
+                    onPointerEnter={()=>{if(!isSelected&&brokerOnChart&&pineSelection.sbt)warmSelection(tradingViewFeed(item.symbol),selectedInterval,true)}}
                     className={`inline-flex items-center rounded-xl border text-xs font-bold transition shrink-0 shadow-sm ${
                       isSelected
                         ? 'bg-cyan-500 text-slate-950 border-cyan-300 shadow-cyan-500/20'
