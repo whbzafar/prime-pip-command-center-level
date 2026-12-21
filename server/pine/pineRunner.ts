@@ -233,7 +233,13 @@ const roomy = (resources?.limit ?? totalmem()/2**20) >= 3072 &&
 const defaultWorkers = roomy && availableParallelism() >= 3 ? 2 : 1;
 const POOL_SIZE = Math.max(1, Math.min(3, Number(process.env.PPFX_PINE_WORKERS) || defaultWorkers));
 // An idle worker is ended after this long, which returns its memory (~100+ MB resident) to the 512 MB host; the next run starts a fresh one.
-const WORKER_IDLE_MS = Math.max(10_000, Number(process.env.PPFX_PINE_IDLE_MS) || (roomy ? 600_000 : 45_000));
+// On the 512 MB host the worker used to be ended after 45 s idle, so every student's first pair/timeframe click after a short pause paid for
+// a fresh engine start plus a recompile of the SBT script. Production memory sits at ~250-350 MB of 512 MB, so the worker now stays warm for
+// 20 minutes, but it is released early (after 45 s) whenever free memory is low, so the host is never pushed over its limit.
+const WARM_IDLE_MS = Math.max(10_000, Number(process.env.PPFX_PINE_IDLE_MS) || (roomy ? 600_000 : 1_200_000));
+const LOW_MEMORY_IDLE_MS = 45_000;
+const WORKER_IDLE_MS = WARM_IDLE_MS;
+const memoryIsTight = () => { const m = containerMemory(); return !!m && m.limit <= 768 && m.free < 200; };
 type Slot = { w: Worker; busy: number; idle?: ReturnType<typeof setTimeout> };
 const pool: (Slot | null)[] = Array.from({ length: POOL_SIZE }, () => null);
 let seq = 0;
@@ -256,7 +262,7 @@ function slotFor(i: number): Slot | null {
   if (!fs.existsSync(file)) return null;
   try {
     const w = new Worker(file, { resourceLimits: { maxOldGenerationSizeMb: 112, maxYoungGenerationSizeMb: 12 } }); const slot: Slot = { w, busy: 0 };
-    w.on('message', (m: { id: number; out: RunOutput }) => { const f = pending.get(m.id); if (f) { pending.delete(m.id); slot.busy = Math.max(0, slot.busy - 1); f.done(m.out); if (slot.busy === 0) { clearTimeout(slot.idle); slot.idle = setTimeout(() => { if (slot.busy === 0) { try { void w.terminate(); } catch { /* ignore */ } } }, WORKER_IDLE_MS); (slot.idle as any)?.unref?.(); } } });
+    w.on('message', (m: { id: number; out: RunOutput }) => { const f = pending.get(m.id); if (f) { pending.delete(m.id); slot.busy = Math.max(0, slot.busy - 1); f.done(m.out); if (slot.busy === 0) { clearTimeout(slot.idle); slot.idle = setTimeout(() => { if (slot.busy === 0) { try { void w.terminate(); } catch { /* ignore */ } } }, memoryIsTight() ? LOW_MEMORY_IDLE_MS : WORKER_IDLE_MS); (slot.idle as any)?.unref?.(); } } });
     const fail = (why: string) => { for (const [id, f] of pending) if (f.slot === slot) { pending.delete(id); f.done({ ok: false, retryable:true, error: why, ms: 0 }); } if (pool[i] === slot) pool[i] = null; };
     w.on('error', (e) => fail(`Indicator worker error: ${e?.message || e}`));
     w.on('exit', () => fail('The indicator worker restarted — please try again.'));
