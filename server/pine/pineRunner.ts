@@ -79,6 +79,7 @@ export interface RunOutput {
   warnings?: string[];
   alerts?: any[];
   retryable?: boolean;
+  previewBars?: number;
   error?: string;
   line?: number | null;
   ms: number;
@@ -276,10 +277,19 @@ const schedule = chartQueue<RunOutput>(POOL_SIZE, () => ({
   ok:false, retryable:true, error:'The chart engine is busy. Please retry.', ms:0
 }));
 const SHARED_TTL = 15 * 60_000;
-export async function runScript(input: RunInput, signal?: AbortSignal): Promise<RunOutput> {
+export async function runScript(input: RunInput, signal?: AbortSignal, preview = false, interactive = false): Promise<RunOutput> {
   let key = ''; try { key = runKey(input, cleanBars(input.bars)); } catch { key = ''; }
   if (key) {
     const hit = sharedCache.get(key); if (hit && Date.now() - hit.at < SHARED_TTL) return { ...hit.out, ms: 0 };
+  }
+  // Always prefer a warm exact result. Short passes have independent keys
+  // and must never populate the full history cache.
+  if (preview && Array.isArray(input.bars) && input.bars.length > 360) {
+    const partial = await runScript({...input, bars:input.bars.slice(-240)}, signal, false, true);
+    if (partial.ok && !partial.need && partial.model)
+      return {...partial, previewBars:240, alerts:[]};
+    if (partial.retryable || signal?.aborted) return partial;
+    // A short window can lack enough history. Fall through to the regular pass.
   }
   if (!key) return runScriptUncached(input);
   return schedule(key, async () => {
@@ -289,7 +299,7 @@ export async function runScript(input: RunInput, signal?: AbortSignal): Promise<
       if (sharedCache.size > 40) sharedCache.delete(sharedCache.keys().next().value!);
     }
     return out;
-  }, signal);
+  }, signal, interactive);
 }
 async function runScriptUncached(input: RunInput): Promise<RunOutput> {
   const memory = containerMemory();

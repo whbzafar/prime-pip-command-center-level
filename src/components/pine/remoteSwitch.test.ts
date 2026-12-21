@@ -70,3 +70,33 @@ it('sends the exact venue without uploading higher timeframes on broker switches
   expect(JSON.parse(String(vi.mocked(requestCalculation).mock.calls[0][0].body))).toMatchObject({brokerFeed:'FOREXCOM:EURCAD',series:{}});
   session.stop();
 });
+
+it('shows a labelled weekly preview then replaces it with the full calculation', async()=>{
+  vi.useFakeTimers();
+  vi.stubGlobal('window',new EventTarget());
+  const status=vi.fn(), onModel=vi.fn(), onDone=vi.fn();
+  const engine=new RemotePineEngine('FOREXCOM',undefined,undefined,t=>'FOREXCOM:'+t,status);
+  const prepared=await engine.prepare('ppfx:s','ind_s');
+  const bars=Array.from({length:1200},(_,i)=>({time:1+i*604800000,open:1,high:2,low:0,close:1}));
+  const req={prepared,market:{symbol:'TRADINGVIEW:XAUUSD',timeframe:'W'},bars};
+  const calls:boolean[]=[];
+  vi.mocked(requestCalculation).mockImplementation(async init=>{
+    const body=JSON.parse(String(init.body));
+    calls.push(body.preview);
+    return Response.json({ok:true,previewBars:body.preview?240:undefined,model:{title:body.preview?'short':'full'}});
+  });
+  const session=engine.execute(req,{onModel,onDone});
+  await vi.advanceTimersByTimeAsync(5);
+  expect(onModel.mock.calls[0][0].title).toBe('short');
+  expect(status).toHaveBeenCalledWith(expect.stringContaining('240'));
+  expect(onDone).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(150);
+  expect(onModel.mock.calls[1][0].title).toBe('full');
+  expect(status).toHaveBeenLastCalledWith('');
+  expect(onDone).toHaveBeenCalledTimes(1);
+  session.stop();
+  const revisit=engine.execute(req,{onModel});
+  await vi.advanceTimersByTimeAsync(10);
+  expect(calls).toEqual([true,false,false]);
+  revisit.stop();
+});

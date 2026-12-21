@@ -20,3 +20,11 @@ it('drops superseded requests and shares active work across tabs',async()=>{
   expect(stale).not.toHaveBeenCalled();
   expect(shared).toHaveBeenCalledTimes(1);
 });
+
+it('prioritizes first paints without starving older full calculations',async()=>{
+  const enqueue=chartQueue(1,()=>-1);
+  const order:number[]=[];
+  const submit=(n:number)=>enqueue(String(n),async()=>{order.push(n);return n},undefined,n>1);
+  await Promise.all([0,1,2,3,4].map(submit));
+  expect(order).toEqual([0,2,3,1,4]);
+});

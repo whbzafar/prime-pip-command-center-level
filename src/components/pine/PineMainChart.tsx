@@ -190,6 +190,7 @@ export const PineMainChart: React.FC<{
   const savedJson = useRef<string>('');
   const [ready, setReady] = useState(false);
   const [feedFailure, setFeedFailure] = useState<{ symbol: string; timeframe: string; error: string } | null>(null);
+  const [sbtPreview, setSbtPreview] = useState('');
   const [slow, setSlow] = useState(false);
   const [build, setBuild] = useState(0);
   const [lib, setLib] = useState(() => ({ ...pineLib.get() }));
@@ -347,7 +348,7 @@ export const PineMainChart: React.FC<{
       }));
     };
     const currentMarket = () => getChart()?.market;
-    const remote = new RemotePineEngine(broker, currentMarket, timeFirstSbtModel, tvFeed);
+    const remote = new RemotePineEngine(broker, currentMarket, timeFirstSbtModel, tvFeed, setSbtPreview);
     remote.preloadShown();
     const nativeHistory = (symbol:string,timeframe:string,error:string|null) => {
       if (error) setFeedFailure({symbol,timeframe,error});
@@ -714,6 +715,7 @@ export const PineMainChart: React.FC<{
   }
   return (
     <div ref={wrap} className="relative w-full overflow-hidden" style={{ height }}>
+      {sbtPreview && <div role="status" className="pointer-events-none absolute bottom-20 left-14 right-3 z-30 mx-auto w-fit rounded-md bg-amber-100 px-3 py-1 text-center text-xs font-semibold text-amber-950 shadow">{sbtPreview}</div>}
       <div ref={host} className="absolute inset-y-0 right-0 left-[48px]" />
       <div className="absolute inset-y-0 left-0 z-30"><TvLeftToolbar getChart={getChart} ready={ready} onClearAll={clearAllObjects} /></div>
       {ready && (
