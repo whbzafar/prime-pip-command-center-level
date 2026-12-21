@@ -11,7 +11,7 @@ export const SBT_RISK_SECTIONS: TfSection[] = [
       {
         numbered: true,
         points: ['SL placement', 'Lot size', 'Risk to reward ratio', 'Breakeven', 'Partial closing', 'Trade style'],
-        note: 'Sections 2 to 4 below cover SL placement, risk and reward. Lot size, breakeven, partial closing and trade style will be added as they are taught.',
+        note: 'The sections below cover SL placement, risk and reward, breakeven and partial closing. Lot size and trade style will be added as they are taught.',
       },
     ],
   },
@@ -56,8 +56,18 @@ export const SBT_RISK_SECTIONS: TfSection[] = [
     title: 'Breakeven and partial closing',
     tone: 'violet',
     blocks: [
-      { heading: 'Breakeven', note: 'Details to be added.' },
-      { heading: 'Partial closing', note: 'Details to be added.' },
+      { heading: 'Breakeven', points: ['Move the trade to breakeven when an obstacle (a hurdle) appears. That is the point at which you set the trade to breakeven.'] },
+      {
+        heading: 'Partial closing',
+        points: [
+          'Take a partial close when an obstacle appears.',
+          'Close the position entirely once your target is hit.',
+        ],
+      },
+      {
+        heading: 'At 1 : 2 risk to reward',
+        points: ['If you are achieving a 1 : 2 risk to reward ratio, book the entire profit.'],
+      },
     ],
   },
 ];
