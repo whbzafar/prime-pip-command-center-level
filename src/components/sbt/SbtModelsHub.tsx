@@ -114,7 +114,7 @@ export const getSbtDownloadName = (modelNumber: number, variationId?: string): s
 
 const SBT_MIRROR_NOTE: Record<number, string> = {
   6: 'Single-candle and multi-candle order blocks each have a Bullish and a Bearish view; the rules are the same for all four. For the bearish setup, mirror every rule: the unmitigated OB is above price and the MSS on H1 breaks downward.',
-  11: 'The Deeper Model has four examples (11A, 11B, 11C and a second 11C), each with a Bullish and a Bearish view; the rules are the same for all of them. For a bearish setup, mirror every rule: the BOS breaks downward and the models, conditions and inducement work in the opposite direction.',
+  11: 'The DeepPose (keypoints) model has four examples (11A, 11B, 11C and a second 11C), each with a Bullish and a Bearish view; the rules are the same for all of them. For a bearish setup, mirror every rule: the BOS breaks downward and the models, conditions and inducement work in the opposite direction.',
   10: 'Models 10A and 10B each have a Bullish and a Bearish view (plus a 10B variation); the rules are the same for all of them. For a bearish setup, mirror every rule: the BOS breaks downward, the market sweeps above MB, and you Sell at the next open.',
   5: 'Each direction has three multi-candle OB variations (Bullish 1-3 and Bearish 1-3); the rules are the same for all six.',
   4: 'For a bearish setup, mirror them: the BoS breaks downward, the CISD/OB at area 2 is the opposite-colour block (marked from open to high), the testing candle must not close above it, and you Sell at the opening of the next candle.',
@@ -297,7 +297,7 @@ export const SbtModelsHub: React.FC = () => {
           <div className="basis-full w-full" data-testid="sbt-entry-cards">
             <div className="relative grid gap-3 md:grid-cols-3 sbt-cat-bar">
               {([
-                { view: 'ALL_MODELS', testId: 'sbt-card-models', title: 'SBT Models', sub: 'The 11 models with bullish and bearish rules', Icon: Layers, tone: 'from-emerald-500/15 to-slate-950/60 border-emerald-500/40', icon: 'from-emerald-400 to-teal-500', arrow: 'text-emerald-300', glow: 'rgba(52,211,153,0.35)' },
+                { view: 'ALL_MODELS', testId: 'sbt-card-models', title: 'SBT Models', sub: '10 models plus the DeepPose keypoints model, bullish and bearish', Icon: Layers, tone: 'from-emerald-500/15 to-slate-950/60 border-emerald-500/40', icon: 'from-emerald-400 to-teal-500', arrow: 'text-emerald-300', glow: 'rgba(52,211,153,0.35)' },
                 { view: 'SBT_CONDITIONS', testId: 'sbt-header-conditions', title: 'SBT Model Conditions', sub: 'The 5 conditions, bullish and bearish', Icon: ListChecks, tone: 'from-sky-500/15 to-slate-950/60 border-sky-500/40', icon: 'from-sky-400 to-blue-500', arrow: 'text-sky-300', glow: 'rgba(56,189,248,0.35)' },
                 { view: 'SBT_USE_CASES', testId: 'sbt-header-use-cases', title: 'Fibonacci', sub: 'Finding targets and retracements (use cases)', Icon: Target, tone: 'from-fuchsia-500/15 to-slate-950/60 border-fuchsia-500/40', icon: 'from-fuchsia-400 to-violet-500', arrow: 'text-fuchsia-300', glow: 'rgba(217,70,239,0.35)' },
               ] as const).map(({ view, testId, title, sub, Icon, tone, icon, arrow, glow }, i) => {
@@ -365,7 +365,7 @@ export const SbtModelsHub: React.FC = () => {
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
               }`}
             >
-              <span>{m.modelNumber === 11 ? 'Deeper Model' : `Model ${m.modelNumber}`}</span>
+              <span>{m.modelNumber === 11 ? 'DeepPose (Keypoints)' : `Model ${m.modelNumber}`}</span>
               {isStudied && <span className="w-1.5 h-1.5 rounded-full bg-teal-400" />}
             </button>
           );
@@ -601,7 +601,7 @@ export const SbtModelsHub: React.FC = () => {
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="px-2 py-0.5 rounded bg-teal-500/15 text-teal-300 border border-teal-500/30 text-[10px] font-mono-code font-bold">
-                      {activeModel.modelNumber === 11 ? 'DEEPER MODEL' : `MODEL ${activeModel.modelNumber}`}
+                      {activeModel.modelNumber === 11 ? 'DEEPPOSE · KEYPOINTS MODEL' : `MODEL ${activeModel.modelNumber}`}
                     </span>
                     <span className="text-slate-400 font-mono-code text-[11px]">
                       PDF Page {activeModel.sourcePage}
@@ -753,7 +753,7 @@ export const SbtModelsHub: React.FC = () => {
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-xs font-bold">{m.modelNumber === 11 ? 'Deeper Model' : `Model ${m.modelNumber}`}</span>
+                    <span className="font-mono text-xs font-bold">{m.modelNumber === 11 ? 'DeepPose (Keypoints)' : `Model ${m.modelNumber}`}</span>
                     {isStudied ? (
                       <CheckCircle2 className="w-4 h-4 text-teal-400" />
                     ) : (
@@ -776,7 +776,7 @@ export const SbtModelsHub: React.FC = () => {
         <FullscreenViewer
           isOpen={isFullscreenModelOpen}
           onClose={() => setIsFullscreenModelOpen(false)}
-          title={`${activeModel.modelNumber === 11 ? 'DEEPER MODEL' : `SBT MODEL ${String(activeModel.modelNumber).padStart(2, '0')}`}${SBT_KEY_CONCEPTS[activeModel.modelNumber] && activeModel.modelNumber !== 6 ? ` · ${SBT_KEY_CONCEPTS[activeModel.modelNumber]}` : ''}: ${activeModel.title}`}
+          title={`${activeModel.modelNumber === 11 ? 'DEEPPOSE · KEYPOINTS MODEL' : `SBT MODEL ${String(activeModel.modelNumber).padStart(2, '0')}`}${SBT_KEY_CONCEPTS[activeModel.modelNumber] && activeModel.modelNumber !== 6 ? ` · ${SBT_KEY_CONCEPTS[activeModel.modelNumber]}` : ''}: ${activeModel.title}`}
           categoryBadge="06. SBT MODELS"
           subtitle={`${activeModel.subtitle} • Source Diagram Page ${activeModel.sourcePage}`}
         >
@@ -853,7 +853,7 @@ export const SbtModelsHub: React.FC = () => {
           <div className="w-full max-w-5xl flex items-center justify-between pb-3 text-slate-200 border-b border-slate-800">
             <div className="flex items-center gap-2">
               <span className="px-2 py-0.5 rounded bg-teal-500/20 text-teal-300 font-mono-code text-xs font-bold border border-teal-500/30">
-                {activeModel.modelNumber === 11 ? 'DEEPER MODEL' : `MODEL ${activeModel.modelNumber}`}
+                {activeModel.modelNumber === 11 ? 'DEEPPOSE · KEYPOINTS MODEL' : `MODEL ${activeModel.modelNumber}`}
               </span>
               <h3 className="font-military font-bold text-base sm:text-lg text-slate-100">
                 {activeModel.title}
