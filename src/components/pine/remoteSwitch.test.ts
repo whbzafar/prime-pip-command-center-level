@@ -1,0 +1,57 @@
+import {it,expect,vi,afterEach} from 'vitest';
+import {RemotePineEngine} from './remoteEngine';
+import {requestCalculation} from './requestCalculation';
+vi.mock('./requestCalculation',()=>({requestCalculation:vi.fn()}));
+vi.mock('../../utils/authClient',()=>({getStoredUser:()=>({id:'s1'})}));
+vi.mock('./pineLibrary',()=>({
+  pineLib:{get:()=>({shown:['s'],scripts:[{id:'s',name:'SBT',schema:{prepared:{reactsToViewport:false}}}]})},
+  authInit:(x:unknown)=>x,setIndicatorStatus:vi.fn()
+}));
+afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();vi.resetAllMocks()});
+async function setup(symbol='EURUSD'){
+  vi.useFakeTimers();
+  vi.stubGlobal('window', new EventTarget());
+  const engine=new RemotePineEngine();
+  const prepared=await engine.prepare('ppfx:s','ind_s');
+  expect(prepared.reactsToViewport).toBe(true);
+  const bars=Array.from({length:5000},(_,i)=>({time:1700000000000+i*60000,open:1,high:3,low:1,close:2}));
+  const onModel=vi.fn();
+  const session=engine.execute({prepared,bars,market:{symbol,timeframe:'1'}},{onModel});
+  return {session,bars,onModel};
+}
+it('extends history once on a deep pan and ignores subsequent viewport noise',async()=>{
+  const sizes:number[]=[];
+  vi.mocked(requestCalculation).mockImplementation(async init=>{
+    sizes.push(JSON.parse(String(init.body)).bars.length);
+    return Response.json({ok:true,model:{labels:[]}});
+  });
+  const {session,bars}=await setup();
+  await vi.advanceTimersByTimeAsync(1);
+  const range={left:bars[1400].time,right:bars[1700].time};
+  session.setVisibleRange(range);
+  await vi.advanceTimersByTimeAsync(200);
+  session.setVisibleRange(range);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(sizes).toEqual([1200,5000]);
+  session.stop();
+});
+it('recovers a transient failure without another tick',async()=>{
+  vi.mocked(requestCalculation).mockRejectedValueOnce(new TypeError('Offline'))
+    .mockResolvedValueOnce(Response.json({ok:true,model:{lines:[]}}));
+  const {session,onModel}=await setup('GBPUSD');
+  await vi.advanceTimersByTimeAsync(2100);
+  expect(onModel).toHaveBeenCalledTimes(1);
+  session.stop();
+});
+
+it('paints a matching cached preview while a return visit refreshes',async()=>{
+  vi.mocked(requestCalculation).mockResolvedValueOnce(Response.json({ok:true,model:{labels:[]}}))
+    .mockResolvedValueOnce(Response.json({ok:true,model:{labels:[]}}));
+  const first=await setup('XAUUSD');
+  await vi.advanceTimersByTimeAsync(5);
+  first.session.stop();
+  const next=await setup('XAUUSD');
+  await vi.advanceTimersByTimeAsync(5);
+  expect(next.onModel).toHaveBeenCalledTimes(2);
+  next.session.stop();
+});

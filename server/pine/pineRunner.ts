@@ -1,4 +1,6 @@
+import { chartQueue } from './chartQueue.js';
 import path from 'path';
+import { availableParallelism, freemem, totalmem } from 'node:os';
 import { createHash } from 'crypto';
 import { pathToFileURL } from 'url';
 import { pineCompat } from '../../src/utils/pineCompat';
@@ -76,6 +78,7 @@ export interface RunOutput {
   need?: SeriesNeed[];
   warnings?: string[];
   alerts?: any[];
+  retryable?: boolean;
   error?: string;
   line?: number | null;
   ms: number;
@@ -221,9 +224,15 @@ import fs from 'fs';
 import { containerMemory, isMediaActive } from '../runtimeMemory.js';
 // One worker by default: each worker is a full extra JS engine (tens of MB each, up to 128 MB under load). On the 512 MB server three of them
 // pushed memory over the limit and the host killed the whole app every hour or two. Bigger servers can set PPFX_PINE_WORKERS=2..3.
-const POOL_SIZE = Math.max(1, Math.min(3, Number(process.env.PPFX_PINE_WORKERS) || 1));
+// Keep the single-worker budget on small hosts. On larger machines leave
+// a CPU for HTTP and feeds, and keep the compiled engine warm across visits.
+const resources = containerMemory();
+const roomy = (resources?.limit ?? totalmem()/2**20) >= 3072 &&
+  (resources?.free ?? freemem()/2**20) >= 1024;
+const defaultWorkers = roomy && availableParallelism() >= 3 ? 2 : 1;
+const POOL_SIZE = Math.max(1, Math.min(3, Number(process.env.PPFX_PINE_WORKERS) || defaultWorkers));
 // An idle worker is ended after this long, which returns its memory (~100+ MB resident) to the 512 MB host; the next run starts a fresh one.
-const WORKER_IDLE_MS = Math.max(10_000, Number(process.env.PPFX_PINE_IDLE_MS) || 45_000);
+const WORKER_IDLE_MS = Math.max(10_000, Number(process.env.PPFX_PINE_IDLE_MS) || (roomy ? 600_000 : 45_000));
 type Slot = { w: Worker; busy: number; idle?: ReturnType<typeof setTimeout> };
 const pool: (Slot | null)[] = Array.from({ length: POOL_SIZE }, () => null);
 let seq = 0;
@@ -247,7 +256,7 @@ function slotFor(i: number): Slot | null {
   try {
     const w = new Worker(file, { resourceLimits: { maxOldGenerationSizeMb: 112, maxYoungGenerationSizeMb: 12 } }); const slot: Slot = { w, busy: 0 };
     w.on('message', (m: { id: number; out: RunOutput }) => { const f = pending.get(m.id); if (f) { pending.delete(m.id); slot.busy = Math.max(0, slot.busy - 1); f.done(m.out); if (slot.busy === 0) { clearTimeout(slot.idle); slot.idle = setTimeout(() => { if (slot.busy === 0) { try { void w.terminate(); } catch { /* ignore */ } } }, WORKER_IDLE_MS); (slot.idle as any)?.unref?.(); } } });
-    const fail = (why: string) => { for (const [id, f] of pending) if (f.slot === slot) { pending.delete(id); f.done({ ok: false, error: why, ms: 0 }); } if (pool[i] === slot) pool[i] = null; };
+    const fail = (why: string) => { for (const [id, f] of pending) if (f.slot === slot) { pending.delete(id); f.done({ ok: false, retryable:true, error: why, ms: 0 }); } if (pool[i] === slot) pool[i] = null; };
     w.on('error', (e) => fail(`Indicator worker error: ${e?.message || e}`));
     w.on('exit', () => fail('The indicator worker restarted — please try again.'));
     w.unref(); pool[i] = slot; return slot;
@@ -263,27 +272,34 @@ function pickWorker(): Slot | null {
 }
 // Shared across all students: an identical request is answered from memory, and identical requests that arrive together share one run.
 const sharedCache = new Map<string, { at: number; out: RunOutput }>();
-const inflight = new Map<string, Promise<RunOutput>>();
+const schedule = chartQueue<RunOutput>(POOL_SIZE, () => ({
+  ok:false, retryable:true, error:'The chart engine is busy. Please retry.', ms:0
+}));
 const SHARED_TTL = 15 * 60_000;
-export async function runScript(input: RunInput): Promise<RunOutput> {
+export async function runScript(input: RunInput, signal?: AbortSignal): Promise<RunOutput> {
   let key = ''; try { key = runKey(input, cleanBars(input.bars)); } catch { key = ''; }
   if (key) {
     const hit = sharedCache.get(key); if (hit && Date.now() - hit.at < SHARED_TTL) return { ...hit.out, ms: 0 };
-    const run = inflight.get(key); if (run) return run;
   }
-  const p = runScriptUncached(input).then((out) => { if (key && out.ok && !out.need) { sharedCache.set(key, { at: Date.now(), out }); if (sharedCache.size > 40) sharedCache.delete(sharedCache.keys().next().value as string); } return out; }).finally(() => { if (key) inflight.delete(key); });
-  if (key) inflight.set(key, p);
-  return p;
+  if (!key) return runScriptUncached(input);
+  return schedule(key, async () => {
+    const out = await runScriptUncached(input);
+    if (out.ok && !out.need) {
+      sharedCache.set(key, {at:Date.now(),out});
+      if (sharedCache.size > 40) sharedCache.delete(sharedCache.keys().next().value!);
+    }
+    return out;
+  }, signal);
 }
 async function runScriptUncached(input: RunInput): Promise<RunOutput> {
   const memory = containerMemory();
   const constrained = memory && memory.limit <= 768;
   if (constrained && (isMediaActive() || memory.free < 124 || pending.size >= 2)) {
-    return { ok: false, error: 'The indicator engine is busy. Try again in a moment.', ms: 0 };
+    return { ok: false, retryable:true, error: 'The indicator engine is busy. Try again in a moment.', ms: 0 };
   }
   const slot = pickWorker();
   if (!slot) {
-    if (constrained && !process.env.VERCEL) return { ok: false, error: 'The indicator engine is restarting. Try again in a moment.', ms: 0 };
+    if (constrained && !process.env.VERCEL) return { ok: false, retryable:true, error: 'The indicator engine is restarting. Try again in a moment.', ms: 0 };
     return runScriptInProcess(input);
   }
   const w = slot.w;
@@ -297,7 +313,7 @@ async function runScriptUncached(input: RunInput): Promise<RunOutput> {
     try { w.postMessage({ id, input }); }
     catch {
       pending.delete(id); slot.busy--; clearTimeout(dog);
-      resolve({ ok: false, error: 'The indicator engine restarted. Try again in a moment.', ms: 0 });
+      resolve({ ok: false, retryable:true, error: 'The indicator engine restarted. Try again in a moment.', ms: 0 });
     }
   });
   const ms = Date.now() - t0;

@@ -83,7 +83,7 @@ type SeriesHint = { symbol: string; timeframe: string; range?: { from?: number; 
 
 export class RemotePineEngine {
   readonly language = REMOTE_LANG;
-  readonly capabilities = { streaming: false, visibleRange: false, inputs: true, props: true };
+  readonly capabilities = { streaming: false, visibleRange: true, inputs: true, props: true };
   private readonly preparing = preparedByScope;
 
   constructor(
@@ -128,12 +128,12 @@ export class RemotePineEngine {
   private async loadPrepared(id: string, instanceId: string, scope: string) {
     const schema = pineLib.get().scripts.find(s=>s.id===id)?.schema;
     if(schema && instanceId === 'ind_'+id) {
-      return {...structuredClone(schema.prepared), token:{id, instanceId, scope, needs:schema.needs as SeriesHint[]}};
+      return {...structuredClone(schema.prepared), reactsToViewport:true, token:{id, instanceId, scope, needs:schema.needs as SeriesHint[]}};
     }
     const r = await requestCalculation(authInit({ method: 'POST', signal: AbortSignal.timeout(15_000), body: JSON.stringify({ id, instanceId }) }), '/api/pine/prepare');
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) throw new Error(j.error || `Indicator unavailable (HTTP ${r.status})`);
-    return { ...j.prepared, token: { id, instanceId, scope, needs: j.needs as SeriesHint[] | undefined } };
+    return { ...j.prepared, reactsToViewport:isSbtIndicator(id) || j.prepared?.reactsToViewport, token: { id, instanceId, scope, needs: j.needs as SeriesHint[] | undefined } };
   }
 
   execute(req: any, handlers: Handlers) {
@@ -152,6 +152,16 @@ export class RemotePineEngine {
     let running = false;
     let dirty = false;
     let refine=false;
+    let leftEdge: number | undefined = req.visibleRange?.left;
+    let expanded = false;
+    let panTimer: ReturnType<typeof setTimeout> | undefined;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let retries = 0;
+    const retry = () => {
+      if (stopped || retries >= 2 || !isSbtIndicator(id)) return false;
+      retryTimer = setTimeout(() => { if (!stopped) void run(); }, ++retries * 1800);
+      return true;
+    };
     let lastRunAt = 0;
     let lastAttemptAt = 0;
     let lastBarTime = 0;
@@ -198,11 +208,17 @@ export class RemotePineEngine {
     const run = async () => {
       if (stopped) return;
       if (running) { dirty = true; return; }
+      clearTimeout(retryTimer);
       running = true; dirty = false;
       try {
         const all = (req.getBars?.() || req.bars || []) as any[];
-        const limit=chartWindow(isSbtIndicator(id),inputs);
-        const quick=isSbtIndicator(id)&&!inputs.useDR&&inputs.visWin!==false&&limit>QUICK_BARS&&firstRound&&all.length>QUICK_BARS;
+        const base = chartWindow(isSbtIndicator(id),inputs);
+        // Vela reports the visible edges in epoch milliseconds. Start before
+        // reaching the last calculated bar and expand only once per market.
+        if (base === QUICK_BARS && leftEdge && all.length > QUICK_BARS &&
+            leftEdge <= all[all.length - QUICK_BARS + 120].time) expanded = true;
+        const limit = expanded ? MAX_BARS : base;
+        const quick=!expanded&&isSbtIndicator(id)&&!inputs.useDR&&inputs.visWin!==false&&limit>QUICK_BARS&&firstRound&&all.length>QUICK_BARS;
         const bars = all.slice(quick ? -QUICK_BARS : -limit).map(compact);
         if (!bars.length) return;
         // Backfill often appends only older history. Do not send the same private calculation twice.
@@ -240,17 +256,25 @@ export class RemotePineEngine {
           const j = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
           if (stopped) return;
           if (!j.ok) {
+            if ([502,503,504].includes(r.status) && retry()) return;
             reportFailure(Object.assign(new Error(j.error || 'The indicator failed to run.'), { line: j.line ?? null }));
             return;
           }
           if (j.need?.length) {
-            for (const [key, rows] of await Promise.all((j.need as SeriesHint[]).map(n => getSeries(n)))) series[key] = rows;
+            const required = await Promise.all((j.need as SeriesHint[]).map(n => getSeries(n)));
+            if (stopped) return;
+            if (isSbtIndicator(id) && required.some(([,rows]) => !rows.length)) {
+              if (!retry()) reportFailure(new Error('Required timeframe history is unavailable. Please retry.'));
+              return;
+            }
+            for (const [key, rows] of required) series[key] = rows;
             continue;
           }
           for (const w of j.warnings || []) handlers.onWarning?.({ message: w });
           for (const a of j.alerts || []) handlers.onAlert?.(a);
           const out = { ...(isSbtIndicator(id) ? sbtChartModel(j.model) : leanModel(j.model)), id: instanceId };
           if (isSbtIndicator(id)) markSubmittedBar(out, bars[bars.length - 1]);
+          retries = 0;
           handlers.onModel(out);
           lastDelivered = signature;
           deliveredAt = Date.now();
@@ -263,6 +287,7 @@ export class RemotePineEngine {
         if (!stopped) reportFailure(new Error('Missing indicator history. Retry this timeframe.'));
       } catch (err: any) {
         if (!stopped && err?.name !== 'AbortError') {
+          if ((err?.name === 'TimeoutError' || err instanceof TypeError) && retry()) return;
           reportFailure(new Error(err?.name === 'TimeoutError' ? 'The indicator calculation timed out. It will retry on the next update.' : 'Could not reach the indicator server. It will retry on the next update.'));
         }
       } finally {
@@ -277,17 +302,26 @@ export class RemotePineEngine {
 
     // Run at once on the bars already on screen (fast first paint), then again when the full history lands.
     queueMicrotask(()=>void run());
-    const resize=()=>{if(!stopped){firstRound=false;void run()}};
+    const resize=()=>{if(!stopped){expanded=false;leftEdge=undefined;firstRound=false;void run()}};
     if(isSbtIndicator(id))window.addEventListener(historyChanged,resize);
 
     return {
-      stop() { stopped = true; window.removeEventListener(historyChanged,resize); try { ctrl?.abort(); } catch { /* ignore */ } },
+      stop() { stopped = true; clearTimeout(panTimer); clearTimeout(retryTimer); window.removeEventListener(historyChanged,resize); try { ctrl?.abort(); } catch { /* ignore */ } },
       update(nextInputs: Record<string, any>, nextProps?: Record<string, any>) {
         inputs = { ...inputs, ...(nextInputs || {}) };
         if (nextProps) props = { ...props, ...nextProps };
         run();
       },
-      setVisibleRange() { /* not viewport dependent */ },
+      setVisibleRange(range: {left:number;right:number}) {
+        if (stopped || expanded || !isSbtIndicator(id)) return;
+        leftEdge = range.left;
+        clearTimeout(panTimer);
+        const bars = req.getBars?.() ?? req.bars;
+        if (chartWindow(true,inputs) === QUICK_BARS && bars.length > QUICK_BARS &&
+            range.left > 0 && range.left <= bars[bars.length - QUICK_BARS + 120].time) {
+          panTimer = setTimeout(() => { if (!stopped && !expanded) void run(); }, 100);
+        }
+      },
       notifyBars(reason?: 'backfill' | 'complete') {
         if (reason === 'backfill') return;
         if (reason === 'complete') { waitingForHistory = false; run(); return; }
