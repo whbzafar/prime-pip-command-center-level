@@ -1,11 +1,11 @@
-import {cachedTvBars} from '../tvFeed.js';
+import {cachedTvContext} from '../tvFeed.js';
 
 type Hint = {symbol:string; timeframe:string; range?:{limit?:number}};
 
 // Resolve only same-symbol series. The script uses the chart ticker as its key,
 // while the candles must use the broker's full identifier (including aliases).
 export async function brokerContext(feed:string, ticker:string, hints:Hint[],
-  supplied:Record<string,any[]>, read=cachedTvBars) {
+  supplied:Record<string,any[]>, read=cachedTvContext) {
   if (typeof feed !== 'string' || feed.length>40 || !/^[A-Z0-9_.!&-]+:[A-Z0-9_.!&-]+$/.test(feed)) return supplied;
   const series = {...supplied};
   const same = hints.filter(n=>n.symbol==='$SYM' && /^(1|3|5|15|30|60|120|240|D|W|M)$/.test(n.timeframe));

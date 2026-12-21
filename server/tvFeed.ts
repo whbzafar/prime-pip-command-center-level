@@ -252,7 +252,47 @@ export async function cachedTvBars(symbol: string, tf: string, count: number, tt
   }
   return pending;
 }
+/**
+ * Higher-timeframe context for the SBT indicator: answer instantly from the last copy (up to 30 min old) and refresh it in the
+ * background when it is older than a minute, so switching back to a pair or timeframe never waits for a new feed download.
+ * First visit to a pair still downloads once; later visits and the next refresh are served from memory.
+ */
+const CONTEXT_FRESH_MS = 60_000;
+const CONTEXT_MAX_AGE_MS = 30 * 60_000;
+export async function cachedTvContext(symbol: string, tf: string, count: number): Promise<TvBar[]> {
+  const key = `${symbol}|${tf}|${count}`;
+  const hit = cache.get(key);
+  const age = hit ? Date.now() - hit.at : Infinity;
+  if (hit && age < CONTEXT_MAX_AGE_MS) {
+    if (age >= CONTEXT_FRESH_MS) void cachedTvBars(symbol, tf, count, CONTEXT_FRESH_MS).catch(() => {});
+    return hit.bars;
+  }
+  return cachedTvBars(symbol, tf, count);
+}
+/**
+ * Keep the most-used pairs' candles in memory so a click on a pair or timeframe is answered without waiting on the feed:
+ * chart windows (H1, M15, M5) plus the W / D / H4 context the SBT indicator needs. Slow and staggered so the feed is never hammered;
+ * set PPFX_FEED_WARM=0 to switch it off.
+ */
+const WARM_FEEDS = ['FOREXCOM:XAUUSD', 'FOREXCOM:EURUSD', 'FOREXCOM:GBPUSD', 'FOREXCOM:USDJPY', 'FOREXCOM:XAGUSD', 'FOREXCOM:AUDUSD'];
+let warmerStarted = false;
+function startFeedWarmer() {
+  if (warmerStarted || process.env.PPFX_FEED_WARM === '0' || process.env.VITEST || process.env.NODE_ENV === 'test') return;
+  warmerStarted = true;
+  const frames: [string, number][] = [['60', 1200], ['15', 1200], ['5', 1200], ['240', 1500], ['D', 1500], ['W', 1500]];
+  const jobs = WARM_FEEDS.flatMap(feed => frames.map(([tf, count]) => ({ feed, tf, count })));
+  let n = 0;
+  const step = () => {
+    const job = jobs[n++ % jobs.length];
+    // Skip anything still fresh; otherwise refresh with a short lifetime so the copy being served is at most a few minutes old.
+    void cachedTvBars(job.feed, job.tf, job.count, 4 * 60_000).catch(() => {});
+  };
+  const timer = setInterval(step, 3_000);
+  timer.unref?.();
+  setTimeout(step, 20_000).unref?.();
+}
 export function registerTvFeedRoutes(app: Express, requireMember: RequestHandler) {
+  startFeedWarmer();
   app.get("/api/tv/bars", requireMember, async (req, res) => {
     const symbol = String(req.query.symbol || "").toUpperCase(); const tf = String(req.query.tf || "60");
     const count = Math.max(2, Math.min(5000, Math.trunc(Number(req.query.count)) || 1500));
