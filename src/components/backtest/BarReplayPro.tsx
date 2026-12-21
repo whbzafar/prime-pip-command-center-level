@@ -291,12 +291,15 @@ export const BarReplayPro: React.FC = () => {
       // Bars around the start date for one timeframe: context before it + future bars after it.
       const gather = async (pText: string, from = start) => {
         const pMs = PERIOD_MS[pText];
-        const context = await fetchWith(pText, from);
+        const firstEnd = Math.min(Date.now() + pMs, from + 500 * pMs);
+        const [context, first] = await Promise.all([fetchWith(pText, from),
+          from < Date.now() ? fetchWith(pText, firstEnd) : Promise.resolve([])]);
         let future: KLineData[] = [];
         let to = from;
         for (let i = 0; i < 8 && future.length < 400 && to < Date.now(); i++) {
-          to = Math.min(Date.now() + pMs, to + 500 * pMs);
-          const chunk = await fetchWith(pText, to);
+          if (stale()) return [];
+          to = i === 0 ? firstEnd : Math.min(Date.now() + pMs, to + 500 * pMs);
+          const chunk = i === 0 ? first : await fetchWith(pText, to);
           future = mergeBars(future, chunk.filter((b) => b.timestamp >= from));
           if (!chunk.length && to > from + 4000 * pMs) break;
         }

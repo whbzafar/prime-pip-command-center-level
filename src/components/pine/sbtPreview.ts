@@ -7,6 +7,11 @@ type Request = Parameters<Execute>[0];
 type Handlers = Parameters<Execute>[1];
 
 const previews = new Map<string, { at: number; model: Parameters<Handlers['onModel']>[0] }>();
+// Bind each remote result to the candle submitted, even if ticks arrived in flight.
+const submitted = new WeakMap<object, string>();
+export function markSubmittedBar(model: object, values: unknown[]) {
+  submitted.set(model, JSON.stringify(values));
+}
 const PREVIEW_TTL = 120_000;
 
 /** Paint the last matching SBT result while the engine refreshes it. */
@@ -25,10 +30,11 @@ export function executeSbt(
   const viewer = getStoredUser()?.id;
   const latestBar = () => {
     const bar = (req.getBars?.() ?? req.bars).at(-1);
-    return bar && JSON.stringify([bar.time,bar.open,bar.high,bar.low,bar.close,bar.volume]);
+    return bar && JSON.stringify([bar.time,bar.open,bar.high,bar.low,bar.close,bar.volume ?? 0]);
   };
+  const windowSize = chartWindow(true, req.inputs ?? {});
   const key = (time: string) => JSON.stringify([
-    viewer, scope, chartWindow(true,{}), req.market.symbol, req.market.timeframe, req.market.chartStyle,
+    viewer, scope, windowSize, req.market.symbol, req.market.timeframe, req.market.chartStyle,
     req.market.session, req.inputs, req.props, time,
   ]);
   const time = latestBar();
@@ -66,8 +72,9 @@ export function executeSbt(
         if (!active()) return;
         rendered = true;
         const last = latestBar();
-        if (viewer && last && last === time && !settingsChanged) {
-          const k = key(last);
+        const snapshot = submitted.get(model) ?? (last === time ? last : undefined);
+        if (viewer && snapshot && !settingsChanged && windowSize === chartWindow(true, req.inputs ?? {})) {
+          const k = key(snapshot);
           previews.delete(k);
           previews.set(k, { at: Date.now(), model });
           if (previews.size > 24) previews.delete(previews.keys().next().value!);

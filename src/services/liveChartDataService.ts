@@ -51,7 +51,16 @@ export async function fetchDukascopyRealtimeQuote(symbol: string): Promise<Dukas
   return null;
 }
 
-export async function fetchLiveChartCandles(
+const chartRequests = new Map<string, ReturnType<typeof loadChartCandles>>();
+export function fetchLiveChartCandles(...args: Parameters<typeof loadChartCandles>) {
+  const key = JSON.stringify(args);
+  const running = chartRequests.get(key);
+  if (running) return running;
+  const task = loadChartCandles(...args).finally(() => chartRequests.delete(key));
+  chartRequests.set(key, task);
+  return task;
+}
+async function loadChartCandles(
   symbol: string,
   timeframe: string,
   limit: number = 350,
@@ -59,7 +68,7 @@ export async function fetchLiveChartCandles(
 ): Promise<{ ok: boolean; candles: LiveCandle[]; source: string; error?: string }> {
   const cleanSym = symbol.toUpperCase().replace(/[^A-Z0-9]/g, '');
   const cleanTf = timeframe.toUpperCase();
-  const cacheKey = `${cleanSym}_${cleanTf}_${limit}_${options?.range || ''}_${options?.period1 || ''}_${options?.provider || ''}`;
+  const cacheKey = `${cleanSym}_${cleanTf}_${limit}_${options?.range || ''}_${options?.period1 || ''}_${options?.period2 || ''}_${options?.provider || ''}`;
 
   // 1. Check local memory cache (15s validity for live, instant for switching)
   const cached = memoryChartCache.get(cacheKey);
@@ -83,6 +92,8 @@ export async function fetchLiveChartCandles(
     if (res.ok) {
       const data = await res.json();
       if (data.ok && Array.isArray(data.candles) && data.candles.length > 0) {
+        memoryChartCache.delete(cacheKey);
+        if (memoryChartCache.size >= 24) memoryChartCache.delete(memoryChartCache.keys().next().value!);
         memoryChartCache.set(cacheKey, {
           candles: data.candles,
           timestamp: Date.now(),
@@ -130,6 +141,8 @@ export async function fetchLiveChartCandles(
           volume: parseFloat(k[5]),
         }));
 
+        memoryChartCache.delete(cacheKey);
+        if (memoryChartCache.size >= 24) memoryChartCache.delete(memoryChartCache.keys().next().value!);
         memoryChartCache.set(cacheKey, {
           candles: parsed,
           timestamp: Date.now(),

@@ -25,7 +25,7 @@
 .pp-theme-card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); border-color: var(--tc-accent); }
 .pp-theme-card[aria-pressed='true'] { border-color: var(--tc-accent); box-shadow: 0 0 0 2px var(--tc-accent); }
 .pp-theme-card:focus-visible { outline: 2px solid var(--tc-accent); outline-offset: 2px; }
-.pp-theme-preview { border-radius: 9px; overflow: hidden; border: 1px solid var(--tc-line); background: var(--tc-base); padding: 8px; }
+.pp-theme-preview { display:block; border-radius: 9px; overflow: hidden; border: 1px solid var(--tc-line); background: var(--tc-base); padding: 8px; }
 .pp-theme-preview .bar { height: 6px; border-radius: 3px; }
 .pp-theme-preview .row { display: flex; gap: 6px; margin-top: 7px; }
 .pp-theme-preview .card { flex: 1; height: 26px; border-radius: 6px; background: var(--tc-surface); border: 1px solid var(--tc-line); }
@@ -35,7 +35,7 @@
 .pp-theme-tag { font-size: 11px; opacity: .7; margin-top: 2px; }
 
 @media (prefers-reduced-motion: no-preference) {
-  html[data-pp-theme] body, html[data-pp-theme] #root * {
+  html[data-pp-theme] body, html[data-pp-theme] .prime-command-shell {
     transition: background-color .25s ease, border-color .25s ease, color .2s ease, fill .2s ease, stroke .2s ease;
   }
 }
@@ -93,3 +93,48 @@ html[data-pp-theme] hr { border-color: var(--pp-theme-overlay); }
 /* Tailwind white/black utilities used for overlays and hairlines follow the theme's text and crust colours */
 html[data-pp-theme] .text-white { color: var(--pp-theme-text); }
 html[data-pp-theme] .bg-black { background-color: var(--pp-theme-crust); }
+
+/* Finishes affect the workspace chrome. Chart drawing layers keep their own styles. */
+html[data-pp-finish="grid"] .prime-command-shell::after {
+  background-image: linear-gradient(var(--pp-theme-overlay) 1px,transparent 1px),
+                    linear-gradient(90deg,var(--pp-theme-overlay) 1px,transparent 1px);
+  background-size: 42px 42px;
+  opacity: .2;
+  animation: none;
+}
+html[data-pp-finish="grid"] .prime-command-shell { --desk-radius: 6px; font-variant-numeric: tabular-nums; }
+html[data-pp-finish="grid"] .prime-command-shell :is(h1,h2) { letter-spacing: .045em; }
+html[data-pp-finish="glass"] .prime-command-shell { --desk-radius: 22px; }
+html[data-pp-finish="glass"] .prime-command-shell::before {
+  background: radial-gradient(ellipse at 10% 12%, color-mix(in srgb,var(--pp-theme-accent) 22%,transparent),transparent 45%),
+              radial-gradient(ellipse at 95% 46%, color-mix(in srgb,var(--color-purple-400) 16%,transparent),transparent 48%);
+}
+html[data-pp-finish="matte"] .prime-command-shell { --desk-radius: 12px; background:var(--pp-theme-crust); }
+html:is([data-pp-finish="matte"],[data-pp-finish="folio"]) .prime-command-shell::after,
+html[data-pp-finish="matte"] .prime-command-shell::before { display:none; }
+html[data-pp-finish="folio"] .prime-command-shell { --desk-radius: 10px; }
+html[data-pp-finish="folio"] .prime-command-shell :is(h1,h2), .pp-theme-card[data-finish="folio"] .pp-theme-name {
+  font-family: Georgia, Cambria, serif;
+  letter-spacing: .015em;
+  text-transform: none;
+}
+html[data-pp-finish] .prime-command-shell :is(.prime-card,.prime-card-elevated,.prime-premium-card,.prime-glass-card,.prime-glass-surface) {
+  border-radius: var(--desk-radius);
+  box-shadow: inset 0 1px 0 color-mix(in srgb,var(--pp-theme-text) 7%,transparent),0 8px 22px #0002;
+}
+html[data-pp-finish="matte"] .prime-command-shell :is(.prime-card,.prime-card-elevated,.prime-premium-card,.prime-glass-card) {
+  background:var(--pp-theme-base); box-shadow:none;
+}
+html[data-pp-finish] .prime-command-shell :is(.prime-input,button.rounded-xl,button.rounded-lg) {
+  border-radius: min(var(--desk-radius), 16px);
+}
+html[data-pp-finish] .prime-command-shell :is(button,input,select):focus-visible {
+  outline: 2px solid var(--pp-theme-accent); outline-offset:2px;
+}
+@media (max-width: 540px) {
+  .pp-theme-grid {grid-template-columns: repeat(2,minmax(0,1fr)); gap:9px}
+  .pp-theme-card {padding:7px}
+  .pp-theme-name {font-size:12px}
+  .pp-theme-preview {padding:4px}
+  .pp-theme-preview .dots i {width:7px;height:7px}
+}
