@@ -1,210 +1,95 @@
+/* Terminal themes.
+   A theme is applied by src/utils/terminalThemes.ts, which rewrites the Tailwind colour variables
+   (--color-slate-*, --color-cyan-* ...) and the app's own tokens on <html>. Everything that reads those
+   variables (nearly every element) re-skins at once. The rules below cover the few places that use
+   hard-coded colours (shell glow, glass cards, inputs, scrollbars, selection, charts' canvas frame). */
+
 .pp-pal {
   margin: auto;
-  width: min(720px, 94vw);
+  width: min(760px, 94vw);
   max-height: 88dvh;
   overflow: auto;
-  background: #09101e;
-  color: #eef6ff;
-  border: 1px solid #ffffff28;
+  background: var(--color-slate-900, #0e1628);
+  color: var(--color-slate-100, #eef6ff);
+  border: 1px solid color-mix(in srgb, var(--color-slate-100, #fff) 16%, transparent);
   border-radius: 20px;
 }
-.pp-pal::backdrop {
-  background: #030617ac;
-}
-html[data-prime-palette] #root .prime-command-shell {
-  background: radial-gradient(ellipse at 85% 2%, var(--pp-tint), transparent 56%), var(--pp-base) !important;
-  background-attachment: fixed !important;
-}
-html[data-prime-palette]
-  #root
-  .prime-command-shell
-  :is(
-    header,
-    nav,
-    main .glass-panel,
-    main .glass-card,
-    main .bg-slate-900,
-    main .bg-slate-950,
-    .pp-wallet-panel
-  ) {
-  background-color: color-mix(in srgb, var(--pp-base) 86%, var(--pp-tint)) !important;
-  border-color: color-mix(in srgb, var(--pp-focus) 24%, transparent) !important;
-}
-html[data-prime-palette]
-  #root
-  .prime-command-shell
-  :is([data-active-nav='true'], [role='tab'][aria-selected='true']) {
-  background: var(--pp-focus) !important;
-  color: #06101d !important;
-  box-shadow: 0 0 18px color-mix(in srgb, var(--pp-focus) 24%, transparent) !important;
-}
-html[data-prime-palette] #root .prime-command-shell :is(.text-cyan-300, .text-cyan-400, .text-sky-300) {
-  color: var(--pp-focus) !important;
-}
-html[data-prime-palette] #root .prime-command-shell :focus-visible {
-  outline: 2px solid var(--pp-focus);
-  outline-offset: 2px;
-}
+.pp-pal::backdrop { background: rgba(3, 6, 23, .68); }
 
-html[data-prime-palette] #root .prime-command-shell {
-  background: transparent !important;
-  isolation: isolate;
-  --pp-font: system-ui;
+.pp-theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.pp-theme-card {
+  position: relative; display: block; width: 100%; text-align: left; cursor: pointer; padding: 10px;
+  border-radius: 14px; border: 1px solid var(--tc-line); background: var(--tc-crust); color: var(--tc-text);
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
 }
-html[data-prime-palette] #root .prime-command-shell::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    linear-gradient(
-      165deg,
-      color-mix(in srgb, var(--pp-base) var(--pp-shade,55%), transparent),
-      color-mix(in srgb, var(--pp-base) max(72%,var(--pp-shade,55%)), transparent)
-    ),
-    var(--pp-landscape) center/cover,
-    var(--pp-base);
-}
-html[data-prime-palette]
-  #root
-  .prime-command-shell
-  :is(
-    header,
-    nav,
-    .glass-panel,
-    .glass-card,
-    .pp-wallet-panel,
-    main .bg-slate-900,
-    main .bg-slate-950,
-    main div.rounded-2xl.border,
-    main section.rounded-xl.border
-  ) {
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--pp-tint) 20%, transparent), transparent 58%),
-    color-mix(in srgb, var(--pp-base) 84%, transparent) !important;
-  border-color: color-mix(in srgb, var(--pp-focus) 28%, transparent) !important;
-  border-radius: var(--pp-radius);
-  box-shadow:
-    0 8px 26px #0002,
-    inset 0 1px #ffffff0d;
-}
-html[data-scene-style] .prime-command-shell :is(h1, h2, h3) {
-  font-family: var(--pp-heading, inherit);
-  letter-spacing: var(--pp-tracking, -0.02em);
-}
-html[data-scene-style='neon'] {
-  --pp-heading: monospace;
-  --pp-tracking: 0.06em;
-}
-html[data-scene-style='neon'] .prime-command-shell :is(h1, h2, h3) {
-  text-shadow: 0 0 16px var(--pp-focus);
-}
-html[data-scene-style='natural'] {
-  --pp-heading: Georgia, serif;
-  --pp-tracking: 0.015em;
-}
-html[data-scene-style='cinema'] {
-  --pp-heading: Georgia, serif;
-  --pp-tracking: 0.055em;
-}
-html[data-scene-style='cinema'] .prime-command-shell :is(h1, h2) {
-  font-style: italic;
-}
-html[data-scene-style] .prime-command-shell button.rounded-lg {
-  border-radius: var(--pp-radius);
-}
-@media (max-width: 640px) {
-  html[data-prime-palette] #root .prime-command-shell::before {
-    background-position: 50% 40%;
-  }
-  .pp-pal button {
-    min-height: 40px;
+.pp-theme-card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); border-color: var(--tc-accent); }
+.pp-theme-card[aria-pressed='true'] { border-color: var(--tc-accent); box-shadow: 0 0 0 2px var(--tc-accent); }
+.pp-theme-card:focus-visible { outline: 2px solid var(--tc-accent); outline-offset: 2px; }
+.pp-theme-preview { border-radius: 9px; overflow: hidden; border: 1px solid var(--tc-line); background: var(--tc-base); padding: 8px; }
+.pp-theme-preview .bar { height: 6px; border-radius: 3px; }
+.pp-theme-preview .row { display: flex; gap: 6px; margin-top: 7px; }
+.pp-theme-preview .card { flex: 1; height: 26px; border-radius: 6px; background: var(--tc-surface); border: 1px solid var(--tc-line); }
+.pp-theme-preview .dots { display: flex; gap: 4px; margin-top: 7px; }
+.pp-theme-preview .dots i { width: 10px; height: 10px; border-radius: 50%; display: block; }
+.pp-theme-name { margin-top: 8px; font-weight: 700; font-size: 13px; display: flex; justify-content: space-between; align-items: center; }
+.pp-theme-tag { font-size: 11px; opacity: .7; margin-top: 2px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-pp-theme] body, html[data-pp-theme] #root * {
+    transition: background-color .25s ease, border-color .25s ease, color .2s ease, fill .2s ease, stroke .2s ease;
   }
 }
-.prime-guest.pa-workspace {
-  background: linear-gradient(160deg, #0c162d, #050519 66%, #0d0922);
-  border-color: #4094cf;
-  box-shadow:
-    -2px 0 16px #bb44ff52,
-    2px 0 20px #22dfff33;
+
+/* ---- Whole-interface layer: only when a theme is active ---------------------------------------- */
+html[data-pp-theme] { background: var(--pp-theme-crust); color: var(--pp-theme-text); }
+html[data-pp-theme] body { background: var(--pp-theme-crust); color: var(--pp-theme-text); }
+
+html[data-pp-theme] .prime-command-shell {
+  background:
+    radial-gradient(900px 520px at 8% 0%, color-mix(in srgb, var(--pp-theme-accent) 14%, transparent), transparent 62%),
+    radial-gradient(760px 520px at 92% 18%, color-mix(in srgb, var(--color-sky-400) 10%, transparent), transparent 62%),
+    linear-gradient(180deg, var(--prime-bg-1) 0%, var(--prime-bg-0) 70%);
 }
-.prime-guest.pa-workspace .pa-actions button {
-  padding: 6px 9px;
-  font-size: 12px;
+html[data-pp-theme] .prime-command-shell::before {
+  background:
+    radial-gradient(circle at 22% 32%, color-mix(in srgb, var(--color-emerald-400) 9%, transparent), transparent 24%),
+    radial-gradient(circle at 78% 58%, color-mix(in srgb, var(--color-blue-400) 10%, transparent), transparent 26%),
+    radial-gradient(circle at 50% 100%, color-mix(in srgb, var(--color-amber-400) 6%, transparent), transparent 22%);
 }
-.prime-guest.pa-workspace .pa-body small {
-  font-size: 10px;
-  line-height: 1.4;
+html[data-pp-theme] .prime-command-shell::after {
+  background-image:
+    radial-gradient(circle at 20% 20%, color-mix(in srgb, var(--pp-theme-text) 80%, transparent) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 70% 65%, color-mix(in srgb, var(--pp-theme-accent) 65%, transparent) 0 1px, transparent 1.5px);
 }
 
-html[data-prime-palette] .prime-command-shell :is(header,nav,.glass-panel,.pp-wallet-panel) button:enabled:hover {
- box-shadow:inset 0 0 0 1px var(--pp-focus),0 4px 12px #0002;
+html[data-pp-theme] .prime-command-shell :is(.prime-card, .prime-card-elevated, .prime-premium-card, .prime-glass-card, .prime-glass-surface, .prime-gradient-box, .prime-gold-accent-box) {
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--pp-theme-text) 7%, transparent), color-mix(in srgb, var(--pp-theme-text) 2%, transparent) 42%, color-mix(in srgb, var(--pp-theme-crust) 72%, transparent)),
+    color-mix(in srgb, var(--pp-theme-base) 72%, transparent);
+  border-color: color-mix(in srgb, var(--pp-theme-text) 11%, transparent);
 }
-html[data-prime-palette] .prime-command-shell :is(nav,header) button:disabled{opacity:.58}
-html[data-prime-palette] .prime-command-shell :is(nav,header,.glass-panel) :is(input,select,textarea):focus{outline:2px solid var(--pp-focus);outline-offset:2px}
-html[data-scene-style="breeze"] #root .prime-command-shell::after{
- content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;
- background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 120'%3E%3Cdefs%3E%3Cmask id='m'%3E%3Ccircle cx='110' cy='63' r='35' fill='white'/%3E%3Ccircle cx='121' cy='55' r='31'/%3E%3C/mask%3E%3C/defs%3E%3Cpath fill='white' mask='url(%23m)' d='M0 0H200V120H0Z'/%3E%3Cpath fill='white' d='M136 27l2 10 10 2-9 5 1 10-7-7-10 4 4-10-6-7 10 1z'/%3E%3C/svg%3E") 96% 10%/min(36vw,390px) auto no-repeat,
- repeating-linear-gradient(168deg,transparent 0%,#bbffea24 12%,#00362633 23%,transparent 31%) 0 0/180% 180%,linear-gradient(100deg,#00382766,#00664470);
+html[data-pp-theme] .prime-command-shell .prime-card-interactive:hover {
+  border-color: color-mix(in srgb, var(--pp-theme-accent) 35%, transparent);
+  box-shadow: 0 20px 52px rgba(0, 0, 0, .36), 0 0 32px color-mix(in srgb, var(--pp-theme-accent) 12%, transparent);
 }
-@media(prefers-reduced-motion:no-preference){
- html[data-scene-style="breeze"] #root .prime-command-shell::after{animation:ppWind 14s ease-in-out infinite alternate}
- @keyframes ppWind{to{background-position:96% 12%,100% 72%,0 0}}
-}
-@media(max-width:640px){
- html[data-prime-palette] #root .prime-command-shell :is(.glass-card,.glass-panel,nav,header){background-color:color-mix(in srgb,var(--pp-base) 93%, transparent)!important}
+html[data-pp-theme] .prime-command-shell .prime-input {
+  background: color-mix(in srgb, var(--pp-theme-crust) 78%, transparent);
+  border-color: color-mix(in srgb, var(--pp-theme-text) 14%, transparent);
 }
 
-.pp-shade{display:flex;align-items:center;gap:12px;padding:14px 0;font-size:13px}
-.pp-shade input{min-width:0;flex:1;accent-color:var(--pp-focus,#7ce6ef)}
-.pp-pal .pp-scene-tile{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;line-height:1.45;color:#ced7e6}
-.pp-scene-tile img,.pp-scene-tile::before{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
-.pp-scene-tile::before{content:'';z-index:-1;background:linear-gradient(#0002,#02071342 32%,#030717ee 82%)}
-.pp-scene-tile b{color:white;font-size:14px;letter-spacing:-.02em}
-.pp-scene-tile br{display:none}
-.pp-scene-tile span{width:100%}
-.pp-pal .pp-scene-tile[aria-pressed=true] span{filter:drop-shadow(0 1px 3px #000)}
-html[data-prime-palette] #root .prime-command-shell :is(header,nav) button[aria-pressed=true]{background:var(--pp-focus);color:#091429;border-color:transparent}
-html[data-prime-palette] #root .prime-command-shell :is(.glass-card,.glass-panel) :is(input,select,textarea):focus{border-color:var(--pp-focus);outline-offset:2px}
-html[data-scene-style=editorial] .prime-command-shell :is(h1,h2){font-weight:800;letter-spacing:-.035em}
-html[data-scene-style=natural] .prime-command-shell .glass-card{box-shadow:0 12px 35px #0003,inset 0 1px #ffffff1a}
-html[data-scene-style=cinema] .prime-command-shell .glass-panel{border-top:2px solid color-mix(in srgb,var(--pp-focus) 60%,transparent)}
-@media(prefers-reduced-motion:no-preference) and (hover:hover){
- .pp-scene-tile img{transition:transform .4s ease}
- .pp-scene-tile:hover img{transform:scale(1.08)}
-}
-@media(max-width:640px){html[data-prime-palette] #root .prime-command-shell{background-attachment:scroll!important}.pp-pal{overscroll-behavior:contain}}
+/* Native controls, selection, scrollbars, caret, focus, links */
+html[data-pp-theme] { color-scheme: dark; accent-color: var(--pp-theme-accent); }
+html[data-pp-theme] ::selection { background: color-mix(in srgb, var(--pp-theme-accent) 38%, transparent); color: var(--pp-theme-text); }
+html[data-pp-theme] input, html[data-pp-theme] textarea, html[data-pp-theme] select { caret-color: var(--pp-theme-accent); }
+html[data-pp-theme] :focus-visible { outline-color: var(--pp-theme-accent); }
+html[data-pp-theme] * { scrollbar-color: var(--pp-theme-overlay) var(--pp-theme-crust); }
+html[data-pp-theme] ::-webkit-scrollbar-track { background: var(--pp-theme-crust); }
+html[data-pp-theme] ::-webkit-scrollbar-thumb { background: var(--pp-theme-overlay); border-radius: 8px; }
+html[data-pp-theme] ::-webkit-scrollbar-thumb:hover { background: var(--pp-theme-muted); }
+html[data-pp-theme] ::placeholder { color: var(--pp-theme-muted); }
+html[data-pp-theme] option { background: var(--pp-theme-base); color: var(--pp-theme-text); }
+html[data-pp-theme] hr { border-color: var(--pp-theme-overlay); }
 
-html[data-prime-palette] #root .prime-command-shell {
-  --pp-control: min(12px,calc(var(--pp-radius) * .6));
-  --pp-line: color-mix(in srgb,var(--pp-focus) 36%,var(--pp-base));
-  --pp-surface: color-mix(in srgb,var(--pp-base) 80%,var(--pp-tint));
-  accent-color: var(--pp-focus);
-  scrollbar-color: var(--pp-line) var(--pp-base);
-}
-html[data-scene-style="editorial"] #root .prime-command-shell { --pp-control: 4px; }
-html[data-scene-style="natural"] #root .prime-command-shell { --pp-control: 24px; }
-html[data-scene-style="neon"] #root .prime-command-shell { --pp-control: 2px; }
-html[data-prime-palette] #root .prime-command-shell :is(nav button,header button,[role=tab],main select,main input:is([type=text],[type=search],[type=number])) {
-  border-radius:var(--pp-control);
-  border-color:var(--pp-line);
-}
-html[data-prime-palette] #root .prime-command-shell :is(main select,main input:is([type=text],[type=search],[type=number])) {
-  background-color:var(--pp-surface);
-  color:#f3f7ff;
-}
-html[data-prime-palette] #root .prime-command-shell :is(nav button:hover,header button:hover,[role=tab][aria-selected=true],nav [aria-current=page]){
-  box-shadow:inset 0 -2px var(--pp-focus);
-  background-color:var(--pp-surface);
-  color:var(--pp-focus);
-}
-html[data-prime-palette] #root .prime-command-shell :focus-visible {outline:2px solid var(--pp-focus);outline-offset:2px}
-html[data-prime-palette] #root .prime-command-shell main :is(.glass-card,.glass-panel,.pp-wallet-panel,section.rounded-xl.border) {
-  padding:clamp(14px,1.6vw,24px);
-  border-inline-start:3px solid var(--pp-line);
-}
-html[data-prime-palette][data-density=compact] #root .prime-command-shell main :is(.glass-card,.glass-panel,.pp-wallet-panel,section.rounded-xl.border) {
-  padding:10px;
-  border-radius:8px;
-}
+/* Tailwind white/black utilities used for overlays and hairlines follow the theme's text and crust colours */
+html[data-pp-theme] .text-white { color: var(--pp-theme-text); }
+html[data-pp-theme] .bg-black { background-color: var(--pp-theme-crust); }
