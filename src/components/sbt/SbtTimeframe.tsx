@@ -9,14 +9,14 @@ const TONES: Record<TfSection['tone'], { text: string; border: string; chip: str
   sky: { text: 'text-sky-300', border: 'border-sky-500/30', chip: 'bg-sky-500/10 border-sky-500/30 text-sky-200' },
 };
 
-export const SbtTimeframe: React.FC = () => (
-  <div className="space-y-5" data-testid="sbt-timeframe-view">
+export const SbtNotesView: React.FC<{ testId: string; tag: string; title: string; subtitle: string; sections: TfSection[] }> = ({ testId, tag, title, subtitle, sections }) => (
+  <div className="space-y-5" data-testid={testId}>
     <header className="rounded-2xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 to-slate-950/90 p-5">
-      <div className="text-[10px] font-mono-code font-bold tracking-widest text-amber-300">PRO TIME FRAME</div>
-      <h3 className="text-xl font-military font-bold text-slate-50 tracking-wide">Multiple Timeframe Analysis (MTA)</h3>
-      <p className="mt-1 text-sm text-slate-300">How the timeframes work together in the SBT models: which one leads, what wins in a conflict, and how to use each timeframe.</p>
+      <div className="text-[10px] font-mono-code font-bold tracking-widest text-amber-300">{tag}</div>
+      <h3 className="text-xl font-military font-bold text-slate-50 tracking-wide">{title}</h3>
+      <p className="mt-1 text-sm text-slate-300">{subtitle}</p>
       <nav className="mt-3 flex flex-wrap gap-2" aria-label="Time frame sections">
-        {SBT_TIMEFRAME_SECTIONS.map((s) => (
+        {sections.map((s) => (
           <a
             key={s.id}
             href={`#tf-${s.id}`}
@@ -29,7 +29,7 @@ export const SbtTimeframe: React.FC = () => (
       </nav>
     </header>
 
-    {SBT_TIMEFRAME_SECTIONS.map((s) => {
+    {sections.map((s) => {
       const t = TONES[s.tone];
       return (
         <section
@@ -81,4 +81,14 @@ export const SbtTimeframe: React.FC = () => (
       );
     })}
   </div>
+);
+
+export const SbtTimeframe: React.FC = () => (
+  <SbtNotesView
+    testId="sbt-timeframe-view"
+    tag="PRO TIME FRAME"
+    title="Multiple Timeframe Analysis (MTA)"
+    subtitle="How the timeframes work together in the SBT models: which one leads, what wins in a conflict, and how to use each timeframe. Introductory level; more will be added."
+    sections={SBT_TIMEFRAME_SECTIONS}
+  />
 );

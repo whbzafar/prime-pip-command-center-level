@@ -50,7 +50,8 @@ export const SBT_TIMEFRAME_SECTIONS: TfSection[] = [
       { heading: 'Primary timeframe: H1', points: ['Our working timeframe for structure and entries, as long as price is not at a higher-timeframe area.'] },
       {
         heading: 'Lower timeframes: M30, M15, M5, M3, M1',
-        points: ['Written on the board as "Ignore / ideally tradeable": ignore them for direction, and use them only for execution when the higher timeframes agree.'],
+        points: ['Written on the board as "Ignore / ideally tradeable". How to trade each smaller timeframe is still to be covered.'],
+        note: 'This is introductory, beginner-level material and will be expanded as the course continues.',
       },
       {
         heading: 'Combinations to evaluate (there are many more)',
@@ -93,6 +94,7 @@ export const SBT_TIMEFRAME_SECTIONS: TfSection[] = [
           'If the market comes to an H4 level before testing H1, we can trade at the H4 level.',
           'Wait for the M1, M3 or M5 structure to shift in the direction of H4, or trade a directional 1-2-3 instead.',
         ],
+        note: 'When H1 and H4 are aligned, use the smaller timeframes named above (M1, M3, M5).',
       },
     ],
     images: [
@@ -111,9 +113,10 @@ export const SBT_TIMEFRAME_SECTIONS: TfSection[] = [
     blocks: [
       {
         points: [
+          'Look for the trade on the M5 timeframe, once a complete shift has occurred.',
           'Example shown: H4 is bullish while H1 is bearish. Price drops into the H4 bullish area, so the higher timeframe (H4) has priority over H1 here.',
         ],
-        note: 'The board gives this case as a chart only; no written rule was shown for it.',
+        note: 'More detail on the other smaller timeframes will be added later.',
       },
     ],
     images: [
