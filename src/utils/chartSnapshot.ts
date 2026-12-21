@@ -4,7 +4,12 @@
 export async function toJpeg(src: CanvasImageSource, w: number, h: number, maxW = 1600, q = 0.85): Promise<string> {
   const k = Math.min(1, maxW / w); const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
   const x = c.getContext('2d')!; x.fillStyle = '#0b1220'; x.fillRect(0, 0, c.width, c.height); x.drawImage(src, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', q);
+  let image = c.toDataURL('image/jpeg', q);
+  for (const quality of [0.75,0.62,0.5]) {
+    if (image.length < 1_800_000) break;
+    image = c.toDataURL('image/jpeg', quality);
+  }
+  return image;
 }
 
 /** The Pro chart's own renderer picture (indicators and drawings included). */
@@ -29,10 +34,17 @@ export async function screenCropImage(el: HTMLElement | null): Promise<string | 
   let stream: MediaStream | null = null;
   try {
     stream = await md.getDisplayMedia({ video: { displaySurface: 'browser' }, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include', surfaceSwitching: 'exclude' });
+    const track = stream.getVideoTracks()[0] as MediaStreamTrack & {cropTo?:(target:unknown)=>Promise<void>};
+    const surface = track.getSettings().displaySurface;
+    if (surface && surface !== 'browser') return null;
+    const region = (window as any).CropTarget;
+    const cropped = !!(region?.fromElement && track.cropTo);
+    if (cropped) await track.cropTo!(await region.fromElement(el));
     const v = document.createElement('video'); v.muted = true; v.srcObject = stream; await v.play();
     await new Promise((r) => setTimeout(r, 450)); // first real frame
+    if (cropped) return await toJpeg(v,v.videoWidth,v.videoHeight);
     const r = el.getBoundingClientRect(); const sx = v.videoWidth / window.innerWidth; const sy = v.videoHeight / window.innerHeight;
-    const x = Math.max(0, r.left * sx), y = Math.max(0, r.top * sy), w = Math.min(v.videoWidth - x, r.width * sx), h = Math.min(v.videoHeight - y, r.height * sy);
+    const x = Math.max(0,r.left*sx), y = Math.max(0,r.top*sy), w = Math.min(v.videoWidth,r.right*sx)-x, h = Math.min(v.videoHeight,r.bottom*sy)-y;
     if (w < 50 || h < 50) return null;
     const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h); c.getContext('2d')!.drawImage(v, x, y, w, h, 0, 0, c.width, c.height);
     return await toJpeg(c, c.width, c.height);

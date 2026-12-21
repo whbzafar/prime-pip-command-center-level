@@ -1556,9 +1556,6 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   const [autoSaveStatus, setAutoSaveStatus] = useState<string>('Saved');
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [settingsActiveTab, setSettingsActiveTab] = useState<'APPEARANCE' | 'CANVAS' | 'CANDLES' | 'SCALES' | 'LAYOUTS'>('APPEARANCE');
-  const [showShareModal, setShowShareModal] = useState(false);
-  const [shareCopied, setShareCopied] = useState(false);
-  const [shareTvDirectUrl, setShareTvDirectUrl] = useState('');
 
   // --------------------------------------------------------------------------
   // ACCOUNT BALANCE & DEMO TRACKING
@@ -3182,18 +3179,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   // SHARE AUTHENTIC TRADINGVIEW LINK
   // --------------------------------------------------------------------------
   const handleOpenShareModal = () => {
-    if (pineOnChart) { window.dispatchEvent(new Event('ppfx:share-pro-chart')); return; } // Pro chart: share the live chart with all your markings
-    const tvDirectUrl = `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tradingViewSymbol)}&interval=${selectedInterval}`;
-    setShareTvDirectUrl(tvDirectUrl);
-    setShowShareModal(true);
-  };
-
-  const handleCopyTvDirectUrl = () => {
-    if (shareTvDirectUrl) {
-      navigator.clipboard.writeText(shareTvDirectUrl);
-      setShareCopied(true);
-      setTimeout(() => setShareCopied(false), 2500);
-    }
+    window.dispatchEvent(new Event(pineOnChart ? 'ppfx:share-pro-chart' : 'ppfx:share-tv-chart'));
   };
 
   // Fullscreen toggle (Guaranteed true 100vw x 100vh full screen via Portal + CSS overrides)
@@ -3257,18 +3243,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
   }, [isFullscreen]);
 
   // Camera / Snapshot feature
-  const handleCaptureSnapshot = () => {
-    setCameraFlash(true);
-    setTimeout(() => setCameraFlash(false), 300);
-    const tvDirectUrl = `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tradingViewSymbol)}&interval=${selectedInterval}`;
-    try {
-      navigator.clipboard.writeText(tvDirectUrl);
-    } catch {}
-    setOrderToast({
-      message: `📸 Chart Snapshot Captured: ${selectedSymbol} (${selectedInterval}) — TradingView chart link copied!`,
-      isSuccess: true,
-    });
-  };
+  const handleCaptureSnapshot = handleOpenShareModal;
 
   // Save full state to localStorage
   useEffect(() => {
@@ -4097,15 +4072,15 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
                 <span className="hidden lg:inline">Settings</span>
               </button>
 
-              <button
+              {pineOnChart && <button
                 type="button"
                 onClick={handleOpenShareModal}
                 className="p-1.5 rounded-xl bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25 transition cursor-pointer flex items-center gap-1 text-xs font-mono-code font-bold"
-                title={pineOnChart ? "Share this chart — a link that opens the full live chart with all your drawings (members-only Prime Pip indicators are not included)" : "Share Authentic TradingView Chart"}
+                title="Preview and share this chart with markings"
               >
                 <Share2 className="w-4 h-4 text-cyan-400" />
                 <span className="hidden lg:inline">Share</span>
-              </button>
+              </button>}
 
               {/* CLEAR INDICATORS — hide every Pine indicator from the main chart */}
               {pineShownCount > 0 && (
@@ -4120,7 +4095,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
                 </button>
               )}
 
-              {widgetOnChart && chartEngine === 'tv' && <ShareChartButton symbol={tradingViewSymbol} interval={selectedInterval} engine="tv" capture={async () => ({ image: await screenCropImage(document.getElementById(containerId)) })} />}
+              {widgetOnChart && <ShareChartButton symbol={tradingViewSymbol} interval={selectedInterval} engine="tv" capture={async () => ({ image: await screenCropImage(document.getElementById(containerId)) })} />}
               {/* CHART FEED — Pro chart (indicators, alerts, auto-save) or the raw TradingView feed */}
               <div className={`flex items-center rounded-xl border p-0.5 text-[11px] font-bold bg-slate-950 ${chartEngine === 'tv' ? 'border-emerald-400/60 shadow-[0_0_12px_rgba(52,211,153,0.25)]' : 'border-slate-700'}`} role="group" aria-label="Chart feed">
                 <button type="button" onClick={() => setChartEngine('pro')} title="Pro chart: indicators & strategies on the chart, price alerts, countdown under the price, auto-saved drawings"
@@ -4130,7 +4105,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
               </div>
 
               {chartEngine === 'tv' && widgetOnChart && (
-                <button type="button" onClick={() => setChartEngine('pro')} data-testid="tv-switch-pro" title="Drawings made on the TradingView feed live inside TradingView's frame and cannot be saved or shared by the app. The Pro chart auto-saves every drawing to your account and shares them."
+                <button type="button" onClick={() => setChartEngine('pro')} data-testid="tv-switch-pro" title="Drawings made on the TradingView feed live inside TradingView's frame and can be shared in a snapshot. The Pro chart auto-saves every drawing to your account and shares them."
                   className="rounded-xl border border-amber-400/50 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-200 cursor-pointer hover:bg-amber-500/20">
                   Auto-save &amp; share markings → Pro chart
                 </button>
@@ -5154,58 +5129,6 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
                 className="px-4 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold transition cursor-pointer shadow-md"
               >
                 Save & Apply
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* 5. SHARE MODAL: AUTHENTIC TRADINGVIEW LINK GENERATOR                      */}
-      {/* ========================================================================= */}
-      {showShareModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#0B0F19] border border-slate-800 rounded-2xl w-full max-w-lg p-5 space-y-4 shadow-2xl font-mono-code text-xs">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div className="flex items-center gap-2">
-                <Share2 className="w-5 h-5 text-cyan-400" />
-                <h3 className="font-bold text-white uppercase text-sm">Share TradingView Chart</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowShareModal(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <p className="text-slate-300">
-              Direct, authentic TradingView link for <strong>{tradingViewSymbol}</strong> ({selectedInterval}m):
-            </p>
-
-            <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl break-all text-cyan-300 text-[11px] select-all">
-              {shareTvDirectUrl}
-            </div>
-
-            <div className="flex items-center justify-between gap-2 pt-2">
-              <a
-                href={shareTvDirectUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 hover:bg-slate-800 text-slate-300 transition cursor-pointer flex items-center gap-1.5"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>Open in TradingView</span>
-              </a>
-
-              <button
-                type="button"
-                onClick={handleCopyTvDirectUrl}
-                className="px-4 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold transition cursor-pointer shadow-md flex items-center gap-1.5"
-              >
-                {shareCopied ? <CheckCircle2 className="w-4 h-4 text-slate-950" /> : <Share2 className="w-4 h-4 text-slate-950" />}
-                <span>{shareCopied ? 'Copied Link!' : 'Copy TradingView Link'}</span>
               </button>
             </div>
           </div>
