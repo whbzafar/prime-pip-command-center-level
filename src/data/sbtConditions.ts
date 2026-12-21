@@ -18,7 +18,7 @@ export interface SbtCondition {
 export const SBT_CONDITIONS_TOTAL = 5;
 
 const P = '/SBT/conditions/';
-const V = '?v=20261221'; // bump when a picture is replaced so browsers fetch the new one
+const V = '?v=20261221b'; // bump when a picture is replaced so browsers fetch the new one
 
 export const SBT_CONDITIONS: SbtCondition[] = [
   {
