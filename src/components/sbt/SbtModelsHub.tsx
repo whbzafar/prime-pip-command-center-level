@@ -292,6 +292,42 @@ export const SbtModelsHub: React.FC = () => {
             </div>
           </div>
         </div>
+        {/* Category bar: Models / Conditions / Fibonacci live inside the header */}
+        {['ALL_MODELS', 'SBT_CONDITIONS', 'SBT_USE_CASES'].includes(activeView) && (
+          <div className="basis-full w-full" data-testid="sbt-entry-cards">
+            <div className="relative grid gap-3 md:grid-cols-3 sbt-cat-bar">
+              {([
+                { view: 'ALL_MODELS', testId: 'sbt-card-models', title: 'SBT Models', sub: 'The 11 models with bullish and bearish rules', Icon: Layers, tone: 'from-emerald-500/15 to-slate-950/60 border-emerald-500/40', icon: 'from-emerald-400 to-teal-500', arrow: 'text-emerald-300', glow: 'rgba(52,211,153,0.35)' },
+                { view: 'SBT_CONDITIONS', testId: 'sbt-header-conditions', title: 'SBT Model Conditions', sub: 'The 5 conditions, bullish and bearish', Icon: ListChecks, tone: 'from-sky-500/15 to-slate-950/60 border-sky-500/40', icon: 'from-sky-400 to-blue-500', arrow: 'text-sky-300', glow: 'rgba(56,189,248,0.35)' },
+                { view: 'SBT_USE_CASES', testId: 'sbt-header-use-cases', title: 'Fibonacci', sub: 'Finding targets and retracements (use cases)', Icon: Target, tone: 'from-fuchsia-500/15 to-slate-950/60 border-fuchsia-500/40', icon: 'from-fuchsia-400 to-violet-500', arrow: 'text-fuchsia-300', glow: 'rgba(217,70,239,0.35)' },
+              ] as const).map(({ view, testId, title, sub, Icon, tone, icon, arrow, glow }, i) => {
+                const on = activeView === view;
+                return (
+                  <button
+                    key={view}
+                    type="button"
+                    data-testid={testId}
+                    aria-pressed={on}
+                    onClick={() => setActiveView(view as SbtHubView)}
+                    style={{ animationDelay: `${i * 90}ms`, ...(on ? { boxShadow: `0 0 30px ${glow}` } : {}) }}
+                    className={`sbt-cat-card group relative overflow-hidden flex items-center gap-4 text-left rounded-2xl border bg-gradient-to-br ${tone} p-4 transition-all duration-300 cursor-pointer hover:-translate-y-0.5 ${on ? 'ring-2 ring-white/40 opacity-100' : 'opacity-80 hover:opacity-100'}`}
+                  >
+                    <span className="sbt-cat-sheen" aria-hidden="true" />
+                    <span className={`relative shrink-0 w-12 h-12 rounded-xl bg-gradient-to-br ${icon} flex items-center justify-center text-slate-950 shadow-lg transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-3 ${on ? 'sbt-cat-icon-on' : ''}`}>
+                      <Icon className="w-6 h-6" />
+                    </span>
+                    <span className="relative flex-1 min-w-0">
+                      <span className="block text-base font-bold text-slate-50 leading-tight">{title}</span>
+                      <span className="block text-xs text-slate-300 mt-0.5">{sub}</span>
+                    </span>
+                    <ChevronRight className={`relative w-5 h-5 shrink-0 ${arrow} transition-transform duration-300 group-hover:translate-x-1`} />
+                    <span className={`absolute left-4 right-4 bottom-0 h-[3px] rounded-full bg-gradient-to-r ${icon} origin-left transition-transform duration-500 ${on ? 'scale-x-100' : 'scale-x-0'}`} aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Primary Navigation Hierarchy */}
@@ -364,38 +400,6 @@ export const SbtModelsHub: React.FC = () => {
         </button>
 
       </div>
-
-      {/* Three large entry cards (same look as Pro Trading Learning) */}
-      {['ALL_MODELS', 'SBT_CONDITIONS', 'SBT_USE_CASES'].includes(activeView) && (
-        <div className="grid gap-4 md:grid-cols-3" data-testid="sbt-entry-cards">
-          {([
-            { view: 'ALL_MODELS', testId: 'sbt-card-models', title: 'SBT Models', sub: 'The 11 models with bullish and bearish rules', Icon: Layers, tone: 'from-emerald-500/15 to-slate-950/60 border-emerald-500/40', icon: 'from-emerald-400 to-teal-500', arrow: 'text-emerald-300' },
-            { view: 'SBT_CONDITIONS', testId: 'sbt-header-conditions', title: 'SBT Model Conditions', sub: 'The 5 conditions, bullish and bearish', Icon: ListChecks, tone: 'from-sky-500/15 to-slate-950/60 border-sky-500/40', icon: 'from-sky-400 to-blue-500', arrow: 'text-sky-300' },
-            { view: 'SBT_USE_CASES', testId: 'sbt-header-use-cases', title: 'Fibonacci', sub: 'Finding targets and retracements (use cases)', Icon: Target, tone: 'from-fuchsia-500/15 to-slate-950/60 border-fuchsia-500/40', icon: 'from-fuchsia-400 to-violet-500', arrow: 'text-fuchsia-300' },
-          ] as const).map(({ view, testId, title, sub, Icon, tone, icon, arrow }) => {
-            const on = activeView === view;
-            return (
-              <button
-                key={view}
-                type="button"
-                data-testid={testId}
-                aria-pressed={on}
-                onClick={() => setActiveView(view as SbtHubView)}
-                className={`group flex items-center gap-4 text-left rounded-2xl border bg-gradient-to-br ${tone} p-4 transition cursor-pointer hover:scale-[1.01] ${on ? 'ring-2 ring-white/40 shadow-[0_0_28px_rgba(255,255,255,0.08)]' : 'opacity-90 hover:opacity-100'}`}
-              >
-                <span className={`shrink-0 w-12 h-12 rounded-xl bg-gradient-to-br ${icon} flex items-center justify-center text-slate-950 shadow-lg`}>
-                  <Icon className="w-6 h-6" />
-                </span>
-                <span className="flex-1 min-w-0">
-                  <span className="block text-base font-bold text-slate-50 leading-tight">{title}</span>
-                  <span className="block text-xs text-slate-300 mt-0.5">{sub}</span>
-                </span>
-                <ChevronRight className={`w-5 h-5 shrink-0 ${arrow} transition group-hover:translate-x-1`} />
-              </button>
-            );
-          })}
-        </div>
-      )}
 
       {/* VIEW 1: ALL MODELS (Catalog Overview) */}
       {activeView === 'ALL_MODELS' && (
