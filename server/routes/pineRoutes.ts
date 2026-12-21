@@ -145,6 +145,7 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
   });
 
   r.post('/run', async (req, res) => {
+    const t0 = Date.now();
     const user = await auth(req, res); if (!user) return;
     const allowed = await loadAllowed(user, req.body?.id).catch(() => null);
     if (!allowed) return res.status(404).json({ ok: false, error: 'Indicator not found.' });
@@ -158,6 +159,7 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
       ? await brokerContext(b.brokerFeed, ticker, needsFor(s.source), b.series || {})
       : b.series;
     if (lifetime.signal.aborted) return;
+    const tContext = Date.now();
     const out = await runScript({
       source: s.source,
       market: { symbol: ticker, timeframe: String(b.market?.timeframe || '60'), symbolInfo: b.market?.symbolInfo },
@@ -167,6 +169,10 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
       series,
     }, lifetime.signal, isSbt(s) && b.preview === true);
     if (res.destroyed) return;
+    // Visible in the browser's Network tab (Timing → Server-Timing): where each calculation's time went. Numbers only.
+    const tDone = Date.now();
+    res.setHeader('Server-Timing', `setup;dur=${tContext - t0}, run;dur=${tDone - tContext}, total;dur=${tDone - t0}`);
+    if (tDone - t0 > 2500) console.log(`[Pine] slow request ${ticker} ${b.market?.timeframe}: setup ${tContext - t0} ms, engine ${tDone - tContext} ms${out.need ? ' (needs series)' : ''}`);
     if (out.retryable) return res.status(503).json({ok:false,error:"Indicator engine busy. Please retry."});
     if (expiresAt && expiresAt <= Date.now()) return res.status(404).json({ ok: false, error: 'Indicator trial expired.' });
     if (!out.ok && (!isPineAdmin(user) || isSbt(s))) return res.status(422).json({ok:false,error:studentError});
