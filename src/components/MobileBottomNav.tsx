@@ -85,7 +85,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       { id: 'FREEHAND_WORKSPACE' as MainNavTab, label: '09. Freehand Canvas', desc: 'Diagramming & markup workspace', icon: PenTool, section: 'Research & Tools' },
       { id: 'PRO_TRADING' as MainNavTab, label: '10. Premium TradingView', desc: 'Live TradingView interactive charts & real-time quotes', icon: CandlestickChart, highlight: true, section: 'Market Intelligence' },
       { id: 'BACKTESTING' as MainNavTab, label: '11. Backtesting', desc: 'TradingView candlestick charts, full drawing tools, indicators & bar replay', icon: CandlestickChart, highlight: true, section: 'Market Intelligence' },
-      { id: 'META5_PREMIUM' as MainNavTab, label: '13. MT5', desc: 'Official apps, MetaQuotes demo and broker WebTerminal', icon: Smartphone, highlight: false, locked: true, comingSoon: false, section: 'Market Intelligence' },
+      { id: 'META5_PREMIUM' as MainNavTab, label: '13. MT5', desc: 'MT5, MT4 and demo trading inside the terminal', icon: Smartphone, highlight: false, locked: true, comingSoon: false, section: 'Market Intelligence' },
       { id: 'COMPOUNDING' as MainNavTab, label: '14. Compounding Tools', desc: 'Long-term growth simulator', icon: Calculator, section: 'Market Intelligence' },
       { id: 'MOTIVATION' as MainNavTab, label: '15. Motivation', desc: 'Uplifting videos — never give up', icon: Sparkles, highlight: true, section: 'Mindset & Health' },
       { id: 'COMMUNITY' as MainNavTab, label: '16. Contacts', desc: 'Find classmates, chat, call and share', icon: Users, highlight: true, section: 'Market Intelligence' },

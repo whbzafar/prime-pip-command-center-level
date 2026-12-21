@@ -346,13 +346,13 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   META5_PREMIUM: {
     id: 'META5_PREMIUM',
     name: '13. MetaTrader 5',
-    shortDesc: 'Official MT5 apps, practice and broker access.',
-    overview: 'Use the MetaQuotes demo here or open a broker-hosted WebTerminal. Sign in only with your broker or in the official MT5 app.',
+    shortDesc: 'Embedded MT5, MT4 and practice terminals.',
+    overview: 'Sign in inside MetaTrader with a supported broker server or use the separate MT5 practice mode.',
     keyFeatures: [
-      'Device-specific downloads with manual selection',
-      'MetaQuotes demo in full screen or a separate tab',
-      'Broker link review for live and demo accounts',
-      'Account and server setup instructions',
+      'MT5 demo opens automatically',
+      'Full-screen MetaQuotes demo',
+      'Supported broker servers inside MT4',
+      'MT4 compatibility mode',
     ],
   },
 };
