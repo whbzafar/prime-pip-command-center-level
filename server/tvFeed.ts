@@ -295,6 +295,22 @@ function startFeedWarmer() {
   timer.unref?.();
   setTimeout(step, 20_000).unref?.();
 }
+// Overlap the same reads the following private calculation must perform.
+// No user-specific result is stored here, and the route still authorizes each request.
+let warmingAccess = false;
+let nextWarm = 0;
+async function warmChartReads() {
+  if (warmingAccess || Date.now() < nextWarm || process.env.VITEST) return;
+  warmingAccess = true;
+  nextWarm = Date.now() + 3000;
+  try {
+    const [auth, store] = await Promise.all([
+      import('./authService.js'), import('./pine/pineStore.js'),
+    ]);
+    await Promise.allSettled([auth.syncUsersFromDurable(4000), store.readScripts()]);
+  } finally { warmingAccess = false; }
+}
+
 export function registerTvFeedRoutes(app: Express, requireMember: RequestHandler) {
   startFeedWarmer();
   app.get("/api/tv/bars", requireMember, async (req, res) => {
@@ -305,6 +321,7 @@ export function registerTvFeedRoutes(app: Express, requireMember: RequestHandler
       const started = Date.now();
       const primary = cachedTvBars(symbol, tf, count);
       if (count === 1200 && req.query.context === 'sbt') {
+        void warmChartReads().catch(() => {});
         for (const frame of ['W','D','240']) {
           if (frame !== tf) void cachedTvBars(symbol, frame, 1500).catch(() => {});
         }

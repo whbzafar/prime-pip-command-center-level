@@ -81,6 +81,30 @@ type Handlers = { onModel(m: any): void; onError?(e: Error): void; onWarning?(w:
 
 type SeriesHint = { symbol: string; timeframe: string; range?: { from?: number; to?: number; limit?: number } };
 
+// Accept legacy JSON and incremental responses, including split UTF-8 characters.
+export async function readChartResult(response: Response, paint: (model:any)=>void) {
+  if (!response.body || !response.headers.get('content-type')?.includes('application/x-ndjson'))
+    return response.json().catch(() => ({ok:false,error:'HTTP '+response.status}));
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = '';
+  try {
+    for (;;) {
+      const {done,value} = await reader.read();
+      pending += decoder.decode(value,{stream:!done});
+      const records = pending.split('\n');
+      pending = done ? '' : records.pop()!;
+      for (const line of records) {
+        if (!line.trim()) continue;
+        const part = JSON.parse(line);
+        if (!part.ok || !part.previewBars) return part;
+        paint(part.model);
+      }
+      if (done) throw new TypeError('Incomplete chart stream');
+    }
+  } finally { reader.releaseLock(); }
+}
+
 export class RemotePineEngine {
   readonly language = REMOTE_LANG;
   readonly capabilities = { streaming: false, visibleRange: true, inputs: true, props: true };
@@ -259,12 +283,19 @@ export class RemotePineEngine {
           const r = await requestCalculation(authInit({
             method: 'POST',
             signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(60_000)]),
-            body: JSON.stringify({ id, brokerFeed, preview, market: { symbol: req.market.symbol, timeframe: req.market.timeframe, symbolInfo: req.market.symbolInfo }, bars, inputs, props, series }),
+            body: JSON.stringify({ id, brokerFeed, preview, stream:preview, market: { symbol: req.market.symbol, timeframe: req.market.timeframe, symbolInfo: req.market.symbolInfo }, bars, inputs, props, series }),
           }));
-          const j = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
+          const j = await readChartResult(r, model => {
+            if (stopped || !preview || !model) return;
+            const partial = {...sbtChartModel(model),id:instanceId};
+            provisional.add(partial);
+            previewVisible = true;
+            showPreview?.('SBT preview · 240 candles · Levels may change while history loads');
+            handlers.onModel(partial);
+          });
           if (stopped) return;
           if (!j.ok) {
-            if ([502,503,504].includes(r.status) && retry()) return;
+            if ((j.retryable || [502,503,504].includes(r.status)) && retry()) return;
             reportFailure(Object.assign(new Error(j.error || 'The indicator failed to run.'), { line: j.line ?? null }));
             return;
           }

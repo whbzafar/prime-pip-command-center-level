@@ -1,5 +1,5 @@
 import {it,expect,vi,afterEach} from 'vitest';
-import {RemotePineEngine} from './remoteEngine';
+import {RemotePineEngine,readChartResult} from './remoteEngine';
 import {requestCalculation} from './requestCalculation';
 vi.mock('./requestCalculation',()=>({requestCalculation:vi.fn()}));
 vi.mock('../../utils/authClient',()=>({getStoredUser:()=>({id:'s1'})}));
@@ -99,4 +99,39 @@ it('shows a labelled weekly preview then replaces it with the full calculation',
   await vi.advanceTimersByTimeAsync(10);
   expect(calls).toEqual([true,false,false]);
   revisit.stop();
+});
+
+it('paints before stream completion without a second upload',async()=>{
+  let controller!:ReadableStreamDefaultController;
+  const response=new Response(new ReadableStream({start(c){controller=c}}),{headers:{'content-type':'application/x-ndjson'}});
+  const paint=vi.fn();
+  const result=readChartResult(response,paint);
+  const first=new TextEncoder().encode(JSON.stringify({ok:true,previewBars:240,model:{title:'週'}})+'\n');
+  for (const b of first) controller.enqueue(Uint8Array.of(b));
+  await vi.waitFor(()=>expect(paint).toHaveBeenCalledWith({title:'週'}));
+  controller.enqueue(new TextEncoder().encode(JSON.stringify({ok:true,model:{title:'full'}})+'\n'));
+  controller.close();
+  expect((await result).model.title).toBe('full');
+});
+it('never treats a truncated preview as the final result',async()=>{
+  const response=new Response('{"ok":true,"previewBars":240,"model":{}}\n',{headers:{'content-type':'application/x-ndjson'}});
+  await expect(readChartResult(response,vi.fn())).rejects.toThrow('Incomplete chart stream');
+});
+
+it('uses a single upload for a cold streamed chart and finishes once',async()=>{
+  vi.useFakeTimers();
+  vi.stubGlobal('window',new EventTarget());
+  const status=vi.fn(), onModel=vi.fn(), onDone=vi.fn();
+  const engine=new RemotePineEngine('FOREXCOM',undefined,undefined,t=>'FOREXCOM:'+t,status);
+  const prepared=await engine.prepare('ppfx:s','ind_s');
+  const bars=Array.from({length:1200},(_,i)=>({time:1+i*3600000,open:1,high:2,low:0,close:1}));
+  const frames=[{ok:true,previewBars:240,model:{title:'preview'}},{ok:true,model:{title:'final'}}];
+  vi.mocked(requestCalculation).mockResolvedValueOnce(new Response(frames.map(f=>JSON.stringify(f)).join('\n')+'\n',{headers:{'content-type':'application/x-ndjson'}}));
+  const session=engine.execute({prepared,market:{symbol:'TRADINGVIEW:GBPJPY',timeframe:'60'},bars},{onModel,onDone});
+  await vi.advanceTimersByTimeAsync(500);
+  expect(requestCalculation).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(String(vi.mocked(requestCalculation).mock.calls[0][0].body)).stream).toBe(true);
+  expect(onModel.mock.calls.map(([m])=>m.title)).toEqual(['preview','final']);
+  expect(onDone).toHaveBeenCalledTimes(1);
+  session.stop();
 });

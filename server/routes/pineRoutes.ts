@@ -160,14 +160,15 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
       : b.series;
     if (lifetime.signal.aborted) return;
     const tContext = Date.now();
-    const out = await runScript({
+    const input = {
       source: s.source,
       market: { symbol: ticker, timeframe: String(b.market?.timeframe || '60'), symbolInfo: b.market?.symbolInfo },
       bars: b.bars,
       inputs: b.inputs,
       props: b.props,
       series,
-    }, lifetime.signal, isSbt(s) && b.preview === true);
+    };
+    const out = await runScript(input, lifetime.signal, isSbt(s) && b.preview === true);
     if (res.destroyed) return;
     // Visible in the browser's Network tab (Timing → Server-Timing): where each calculation's time went. Numbers only.
     const tDone = Date.now();
@@ -176,6 +177,26 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
     if (out.retryable) return res.status(503).json({ok:false,error:"Indicator engine busy. Please retry."});
     if (expiresAt && expiresAt <= Date.now()) return res.status(404).json({ ok: false, error: 'Indicator trial expired.' });
     if (!out.ok && (!isPineAdmin(user) || isSbt(s))) return res.status(422).json({ok:false,error:studentError});
+    // Send the preview immediately, then refine the same broker snapshot on
+    // this connection. Older clients still get a single JSON document.
+    if (isSbt(s) && b.stream === true && out.previewBars) {
+      res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+      res.setHeader('Cache-Control', 'private, no-store, no-transform');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.write(JSON.stringify({ok:true,previewBars:out.previewBars,model:out.model})+'\n');
+      try {
+        const full = await runScript(input, lifetime.signal);
+        if (lifetime.signal.aborted || res.destroyed) return;
+        if (expiresAt && expiresAt <= Date.now())
+          return res.end(JSON.stringify({ok:false,error:'Indicator trial expired.'})+'\n');
+        const result = full.ok ? {ok:true,model:full.model,need:full.need,ms:full.ms}
+          : {ok:false,error:studentError,retryable:full.retryable};
+        return res.end(JSON.stringify(result)+'\n');
+      } catch {
+        if (!res.destroyed) res.end(JSON.stringify({ok:false,error:studentError,retryable:true})+'\n');
+        return;
+      }
+    }
     if (isSbt(s)) return res.json({...out,warnings:[],alerts:[]});
     return res.status(out.ok ? 200 : 422).json(out);
   });
