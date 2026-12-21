@@ -16,11 +16,13 @@ export async function fetchBalance(net: Net, address: string): Promise<Balance> 
   const info = NET_INFO[net];
   if (net === 'TRC20') {
     const d = await j(`https://api.trongrid.io/v1/accounts/${encodeURIComponent(address)}`);
-    const acc = d?.data?.[0]; if (!acc) return { usdt: 0, native: 0, at: Date.now() }; // address never used on-chain
+    if (!Array.isArray(d?.data) || d.success===false) throw new Error('TRON balance unavailable');
+    const acc = d.data[0]; if (d.data.length===0) return { usdt: 0, native: 0, at: Date.now() }; // address never used on-chain
+    if(!acc || typeof acc.address!=='string')throw new Error('Missing TRON account');
     let usdt = 0n; for (const t of acc.trc20 || []) if (t[info.usdt] !== undefined) usdt = BigInt(t[info.usdt]);
     return { usdt: fmt(usdt, info.usdtDecimals), native: Number(acc.balance || 0) / 1e6, at: Date.now() };
   }
-  const call = (method: string, params: unknown[]) => j(info.rpc!, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }).then((r) => { if (r.error) throw new Error(String(r.error.message || 'node error')); return r.result as string; });
+  const call = (method: string, params: unknown[]) => j(info.rpc!, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }).then((r) => { if (r.error) throw new Error(String(r.error.message || 'node error')); if(typeof r.result!=='string'||!/^0x[0-9a-f]+$/i.test(r.result))throw new Error('Missing balance'); return r.result as string; });
   const [t, n] = await Promise.all([call('eth_call', [{ to: info.usdt, data: '0x70a08231' + address.slice(2).toLowerCase().padStart(64, '0') }, 'latest']), call('eth_getBalance', [address, 'latest'])]);
   return { usdt: fmt(BigInt(t || '0x0'), info.usdtDecimals), native: fmt(BigInt(n || '0x0'), 18), at: Date.now() };
 }
