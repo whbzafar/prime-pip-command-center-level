@@ -106,7 +106,7 @@ export const ALL_CATEGORIES_DATA: CategoryItem[] = [
   {
     id: 'SBT_MODELS',
     num: '06',
-    label: 'SBT Models',
+    label: 'Pro SBT Course',
     name: '10 SBT Playbook Models',
     desc: 'High-probability Structure-Based Trading models, confirmation checklists, and institutional mechanics.',
     section: 'Core Execution',

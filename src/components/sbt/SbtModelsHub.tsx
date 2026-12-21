@@ -254,7 +254,7 @@ export const SbtModelsHub: React.FC = () => {
           <div className="space-y-1">
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-xl sm:text-2xl font-military font-bold text-slate-100 tracking-wider">
-                SBT MODELS
+                PRO SBT COURSE
               </h1>
   
           </div>
@@ -796,7 +796,7 @@ export const SbtModelsHub: React.FC = () => {
           isOpen={isFullscreenModelOpen}
           onClose={() => setIsFullscreenModelOpen(false)}
           title={`${activeModel.modelNumber === 11 ? 'DEEPPOSE · KEYPOINTS MODEL' : `SBT MODEL ${String(activeModel.modelNumber).padStart(2, '0')}`}${SBT_KEY_CONCEPTS[activeModel.modelNumber] && activeModel.modelNumber !== 6 ? ` · ${SBT_KEY_CONCEPTS[activeModel.modelNumber]}` : ''}: ${activeModel.title}`}
-          categoryBadge="06. SBT MODELS"
+          categoryBadge="06. PRO SBT COURSE"
           subtitle={`${activeModel.subtitle} • Source Diagram Page ${activeModel.sourcePage}`}
         >
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

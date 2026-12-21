@@ -457,7 +457,7 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'LOT_SIZE' as MainNavTab, label: '03. LOT SIZE CALCULATOR', icon: Calculator },
     { id: 'RISK' as MainNavTab, label: '04. RISK MANAGEMENT', icon: Crosshair },
     { id: 'PRE_TRADE_PLAN' as MainNavTab, label: '05. PRE-TRADE PLAN', icon: ShieldAlert, highlight: true },
-    { id: 'SBT_MODELS' as MainNavTab, label: '06. SBT MODELS', icon: Layers, highlight: true },
+    { id: 'SBT_MODELS' as MainNavTab, label: '06. PRO SBT COURSE', icon: Layers, highlight: true },
     { id: 'FUNDAMENTAL_CALENDAR' as MainNavTab, label: '07. LIVE NEWS CALENDAR', icon: Calendar, highlight: true },
     { id: 'FUNDAMENTAL_INDICATORS' as MainNavTab, label: '08. FUNDAMENTAL INDICATORS', icon: Globe, highlight: true },
     { id: 'FREEHAND_WORKSPACE' as MainNavTab, label: '09. FREEHAND CANVAS', icon: PenTool },

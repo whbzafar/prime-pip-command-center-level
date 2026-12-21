@@ -52,7 +52,7 @@ const CATEGORIES_GUIDE: CategoryGuide[] = [
   { num: '03', name: 'Lot Size Calculator', icon: Calculator, desc: 'Precision risk-based position sizing, multi-currency pip value engine.', color: 'text-cyan-400' },
   { num: '04', name: 'Risk Management', icon: ShieldAlert, desc: 'Daily loss gates, max drawdown protection, discipline enforcement.', color: 'text-rose-400' },
   { num: '05', name: 'Pre-Trade Plan', icon: CheckCircle2, desc: 'Mandatory 3-phase execution protocol, session alignment, checklist gate.', color: 'text-indigo-400' },
-  { num: '06', name: 'SBT Models', icon: Layers, desc: 'Deterministic 3D vector models, source verified formations (Models 1–10).', color: 'text-teal-400' },
+  { num: '06', name: 'Pro SBT Course', icon: Layers, desc: 'Deterministic 3D vector models, source verified formations (Models 1–10).', color: 'text-teal-400' },
   { num: '07', name: 'Fundamental Calendar', icon: Calendar, desc: 'High-impact macroeconomic releases, central bank events, filterable feed.', color: 'text-sky-400' },
   { num: '08', name: 'Premium Signals', icon: Zap, desc: 'Institutional trade setups, technical bias, invalidation levels, targets.', color: 'text-cyan-400' },
   { num: '09', name: 'Compounding Tools', icon: TrendingUp, desc: 'Growth trajectory simulator, milestone projection, equity targets.', color: 'text-emerald-400' },

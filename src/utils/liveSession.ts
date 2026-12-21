@@ -41,7 +41,7 @@ export interface Snapshot { chatId: string; chats: ChatSummary[]; managing: bool
 export interface Handlers { onRule?: (rule: any) => void; onRunBacktest?: () => void; onPage?: (p: { title: string; html: string }) => void; onPreview?: (rule: any) => void }
 
 export const CATEGORIES: Record<string, string> = {
-  DASHBOARD: 'Dashboard', JOURNAL: 'Trade Journal', SBT_MODELS: 'SBT Models', LOT_SIZE: 'Lot Size Calculator', RISK: 'Risk Management', PRE_TRADE_PLAN: 'Pre-Trade Plan',
+  DASHBOARD: 'Dashboard', JOURNAL: 'Trade Journal', SBT_MODELS: 'Pro SBT Course', LOT_SIZE: 'Lot Size Calculator', RISK: 'Risk Management', PRE_TRADE_PLAN: 'Pre-Trade Plan',
   FUNDAMENTAL_CALENDAR: 'Live News Calendar', FUNDAMENTAL_INDICATORS: 'Fundamental Indicators', SIGNALS: 'Premium Signals', PRO_TRADING: 'Premium TradingView', BACKTESTING: 'Backtesting',
   CHART_ANALYSIS: 'Unlimited Chart Analysis', META5_PREMIUM: 'MT5', COMPOUNDING: 'Compounding Tools', PERFORMANCE: 'Performance Report', DAILY_DEV: 'Daily Development',
   PSYCHOLOGY: 'Psychological Center', CALMING_TOOLS: 'Trading Tool Suite', RESEARCH: 'Academic Research', FREEHAND_WORKSPACE: 'Freehand Canvas',

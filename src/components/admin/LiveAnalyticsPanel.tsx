@@ -12,7 +12,7 @@ interface Data {
 }
 
 const LABELS: Record<string, string> = {
-  LOGIN: 'Login screen', DASHBOARD: 'Dashboard', JOURNAL: 'Trade Journal', SBT_MODELS: 'SBT Models', LOT_SIZE: 'Lot Size', RISK: 'Risk Management', PRE_TRADE_PLAN: 'Pre-Trade Plan',
+  LOGIN: 'Login screen', DASHBOARD: 'Dashboard', JOURNAL: 'Trade Journal', SBT_MODELS: 'Pro SBT Course', LOT_SIZE: 'Lot Size', RISK: 'Risk Management', PRE_TRADE_PLAN: 'Pre-Trade Plan',
   FUNDAMENTAL_CALENDAR: 'Live News Calendar', FUNDAMENTAL_INDICATORS: 'Fundamentals', SIGNALS: 'Premium Signals', PRO_TRADING: 'Premium TradingView', BACKTESTING: 'Backtesting', BACKTEST_REPLAY: 'Bar Replay',
   CHART_ANALYSIS: 'Chart Analysis', META5_PREMIUM: 'Meta 5', COMPOUNDING: 'Compounding', PERFORMANCE: 'Performance', REPORTS: 'Reports', DAILY_DEV: 'Daily Development', PSYCHOLOGY: 'Psychological Center',
   CALMING_TOOLS: 'Trading Tool Suite', MOTIVATION: 'Motivation Hub', RESEARCH: 'Research', FREEHAND_WORKSPACE: 'Freehand Canvas', SITUATION_SAVER: 'Situation Saver', PAIR_SAVER: 'Pair Saver', PRO_LEARNING: 'Pro Trading Learning',

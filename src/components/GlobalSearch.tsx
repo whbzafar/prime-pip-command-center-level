@@ -17,7 +17,7 @@ interface GlobalSearchProps {
 const SEARCH_ENTRIES: SearchEntry[] = [
   { title: 'Command Dashboard', category: 'Core', subcategory: 'Overview', description: 'Account health, readiness score, and daily execution metrics.', tab: 'DASHBOARD' },
   { title: 'Trade Journal', category: 'Core', subcategory: 'Execution Log', description: 'Log trades, track performance, and review past setups.', tab: 'JOURNAL' },
-  { title: 'SBT Models', category: 'Core', subcategory: 'Strategy Models', description: 'All 10 Structure-Based Trading models, rules, and chart assets.', tab: 'SBT_MODELS' },
+  { title: 'Pro SBT Course', category: 'Core', subcategory: 'Strategy Models', description: 'All 10 Structure-Based Trading models, rules, and chart assets.', tab: 'SBT_MODELS' },
   { title: 'Lot Size Calculator', category: 'Risk & Strategy', subcategory: 'Position Sizing', description: 'Exact risk positioning tool and pip calculations.', tab: 'LOT_SIZE' },
   { title: 'Risk Management', category: 'Risk & Strategy', subcategory: 'Capital Protection', description: 'Max drawdown controls, risk rules, and trade limiters.', tab: 'RISK' },
   { title: 'Pre-Trade Plan', category: 'Risk & Strategy', subcategory: 'Execution Protocol', description: 'Pre-trade execution rules and gatekeeper plan.', tab: 'PRE_TRADE_PLAN' },
