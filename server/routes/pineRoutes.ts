@@ -13,6 +13,7 @@ import { Router, type Request, type Response } from 'express';
 import { deleteScript, getScript, pineStoreBackend, readScripts, toPublic, upsertScript } from '../pine/pineStore.js';
 import { cachedSettings, needsFor, prepareScript, runScript } from '../pine/pineRunner.js';
 import { sbtGrants, type GrantStore } from '../pine/sbtGrants.js';
+import { readSubscriberSbtTrial, startSubscriberSbtTrial } from '../pine/sbtTrial.js';
 import { isActiveCommunityMember, type StoredUser } from '../authService.js';
 
 type UserLike = ({ id: string; username?: string; role?: string; isDeveloper?: boolean } &
@@ -34,19 +35,34 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
 
   r.use((_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
 
-  async function sbtAccess(user: NonNullable<UserLike>) {
-    return isActiveCommunityMember(user as StoredUser) && (!!user.sbtFullActivatedAt || await grants.has(user.id));
+  // Only an explicit SBT grant entitles a terminal subscriber to permanent access.
+  // A library prefetch or API probe must never start the trial.
+  async function sbtAccess(user: NonNullable<UserLike>, start = false): Promise<number | null> {
+    if (user.subscriptionStatus === 'SUSPENDED') return null;
+    if (isPineAdmin(user)) return 0;
+    const member = isActiveCommunityMember(user as StoredUser);
+    if (member && await grants.has(user.id)) return 0;
+    const now = Date.now();
+    const signupEnd = Date.parse(user.trialEndsAt || '');
+    if (!member && !(signupEnd > now)) return null;
+    const cap = member ? Infinity : signupEnd;
+    const expiry = start
+      ? await startSubscriberSbtTrial(user.id, now, cap)
+      : await readSubscriberSbtTrial(user.id);
+    const end = Math.min(expiry, cap);
+    return end > Date.now() ? end : null;
   }
   const current = (rows: Awaited<ReturnType<typeof readScripts>>) =>
     rows.find(s => s.id === 'ppfx_sbt_levels') ?? rows.filter(isSbt).sort((a,b)=>b.updatedAt-a.updatedAt)[0];
 
-  r.get('/scripts', async (req, res) => {
+  const library = async (req: Request, res: Response) => {
     const user = await auth(req, res); if (!user) return;
     try {
       const admin = isPineAdmin(user);
-      const [rows, access] = await Promise.all([readScripts(), admin || sbtAccess(user)]);
+      const rows = await readScripts();
       const sbt = current(rows);
-      const granted = Boolean(sbt && access);
+      const access = sbt ? await sbtAccess(user, req.method === 'POST') : null;
+      const granted = access !== null;
       const scripts = rows.filter(s => isSbt(s) ? granted && s.id === sbt?.id : admin || s.published)
         .map(s => admin && !isSbt(s) ? s : toPublic(s));
       // Include the same public schema as /prepare only for the entitled chart.
@@ -62,11 +78,13 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
         }
       }
       return res.json({ ok:true, sbtSchema, isAdmin:admin, backend:admin ? pineStoreBackend() : undefined,
-        sbtGranted:granted, serverTime:Date.now(), scripts });
+        sbtGranted:granted, sbtTrialEndsAt:access || null, serverTime:Date.now(), scripts });
     } catch (err: any) {
       return res.status(503).json({ ok: false, error: 'Indicator library is temporarily unavailable.', detail: isPineAdmin(user) ? err?.message : undefined });
     }
-  });
+  };
+  r.get('/scripts', library);
+  r.post('/scripts/trial', library);
 
   r.put('/scripts', async (req, res) => {
     const user = await auth(req, res); if (!user) return;
@@ -104,7 +122,9 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
     const s = await getScript(String(id || ''));
     if (!s || !user || user.subscriptionStatus === 'SUSPENDED') return null;
     if (isSbt(s)) {
-      if (s.id !== current(await readScripts())?.id || (!isPineAdmin(user) && !await sbtAccess(user))) return null;
+      if (s.id !== current(await readScripts())?.id) return null;
+      const expiresAt = await sbtAccess(user);
+      return expiresAt === null ? null : {script:s, expiresAt};
     } else if (!isPineAdmin(user) && !s.published) return null;
     return {script:s, expiresAt:0};
   };

@@ -53,22 +53,23 @@ let viewer = getStoredUser()?.id ?? null;
 let expiryTimer: ReturnType<typeof setTimeout> | undefined;
 let libraryReadyAt = 0;
 let retryCount=0;
-function scheduleLibraryRetry(id: typeof viewer) {
+function scheduleLibraryRetry(id: typeof viewer, startTrial: boolean) {
   if (!id || retryCount>=3) return;
   const epoch=request;
   const count=++retryCount;
   setTimeout(()=>{
     if(!state.error || request || epoch?.signal.aborted || viewer!==id || getStoredUser()?.id!==id || retryCount!==count) return;
-    void loadLibrary(true);
+    void loadLibrary(true, startTrial);
   }, 1500 * 2**count);
 }
 
-async function requestLibrary(signal: AbortSignal) {
+async function requestLibrary(signal: AbortSignal, startTrial: boolean) {
   for (let attempt = 0; attempt < 3; attempt++) {
     signal.throwIfAborted();
     try {
       const timeout = AbortSignal.timeout([4000, 8000, 20000][attempt]);
-      const response = await fetch(attempt === 0 ? '/api/pine/scripts?prepare=sbt' : '/api/pine/scripts', authInit({ signal: AbortSignal.any([signal, timeout]) }));
+      const url = '/api/pine/scripts' + (startTrial ? '/trial' : '') + (attempt === 0 ? '?prepare=sbt' : '');
+      const response = await fetch(url, authInit({ method: startTrial ? 'POST' : 'GET', signal: AbortSignal.any([signal, timeout]) }));
       const body = await response.json().catch(() => null);
       if (response.status >= 500 || (response.ok && (!body?.ok || !Array.isArray(body.scripts)))) {
         throw new Error('The indicator library is temporarily unavailable.');
@@ -90,13 +91,14 @@ function applySbtTrial(expiry: number | null, serverTime: number) {
   expiryTimer = setTimeout(() => {
     const expired = new Set(state.scripts.filter(s => /\bSBT\b/i.test(s.name)).map(s => s.id));
     state.sbtTrialDeadline = null;
+    if (viewer !== (getStoredUser()?.id ?? null)) { void loadLibrary(true); return; }
     state.scripts = state.scripts.filter(s => !expired.has(s.id));
     setShownList(state.shown.filter(id => !expired.has(id)));
     void loadLibrary(true);
   }, remaining);
 }
 
-export function loadLibrary(force = false): Promise<void> {
+export function loadLibrary(force = false, startTrial = false): Promise<void> {
   const nextViewer = getStoredUser()?.id ?? null;
   const viewerChanged = viewer !== nextViewer;
   if (inflight && !force && !viewerChanged) return inflight;
@@ -120,7 +122,7 @@ export function loadLibrary(force = false): Promise<void> {
   }
   inflight = (async () => {
     try {
-      const { response: r, body: j } = await requestLibrary(controller.signal);
+      const { response: r, body: j } = await requestLibrary(controller.signal, startTrial);
       if (controller.signal.aborted) return;
       if (r.status === 401 || r.status === 403) {
         state.scripts = [];
@@ -148,7 +150,7 @@ export function loadLibrary(force = false): Promise<void> {
       const kept = state.shown.filter((id) => ids.has(id) || (id === DRAFT_ID && state.draft && (state.isAdmin || state.draft.lesson)));
       if (j.sbtGranted || firstTrialLoad) {
         const sbt = state.scripts.find(s => /\bSBT\b/i.test(s.name));
-        const key = 'ppfx_sbt_applied:'+nextViewer+':'+sbt?.id+':'+sbt?.updatedAt;
+        const key = (j.sbtTrialEndsAt ? 'ppfx_sbt_trial_applied:' : 'ppfx_sbt_applied:')+nextViewer+':'+sbt?.id+':'+sbt?.updatedAt;
         if(sbt) {
           let applied=false;
           try { applied=!!localStorage.getItem(key); localStorage.setItem(key,'1'); } catch { /* memory only */ }
@@ -161,7 +163,7 @@ export function loadLibrary(force = false): Promise<void> {
         state.error = String(err?.message || err);
         // Recover after brief outages even when the user stays on the same chart.
         if (err?.name==='TimeoutError' || err?.name==='TypeError') {
-          scheduleLibraryRetry(nextViewer);
+          scheduleLibraryRetry(nextViewer, startTrial);
         }
       }
     } finally {

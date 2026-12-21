@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 import { isActiveCommunityMember, type StoredUser } from '../authService.js';
+import { readSubscriberSbtTrial } from '../pine/sbtTrial.js';
 import { sbtGrants } from '../pine/sbtGrants.js';
 import { getLiveLevels } from '../sbt/liveLevels.js';
 import { cachedTvBars } from '../tvFeed.js';
@@ -12,7 +13,10 @@ const staff = (u: StoredUser) => u.role === 'ADMIN' || u.role === 'DEVELOPER' ||
 
 export async function indicatorAccess(u: StoredUser) {
   if (!u?.id || u.subscriptionStatus === 'SUSPENDED') return 'locked';
-  return staff(u) || (isActiveCommunityMember(u) && (u.sbtFullActivatedAt || await sbtGrants.has(u.id))) ? 'full' : 'locked';
+  const member = isActiveCommunityMember(u);
+  if (staff(u) || (member && await sbtGrants.has(u.id))) return 'full';
+  if (!member && !(Date.parse(u.trialEndsAt || '') > Date.now())) return 'locked';
+  return await readSubscriberSbtTrial(u.id) > Date.now() ? 'trial' : 'locked';
 }
 
 const pending = new Map<string, Promise<ReturnType<typeof closedHistory>>>();

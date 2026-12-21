@@ -21,7 +21,7 @@ export type PaymentStatus = 'UNPAID' | 'PENDING' | 'VERIFIED' | 'REJECTED';
 export interface StoredUser {
   /** Self sign-ups get one 30-minute full-access trial; set once at registration, never renewed. */
   trialEndsAt?: string;
-  /** Assigned when an account activates a full subscription. */
+  /** Legacy terminal activation timestamp. Does not grant the separate SBT add-on. */
   sbtFullActivatedAt?: string;
   /** Set when a sign-up got no trial because its network or device already had one. */
   trialDenied?: string;
@@ -643,7 +643,6 @@ export function updateCustomer(
   }
 
   const user = users[index];
-  const hadFullSubscription = isActiveCommunityMember(user);
 
   // Strictly prevent any customer from becoming ADMIN or DEVELOPER
   if (!user.isDeveloper && (updates.role === 'ADMIN' || updates.role === 'DEVELOPER' || updates.isDeveloper)) {
@@ -680,7 +679,6 @@ export function updateCustomer(
   if (updates.adminData !== undefined) user.adminData = updates.adminData;
 
   user.updatedAt = new Date().toISOString();
-  if (!hadFullSubscription && isActiveCommunityMember(user)) user.sbtFullActivatedAt = user.updatedAt;
   users[index] = user;
   writeUsers(users);
 

@@ -36,3 +36,23 @@ describe('private indicator library', () => {
     expect(pineLib.get()).toMatchObject({ error: 'Please sign in to use indicators.', isAdmin: false, scripts: [] });
   });
 });
+
+it('auto-applies trial SBT and clears it at the server deadline',async()=>{
+  vi.resetModules();
+  vi.useFakeTimers();
+  try {
+    const {loadLibrary,pineLib}=await import('./pineLibrary');
+    const fetchScripts=vi.fn()
+      .mockResolvedValueOnce(Response.json({ok:true,sbtGranted:true,sbtTrialEndsAt:1801000,serverTime:1000,
+        scripts:[{id:'trial',name:'Prime Pip SBT',updatedAt:1}]}))
+      .mockResolvedValue(Response.json({ok:true,scripts:[]}));
+    vi.stubGlobal('fetch',fetchScripts);
+    await loadLibrary(true,true);
+    expect(fetchScripts).toHaveBeenCalledWith('/api/pine/scripts/trial?prepare=sbt',expect.objectContaining({method:'POST'}));
+    await vi.advanceTimersByTimeAsync(1799999);
+    expect(pineLib.get().shown).toContain('trial');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(pineLib.get().shown).not.toContain('trial');
+    expect(pineLib.get().sbtTrialDeadline).toBeNull();
+  } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+});
