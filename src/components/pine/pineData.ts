@@ -185,7 +185,7 @@ const brokerPreviews = new Map<string, Promise<OHLCV[]>>();
 type BarsRange = { limit?: number; from?: number; to?: number };
 type BrokerFeedStatus = (symbol: string, timeframe: string, error: string | null) => void;
 
-export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: BrokerFeedStatus, onLoad?: (symbol: string, timeframe: string) => void): DataProvider {
+export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: BrokerFeedStatus, onLoad?: (symbol: string, timeframe: string) => void, context?: () => boolean): DataProvider {
   const base = makeProvider('dukascopy');
   const feedSymbol = (ticker: string) => {
     const symbol = ticker.toUpperCase().replace(/^TRADINGVIEW:/, '');
@@ -194,11 +194,14 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
   const requestBars = async (symbol: string, timeframe: string, count: number, signal?: AbortSignal): Promise<OHLCV[]> => {
     const timeout = AbortSignal.timeout(14_000);
     const q = new URLSearchParams({ symbol, tf: normTf(timeframe), count: String(count) });
+    if (count >= 800) q.set('format','rows');
+    if (count === 1200 && context?.()) q.set('context','sbt');
     const response = await fetch(`/api/tv/bars?${q}`, authInit({ signal: signal ? AbortSignal.any([signal, timeout]) : timeout }));
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.ok || !Array.isArray(data.bars) || !data.bars.length) {
       throw Object.assign(new Error(data?.error || 'The selected feed returned no candles.'), {status:response.status});
     }
+    if (Array.isArray(data.bars[0])) return data.bars.map(([time,open,high,low,close,volume]:number[]) => ({time,open,high,low,close,volume}));
     return data.bars;
   };
   const get = async (symbol:string, timeframe:string, count:number, signal?:AbortSignal) => {
@@ -309,8 +312,15 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
       onBatch(bars);
       if (size === firstSize) return bars;
       try {
+        // Let the study request start first. Skip deep history on a transient selection.
+        if (signal) await new Promise(resolve => setTimeout(resolve, 180));
+        if (signal?.aborted) return [];
         const full = await load(symbol, timeframe, size, range, signal);
-        if (!signal?.aborted && full.length >= bars.length) { onBatch(full); return full; }
+        if (!signal?.aborted && full.length >= bars.length) {
+          // Vela paints the returned batch on completion. Avoid painting 5,000 bars twice.
+          if (!signal) onBatch(full);
+          return full;
+        }
       } catch { /* Keep the candles already shown if additional history is unavailable. */ }
       return bars;
     },
@@ -355,13 +365,8 @@ export function prewarmBrokerTimeframes(symbol: string, current: string, alterna
       provider.getBars(target.symbol, target.timeframe, { limit: 1200 }).catch(() => [])));
     if (!canceled && next.length) timer = setTimeout(loadNext, slow ? 350 : 100);
   };
-  // Resolve SBT dependencies before speculative pair downloads occupy connections.
-  // Same broker, size and cache key as RemotePineEngine.getSeries.
-  void Promise.all(['W','D','240'].map(frame =>
-    provider.getBars(symbol, frame, { limit: 1500 }).catch(() => [])
-  )).then(() => {
-    if (!canceled && !document.hidden) timer = setTimeout(loadNext, 300);
-  });
+  // Broker context is resolved on the server. Defer speculative pairs until idle.
+  timer = setTimeout(loadNext, 900);
   return () => { canceled = true; clearTimeout(timer); };
 }
 
@@ -373,13 +378,5 @@ export function warmSelection(symbol:string,timeframe:string){
   hover=setTimeout(() => {
     const provider = makeTvProvider(() => symbol);
     void provider.getBars(symbol,timeframe,{limit:1200}).catch(()=>{});
-    if (/2g|3g/.test((navigator as any).connection?.effectiveType || '')) return;
-    // A deliberate hover gives the private study's context a head start.
-    hover=setTimeout(() => {
-      if (document.hidden) return;
-      for (const tf of ['W','D','240']) {
-        if (tf !== normTf(timeframe)) void provider.getBars(symbol,tf,{limit:1500}).catch(()=>{});
-      }
-    }, 200);
   }, 65);
 }

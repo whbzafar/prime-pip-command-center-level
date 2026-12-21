@@ -138,6 +138,7 @@ function reuseHistorySocket(symbol: string, timeframe: string, count: number, ti
               const bar = readRow(row?.v);
               if (bar) req.bars.set(bar.time, bar);
             }
+            if (req.bars.size >= req.count) settleHistory(id);
             break;
           }
           case 'symbol_error': settleHistory(id, new Error('TradingView does not have this symbol')); break;
@@ -257,7 +258,15 @@ export function registerTvFeedRoutes(app: Express, requireMember: RequestHandler
     const count = Math.max(2, Math.min(5000, Math.trunc(Number(req.query.count)) || 1500));
     if (!/^[A-Z0-9_.:!&-]{1,40}$/.test(symbol) || !TF.has(tf)) return res.status(400).json({ ok: false, error: "Bad symbol or timeframe" });
     try {
-      res.json({ ok: true, bars: await cachedTvBars(symbol, tf, count) });
+      const primary = cachedTvBars(symbol, tf, count);
+      if (count === 1200 && req.query.context === 'sbt') {
+        for (const frame of ['W','D','240']) {
+          if (frame !== tf) void cachedTvBars(symbol, frame, 1500).catch(() => {});
+        }
+      }
+      const bars = await primary;
+      res.json({ ok:true, bars:req.query.format === 'rows'
+        ? bars.map(b => [b.time,b.open,b.high,b.low,b.close,b.volume]) : bars });
     } catch (e: any) { res.status(503).json({ ok: false, error: String(e?.message || "TradingView feed unavailable") }); }
   });
 }

@@ -55,3 +55,18 @@ it('paints a matching cached preview while a return visit refreshes',async()=>{
   expect(next.onModel).toHaveBeenCalledTimes(2);
   next.session.stop();
 });
+
+it('sends the exact venue without uploading higher timeframes on broker switches',async()=>{
+  vi.stubGlobal('window',new EventTarget());
+  const engine = new RemotePineEngine('FOREXCOM',undefined,undefined,t=>'FOREXCOM:'+t);
+  const prepared=await engine.prepare('ppfx:s','ind_s');
+  prepared.token.needs=['W','D','240'].map(timeframe=>({symbol:'$SYM',timeframe}));
+  const fetchSeries=vi.fn();
+  vi.mocked(requestCalculation).mockResolvedValueOnce(Response.json({ok:true,model:{lines:[]}}));
+  const onModel=vi.fn();
+  const session=engine.execute({prepared,market:{symbol:'TRADINGVIEW:EURCAD',timeframe:'15'},bars:[{time:1,open:1,high:2,low:0,close:1}],fetchSeries},{onModel});
+  await vi.waitFor(()=>expect(onModel).toHaveBeenCalled());
+  expect(fetchSeries).not.toHaveBeenCalled();
+  expect(JSON.parse(String(vi.mocked(requestCalculation).mock.calls[0][0].body))).toMatchObject({brokerFeed:'FOREXCOM:EURCAD',series:{}});
+  session.stop();
+});

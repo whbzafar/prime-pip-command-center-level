@@ -3,7 +3,7 @@ export async function requestCalculation(init: RequestInit, url = '/api/pine/run
   // Express inflates gzip before parsing JSON. Compress the candle payload
   // once and reuse the immutable Blob across transient gateway retries.
   if (url === '/api/pine/run' && typeof init.body === 'string' &&
-      init.body.length >= 65536 && typeof CompressionStream !== 'undefined') {
+      init.body.length >= 16384 && typeof CompressionStream !== 'undefined') {
     const headers = new Headers(init.headers);
     if (!headers.has('Content-Encoding')) {
       try {
