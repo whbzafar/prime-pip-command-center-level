@@ -11,6 +11,7 @@ import { SbtQuizEngine } from './SbtQuizEngine';
 import { FullscreenViewer } from '../common/FullscreenViewer';
 import {
   Layers,
+  Clock,
   BookOpen,
   HelpCircle,
   Award,
@@ -176,6 +177,7 @@ export type SbtHubView =
   | 'SBT-11'
   | 'SBT_CONDITIONS'
   | 'SBT_USE_CASES'
+  | 'SBT_TIMEFRAME'
   | 'SBT_QA'
   | 'SBT_PROGRESS';
 
@@ -293,15 +295,17 @@ export const SbtModelsHub: React.FC = () => {
           </div>
         </div>
         {/* Category bar: Models / Conditions / Fibonacci live inside the header */}
-        {['ALL_MODELS', 'SBT_CONDITIONS', 'SBT_USE_CASES'].includes(activeView) && (
+        {(
           <div className="basis-full w-full" data-testid="sbt-entry-cards">
-            <div className="relative grid gap-3 md:grid-cols-3 sbt-cat-bar">
+            <div className="relative grid gap-3 md:grid-cols-2 xl:grid-cols-4 sbt-cat-bar">
               {([
                 { view: 'ALL_MODELS', testId: 'sbt-card-models', title: 'SBT Models', sub: '10 models plus the DeepPose keypoints model, bullish and bearish', Icon: Layers, tone: 'from-emerald-500/15 to-slate-950/60 border-emerald-500/40', icon: 'from-emerald-400 to-teal-500', arrow: 'text-emerald-300', glow: 'rgba(52,211,153,0.35)' },
                 { view: 'SBT_CONDITIONS', testId: 'sbt-header-conditions', title: 'SBT Model Conditions', sub: 'The 5 conditions, bullish and bearish', Icon: ListChecks, tone: 'from-sky-500/15 to-slate-950/60 border-sky-500/40', icon: 'from-sky-400 to-blue-500', arrow: 'text-sky-300', glow: 'rgba(56,189,248,0.35)' },
                 { view: 'SBT_USE_CASES', testId: 'sbt-header-use-cases', title: 'Fibonacci', sub: 'Finding targets and retracements (use cases)', Icon: Target, tone: 'from-fuchsia-500/15 to-slate-950/60 border-fuchsia-500/40', icon: 'from-fuchsia-400 to-violet-500', arrow: 'text-fuchsia-300', glow: 'rgba(217,70,239,0.35)' },
+                { view: 'SBT_TIMEFRAME', testId: 'sbt-header-timeframe', title: 'Pro Time Frame', sub: 'Time frame elements for the SBT models', Icon: Clock, tone: 'from-amber-500/15 to-slate-950/60 border-amber-500/40', icon: 'from-amber-400 to-orange-500', arrow: 'text-amber-300', glow: 'rgba(251,191,36,0.35)' },
               ] as const).map(({ view, testId, title, sub, Icon, tone, icon, arrow, glow }, i) => {
-                const on = activeView === view;
+                // While a specific model is open, the Models card stays lit so the bar always shows where you are.
+                const on = view === 'ALL_MODELS' ? (activeView === 'ALL_MODELS' || activeView.startsWith('SBT-')) : activeView === view;
                 return (
                   <button
                     key={view}
@@ -714,6 +718,14 @@ export const SbtModelsHub: React.FC = () => {
       {activeView === 'SBT_CONDITIONS' && <SbtConditions />}
 
       {activeView === 'SBT_USE_CASES' && <SbtUseCases />}
+
+      {activeView === 'SBT_TIMEFRAME' && (
+        <div data-testid="sbt-timeframe-view" className="rounded-2xl border border-amber-500/30 bg-slate-950/80 p-8 text-center">
+          <Clock className="mx-auto mb-3 h-10 w-10 text-amber-300" />
+          <h2 className="text-xl font-bold text-slate-50">Pro Time Frame</h2>
+          <p className="mx-auto mt-2 max-w-xl text-sm text-slate-400">This section is ready. The time frame elements will be added here next.</p>
+        </div>
+      )}
 
       {activeView === 'SBT_QA' && (
         <div className="space-y-4">

@@ -18,7 +18,7 @@ export interface SbtCondition {
 export const SBT_CONDITIONS_TOTAL = 5;
 
 const P = '/SBT/conditions/';
-const V = '?v=20261221b'; // bump when a picture is replaced so browsers fetch the new one
+const V = '?v=20261221c'; // bump when a picture is replaced so browsers fetch the new one
 
 export const SBT_CONDITIONS: SbtCondition[] = [
   {
@@ -37,8 +37,8 @@ export const SBT_CONDITIONS: SbtCondition[] = [
     title: 'Structure Level Overlap (Buy Structure Level)',
     appliesTo: 'Models 7 to 10',
     variations: [
-      { id: 'COND-2-L1', label: 'Level 1 overlap', bullishImage: `${P}overlap-l1-bullish.webp${V}`, bearishImage: `${P}overlap-l1-bearish.webp${V}` },
-      { id: 'COND-2-L2', label: 'Level 2 overlap', bullishImage: `${P}overlap-l2-bullish.webp${V}`, bearishImage: `${P}overlap-l2-bearish.webp${V}` },
+      { id: 'COND-2-L1', label: 'Level 1 overlap', bullishImage: `${P}overlap-l2-bullish.webp${V}`, bearishImage: `${P}overlap-l2-bearish.webp${V}` },
+      { id: 'COND-2-L2', label: 'Level 2 overlap', bullishImage: `${P}overlap-l1-bullish.webp${V}`, bearishImage: `${P}overlap-l1-bearish.webp${V}` },
     ],
   },
   {
