@@ -16,12 +16,16 @@ export async function requestCalculation(init: RequestInit, url = '/api/pine/run
       } catch { /* Keep plain JSON for browsers without streaming gzip. */ }
     }
   }
-  const delays = [900, 3000, 8000];
+  const delays = [350, 1400, 4200];
   for (let attempt = 0; ; attempt++) {
     init.signal?.throwIfAborted();
-    const response = await fetch(url, init);
-    if (![502, 503, 504].includes(response.status) || attempt >= delays.length) return response;
-    await response.body?.cancel().catch(() => {});
+    try {
+      const response = await fetch(url, init);
+      if (![502, 503, 504].includes(response.status) || attempt >= delays.length) return response;
+      await response.body?.cancel().catch(() => {});
+    } catch (error) {
+      if (!(error instanceof TypeError) || attempt >= delays.length || init.signal?.aborted) throw error;
+    }
     const signal = init.signal;
     signal?.throwIfAborted();
     await new Promise<void>((resolve, reject) => {

@@ -150,6 +150,8 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
     const { script: s, expiresAt } = allowed;
     const b = req.body || {};
     if(res.destroyed)return;
+    const lifetime = new AbortController();
+    res.once('close', () => lifetime.abort());
     const out = await runScript({
       source: s.source,
       market: { symbol: String(b.market?.symbol || '').replace(/^[A-Z]+:/i, ''), timeframe: String(b.market?.timeframe || '60'), symbolInfo: b.market?.symbolInfo },
@@ -157,7 +159,9 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
       inputs: b.inputs,
       props: b.props,
       series: b.series,
-    });
+    }, lifetime.signal);
+    if (res.destroyed) return;
+    if (out.retryable) return res.status(503).json({ok:false,error:"Indicator engine busy. Please retry."});
     if (expiresAt && expiresAt <= Date.now()) return res.status(404).json({ ok: false, error: 'Indicator trial expired.' });
     if (!out.ok && (!isPineAdmin(user) || isSbt(s))) return res.status(422).json({ok:false,error:studentError});
     if (isSbt(s)) return res.json({...out,warnings:[],alerts:[]});
