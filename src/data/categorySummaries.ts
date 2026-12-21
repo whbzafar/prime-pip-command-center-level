@@ -345,14 +345,14 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
   },
   META5_PREMIUM: {
     id: 'META5_PREMIUM',
-    name: '13. Meta5 Premium Terminal',
-    shortDesc: 'Authentic MetaTrader 5 mobile terminal with live broker & funded account connectivity.',
-    overview: 'Execute trades directly inside the application using a faithful, mobile-first MetaTrader 5 interface. Connect any broker or prop firm (FTMO, FundedNext, IC Markets, Exness), stream live quotes, trade interactive charts, and automatically sync every execution to your Trading Journal.',
+    name: '13. MetaTrader 5',
+    shortDesc: 'Official MT5 apps, practice and broker access.',
+    overview: 'Use the MetaQuotes demo here or open a broker-hosted WebTerminal. Sign in only with your broker or in the official MT5 app.',
     keyFeatures: [
-      'Authentic mobile MT5 Quotes, Charts, Trade, History, and Settings interface',
-      'Instant connection to 50+ real brokers and top funded account prop firms',
-      'Live Bid/Ask ticking quotes with simple and advanced pip breakdown views',
-      'One-click trading and execution with automatic logging into your Trade Journal',
+      'Device-specific downloads with manual selection',
+      'MetaQuotes demo in full screen or a separate tab',
+      'Broker link review for live and demo accounts',
+      'Account and server setup instructions',
     ],
   },
 };

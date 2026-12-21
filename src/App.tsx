@@ -158,11 +158,6 @@ export default function App() {
   useEffect(() => { const f = () => { setFounderMin(false); setFounderOpen(true); }; window.addEventListener('ppfx-open-founder', f); return () => window.removeEventListener('ppfx-open-founder', f); }, []);
   // Prime Agent can open any category during a live call; the call itself keeps running.
   useEffect(() => { if (CATEGORIES[activeTab]) liveSession.context(`The user opened the ${CATEGORIES[activeTab]} category`); }, [activeTab]);
-  // Once the MT5 terminal has been opened, keep it mounted (hidden) across tab switches so the
-  // user's MT5 session survives navigating the app instead of asking for login again.
-  const [mt5Visited, setMt5Visited] = useState(false);
-  useEffect(() => { if (activeTab === 'META5_PREMIUM') setMt5Visited(true); }, [activeTab]);
-  // Warm the code on navigation intent. Mount the live terminal only after a visit.
 
   // Health + usage signals (errors on screen, which sections are opened). Declared up here: hooks must run before any early return.
   useEffect(() => { startInsights(); }, []);
@@ -1639,14 +1634,7 @@ export default function App() {
           </TabErrorBoundary>
         )}
 
-        {mt5Visited && (!isLightweight || activeTab === 'META5_PREMIUM') && (
-          /* Keep the MT5 terminal mounted AND rendering while other tabs are open: display:none
-             froze its charts (feed kept running but the canvas stopped), so instead it is parked
-             invisible and inert at full size, and snaps back live when the tab returns. */
-          <div className={activeTab === 'META5_PREMIUM' ? '' : 'fixed top-0 left-0 w-screen h-[100dvh] overflow-hidden invisible pointer-events-none -z-50'} aria-hidden={activeTab !== 'META5_PREMIUM'}>
-            <MetaTrader5Terminal />
-          </div>
-        )}
+        {activeTab === 'META5_PREMIUM' && <MetaTrader5Terminal />}
 
         {(activeTab === 'DAILY_DEV' || activeTab === 'IMPROVEMENT') && (
           <PersonalImprovementHub

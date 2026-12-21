@@ -190,9 +190,9 @@ export const PACKS: Record<string, CategoryPack> = {
     P('What You Will Learn', 'Basic mein buniyad, Medium mein market structure, Advanced mein SBT models aur risk.', 'بیسک میں بنیاد، میڈیم میں مارکیٹ اسٹرکچر، ایڈوانسڈ میں ایس بی ٹی ماڈلز اور رسک۔', /What you will learn/),
     P('Live Classes and Streams', 'Haftay mein teen lectures, aur din mein do live streams.', 'ہفتے میں تین لیکچرز، اور دن میں دو لائیو اسٹریمز۔', /3 lectures|Live streams twice/),
     P('Join on WhatsApp', 'WhatsApp par message karein aur class mein shamil ho jayein.', 'واٹس ایپ پر میسج کریں اور کلاس میں شامل ہو جائیں۔', /WhatsApp/)] },
-  META5_PREMIUM: { hook: ['Poora MT5 terminal, ab aap ke browser mein.', 'پورا ایم ٹی فائیو ٹرمنل، اب آپ کے براؤزر میں۔'], parts: [
-    P('MetaTrader 5 Inside', 'MetaTrader 5, seedha app ke andar, kuch install nahi.', 'میٹا ٹریڈر فائیو، سیدھا ایپ کے اندر، کچھ انسٹال نہیں۔', /MetaTrader 5/),
-    P('PC and Mobile Version', 'PC version ya mobile version, ek click mein badlein.', 'پی سی ورژن یا موبائل ورژن، ایک کلک میں بدلیں۔', /PC version|Mobile version/),
+  META5_PREMIUM: { hook: ['MT5 demo ya broker ka terminal.', 'ایم ٹی فائیو ڈیمو یا بروکر کا ٹرمنل۔'], parts: [
+    P('MetaTrader 5 Inside', 'MetaTrader 5 demo app ke andar azmayein.', 'میٹا ٹریڈر فائیو ڈیمو ایپ میں آزمائیں۔', /MetaTrader 5/),
+    P('PC and Mobile Version', 'PC version ya mobile version, ek click mein badlein.', 'پی سی ورژن یا موبائل ورژن، ایک کلک میں بدلیں۔', /MT5 for/),
     P('Broker Connection', 'Apna broker chunein aur connect ho jayein.', 'اپنا بروکر چنیں اور کنیکٹ ہو جائیں۔', /Broker/),
     P('Full Screen', 'Full screen ya naye tab mein, bara terminal.', 'فل اسکرین یا نئے ٹیب میں، بڑا ٹرمنل۔', /Full screen|New tab/)] },
   SETTINGS: { hook: ['Aap ka data, sirf aap ka.', 'آپ کا ڈیٹا، صرف آپ کا۔'], parts: [

@@ -1,117 +1,80 @@
-import React, { useState } from 'react';
-import { ExternalLink, Maximize2, Minimize2, RefreshCw, Link2, Building2, X, Monitor, Smartphone } from 'lucide-react';
+import React, {useEffect, useRef, useState} from 'react';
+import {ExternalLink, Monitor, Smartphone, ShieldCheck, Maximize, Minimize} from 'lucide-react';
+import {apps, brokerLink, demo, device, downloads, type Device} from './routes';
 
-/**
- * MetaTrader 5 — MetaQuotes' modern MT5 web terminal, embedded and opened straight away.
- * Quotes, charts, orders and positions are the real platform's; credentials are typed inside the
- * terminal and never pass through PrimePipFX servers.
- *
- * Since 2022 the modern MT5 web terminal is served per broker: the generic one accepts
- * MetaQuotes-Demo accounts, and each broker hands out its own terminal link. The "Broker" button
- * lets a user switch this screen to their broker's link (remembered on the device).
- */
-// The modern terminal (web.metatrader.app) hangs on login when embedded in another site, so the
-// embedded default is MetaQuotes' classic shared terminal, which works in a frame. The modern one
-// is offered as a new-tab link.
-const DEFAULT_URL = 'https://metatraderweb.app/trade?demo_all_servers=1&startup_version=5&lang=en&save_password=on';
-const MODERN_URL = 'https://web.metatrader.app/terminal';
-const LS_KEY = 'ppfx_mt5_broker_link_v2';
+const outside = {target:'_blank', rel:'noopener noreferrer', referrerPolicy:'no-referrer'} as const;
+const action = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2 font-semibold transition focus-visible:outline focus-visible:outline-offset-4 focus-visible:outline-cyan-300 ';
+const primary = action+'bg-cyan-300 text-slate-950 hover:bg-cyan-200';
+const secondary = action+'border border-slate-600 bg-slate-900 text-slate-100 hover:border-cyan-300';
+const field = 'w-full min-w-0 rounded-xl border border-slate-600 bg-slate-950 px-3 py-3 text-base text-white focus:border-cyan-300';
 
-const cleanLink = (raw: string): string | null => {
-  const t = raw.trim();
-  if (!t) return null;
-  try {
-    const u = new URL(/^https?:\/\//i.test(t) ? t : `https://${t}`);
-    return u.protocol === 'https:' ? u.toString() : null;
-  } catch { return null; }
-};
-const readSaved = () => { try { return cleanLink(localStorage.getItem(LS_KEY) || ''); } catch { return null; } };
-
-export const MetaTrader5Terminal: React.FC = () => {
-  const [brokerUrl, setBrokerUrl] = useState<string | null>(readSaved);
-  const [link, setLink] = useState(brokerUrl || '');
-  const [showBroker, setShowBroker] = useState(false);
-  const [full, setFull] = useState(false);
-  const [nonce, setNonce] = useState(0);
-  // Phones: the embedded (classic) terminal is heavy and often stalls on mobile browsers, so show a
-  // launcher first; the modern MT5 terminal in its own tab is the reliable phone experience.
-  const isPhone = typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches;
-  const [embedOnPhone, setEmbedOnPhone] = useState(false);
-  const showEmbed = !isPhone || embedOnPhone;
-  const url = brokerUrl || DEFAULT_URL;
-  const valid = cleanLink(link);
-
-  const saveBroker = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!valid) return;
-    try { localStorage.setItem(LS_KEY, valid); } catch { /* ignore */ }
-    setBrokerUrl(valid); setShowBroker(false); setNonce((n) => n + 1);
-  };
-  const useDefault = () => {
-    try { localStorage.removeItem(LS_KEY); } catch { /* ignore */ }
-    setBrokerUrl(null); setLink(''); setShowBroker(false); setNonce((n) => n + 1);
-  };
-  let host = '';
-  try { host = brokerUrl ? new URL(brokerUrl).hostname : ''; } catch { /* ignore */ }
-
-  const btn = 'flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-bold cursor-pointer';
-
-  return (
-    <div
-      className={full ? 'fixed inset-0 z-[2147483000] flex flex-col bg-[#0b1220]' : 'flex flex-col rounded-2xl border border-slate-800 bg-[#0b1220] overflow-hidden'}
-      style={full ? { height: '100dvh' } : undefined}
-    >
-      {/* One slim bar. Outside full screen the app's fixed Announcements / bell / sound buttons sit top-right, so keep clear of them. */}
-      <div className={`flex items-center gap-1.5 px-2 py-1.5 border-b border-slate-800 bg-slate-950 ${full ? 'pt-[max(0.375rem,env(safe-area-inset-top))]' : 'pr-36 sm:pr-64'}`}>
-        <span className="text-xs sm:text-sm font-bold text-white">MetaTrader 5</span>
-        <span className="hidden sm:inline text-[10px] font-mono-code px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 truncate max-w-[180px]">{host || 'LIVE'}</span>
-        <div className="ml-auto flex items-center gap-1.5">
-          <button type="button" onClick={() => setShowBroker((v) => !v)} title="Use your broker's MT5 web terminal" className={`${btn} ${showBroker ? 'border-amber-300 bg-amber-400 text-slate-950' : 'border-amber-400/60 bg-amber-500/15 text-amber-100'}`}><Building2 className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Broker</span></button>
-          <button type="button" onClick={() => setNonce((n) => n + 1)} title="Reload terminal" aria-label="Reload terminal" className={`${btn} border-slate-700 text-slate-300 hover:text-white`}><RefreshCw className="w-3.5 h-3.5" /></button>
-          {/* Device-aware views: PC version = the terminal embedded here; Mobile version = MetaQuotes'
-              phone-friendly MT5 terminal, which must run in its own tab. Phones default to Mobile. */}
-          <div className="flex rounded-lg overflow-hidden border border-slate-700 text-xs font-bold">
-            <button type="button" onClick={() => setEmbedOnPhone(true)} className={`px-2.5 py-1.5 cursor-pointer ${showEmbed ? 'bg-cyan-500 text-slate-950' : 'bg-slate-900 text-slate-300'}`}><Monitor className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />PC version</button>
-            <a href={MODERN_URL} target="_blank" rel="noopener noreferrer" title="Open the phone-friendly MT5 terminal (own tab)" className={`px-2.5 py-1.5 cursor-pointer ${!showEmbed ? 'bg-emerald-500 text-slate-950' : 'bg-slate-900 text-emerald-200'}`}><Smartphone className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />Mobile version</a>
-          </div>
-          <a href={url} target="_blank" rel="noopener noreferrer" title="Open in a new tab" className={`${btn} border-sky-400/60 bg-sky-500/15 text-sky-100`}><ExternalLink className="w-3.5 h-3.5" /> <span className="hidden sm:inline">New tab</span></a>
-          <button type="button" onClick={() => setFull((f) => !f)} className={`${btn} border-cyan-400/60 bg-cyan-500/15 text-cyan-100`}>
-            {full ? <><Minimize2 className="w-3.5 h-3.5" /> Exit</> : <><Maximize2 className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Full screen</span></>}
-          </button>
-        </div>
-      </div>
-
-      {showBroker && (
-        <form onSubmit={saveBroker} className="px-3 py-2.5 border-b border-slate-800 bg-slate-900/80 flex flex-wrap items-center gap-2">
-          <div className="flex-1 min-w-[220px] flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 focus-within:border-cyan-400">
-            <Link2 className="w-4 h-4 text-slate-500" />
-            <input value={link} onChange={(e) => setLink(e.target.value)} placeholder="Paste your broker's MT5 web-terminal link" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false}
-              className="flex-1 min-w-0 bg-transparent text-sm text-white outline-none" />
-          </div>
-          <button type="submit" disabled={!valid} className="px-3 py-2 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-400 text-slate-950 font-bold text-xs disabled:opacity-40 cursor-pointer">Use this broker</button>
-          {brokerUrl && <button type="button" onClick={useDefault} className="px-3 py-2 rounded-lg border border-slate-700 text-slate-200 font-bold text-xs cursor-pointer">Back to default terminal</button>}
-          <button type="button" onClick={() => setShowBroker(false)} aria-label="Close" className="p-2 rounded-lg text-slate-400 hover:text-white cursor-pointer"><X className="w-4 h-4" /></button>
-          <p className="w-full text-[11px] text-slate-400 leading-relaxed">Every broker has its own MT5 web-terminal link for its demo and real accounts (find it on the broker's website or client area). It is remembered on this device. If the window stays blank the broker blocks embedding: use New tab.</p>
-        </form>
-      )}
-
-      {!showEmbed && (
-        <div className="px-4 py-6 flex flex-col gap-3 text-sm text-slate-200">
-          <p className="text-[13px] text-slate-300">Phone detected — the Mobile version of MetaTrader 5 opens in its own full-screen tab (built for phones; stays signed in).</p>
-          <a href={MODERN_URL} target="_blank" rel="noopener noreferrer" className="w-full text-center px-4 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-slate-950 font-bold"><Smartphone className="w-4 h-4 inline -mt-0.5 mr-1" />Open Mobile version</a>
-          {brokerUrl && <a href={brokerUrl} target="_blank" rel="noopener noreferrer" className="w-full text-center px-4 py-3 rounded-xl border border-amber-400/60 bg-amber-500/15 text-amber-100 font-bold">Open my broker's terminal</a>}
-          <button type="button" onClick={() => setEmbedOnPhone(true)} className="w-full px-4 py-3 rounded-xl border border-slate-700 bg-slate-900 text-slate-200 font-bold cursor-pointer"><Monitor className="w-4 h-4 inline -mt-0.5 mr-1" />Use PC version here instead</button>
-          <p className="text-[11px] text-slate-500">The PC version inside the app can take up to a minute to appear on mobile data and only offers MetaQuotes' forex demo. Use the Broker button above to set your own broker's link.</p>
-        </div>
-      )}
-      {showEmbed && <iframe
-        key={`${nonce}:${url}`}
-        title="MetaTrader 5 Web Terminal"
-        src={url}
-        allow="clipboard-read; clipboard-write; fullscreen; autoplay"
-        allowFullScreen
-        className={`w-full border-0 bg-white ${full ? 'flex-1 min-h-0' : 'h-[calc(100dvh-150px)] min-h-[560px]'}`}
-      />}
+export function MetaTrader5Terminal() {
+  const [platform,setPlatform] = useState<Device>(()=>typeof navigator==='undefined'?'Desktop':device(navigator.userAgent,navigator.maxTouchPoints));
+  const mobile = platform==='Android'||platform==='iPhone / iPad';
+  const Icon = mobile ? Smartphone : Monitor;
+  const [broker,setBroker] = useState<'custom'|'forex'>('custom');
+  const [link,setLink] = useState('');
+  const [review,setReview] = useState(false);
+  const url = brokerLink(link);
+  const [practice,setPractice] = useState(false);
+  const [full,setFull] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(!full)return;
+    const key = (event:KeyboardEvent)=>{if(event.key==='Escape')setFull(false)};
+    window.addEventListener('keydown',key);
+    return ()=>window.removeEventListener('keydown',key);
+  },[full]);
+  useEffect(()=>{if(practice)panel.current?.scrollIntoView({block:'nearest'})},[practice]);
+  return <section aria-label="MetaTrader 5" className="mx-auto max-w-6xl space-y-4 rounded-3xl border border-slate-700 bg-[#080f1d] p-4 text-sm leading-relaxed text-slate-300 sm:p-6">
+    <header className="flex flex-wrap items-center justify-between gap-4">
+      <div><p className="text-xs font-bold uppercase tracking-widest text-cyan-300">Trading platforms</p>
+      <h2 className="text-3xl font-bold text-white">MetaTrader 5</h2></div>
+      <label className="flex min-w-0 items-center gap-2"><Icon size={22}/><select aria-label="Device" className={field} value={platform} onChange={e=>setPlatform(e.target.value as Device)}>
+        {Object.keys(apps).map(x=><option key={x}>{x}</option>)}</select></label>
+    </header>
+    <div className="grid gap-4 md:grid-cols-2">
+      <article className="min-w-0 space-y-4 rounded-2xl border border-cyan-800 bg-gradient-to-br from-cyan-950 to-slate-950 p-5">
+        <h3 className="text-xl font-semibold text-white">MT5 for {platform}</h3>
+        <p>{mobile?'Open the official app and go to account management. Choose a new account and search for your broker.':'Use desktop MT5 for Expert Advisors and Strategy Tester. In File → Open an Account, search for your broker.'}</p>
+        <a {...outside} className={primary} href={apps[platform]}>{mobile?'Get the official app':'Official MT5 downloads'} <ExternalLink size={16}/></a>
+        <ol className="list-decimal space-y-2 pl-5">
+          <li>Choose an existing account or request a demo if your broker offers one.</li>
+          <li>Match the server name exactly to your broker’s instructions. Demo and live servers can differ.</li>
+          <li>Sign in inside MT5. Investor access is read-only. Check the account number and mode before placing orders.</li>
+        </ol>
+        <a {...outside} className="text-cyan-300 underline" href={mobile?downloads:'https://www.metatrader5.com/en/terminal/help/startworking/authorization'}>{mobile?'Other installation options':'Account connection help'}</a>
+      </article>
+      <article className="min-w-0 space-y-3 rounded-2xl border border-slate-700 bg-slate-900 p-5">
+        <h3 className="text-xl font-semibold text-white">Broker WebTerminal</h3>
+        <p>For live or demo access, open your broker’s official MT5 site in a separate tab. Your account type is set by the broker.</p>
+        <select aria-label="Broker" className={field} value={broker} onChange={e=>{setBroker(e.target.value as 'custom'|'forex');setReview(false);setLink('')}}>
+          <option value="custom">My broker’s WebTerminal link</option><option value="forex">FOREX.com · US</option>
+        </select>
+        {broker==='forex'?<a {...outside} className={primary} href="https://www.forex.com/en-us/trading-platforms/mt5-web-trading/">FOREX.com US MT5 sign-in options <ExternalLink size={16}/></a>:
+        <form onSubmit={e=>{e.preventDefault();setReview(true)}} className="space-y-3">
+          <label className="block">Public HTTPS address from your broker
+            <input className={field} autoComplete="off" spellCheck={false} autoCapitalize="none" inputMode="url" value={link} maxLength={1024} placeholder="https://mt5.example.com/terminal" onChange={e=>{setLink(e.target.value);setReview(false)}}/>
+          </label>
+          {!review||!url?<button className={secondary}>Review address</button>:null}
+          {review && (!url?<p role="alert" className="text-amber-200">Use your broker’s public HTTPS link without login details, query parameters or fragments.</p>:
+            <div className="space-y-2"><p className="break-all text-amber-200">Unverified destination · {url.hostname}</p>
+            <p>Compare this domain with your broker’s official website before continuing.</p>
+            <a {...outside} className={primary} href={url.href}>Open broker site <ExternalLink size={16}/></a></div>)}
+        </form>}
+        <p className="flex gap-2 text-xs"><ShieldCheck className="shrink-0" size={18}/>Never enter passwords or sign-in tokens here. If your broker has no web terminal, use the official app.</p>
+      </article>
     </div>
-  );
-};
+    <div ref={panel} className={full?'fixed inset-0 z-[9999] flex flex-col overflow-auto bg-slate-950 p-2':'rounded-2xl border border-slate-700 bg-slate-950 p-3'}>
+      <div className="flex flex-wrap items-center gap-2 pb-2">
+        <div className="mr-auto"><h3 className="font-bold text-white">MetaQuotes demo</h3>Practice only · No real funds</div>
+        <a {...outside} href={demo} className={secondary}>Open demo in new tab <ExternalLink size={15}/></a>
+        {practice&&<button className={secondary} onClick={()=>setFull(!full)}>{full?<Minimize size={16}/>:<Maximize size={16}/>}{full?'Exit full screen':'Full screen'}</button>}
+        <button className={secondary} onClick={()=>{setFull(false);setPractice(!practice)}}>{practice?'Close demo':'Try demo here'}</button>
+      </div>
+      {practice&&<><p className="mb-2 text-xs">If sign-in stalls or cookies are blocked, use the new tab option. Leaving this category closes the embedded demo.</p>
+        <iframe title="Official MetaQuotes MT5 practice terminal" src={demo} referrerPolicy="no-referrer" className={full?'min-h-72 w-full flex-1':'h-[74dvh] w-full rounded-xl'} /></>}
+    </div>
+    <p className="text-xs">Live orders can lose real money. Trading permissions, quotes and available instruments depend on your broker. PrimePipFX does not execute orders or automatically import trades from this page.</p>
+  </section>;
+}
