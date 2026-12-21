@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import express from 'express';
 import type { AddressInfo } from 'net';
 import fs from 'fs';
@@ -33,7 +33,9 @@ beforeAll(async () => {
     if (who === 'student') return { id: 's1', username: 'kid', role: 'CUSTOMER', subscriptionStatus:'ACTIVE' };
     if (who === 'student2') return { id: 's2', username: 'kid2', role: 'CUSTOMER' };
     if (who === 'signup') return { id: 's3', role: 'CUSTOMER', subscriptionStatus: 'PAYMENT_REQUIRED', trialEndsAt: new Date(signupExpiry).toISOString() };
-    if (who === 'subscriber') return { id: 's4', role: 'CUSTOMER', subscriptionStatus: 'ACTIVE' };
+    if (who === 'suspended') return { id:'s4', subscriptionStatus:'SUSPENDED' };
+    if (who === 'converted') return { id:'s3', subscriptionStatus:'ACTIVE' };
+    if (who === 'subscriber') return { id: 's4', sbtFullActivatedAt: new Date().toISOString(), role: 'CUSTOMER', subscriptionStatus: 'ACTIVE' };
     return null;
   }, memGrants));
   await new Promise<void>((r) => { server = app.listen(0, () => r()); });
@@ -106,22 +108,45 @@ describe('private Pine indicators', () => {
     await call('admin', 'PUT', '/api/pine/grants/s1', { granted: false });
     expect((await call('student', 'POST', '/api/pine/run', { id, market: { symbol: 'EURUSD', timeframe: '60' }, bars })).status).toBe(404);
   });
-  it('requires an active subscription plus activation, and hides SBT source even in the editor',async()=>{
+  it('starts once on Premium entry and enforces the signup and subscriber deadlines',async()=>{
     const admin = await (await call('admin','GET','/api/pine/scripts')).json();
     expect(admin.scripts[0].source).toBeUndefined();
     signupExpiry = Date.now()+1800000;
-    await call('admin','PUT','/api/pine/grants/s3',{granted:true});
+    const start = async (who:string) => (await call(who,'POST','/api/pine/scripts/trial?prepare=sbt')).json();
     for(const who of ['signup','subscriber']){
       expect((await (await call(who,'GET','/api/pine/scripts')).json()).scripts).toHaveLength(0);
       expect((await call(who,'POST','/api/pine/prepare',{id})).status).toBe(404);
     }
-    signupExpiry = Date.now() - 1;
-
-    for (const who of ['signup', 'subscriber']) {
-      expect((await (await call(who, 'GET', '/api/pine/scripts')).json()).scripts).toHaveLength(0);
-      expect((await call(who, 'POST', '/api/pine/prepare', { id })).status).toBe(404);
-      expect((await call(who, 'POST', '/api/pine/run', { id, market: { symbol: 'EURUSD', timeframe: '60' }, bars })).status).toBe(404);
+    const first = await start('signup');
+    expect(first.sbtTrialEndsAt).toBe(signupExpiry);
+    expect((await start('converted')).sbtTrialEndsAt).toBe(signupExpiry);
+    const before = Date.now();
+    const [a,b] = await Promise.all([start('subscriber'),start('subscriber')]);
+    expect(a.sbtTrialEndsAt).toBe(b.sbtTrialEndsAt);
+    expect(a.sbtTrialEndsAt).toBeGreaterThanOrEqual(before + 1800000);
+    expect(a.sbtTrialEndsAt).toBeLessThanOrEqual(Date.now() + 1800000);
+    expect((await start('suspended')).scripts).toHaveLength(0);
+    expect((await start('admin')).sbtTrialEndsAt).toBeNull();
+    for (const who of ['signup','subscriber']) {
+      const active = await start(who);
+      expect(active.scripts[0].id).toBe(id);
+      expect(JSON.stringify(active)).not.toMatch(/mySecretFactor|ta\.sma/);
+      expect((await call(who,'POST','/api/pine/prepare',{id})).status).toBe(200);
+      expect((await call(who,'POST','/api/pine/run',{id,market:{symbol:'EURUSD',timeframe:'60'},bars})).status).toBe(200);
     }
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(a.sbtTrialEndsAt);
+    try {
+      for (const who of ['signup','converted','subscriber']) {
+        expect((await start(who)).scripts).toHaveLength(0);
+        expect((await (await call(who,'GET','/api/pine/scripts')).json()).scripts).toHaveLength(0);
+        expect((await call(who,'POST','/api/pine/prepare',{id})).status).toBe(404);
+        expect((await call(who,'POST','/api/pine/run',{id,market:{symbol:'EURUSD',timeframe:'60'},bars})).status).toBe(404);
+      }
+      await call('admin','PUT','/api/pine/grants/s4',{granted:true});
+      const paid = await start('subscriber');
+      expect(paid.sbtTrialEndsAt).toBeNull();
+      expect(paid.scripts[0].id).toBe(id);
+    } finally { clock.mockRestore(); }
   });
 });
 

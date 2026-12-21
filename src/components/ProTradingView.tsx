@@ -1617,7 +1617,8 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
     const off = pineLib.subscribe(sync);
     sync();
     void loadPineMainChart().catch(() => {});
-    loadPineLibrary();
+    // Start once on Premium Trading entry, never on category prefetch.
+    void loadPineLibrary(true, true);
     return off;
   }, [currentUser?.id]);
   const [chartEngine, setChartEngine] = useState<'pro' | 'tv'>(() => {
