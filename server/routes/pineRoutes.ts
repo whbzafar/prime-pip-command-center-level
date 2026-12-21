@@ -165,7 +165,7 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
       inputs: b.inputs,
       props: b.props,
       series,
-    }, lifetime.signal);
+    }, lifetime.signal, isSbt(s) && b.preview === true);
     if (res.destroyed) return;
     if (out.retryable) return res.status(503).json({ok:false,error:"Indicator engine busy. Please retry."});
     if (expiresAt && expiresAt <= Date.now()) return res.status(404).json({ ok: false, error: 'Indicator trial expired.' });

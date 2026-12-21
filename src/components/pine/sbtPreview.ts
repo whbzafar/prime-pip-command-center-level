@@ -8,6 +8,7 @@ type Handlers = Parameters<Execute>[1];
 
 const previews = new Map<string, { at: number; model: Parameters<Handlers['onModel']>[0] }>();
 // Bind each remote result to the candle submitted, even if ticks arrived in flight.
+export const provisional = new WeakSet<object>();
 const submitted = new WeakMap<object, string>();
 export function markSubmittedBar(model: object, values: unknown[]) {
   submitted.set(model, JSON.stringify(values));
@@ -16,7 +17,7 @@ const PREVIEW_TTL = 120_000;
 
 /** Paint the last matching SBT result while the engine refreshes it. */
 export function executeSbt(
-  execute: Execute,
+  execute: (req: Request, handlers: Handlers, cached?: boolean) => ReturnType<Execute>,
   req: Request,
   handlers: Handlers,
   { scope, instanceId, currentMarket, startWorkerEarly = false, onFirstModel }: {
@@ -70,6 +71,10 @@ export function executeSbt(
       ...handlers,
       onModel(model) {
         if (!active()) return;
+        if (provisional.has(model)) {
+          if (!hit && !rendered && !settingsChanged) handlers.onModel(model);
+          return;
+        }
         rendered = true;
         const last = latestBar();
         const snapshot = submitted.get(model) ?? (last === time ? last : undefined);
@@ -83,6 +88,7 @@ export function executeSbt(
         if (model) first(false);
       },
     },
+    !!hit,
   );
   return {
     ...session,
