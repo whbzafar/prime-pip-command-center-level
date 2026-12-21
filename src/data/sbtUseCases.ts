@@ -26,6 +26,7 @@ export const SBT_USE_CASES: SbtUseCase[] = [
       rules: [
         'We will apply fib from the area of 3, till the low that has just formed (High to low).',
         'Target range will be 141-161 (Safe target), and 200 as extended target.',
+        'All fib extension levels to watch for targets: 1.414, 1.618, 2, 2.414, 3, 3.272, 4, 4.272, 4.618.',
       ],
     },
     bearish: {
@@ -33,6 +34,7 @@ export const SBT_USE_CASES: SbtUseCase[] = [
       rules: [
         'From area of 3, till the high that has just formed (Low to High).',
         'Target range will be 141-161 (safe target), 200 as extended target.',
+        'All fib extension levels to watch for targets (measured downward): 1.414, 1.618, 2, 2.414, 3, 3.272, 4, 4.272, 4.618.',
       ],
     },
   },
