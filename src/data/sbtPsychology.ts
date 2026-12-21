@@ -37,7 +37,7 @@ export const SBT_PSYCHOLOGY_SECTIONS: TfSection[] = [
       {
         points: [
           'Risk to reward: 1 : 2.',
-          'Risk 1% - 2% per trade.',
+          'Risk 0.5% - 1% per trade.',
           'Do not focus on win rate. SMC can give a very good win rate of about 60%.',
           'On average, hedge funds trade with a win rate of roughly 30% - 50% (average about 50%).',
         ],
@@ -248,7 +248,7 @@ export const SBT_PSYCHOLOGY_SECTIONS: TfSection[] = [
       {
         heading: 'Most important announcement ever',
         points: [
-          'Risk 1% - 2% per trade.',
+          'Risk 0.5% - 1% per trade.',
           'Risk to reward ratio 1 : 2.',
           'Win rate does not matter.',
           'SLs are a part of the game. They are normal.',

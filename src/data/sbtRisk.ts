@@ -33,11 +33,11 @@ export const SBT_RISK_SECTIONS: TfSection[] = [
   {
     id: 'risk-rules',
     tag: 'SECTION 3',
-    title: 'Risk rules (non-negotiable)',
+    title: 'Risk rules: the backbone',
     tone: 'amber',
     blocks: [
-      { heading: 'Maximum allowed risk per trade: 0.5% - 2%', note: 'Non negotiable.' },
-      { heading: 'Risk to reward ratio: 1 : 2', note: 'Non negotiable.' },
+      { heading: 'Maximum allowed risk per trade: 0.5% - 1%' },
+      { heading: 'Risk to reward ratio: 1 : 2' },
     ],
   },
   {
