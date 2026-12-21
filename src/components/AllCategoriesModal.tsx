@@ -177,7 +177,7 @@ export const ALL_CATEGORIES_DATA: CategoryItem[] = [
     num: '13',
     label: 'MT5',
     name: '13. MetaTrader 5',
-    desc: 'Practice in the MetaQuotes demo, open your broker’s WebTerminal or get the official app for your device.',
+    desc: 'Open the MT5 demo or connect to supported MT4 servers here.',
     section: 'Intelligence & Setups',
     icon: Smartphone,
     highlight: false,

@@ -192,9 +192,9 @@ export const PACKS: Record<string, CategoryPack> = {
     P('Join on WhatsApp', 'WhatsApp par message karein aur class mein shamil ho jayein.', 'واٹس ایپ پر میسج کریں اور کلاس میں شامل ہو جائیں۔', /WhatsApp/)] },
   META5_PREMIUM: { hook: ['MT5 demo ya broker ka terminal.', 'ایم ٹی فائیو ڈیمو یا بروکر کا ٹرمنل۔'], parts: [
     P('MetaTrader 5 Inside', 'MetaTrader 5 demo app ke andar azmayein.', 'میٹا ٹریڈر فائیو ڈیمو ایپ میں آزمائیں۔', /MetaTrader 5/),
-    P('PC and Mobile Version', 'PC version ya mobile version, ek click mein badlein.', 'پی سی ورژن یا موبائل ورژن، ایک کلک میں بدلیں۔', /MT5 for/),
+    P('MT4', 'MT4 account ke liye MT4 chunein.', 'ایم ٹی فور اکاؤنٹ کے لیے ایم ٹی فور چنیں۔', /MT4/),
     P('Broker Connection', 'Apna broker chunein aur connect ho jayein.', 'اپنا بروکر چنیں اور کنیکٹ ہو جائیں۔', /Broker/),
-    P('Full Screen', 'Full screen ya naye tab mein, bara terminal.', 'فل اسکرین یا نئے ٹیب میں، بڑا ٹرمنل۔', /Full screen|New tab/)] },
+    P('Full Screen', 'Full screen mein bara terminal.', 'فل اسکرین میں بڑا ٹرمنل۔', /Full screen|New tab/)] },
   SETTINGS: { hook: ['Aap ka data, sirf aap ka.', 'آپ کا ڈیٹا، صرف آپ کا۔'], parts: [
     P('One Click Export', 'Ek click mein poora journal export.', 'ایک کلک میں پورا جرنل ایکسپورٹ۔'),
     P('Drive Backup', 'Google Drive par automatic backup.', 'گوگل ڈرائیو پر خودکار بیک اپ۔'),

@@ -1,12 +1,10 @@
 import {expect,it} from 'vitest';
-import {device,brokerLink} from './routes';
-it('recognizes phones, tablets and desktop operating systems independently of window width',()=>{
-  expect(device('Linux Android 14',5)).toBe('Android');
-  expect(device('iPhone like Mac OS X',5)).toBe('iPhone / iPad');
-  expect(device('Macintosh Intel Mac OS X',5)).toBe('iPhone / iPad');
-  expect(device('Macintosh Intel Mac OS X',0)).toBe('macOS');
-  expect(device('Windows NT 10.0',5)).toBe('Windows');
-  expect(device('X11 Linux',0)).toBe('Linux');
+import {terminals} from './routes';
+it.each([4] as const)('requests MT%i with server selection and password saving off',version=>{
+  const u=new URL(terminals.MT4);
+  expect(u.origin).toBe('https://metatraderweb.app');
+  expect(u.searchParams.get('startup_version')).toBe(String(version));
+  expect(u.searchParams.get('demo_all_servers')).toBe('1');
+  expect(u.searchParams.get('save_password')).toBe('off');
 });
-it.each(['http://broker.com','https://broker.com@else.com','https://127.0.0.1','https://localhost','https://web.metatrader.app/terminal','https://example.com?token=t','https://example.com#login','javascript:alert(1)','https://example.com:4000','https://example.com\\evil','https://xn--test.com'])('rejects %s',v=>expect(brokerLink(v)).toBeNull());
-it('keeps the intended broker terminal path',()=>expect(brokerLink('https://trade.example.com/mt5/terminal')?.href).toBe('https://trade.example.com/mt5/terminal'));
+it('keeps the practice endpoint separate',()=>expect(new URL(terminals['MT5 demo']).hostname).toBe('web.metatrader.app'));
