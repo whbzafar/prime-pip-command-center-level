@@ -9,12 +9,14 @@ import { SbtConditions } from './SbtConditions';
 import { SbtUseCases } from './SbtUseCases';
 import { SbtTimeframe } from './SbtTimeframe';
 import { SbtRiskManagement } from './SbtRiskManagement';
+import { SbtPsychology } from './SbtPsychology';
 import { SbtQuizEngine } from './SbtQuizEngine';
 import { FullscreenViewer } from '../common/FullscreenViewer';
 import {
   Layers,
   Clock,
   ShieldCheck,
+  Brain,
   BookOpen,
   HelpCircle,
   Award,
@@ -182,6 +184,7 @@ export type SbtHubView =
   | 'SBT_USE_CASES'
   | 'SBT_TIMEFRAME'
   | 'SBT_RISK'
+  | 'SBT_PSYCH'
   | 'SBT_QA'
   | 'SBT_PROGRESS';
 
@@ -301,13 +304,14 @@ export const SbtModelsHub: React.FC = () => {
         {/* Category bar: Models / Conditions / Fibonacci live inside the header */}
         {(
           <div className="basis-full w-full" data-testid="sbt-entry-cards">
-            <div className="relative grid gap-3 md:grid-cols-2 xl:grid-cols-5 sbt-cat-bar">
+            <div className="relative grid gap-3 md:grid-cols-2 xl:grid-cols-3 sbt-cat-bar">
               {([
                 { view: 'ALL_MODELS', testId: 'sbt-card-models', title: 'SBT Models', sub: '10 models plus the DeepPose keypoints model, bullish and bearish', Icon: Layers, tone: 'from-emerald-500/15 to-slate-950/60 border-emerald-500/40', icon: 'from-emerald-400 to-teal-500', arrow: 'text-emerald-300', glow: 'rgba(52,211,153,0.35)' },
                 { view: 'SBT_CONDITIONS', testId: 'sbt-header-conditions', title: 'SBT Model Conditions', sub: 'The 5 conditions, bullish and bearish', Icon: ListChecks, tone: 'from-sky-500/15 to-slate-950/60 border-sky-500/40', icon: 'from-sky-400 to-blue-500', arrow: 'text-sky-300', glow: 'rgba(56,189,248,0.35)' },
                 { view: 'SBT_USE_CASES', testId: 'sbt-header-use-cases', title: 'Fibonacci', sub: 'Finding targets and retracements (use cases)', Icon: Target, tone: 'from-fuchsia-500/15 to-slate-950/60 border-fuchsia-500/40', icon: 'from-fuchsia-400 to-violet-500', arrow: 'text-fuchsia-300', glow: 'rgba(217,70,239,0.35)' },
                 { view: 'SBT_TIMEFRAME', testId: 'sbt-header-timeframe', title: 'Pro Time Frame', sub: 'Multiple timeframe analysis: rules and examples', Icon: Clock, tone: 'from-amber-500/15 to-slate-950/60 border-amber-500/40', icon: 'from-amber-400 to-orange-500', arrow: 'text-amber-300', glow: 'rgba(251,191,36,0.35)' },
                 { view: 'SBT_RISK', testId: 'sbt-header-risk', title: 'Risk Management', sub: 'SL placement, risk rules and trade management', Icon: ShieldCheck, tone: 'from-rose-500/15 to-slate-950/60 border-rose-500/40', icon: 'from-rose-400 to-red-500', arrow: 'text-rose-300', glow: 'rgba(251,113,133,0.35)' },
+                { view: 'SBT_PSYCH', testId: 'sbt-header-psychology', title: 'Pro-Level Psychology', sub: 'Emotions, biases and the professional mindset', Icon: Brain, tone: 'from-violet-500/15 to-slate-950/60 border-violet-500/40', icon: 'from-violet-400 to-purple-500', arrow: 'text-violet-300', glow: 'rgba(167,139,250,0.35)' },
               ] as const).map(({ view, testId, title, sub, Icon, tone, icon, arrow, glow }, i) => {
                 // While a specific model is open, the Models card stays lit so the bar always shows where you are.
                 const on = view === 'ALL_MODELS' ? (activeView === 'ALL_MODELS' || activeView.startsWith('SBT-')) : activeView === view;
@@ -727,6 +731,8 @@ export const SbtModelsHub: React.FC = () => {
       {activeView === 'SBT_TIMEFRAME' && <SbtTimeframe />}
 
       {activeView === 'SBT_RISK' && <SbtRiskManagement />}
+
+      {activeView === 'SBT_PSYCH' && <SbtPsychology />}
 
       {activeView === 'SBT_QA' && (
         <div className="space-y-4">
