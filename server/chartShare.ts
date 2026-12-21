@@ -14,6 +14,7 @@ const SAFE = /^[a-f0-9]{8,24}$/; // new ids are hex so they map 1:1 onto a stora
 
 /** Survives restarts: Redis when connected, otherwise the encrypted shared bucket; memory only as a last resort. */
 async function save(id: string, json: string) {
+  if (mem.size >= 16) mem.delete(mem.keys().next().value!);
   mem.set(id, json);
   try { await privateListUpdate(`chart${id}`, () => [JSON.parse(json)]); return; } catch { /* storage not available: memory copy only */ }
   if (durableEnabled) await privateSet(`chart_${id}`, json);
@@ -34,8 +35,11 @@ export function registerChartShareRoutes(app: Express, requireMember: RequestHan
       const interval = String(b.interval || "").slice(0, 12);
       const engine = b.engine === "tv" ? "tv" : "pro";
       if (!symbol) return res.status(400).json({ error: "Missing symbol" });
-      const image = engine === "pro" ? null : typeof b.image === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(b.image) && b.image.length < 1_800_000 ? b.image : null;
-      const doc = { v: 3, engine, symbol, interval, state: engine === "pro" ? (b.state ?? null) : null, drawings: engine === "pro" ? (b.drawings ?? null) : null, image, title: String(b.title || "").slice(0, 80), at: Date.now() };
+      const image = typeof b.image === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(b.image) && b.image.length < 1_800_000 ? b.image : null;
+      if ((b.version === 4 || b.image) && !image)
+        return res.status(400).json({error:"Chart image missing or too large. Please capture it again."});
+      const feed = engine === 'pro' && typeof b.feed === 'string' && /^[A-Z0-9_.!&-]+:[A-Z0-9_.!&-]+$/i.test(b.feed) && b.feed.length <= 64 ? b.feed : null;
+      const doc = { v: image ? 4 : 3, engine, symbol, interval, feed, state: !image && engine === "pro" ? (b.state ?? null) : null, drawings: engine === "pro" ? (b.drawings ?? null) : null, image, title: String(b.title || "").slice(0, 80), at: Date.now() };
       const json = JSON.stringify(doc);
       if (json.length > MAX_BYTES) return res.status(413).json({ error: "This chart is too large to share" });
       const id = randomBytes(8).toString("hex");
