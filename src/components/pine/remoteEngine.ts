@@ -90,6 +90,7 @@ export class RemotePineEngine {
     private readonly broker = '',
     private readonly currentMarket?: () => { symbol: string; timeframe: string } | undefined,
     private readonly onFirstSbtModel?: (symbol: string, timeframe: string, cached: boolean) => void,
+    private readonly resolveFeed?: (ticker:string) => string,
   ) {}
 
   private scope(id: string) {
@@ -174,6 +175,8 @@ export class RemotePineEngine {
 
     const chartSymbol = String(req.market.symbol).toUpperCase();
     const bareSymbol = chartSymbol.replace(/^[^:]+:/, '');
+    const brokerFeed = isSbtIndicator(id) && this.resolveFeed && chartSymbol.startsWith('TRADINGVIEW:')
+      ? this.resolveFeed(bareSymbol) : undefined;
     const compact = (b: any) => [b.time, b.open, b.high, b.low, b.close, b.volume ?? 0];
     const seriesCache = recentSeries;
     const getSeries = async (need: SeriesHint, prefetch = false):Promise<readonly [string,any[]]> => {
@@ -228,7 +231,7 @@ export class RemotePineEngine {
         lastBarTime = bars[bars.length - 1][0] as number;
         firstRound = false;
         const series: Record<string, any[]> = {};
-        if (isSbtIndicator(id) && needs?.length) {
+        if (!brokerFeed && isSbtIndicator(id) && needs?.length) {
           const hints = needs.filter(n => n.symbol === '$SYM').slice(0,4);
           // Give parallel history reads time to complete before paying for
           // a full Pine pass. Failed reads still go through explicit needs.
@@ -251,7 +254,7 @@ export class RemotePineEngine {
           const r = await requestCalculation(authInit({
             method: 'POST',
             signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(60_000)]),
-            body: JSON.stringify({ id, market: { symbol: req.market.symbol, timeframe: req.market.timeframe, symbolInfo: req.market.symbolInfo }, bars, inputs, props, series }),
+            body: JSON.stringify({ id, brokerFeed, market: { symbol: req.market.symbol, timeframe: req.market.timeframe, symbolInfo: req.market.symbolInfo }, bars, inputs, props, series }),
           }));
           const j = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
           if (stopped) return;

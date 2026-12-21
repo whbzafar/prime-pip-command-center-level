@@ -95,3 +95,22 @@ describe('TradingView indicator chart', () => {
     expect(onHistory).toHaveBeenCalledWith('FX_IDC:GBPNZD', '15', 'Symbol unavailable');
   });
 });
+
+it('restores compact broker candles without rounding OHLC or volume',async()=>{
+  const fetchBars=vi.fn(async (_url:string)=>Response.json({ok:true,bars:[[1000,1.12345,2,0,1.23456,123]]}));
+  vi.stubGlobal('fetch',fetchBars);
+  const provider=makeTvProvider(()=> 'FOREXCOM:EURCHF',undefined,undefined,()=>true);
+  expect(await provider.getBars('EURCHF','60',{limit:1200})).toEqual([{time:1000,open:1.12345,high:2,low:0,close:1.23456,volume:123}]);
+  expect(fetchBars.mock.calls[0][0]).toContain('context=sbt');
+});
+
+it('paints the first broker window before backfill and skips abandoned deep requests',async()=>{
+  const ctrl=new AbortController();
+  const fetchBars=vi.fn(async()=>Response.json({ok:true,bars:[[1,1,1,1,1,1]]}));
+  vi.stubGlobal('fetch',fetchBars);
+  const provider=makeTvProvider(()=> 'FOREXCOM:GBPCAD') as any;
+  const paint=vi.fn(()=>ctrl.abort());
+  await provider.getBarsProgressive('GBPCAD','15',{limit:5000},paint,{signal:ctrl.signal});
+  expect(paint).toHaveBeenCalledTimes(1);
+  expect(fetchBars).toHaveBeenCalledTimes(1);
+});

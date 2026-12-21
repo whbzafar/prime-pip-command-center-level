@@ -1,3 +1,4 @@
+import {brokerContext} from '../pine/brokerContext.js';
 /**
  * /api/pine — private Pine Script indicators.
  *
@@ -152,13 +153,18 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
     if(res.destroyed)return;
     const lifetime = new AbortController();
     res.once('close', () => lifetime.abort());
+    const ticker = String(b.market?.symbol || '').replace(/^[A-Z]+:/i, '');
+    const series = isSbt(s) && b.brokerFeed && /^TRADINGVIEW:/i.test(b.market?.symbol)
+      ? await brokerContext(b.brokerFeed, ticker, needsFor(s.source), b.series || {})
+      : b.series;
+    if (lifetime.signal.aborted) return;
     const out = await runScript({
       source: s.source,
-      market: { symbol: String(b.market?.symbol || '').replace(/^[A-Z]+:/i, ''), timeframe: String(b.market?.timeframe || '60'), symbolInfo: b.market?.symbolInfo },
+      market: { symbol: ticker, timeframe: String(b.market?.timeframe || '60'), symbolInfo: b.market?.symbolInfo },
       bars: b.bars,
       inputs: b.inputs,
       props: b.props,
-      series: b.series,
+      series,
     }, lifetime.signal);
     if (res.destroyed) return;
     if (out.retryable) return res.status(503).json({ok:false,error:"Indicator engine busy. Please retry."});
