@@ -241,6 +241,8 @@ const DeepHistoryChartAnalysis: React.FC<UnlimitedChartAnalysisProps> = ({
     'ETHUSDT',
   ]);
 
+  const chartRequest = useRef(0);
+  const loadingChart = useRef(false);
   // Fetch candles
   const loadCandles = useCallback(
     async (
@@ -251,6 +253,9 @@ const DeepHistoryChartAnalysis: React.FC<UnlimitedChartAnalysisProps> = ({
       providerMode: 'DUKASCOPY' | 'AUTO',
       isSilent: boolean = false
     ) => {
+      if (isSilent && (loadingChart.current || document.hidden)) return;
+      const request = ++chartRequest.current;
+      loadingChart.current = true;
       if (!isSilent) setIsLoading(true);
       try {
         const options: { provider?: string; range?: string } = {};
@@ -258,15 +263,19 @@ const DeepHistoryChartAnalysis: React.FC<UnlimitedChartAnalysisProps> = ({
         if (providerMode === 'DUKASCOPY') options.provider = 'dukascopy';
 
         const res = await fetchLiveChartCandles(sym, tf, depth, options);
+        if (request !== chartRequest.current) return;
         if (res.ok && res.candles.length > 0) {
           setCandles(res.candles);
           setDataSource(res.source);
           setLastRefreshedAt(Date.now());
-        }
+        } else if (!isSilent) setDataSource("unavailable");
       } catch (err) {
         console.warn('[UNLIMITED CHARTS] Fetch error:', err);
       } finally {
-        if (!isSilent) setIsLoading(false);
+        if (request === chartRequest.current) {
+          loadingChart.current = false;
+          if (!isSilent) setIsLoading(false);
+        }
       }
     },
     []
@@ -300,7 +309,10 @@ const DeepHistoryChartAnalysis: React.FC<UnlimitedChartAnalysisProps> = ({
 
   // Reload when symbol, timeframe, depth, range, or provider changes
   useEffect(() => {
+    setCandles([]);
+    setDataSource("");
     loadCandles(selectedSymbol, selectedTimeframe, historyDepth, historyRange, dataProvider, false);
+    return () => { chartRequest.current++; };
   }, [selectedSymbol, selectedTimeframe, historyDepth, historyRange, dataProvider, loadCandles]);
 
   // Connect live WebSocket if Crypto
@@ -321,7 +333,9 @@ const DeepHistoryChartAnalysis: React.FC<UnlimitedChartAnalysisProps> = ({
     }
 
     setIsLiveStreaming(true);
+    let listening = true;
     const disconnectWs = connectBinanceWebSocket(selectedSymbol, selectedTimeframe, (updatedCandle) => {
+      if (!listening) return;
       setCandles((prev) => {
         if (prev.length === 0) return [updatedCandle];
         const last = prev[prev.length - 1];
@@ -338,6 +352,7 @@ const DeepHistoryChartAnalysis: React.FC<UnlimitedChartAnalysisProps> = ({
     });
 
     return () => {
+      listening = false;
       disconnectWs();
       setIsLiveStreaming(false);
     };
@@ -517,7 +532,7 @@ const DeepHistoryChartAnalysis: React.FC<UnlimitedChartAnalysisProps> = ({
               <Database className="w-3.5 h-3.5 text-cyan-400" />
               <span className="text-slate-400">FEED:</span>
               <span className="text-emerald-400 font-bold uppercase">
-                {dataSource === 'cache'
+                {!dataSource ? 'Loading…' : dataSource === 'unavailable' ? 'Unavailable' : dataSource === 'stale_cache' ? 'Saved data · refresh pending' : dataSource === 'cache'
                   ? 'Memory Cache (0ms)'
                   : dataSource === 'dukascopy_bank'
                   ? 'Dukascopy Swiss Bank SA (ECN)'

@@ -47,12 +47,19 @@ describe('terminal themes', () => {
       removeAttribute: (k: string) => { attrs.delete(k); },
       getAttribute: (k: string) => attrs.get(k) ?? null,
     };
+    for (const theme of TERMINAL_THEMES) {
+      applyTerminalTheme(theme.id, root);
+      expect(root.getAttribute('data-pp-finish')).toBe(theme.finish);
+      expect(Object.fromEntries([...props].filter(([k]) => k !== 'color-scheme'))).toEqual(buildThemeVars(theme));
+    }
     const applied = applyTerminalTheme('dracula', root);
     expect(applied?.id).toBe('dracula');
     expect(root.getAttribute('data-pp-theme')).toBe('dracula');
     expect(root.style.getPropertyValue('--color-slate-900')).toBe('#282a36');
     expect(applyTerminalTheme('', root)).toBeNull();
     expect(root.getAttribute('data-pp-theme')).toBeNull();
+    expect(root.getAttribute('data-pp-finish')).toBeNull();
+    expect(props.size).toBe(0);
     expect(root.style.getPropertyValue('--color-slate-900')).toBe('');
   });
 

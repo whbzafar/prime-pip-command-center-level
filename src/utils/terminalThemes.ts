@@ -1,16 +1,6 @@
-/**
- * Terminal themes: ten well-known colour schemes that re-skin the whole interface at once.
- *
- * The app is built with Tailwind v4, where every colour utility (bg-slate-900, text-cyan-400,
- * border-rose-500/30 ...) reads a CSS variable (--color-slate-900 ...). A theme therefore only has to
- * redefine those variables on <html>: every panel, chip, chart frame, border and text colour follows
- * in one go, including the opacity variants, without touching any component.
- *
- * Palettes come from each scheme's official specification (Catppuccin, Tokyo Night, Dracula, Nord,
- * One Dark, Gruvbox, Rose Pine, GitHub Primer, Solarized, Monokai Pro). Shades that a scheme does not
- * define (for example a "crust" darker than its background) are derived by mixing, never invented hues.
- */
+/** Keep the original storage IDs so saved preferences migrate in place. */
 export interface TerminalTheme {
+  finish: 'glass' | 'grid' | 'matte' | 'folio';
   id: string;
   name: string;
   tagline: string;
@@ -34,63 +24,63 @@ export interface TerminalTheme {
 
 export const TERMINAL_THEMES: TerminalTheme[] = [
   {
-    id: 'catppuccin-mocha', name: 'Catppuccin Mocha', tagline: 'Soothing pastel on warm dark',
-    crust: '#11111b', base: '#1e1e2e', surface: '#313244', overlay: '#45475a', muted: '#6c7086', text: '#cdd6f4',
-    accent: '#cba6f7', red: '#f38ba8', orange: '#fab387', yellow: '#f9e2af', green: '#a6e3a1', teal: '#94e2d5',
+    id: 'catppuccin-mocha', name: 'Iris Glass', tagline: 'Violet haze · soft glass', finish: 'glass',
+    crust: '#0c0b16', base: '#17162a', surface: '#2b2a3c', overlay: '#434252', muted: '#9998a1', text: '#ececee',
+    accent: '#c4a6ff', red: '#f38ba8', orange: '#fab387', yellow: '#f9e2af', green: '#a6e3a1', teal: '#94e2d5',
     cyan: '#89dceb', sky: '#74c7ec', blue: '#89b4fa', indigo: '#b4befe', purple: '#cba6f7', pink: '#f5c2e7',
   },
   {
-    id: 'tokyo-night', name: 'Tokyo Night', tagline: 'Neon city, calm deep blue',
-    crust: '#16161e', base: '#1a1b26', surface: '#24283b', overlay: '#3b4261', muted: '#565f89', text: '#c0caf5',
-    accent: '#7aa2f7', red: '#f7768e', orange: '#ff9e64', yellow: '#e0af68', green: '#9ece6a', teal: '#73daca',
+    id: 'tokyo-night', name: 'Midnight Exchange', tagline: 'Cobalt · precision grid', finish: 'grid',
+    crust: '#060c18', base: '#0c172e', surface: '#212b40', overlay: '#3a4356', muted: '#9499a3', text: '#ececee',
+    accent: '#78b4ff', red: '#f7768e', orange: '#ff9e64', yellow: '#e0af68', green: '#9ece6a', teal: '#73daca',
     cyan: '#7dcfff', sky: '#2ac3de', blue: '#7aa2f7', indigo: '#9d7cd8', purple: '#bb9af7',
   },
   {
-    id: 'dracula', name: 'Dracula', tagline: 'High-contrast purple classic',
-    crust: '#191a21', base: '#282a36', surface: '#343746', overlay: '#44475a', muted: '#6272a4', text: '#f8f8f2',
-    accent: '#bd93f9', red: '#ff5555', orange: '#ffb86c', yellow: '#f1fa8c', green: '#50fa7b', teal: '#8be9fd',
+    id: 'dracula', name: 'Amethyst', tagline: 'Orchid · floating glass', finish: 'glass',
+    crust: '#15161c', base: '#282a36', surface: '#3a3c47', overlay: '#51525c', muted: '#a0a1a7', text: '#eeeeef',
+    accent: '#ddacff', red: '#ff5555', orange: '#ffb86c', yellow: '#f1fa8c', green: '#50fa7b', teal: '#8be9fd',
     cyan: '#8be9fd', sky: '#8be9fd', blue: '#bd93f9', indigo: '#d6acff', purple: '#bd93f9', pink: '#ff79c6',
   },
   {
-    id: 'nord', name: 'Nord', tagline: 'Arctic, north-bluish calm',
-    base: '#2e3440', surface: '#3b4252', overlay: '#434c5e', muted: '#616e88', text: '#d8dee9',
-    accent: '#88c0d0', red: '#bf616a', orange: '#d08770', yellow: '#ebcb8b', green: '#a3be8c', teal: '#8fbcbb',
+    id: 'nord', name: 'Fjord', tagline: 'Polar blue · quiet matte', finish: 'matte',
+    crust: '#0c141c', base: '#182635', surface: '#2c3846', overlay: '#444f5b', muted: '#99a0a6', text: '#edeeef',
+    accent: '#90e3ec', red: '#bf616a', orange: '#d08770', yellow: '#ebcb8b', green: '#a3be8c', teal: '#8fbcbb',
     cyan: '#88c0d0', sky: '#81a1c1', blue: '#5e81ac', purple: '#b48ead',
   },
   {
-    id: 'one-dark', name: 'One Dark', tagline: 'Atom classic, balanced and clear',
-    crust: '#21252b', base: '#282c34', surface: '#2c313c', overlay: '#3e4451', muted: '#5c6370', text: '#abb2bf',
-    accent: '#61afef', red: '#e06c75', orange: '#d19a66', yellow: '#e5c07b', green: '#98c379', teal: '#56b6c2',
+    id: 'one-dark', name: 'Carbon Desk', tagline: 'Graphite · compact grid', finish: 'grid',
+    crust: '#0a0c0f', base: '#13171c', surface: '#272b2f', overlay: '#404347', muted: '#97999b', text: '#ececed',
+    accent: '#c3deff', red: '#e06c75', orange: '#d19a66', yellow: '#e5c07b', green: '#98c379', teal: '#56b6c2',
     cyan: '#56b6c2', sky: '#61afef', blue: '#61afef', purple: '#c678dd',
   },
   {
-    id: 'gruvbox-dark', name: 'Gruvbox Dark', tagline: 'Retro groove, warm and earthy',
-    crust: '#1d2021', base: '#282828', surface: '#3c3836', overlay: '#504945', muted: '#928374', text: '#ebdbb2',
-    accent: '#fabd2f', red: '#fb4934', orange: '#fe8019', yellow: '#fabd2f', green: '#b8bb26', teal: '#8ec07c',
+    id: 'gruvbox-dark', name: 'Bullion', tagline: 'Brass · editorial serif', finish: 'folio',
+    crust: '#110f0d', base: '#211d19', surface: '#34302d', overlay: '#4b4845', muted: '#9d9c9a', text: '#ededed',
+    accent: '#ffcc73', red: '#fb4934', orange: '#fe8019', yellow: '#fabd2f', green: '#b8bb26', teal: '#8ec07c',
     cyan: '#8ec07c', sky: '#83a598', blue: '#83a598', purple: '#d3869b',
   },
   {
-    id: 'rose-pine', name: 'Rosé Pine', tagline: 'All natural pine, soho vibes',
-    base: '#191724', surface: '#26233a', overlay: '#403d52', muted: '#6e6a86', text: '#e0def4',
-    accent: '#c4a7e7', red: '#eb6f92', orange: '#ea9a97', yellow: '#f6c177', green: '#9ccfd8', teal: '#9ccfd8',
+    id: 'rose-pine', name: 'Rosewood', tagline: 'Blush · editorial serif', finish: 'folio',
+    crust: '#150e13', base: '#281a25', surface: '#3a2d38', overlay: '#51464e', muted: '#a09a9f', text: '#eeedee',
+    accent: '#ffafbc', red: '#eb6f92', orange: '#ea9a97', yellow: '#f6c177', green: '#9ccfd8', teal: '#9ccfd8',
     cyan: '#9ccfd8', sky: '#9ccfd8', blue: '#3e8fb0', indigo: '#c4a7e7', purple: '#c4a7e7', pink: '#ebbcba',
   },
   {
-    id: 'github-dark', name: 'GitHub Dark', tagline: 'Primer dark, crisp and neutral',
-    crust: '#010409', base: '#0d1117', surface: '#161b22', overlay: '#30363d', muted: '#6e7681', text: '#e6edf3',
-    accent: '#58a6ff', red: '#f85149', orange: '#db6d28', yellow: '#d29922', green: '#3fb950', teal: '#39c5cf',
+    id: 'github-dark', name: 'Black Pearl', tagline: 'Ink · quiet matte', finish: 'matte',
+    crust: '#06080b', base: '#0c1016', surface: '#21242a', overlay: '#3a3d42', muted: '#949698', text: '#ececec',
+    accent: '#e0e7f1', red: '#f85149', orange: '#db6d28', yellow: '#d29922', green: '#3fb950', teal: '#39c5cf',
     cyan: '#39c5cf', sky: '#79c0ff', blue: '#58a6ff', purple: '#bc8cff', pink: '#db61a2',
   },
   {
-    id: 'solarized-dark', name: 'Solarized Dark', tagline: 'Precision colours for machines and people',
-    base: '#002b36', surface: '#073642', overlay: '#17505e', muted: '#657b83', text: '#93a1a1',
-    accent: '#2aa198', red: '#dc322f', orange: '#cb4b16', yellow: '#b58900', green: '#859900', teal: '#2aa198',
+    id: 'solarized-dark', name: 'Tidal', tagline: 'Lagoon · soft glass', finish: 'glass',
+    crust: '#031315', base: '#062529', surface: '#1b383b', overlay: '#354e52', muted: '#919fa1', text: '#ebeeee',
+    accent: '#53eed3', red: '#dc322f', orange: '#cb4b16', yellow: '#b58900', green: '#859900', teal: '#2aa198',
     cyan: '#2aa198', sky: '#268bd2', blue: '#268bd2', indigo: '#6c71c4', purple: '#6c71c4', pink: '#d33682',
   },
   {
-    id: 'monokai-pro', name: 'Monokai Pro', tagline: 'Sublime heritage, vivid spectrum',
-    crust: '#19181a', base: '#2d2a2e', surface: '#403e41', overlay: '#5b595c', muted: '#727072', text: '#fcfcfa',
-    accent: '#ffd866', red: '#ff6188', orange: '#fc9867', yellow: '#ffd866', green: '#a9dc76', teal: '#78dce8',
+    id: 'monokai-pro', name: 'Juniper', tagline: 'Citrus · precision grid', finish: 'grid',
+    crust: '#0a1110', base: '#13211f', surface: '#273432', overlay: '#404b4a', muted: '#979d9c', text: '#eceded',
+    accent: '#c5f884', red: '#ff6188', orange: '#fc9867', yellow: '#ffd866', green: '#a9dc76', teal: '#78dce8',
     cyan: '#78dce8', sky: '#78dce8', blue: '#78dce8', indigo: '#ab9df2', purple: '#ab9df2', pink: '#ff6188',
   },
 ];
@@ -185,19 +175,28 @@ export interface ThemeRoot {
   getAttribute?(k: string): string | null;
 }
 
+const palettes = new Map<string, Record<string,string>>();
+function palette(theme: TerminalTheme) {
+  let vars = palettes.get(theme.id);
+  if (!vars) { vars = buildThemeVars(theme); palettes.set(theme.id, vars); }
+  return vars;
+}
+
 export function applyTerminalTheme(id: string | null | undefined, root: ThemeRoot = document.documentElement): TerminalTheme | null {
   const theme = TERMINAL_THEMES.find((x) => x.id === id) || null;
-  const keys = new Set<string>();
-  TERMINAL_THEMES.forEach((x) => Object.keys(buildThemeVars(x)).forEach((k) => keys.add(k)));
-  keys.forEach((k) => root.style.removeProperty(k));
-  root.style.removeProperty('color-scheme');
   const meta = typeof document !== 'undefined' ? document.querySelector('meta[name="theme-color"]') : null;
   if (!theme) {
+    if (root.getAttribute?.(THEME_ATTR) !== null) {
+      Object.keys(palette(TERMINAL_THEMES[0])).forEach(k => root.style.removeProperty(k));
+      root.style.removeProperty('color-scheme');
+    }
+    root.removeAttribute('data-pp-finish');
     root.removeAttribute(THEME_ATTR);
     if (meta && meta.getAttribute('data-pp-original')) meta.setAttribute('content', meta.getAttribute('data-pp-original') as string);
     return null;
   }
-  const vars = buildThemeVars(theme);
+  const vars = palette(theme);
+  root.setAttribute('data-pp-finish', theme.finish);
   Object.entries(vars).forEach(([k, val]) => root.style.setProperty(k, val));
   root.style.setProperty('color-scheme', 'dark');
   root.setAttribute(THEME_ATTR, theme.id);

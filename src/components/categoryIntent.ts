@@ -22,7 +22,7 @@ const loaders: Record<string, () => Promise<unknown>> = {
   PRO_LEARNING: () => import('./learning/LearningHub'),
   PRO_TRADING: () => Promise.all([import('./ProTradingView'), import('./pine/PineMainChart')]),
   BACKTEST_REPLAY: () => import('./backtest/BacktestingReplayPro'),
-  BACKTESTING: () => import('./backtest/BacktestingSuite'),
+  BACKTESTING: () => Promise.all([import('./backtest/BacktestingSuite'), import('./pine/PineMainChart')]),
   CHART_ANALYSIS: () => import('./chartAnalysis/UnlimitedChartAnalysis'),
   META5_PREMIUM: () => import('./meta5/MetaTrader5Terminal'),
   AI_COACH: () => import('./AiTradingCoach'),
@@ -39,7 +39,7 @@ export function categoryIntent(id: string) {
   };
   const press = () => {
     warm();
-    if (id === 'PRO_TRADING') {
+    if (id === 'PRO_TRADING' || id === 'BACKTESTING') {
       void import('./pine/pineLibrary').then(lib => lib.loadLibrary()).catch(() => {});
     }
   };

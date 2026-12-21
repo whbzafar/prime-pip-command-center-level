@@ -70,9 +70,11 @@ export const FundamentalAnalysisView: React.FC = () => {
   const retries = useRef(0);
   const ovRef = useRef<Overview | null>(ov);
 
+  const [detailCycle, refreshDetail] = useState(0);
   const load = useCallback(async (force = false) => {
     if (retryTimer.current) { clearTimeout(retryTimer.current); retryTimer.current = null; }
     const sequence=++request.current;
+    if (!force) refreshDetail(n => n + 1);
     const scheduleRetry = () => {
       // Back off 5s, 8s, 12s … up to 30s while the server warms up or recovers
       const delay = Math.min(30_000, 5_000 + retries.current * 3_000);
@@ -95,6 +97,7 @@ export const FundamentalAnalysisView: React.FC = () => {
       // Never replace good data with an empty warm-up response
       if (data.assets.length > 0 || !ovRef.current) { setOv(data); ovRef.current = data; }
       setError(null);
+      if (force) refreshDetail(n => n + 1);
       if (force || data.warming || data.assets.length === 0) scheduleRetry();
       else retries.current = 0;
     } catch (e: any) {
@@ -135,7 +138,7 @@ export const FundamentalAnalysisView: React.FC = () => {
   const selSymbol = assetTab ? selected[tab] : null;
 
   useEffect(() => {
-    if (!selSymbol || !ov) return;
+    if (!selSymbol || !detailCycle) return;
     let alive = true;
     const pk = peekJson<any>(`/api/macro/asset/${encodeURIComponent(selSymbol)}`, 10 * 60_000);
     setDetailIssue(pk?.ok?'Checking saved details…':'');
@@ -144,7 +147,7 @@ export const FundamentalAnalysisView: React.FC = () => {
       .then((j) => { if(!alive)return; if(!j?.ok||j.data?.symbol!==selSymbol)throw Error(); setDetailIssue(''); setDetail({ asset: j.data, mirrors: j.mirrors || {}, institutional: j.institutional }); })
       .catch(() => {if(alive)setDetailIssue('Detail refresh failed. Any saved figures below may be out of date. Retrying automatically.');});
     return () => { alive = false; };
-  }, [selSymbol, ov]);
+  }, [selSymbol, detailCycle]);
 
   const regionOf = (a: AssetResult) => String((a.meta as any)?.region ?? '');
   const isBasket = (a: AssetResult) => (a.meta as any)?.kind === 'basket';

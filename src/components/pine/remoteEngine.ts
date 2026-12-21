@@ -10,7 +10,7 @@ import { requestCalculation } from './requestCalculation';
 import { authInit, pineLib, setIndicatorStatus } from './pineLibrary';
 import { getStoredUser } from '../../utils/authClient';
 import { chartWindow, historyChanged } from './sbtWindow';
-import { executeSbt } from './sbtPreview';
+import { executeSbt, markSubmittedBar } from './sbtPreview';
 
 // Broker switches recreate the chart. Reuse safe schemas only within the same account and release.
 const preparedByScope = new Map<string, Promise<any>>();
@@ -221,7 +221,12 @@ export class RemotePineEngine {
             const [key,rows] = await getSeries(n,true);
             if (rows.length) ready.set(key,rows);
           }));
-          await Promise.race([preload, new Promise(resolve=>setTimeout(resolve,15000))]);
+          let deadline: ReturnType<typeof setTimeout> | undefined;
+          try {
+            // Slow speculative hints must not block the first request. Explicit
+            // series needs below still wait for the real provider response.
+            await Promise.race([preload, new Promise(resolve => { deadline = setTimeout(resolve, 4000); })]);
+          } finally { clearTimeout(deadline); }
           if(stopped)return;
           for(const [key,rows] of ready) series[key]=rows;
         }
@@ -245,6 +250,7 @@ export class RemotePineEngine {
           for (const w of j.warnings || []) handlers.onWarning?.({ message: w });
           for (const a of j.alerts || []) handlers.onAlert?.(a);
           const out = { ...(isSbtIndicator(id) ? sbtChartModel(j.model) : leanModel(j.model)), id: instanceId };
+          if (isSbtIndicator(id)) markSubmittedBar(out, bars[bars.length - 1]);
           handlers.onModel(out);
           lastDelivered = signature;
           deliveredAt = Date.now();

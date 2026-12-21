@@ -5,6 +5,10 @@ const pending = new Map<string, Promise<KLineData[]>>();
 export function brokerBars(symbol: string, tf: string, count = 5000) {
   const key = JSON.stringify([getStoredUser()?.id, symbol, tf, count]);
   const previous = pending.get(key);
+  if (!previous && count > 5 && count < 5000) {
+    const full = pending.get(JSON.stringify([getStoredUser()?.id, symbol, tf, 5000]));
+    if (full) return full.then(rows => rows.slice(-count));
+  }
   if (previous) return previous;
   const task = (async () => {
     const q = new URLSearchParams({ symbol, tf, count: String(count) });

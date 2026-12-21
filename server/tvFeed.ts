@@ -221,8 +221,18 @@ export async function cachedTvBars(symbol: string, tf: string, count: number, tt
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < ttl) return hit.bars;
   if (count > 5 && count < 5000) {
-    const full = cache.get(`${symbol}|${tf}|5000`);
-    if (full && Date.now() - full.at < ttl && full.bars.length >= count) return full.bars.slice(-count);
+    const prefix = symbol + "|" + tf + "|";
+    let best: { at: number; bars: TvBar[] } | undefined;
+    for (const [candidate, entry] of cache) {
+      if (candidate.startsWith(prefix) && entry.bars.length >= count && Date.now() - entry.at < ttl && (!best || entry.at > best.at)) best = entry;
+    }
+    if (best) return best.bars.slice(-count);
+    for (const [candidate, task] of inflight) {
+      if (!candidate.startsWith(prefix) || Number(candidate.slice(prefix.length)) <= count) continue;
+      const rows = await task.catch(() => null);
+      if (rows && rows.length >= count) return rows.slice(-count);
+      break;
+    }
   }
   let pending = inflight.get(key);
   if (!pending) {

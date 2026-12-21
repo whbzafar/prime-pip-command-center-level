@@ -21,13 +21,19 @@ export function peekJson<T = any>(url: string, maxAgeMs = 30 * 60_000): T | null
 function remember(url: string, json: any) {
   const o = { at: Date.now(), json };
   memo.set(url, o);
-  try { const s = JSON.stringify(o); if (s.length < 600_000) localStorage.setItem(LS + url, s); } catch { /* quota */ }
+  const persist = () => {
+    if (memo.get(url) !== o) return;
+    try { const s = JSON.stringify(o); if (s.length < 600_000) localStorage.setItem(LS + url, s); } catch { /* quota */ }
+  };
+  if (typeof requestIdleCallback === "function") requestIdleCallback(persist, {timeout: 2500});
+  else setTimeout(persist, 0);
 }
 /** Warm every Fundamentals screen in the background so each category opens instantly. */
 export function prefetchFundamentals() {
-  const first = ['/api/macro/overview', '/api/macro/rankings'];
+  if (document.hidden || !navigator.onLine || (navigator as any).connection?.saveData) return;
+  const first = ['/api/macro/rankings'];
   const rest = ['/api/macro/picks', '/api/macro/sentiment', '/api/news/pakistan'];
-  Promise.all(first.map((u) => fetchJsonSafe(u).catch(() => null))).then(() => rest.forEach((u, i) => window.setTimeout(() => fetchJsonSafe(u).catch(() => null), 400 * i)));
+  Promise.all(first.filter(u => !peekJson(u, 30000)).map((u) => fetchJsonSafe(u).catch(() => null))).then(() => rest.filter(u => !peekJson(u, 30000)).forEach((u, i) => window.setTimeout(() => fetchJsonSafe(u).catch(() => null), 400 * i)));
 }
 export function fetchJsonSafe<T = any>(url: string, init?: RequestInit): Promise<T> {
   const get = !init?.method || init.method === 'GET';

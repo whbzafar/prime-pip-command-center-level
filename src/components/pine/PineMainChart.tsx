@@ -370,7 +370,19 @@ export const PineMainChart: React.FC<{
             }
             setFeedFailure(current => current?.symbol === symbol && current.timeframe === timeframe ? null : current);
           }
-        }, beginTiming),
+        }, (symbol, timeframe) => {
+          beginTiming(symbol, timeframe);
+          const { shown, scripts } = pineLib.get();
+          if (document.hidden || (navigator as any).connection?.saveData ||
+              !scripts.some(row => shown.includes(row.id) && /\bSBT\b/i.test(row.name))) return;
+          // Start the primary history first, then share the remaining requests with the study.
+          queueMicrotask(() => {
+            const provider = makeTvProvider(() => symbol);
+            for (const tf of ['W', 'D', '240']) {
+              void provider.getBars(symbol, tf, {limit: 1500}).catch(() => {});
+            }
+          });
+        }),
       },
       engines: {
         pine: () => {

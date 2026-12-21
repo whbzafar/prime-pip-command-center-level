@@ -360,7 +360,7 @@ export function prewarmBrokerTimeframes(symbol: string, current: string, alterna
   void Promise.all(['W','D','240'].map(frame =>
     provider.getBars(symbol, frame, { limit: 1500 }).catch(() => [])
   )).then(() => {
-    if (!canceled && !document.hidden) timer = setTimeout(loadNext, 1200);
+    if (!canceled && !document.hidden) timer = setTimeout(loadNext, 300);
   });
   return () => { canceled = true; clearTimeout(timer); };
 }
@@ -370,5 +370,16 @@ let hover:ReturnType<typeof setTimeout>|undefined;
 export function warmSelection(symbol:string,timeframe:string){
   clearTimeout(hover);
   if(!symbol||document.hidden||(navigator as any).connection?.saveData)return;
-  hover=setTimeout(()=>{void makeTvProvider(()=>symbol).getBars(symbol,timeframe,{limit:1200}).catch(()=>{})},90);
+  hover=setTimeout(() => {
+    const provider = makeTvProvider(() => symbol);
+    void provider.getBars(symbol,timeframe,{limit:1200}).catch(()=>{});
+    if (/2g|3g/.test((navigator as any).connection?.effectiveType || '')) return;
+    // A deliberate hover gives the private study's context a head start.
+    hover=setTimeout(() => {
+      if (document.hidden) return;
+      for (const tf of ['W','D','240']) {
+        if (tf !== normTf(timeframe)) void provider.getBars(symbol,tf,{limit:1500}).catch(()=>{});
+      }
+    }, 200);
+  }, 65);
 }
