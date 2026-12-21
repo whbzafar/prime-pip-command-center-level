@@ -16,6 +16,21 @@ const BOOT_WINDOW_MS = 5 * 60_000;
 const MAX_WAIT_MS = 15_000;
 const EXEMPT = /(googleapis|groq|cerebras|openrouter|models\.github\.ai|api\.github\.com|anthropic|openai|supabase|telegram|facebook|whatsapp|stripe|paypal|elevenlabs|deepgram|primepipfx|onrender|localhost|127\.0\.0\.1|\[::1\])/i;
 
+// Membership and private chart storage already have short abort deadlines.
+// Never leave those reads waiting behind the background market feed queue.
+export function foregroundStorage(url: URL, env = process.env) {
+  if (url.protocol !== 'https:') return false;
+  const redis = env.KV_REST_API_URL || env.UPSTASH_REDIS_REST_URL;
+  try {
+    if (redis && url.origin === new URL(redis).origin) return true;
+    if (url.origin !== new URL(env.PPFX_SHARED_KV_URL || 'https://kvdb.io').origin) return false;
+  } catch { return false; }
+  const key = url.pathname.split('/').pop() || '';
+  const prefix = (env.PPFX_SEALED_PREFIX || 'ppfx_sealed_users').replace(/[^a-z0-9_]/gi,'');
+  return key === 'ppfx_removed_members' || key === 'ppfx_sbt_indicator_grants'
+    || (!!prefix && key.startsWith(prefix + '_')) || key.startsWith('ppfx_sealed_sbt_trials_');
+}
+
 let active = 0;
 const waiters: Array<() => void> = [];
 export const fetchStats = new Map<string, number>();
@@ -42,7 +57,9 @@ export function installFetchGate(): void {
   const orig: typeof fetch = g.fetch.bind(globalThis);
   g.fetch = (async (input: any, init?: any) => {
     let host = '';
-    try { host = new URL(typeof input === 'string' ? input : input?.href ?? input?.url).hostname; } catch { /* relative or invalid: let fetch report it */ }
+    try { const target = new URL(typeof input === 'string' ? input : input?.href ?? input?.url);
+      host = target.hostname;
+      if (foregroundStorage(target)) return orig(input, init); } catch { /* relative or invalid: let fetch report it */ }
     if (Date.now() - BOOT_AT < 60_000) fetchStats.set(host || '?', (fetchStats.get(host || '?') || 0) + 1);
     if (!host || EXEMPT.test(host)) return orig(input, init);
     await acquire();

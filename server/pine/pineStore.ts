@@ -69,8 +69,15 @@ async function ensureBucket() {
   }).catch(() => {});
 }
 
+let reading: Promise<PineScriptRecord[]> | undefined;
 export async function readScripts(force = false): Promise<PineScriptRecord[]> {
   if (!force && cache && Date.now() - cache.at < CACHE_MS) return cache.rows;
+  if (force) return fetchScripts();
+  return reading ??= fetchScripts().finally(() => { reading = undefined; });
+}
+
+async function fetchScripts(): Promise<PineScriptRecord[]> {
+  const before = cache;
   const { url, key, enabled } = cfg();
   let rows: PineScriptRecord[] = [];
   if (durableEnabled) {
@@ -98,6 +105,8 @@ export async function readScripts(force = false): Promise<PineScriptRecord[]> {
     rows = readLocal();
   }
   rows = Array.isArray(rows) ? rows.filter((s) => s && typeof s.id === 'string' && typeof s.source === 'string') : [];
+  // A concurrent administrator save takes precedence over an older read.
+  if (cache && cache !== before) return cache.rows;
   cache = { at: Date.now(), rows };
   return rows;
 }

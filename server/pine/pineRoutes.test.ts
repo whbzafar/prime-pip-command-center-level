@@ -105,6 +105,18 @@ describe('private Pine indicators', () => {
     const run = await call('student', 'POST', '/api/pine/run', { id, market: { symbol: 'EURUSD', timeframe: '60' }, bars: bars.map((b) => [b.time, b.open, b.high, b.low, b.close, 0]) });
     expect(run.status).toBe(200);
     expect(await run.text()).not.toContain('mySecretFactor');
+    const stream = await call('student','POST','/api/pine/run',{
+      id, market:{symbol:'XAUUSD',timeframe:'W'},preview:true,stream:true,
+      bars:Array.from({length:480},(_,i)=>({...bars[i%300],time:1.6e12+i*604800000}))
+    });
+    expect(stream.headers.get('content-type')).toContain('application/x-ndjson');
+    const payload = await stream.text();
+    expect(payload).not.toMatch(/mySecretFactor|ta\.sma/);
+    const frames = payload.trim().split('\n').map(line=>JSON.parse(line));
+    expect(frames).toHaveLength(2);
+    expect(frames[0].previewBars).toBe(240);
+    expect(frames[1].previewBars).toBeUndefined();
+    expect(frames[1].model).toBeTruthy();
     await call('admin', 'PUT', '/api/pine/grants/s1', { granted: false });
     expect((await call('student', 'POST', '/api/pine/run', { id, market: { symbol: 'EURUSD', timeframe: '60' }, bars })).status).toBe(404);
   });
