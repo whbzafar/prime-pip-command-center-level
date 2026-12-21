@@ -35,11 +35,11 @@ export function categoryIntent(id: string) {
     if (connection?.saveData || /2g/.test(connection?.effectiveType) || !Object.hasOwn(loaders,id) || !loaders[id] || started.has(id))
       return;
     started.add(id);
-    void loaders[id]().catch(() => started.delete(id));
+    return loaders[id]().catch(() => started.delete(id));
   };
   const press = () => {
     warm();
-    if (id === 'PRO_TRADING' || id === 'BACKTESTING') {
+    if (id === 'BACKTESTING') {
       void import('./pine/pineLibrary').then(lib => lib.loadLibrary()).catch(() => {});
     }
   };
@@ -48,4 +48,34 @@ export function categoryIntent(id: string) {
   const cancel = () => clearTimeout(wait);
   return { onMouseEnter: () => { cancel(); wait=setTimeout(warm,100); }, onMouseLeave:cancel,
     onFocus:warm, onTouchStart:warm, onPointerDown:press };
+}
+
+// Rank frequent destinations first, breaking ties by most recent visit.
+// Limit speculation to two code chunks at idle, never data or trial requests.
+export function warmNextCategories(visits: string[]) {
+  if (!Array.isArray(visits)) return;
+  const history = visits.slice(0, 8);
+  const count = (id: string) => history.filter(v => v === id).length;
+  const queue = [...new Set(history)].filter(id => typeof id === 'string' && Object.hasOwn(loaders,id) && count(id) >= 2)
+    .sort((a,b) => count(b) - count(a)).slice(0, 2);
+  let cancelled = false;
+  let cancel = () => {};
+  function schedule() {
+    if (cancelled || !queue.length || document.hidden) return;
+    const run = async () => {
+      const connection = (navigator as any).connection;
+      if (cancelled || document.hidden || connection?.saveData || /2g|3g/.test(connection?.effectiveType)) return;
+      await categoryIntent(queue.shift()!).onFocus();
+      schedule();
+    };
+    if (window.requestIdleCallback) {
+      const id = window.requestIdleCallback(run, {timeout: 2400});
+      cancel = () => window.cancelIdleCallback(id);
+    } else {
+      const id = setTimeout(run, 1600);
+      cancel = () => clearTimeout(id);
+    }
+  }
+  schedule();
+  return () => { cancelled = true; cancel(); };
 }
