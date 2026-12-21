@@ -3,6 +3,7 @@
  * app's own chart so the TradingView option can show any broker's prices AND keep every marking (auto-saved per student).
  */
 import WebSocket from "ws";
+import { availableParallelism, totalmem } from "node:os";
 import type { Express, RequestHandler } from "express";
 
 const frame = (o: unknown) => { const s = JSON.stringify(o); return `~m~${s.length}~m~${s}`; };
@@ -278,6 +279,9 @@ const WARM_FEEDS = ['FOREXCOM:XAUUSD', 'FOREXCOM:EURUSD', 'FOREXCOM:GBPUSD', 'FO
 let warmerStarted = false;
 function startFeedWarmer() {
   if (warmerStarted || process.env.PPFX_FEED_WARM === '0' || process.env.VITEST || process.env.NODE_ENV === 'test') return;
+  // Small hosts (1 GB / 1-2 cores, such as the free Oracle Micro) need every cycle for real requests: warm only on bigger machines
+  // unless PPFX_FEED_WARM=1 forces it.
+  if (process.env.PPFX_FEED_WARM !== '1' && (totalmem() < 2 * 1024 ** 3 || availableParallelism() < 2)) return;
   warmerStarted = true;
   const frames: [string, number][] = [['60', 1200], ['15', 1200], ['5', 1200], ['240', 1500], ['D', 1500], ['W', 1500]];
   const jobs = WARM_FEEDS.flatMap(feed => frames.map(([tf, count]) => ({ feed, tf, count })));
