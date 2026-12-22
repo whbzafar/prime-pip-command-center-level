@@ -28,12 +28,10 @@ import {
   Lock,
 } from 'lucide-react';
 import {
-  fetchSignalsFromServer,
   fetchAnnouncementsServer,
   InAppAnnouncement,
   subscribeToSignalsSync,
 } from '../services/signalsService';
-import { SignalItem } from '../types';
 import {
   DashboardMetrics,
   calculateStrategyMetrics,
@@ -94,9 +92,7 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
   const [selectedScoreKey, setSelectedScoreKey] = useState<ScoreKey | null>(null);
 
   // Active Signals & Announcements Drop-Down for Dashboard
-  const [activeSignals, setActiveSignals] = useState<SignalItem[]>([]);
   const [announcements, setAnnouncements] = useState<InAppAnnouncement[]>([]);
-  const [dismissedSignalIds, setDismissedSignalIds] = useState<string[]>([]);
   const [dismissedAnnIds, setDismissedAnnIds] = useState<string[]>([]);
   const [isTradeApprovalOpen, setIsTradeApprovalOpen] = useState(false);
 
@@ -104,12 +100,8 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
     let isMounted = true;
     const loadSignalsAndAnnouncements = async () => {
       try {
-        const [sigData, annData] = await Promise.all([
-          fetchSignalsFromServer(),
-          fetchAnnouncementsServer(),
-        ]);
+        const annData = await fetchAnnouncementsServer();
         if (isMounted) {
-          setActiveSignals(sigData.activeSignals);
           setAnnouncements(annData);
         }
       } catch (e) {
@@ -121,16 +113,6 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
     const interval = setInterval(() => { if (document.visibilityState === "visible") loadSignalsAndAnnouncements(); }, 60_000);
     const unsubSync = subscribeToSignalsSync(() => loadSignalsAndAnnouncements());
 
-    const onSigCreated = (e: any) => {
-      const sig = e?.detail;
-      if (sig) setActiveSignals((prev) => [sig, ...prev.filter((s) => s.id !== sig.id)]);
-      loadSignalsAndAnnouncements();
-    };
-    const onSigClosed = (e: any) => {
-      const sig = e?.detail;
-      if (sig) setActiveSignals((prev) => prev.filter((s) => s.id !== sig.id));
-      loadSignalsAndAnnouncements();
-    };
     const onAnnCreated = (e: any) => {
       const ann = e?.detail;
       if (ann) setAnnouncements((prev) => [ann, ...prev.filter((a) => a.id !== ann.id)]);
@@ -138,8 +120,6 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
     };
     const onStorage = () => loadSignalsAndAnnouncements();
 
-    window.addEventListener('primepipfx_signal_created', onSigCreated);
-    window.addEventListener('primepipfx_signal_closed', onSigClosed);
     window.addEventListener('primepipfx_announcement_created', onAnnCreated);
     window.addEventListener('storage', onStorage);
 
@@ -147,8 +127,6 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
       isMounted = false;
       clearInterval(interval);
       unsubSync();
-      window.removeEventListener('primepipfx_signal_created', onSigCreated);
-      window.removeEventListener('primepipfx_signal_closed', onSigClosed);
       window.removeEventListener('primepipfx_announcement_created', onAnnCreated);
       window.removeEventListener('storage', onStorage);
     };
@@ -358,131 +336,6 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
         }}
       />
 
-      {/* ACTIVE SIGNALS TOP DROP-DOWN BANNER (Drops down from top, vanishes when signal closed) */}
-      {activeSignals.filter((s) => !dismissedSignalIds.includes(s.id)).map((sig) => {
-        const isBuy = sig.direction === 'BUY';
-        return (
-          <div
-            key={sig.id}
-            onClick={() => {
-              if (isPsychLocked) onNavigateToTab('SIGNALS');
-            }}
-            className={`border rounded-2xl p-4 sm:p-5 shadow-2xl transition animate-in slide-in-from-top-4 fade-in duration-500 relative overflow-hidden ${
-              isPsychLocked
-                ? 'bg-gradient-to-r from-amber-950/30 via-slate-900 to-[#0B0F19] border-amber-500/45 shadow-amber-500/10 cursor-pointer hover:border-amber-400'
-                : isBuy
-                ? 'bg-gradient-to-r from-emerald-950/40 via-slate-900 to-[#0B0F19] border-emerald-500/50 shadow-emerald-500/10'
-                : 'bg-gradient-to-r from-rose-950/40 via-slate-900 to-[#0B0F19] border-rose-500/50 shadow-rose-500/10'
-            }`}
-          >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
-                    isPsychLocked
-                      ? 'bg-amber-500/20 border-amber-500/40 text-amber-400'
-                      : isBuy
-                      ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
-                      : 'bg-rose-500/20 border-rose-500/40 text-rose-400'
-                  }`}
-                >
-                  {isPsychLocked ? (
-                    <Lock className="w-5 h-5 text-amber-400" />
-                  ) : (
-                    <Radio className="w-5 h-5 animate-pulse" />
-                  )}
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[10px] font-mono-code font-bold uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
-                      {isPsychLocked && <Lock className="w-2.5 h-2.5 text-amber-400" />}
-                      <span>LIVE SIGNAL ACTIVE</span>
-                    </span>
-                    {isPsychLocked ? (
-                      <>
-                        <span className="flex items-center gap-1 text-[10px] font-mono-code font-bold uppercase px-2 py-0.5 rounded bg-amber-500/25 text-amber-300 border border-amber-500/50">
-                          <Lock className="w-2.5 h-2.5 text-amber-400" />
-                          <span>LOCKED</span>
-                        </span>
-                        <h3 className="text-sm sm:text-base font-military font-bold text-slate-100 tracking-wider">
-                          Institutional VIP Signal Setup (Locked in Demo Mode)
-                        </h3>
-                      </>
-                    ) : (
-                      <>
-                        <h3 className="text-base font-military font-bold text-slate-100 tracking-wider">
-                          {sig.pair} — {sig.direction}
-                        </h3>
-                        <span className="text-[10px] font-mono-code text-slate-400">
-                          {sig.createdAt}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                  {isPsychLocked ? (
-                    <div className="flex items-center gap-2 text-xs font-mono-code mt-1 text-amber-200/90">
-                      <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span>
-                        Pair, Entry, Stop Loss &amp; Take Profit targets require an active subscription ($200, or $100 with a code).
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-3 text-xs font-mono-code mt-1 text-slate-300">
-                      <span>Entry: <strong className="text-cyan-400">{sig.entryPrice}</strong></span>
-                      <span>•</span>
-                      <span>SL: <strong className="text-rose-400">{sig.stopLoss}</strong></span>
-                      <span>•</span>
-                      <span>TP: <strong className="text-emerald-400">{sig.takeProfit1}</strong></span>
-                      {sig.strategyNotes && (
-                        <>
-                          <span className="hidden md:inline">•</span>
-                          <span className="hidden md:inline text-slate-400 truncate max-w-sm">{sig.strategyNotes}</span>
-                        </>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onNavigateToTab('SIGNALS');
-                  }}
-                  className={`px-3.5 py-1.5 rounded-xl font-military font-bold text-xs tracking-wider transition shadow cursor-pointer flex items-center gap-1.5 ${
-                    isPsychLocked
-                      ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/50 shadow-amber-500/10'
-                      : 'bg-blue-500 hover:bg-cyan-400 text-slate-950 shadow-blue-500/20'
-                  }`}
-                >
-                  {isPsychLocked ? (
-                    <>
-                      <Lock className="w-3.5 h-3.5 text-amber-400" />
-                      <span>LOCKED</span>
-                    </>
-                  ) : (
-                    <span>VIEW SIGNAL SETUP</span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setDismissedSignalIds((prev) => [...prev, sig.id]);
-                  }}
-                  className="p-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition cursor-pointer"
-                  title="Dismiss banner from view"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          </div>
-        );
-      })}
-
       {/* OWNER ANNOUNCEMENTS TOP BANNER */}
       {announcements.filter((a) => !dismissedAnnIds.includes(a.id)).slice(0, 1).map((ann) => (
         <div
@@ -507,13 +360,7 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => onNavigateToTab('SIGNALS')}
-                className="text-xs font-mono-code text-cyan-400 hover:text-cyan-300 underline cursor-pointer"
-              >
-                View Feed
-              </button>
+
               <button
                 type="button"
                 onClick={() => setDismissedAnnIds((prev) => [...prev, ann.id])}
@@ -1321,14 +1168,7 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
             )}
           </div>
 
-          <button
-            id="dash-explore-analytics-btn"
-            onClick={() => onNavigateToTab('PERFORMANCE')}
-            className="mt-4 w-full py-2 bg-slate-800/80 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-military font-bold tracking-wider flex items-center justify-center gap-2 border border-slate-700 transition"
-          >
-            <span>OPEN SETUP PERFORMANCE LABORATORY</span>
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
+
         </div>
 
         {/* Recent Executions Log */}

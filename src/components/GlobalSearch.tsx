@@ -1,3 +1,4 @@
+import { categoryIntent } from './categoryIntent';
 import React, { useMemo, useState } from 'react';
 import { BookOpen, Search } from 'lucide-react';
 import type { MainNavTab } from './Header';
@@ -23,9 +24,7 @@ const SEARCH_ENTRIES: SearchEntry[] = [
   { title: 'Pre-Trade Plan', category: 'Risk & Strategy', subcategory: 'Execution Protocol', description: 'Pre-trade execution rules and gatekeeper plan.', tab: 'PRE_TRADE_PLAN' },
   { title: 'Live News Calendar', category: 'Market Intelligence', subcategory: 'Economic Calendar', description: '100% live TradingView economic news in Forex Factory folder interface with Pakistan Standard Time (PKT).', tab: 'FUNDAMENTAL_CALENDAR' },
   { title: 'Fundamental Indicators', category: 'Market Intelligence', subcategory: 'Macro Intelligence', description: '8-currency economic scoring, differential dashboard, and live search.', tab: 'FUNDAMENTAL_INDICATORS' },
-  { title: 'Premium Signals', category: 'Market Intelligence', subcategory: 'VIP Setups', description: 'Institutional VIP trade alerts and setup breakdowns.', tab: 'SIGNALS' },
   { title: 'Compounding Tools', category: 'Market Intelligence', subcategory: 'Growth Simulator', description: 'Capital compounding models and equity trajectory plans.', tab: 'COMPOUNDING' },
-  { title: 'Performance Report', category: 'Analytics', subcategory: 'Metrics & R:R', description: 'Expectancy, win rate, drawdown analysis, and strategy insights.', tab: 'PERFORMANCE' },
   { title: 'Daily Development', category: 'Mindset & Health', subcategory: 'Habits & Routine', description: 'Backtesting tracker, forward testing, and daily trader routines.', tab: 'DAILY_DEV' },
   { title: 'Psychological Center', category: 'Mindset & Health', subcategory: 'Cognitive Audit', description: 'Emotional regulation, cognitive bias audits, and discipline resets.', tab: 'PSYCHOLOGY' },
   { title: 'Motivation Hub', category: 'Mindset & Health', subcategory: 'Inspiration', description: 'Endless uplifting videos: never give up, comeback stories, discipline.', tab: 'MOTIVATION' },
@@ -92,7 +91,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({ onNavigate }) => {
           {results.length > 0 ? (
             results.map((result) => (
               <button
-                key={`${result.tab}-${result.title}`}
+                key={`${result.tab}-${result.title}`} {...categoryIntent(result.tab)}
                 type="button"
                 onClick={() => {
                   onNavigate(result.tab);

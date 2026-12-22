@@ -213,16 +213,6 @@ export const ALL_CATEGORIES_DATA: CategoryItem[] = [
     highlight: true,
   },
   {
-    id: 'WALLET',
-    num: '17',
-    label: 'Wallet',
-    name: 'Wallet • USDT Deals',
-    desc: 'Practice P2P deals, check any USDT address before you send, watch your own balances read-only, work out a deal, and learn the licensed route. We never hold your money.',
-    section: 'Tools & Systems',
-    icon: Wallet,
-    highlight: true,
-  },
-  {
     id: 'PSYCHOLOGY',
     num: '18',
     label: 'Psychological Center',
@@ -241,15 +231,6 @@ export const ALL_CATEGORIES_DATA: CategoryItem[] = [
     section: 'Mindset & Health',
     icon: Compass,
     highlight: true,
-  },
-  {
-    id: 'PERFORMANCE',
-    num: '20',
-    label: 'Performance Report',
-    name: 'Performance Lab',
-    desc: 'Win rate breakdown, profit factor, R:R analytics, payoff ratio, and drawdown analysis.',
-    section: 'Mindset & Health',
-    icon: BarChart3,
   },
   {
     id: 'DAILY_DEV',
@@ -308,18 +289,6 @@ export const ALL_CATEGORIES_DATA: CategoryItem[] = [
     desc: 'Customer accounts management, system permissions, license controls, and audit logs.',
     section: 'Tools & Systems',
     icon: ShieldCheck,
-  },
-  {
-    id: 'SIGNALS',
-    num: '28',
-    label: 'Premium Signals',
-    name: 'Institutional Signals Hub',
-    desc: 'Live verified alpha signals, real-time setups, entry/exit notifications, and institutional confluences.',
-    section: 'Tools & Systems',
-    icon: Radio,
-    comingSoon: false,
-    isLive: true,
-    highlight: true,
   },
 ];
 

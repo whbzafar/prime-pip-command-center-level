@@ -8,13 +8,13 @@ const NAMES: Record<string, string[]> = {
   DASHBOARD: ['dashboard', 'command dashboard', 'equity'], JOURNAL: ['journal', 'trade journal'], SBT_MODELS: ['sbt', 'sbt models', 'models'],
   LOT_SIZE: ['lot size', 'lot calculator', 'position size'], RISK: ['risk management', 'risk'], PRE_TRADE_PLAN: ['pre trade', 'pre-trade', 'trade plan'],
   FUNDAMENTAL_CALENDAR: ['calendar', 'news calendar', 'economic calendar'], FUNDAMENTAL_INDICATORS: ['fundamental', 'fundamentals', 'fundamental indicators'],
-  SIGNALS: ['signals', 'premium signals'], PRO_TRADING: ['premium tradingview', 'tradingview', 'pro trading'], BACKTESTING: ['backtesting', 'backtest', 'replay'],
+  PRO_TRADING: ['premium tradingview', 'tradingview', 'pro trading'], BACKTESTING: ['backtesting', 'backtest', 'replay'],
   CHART_ANALYSIS: ['chart analysis', 'unlimited chart', 'unlimited charts'], META5_PREMIUM: ['mt5', 'meta 5', 'metatrader'], COMPOUNDING: ['compounding'],
-  PERFORMANCE: ['performance', 'performance report'], DAILY_DEV: ['daily development', 'daily dev'], PSYCHOLOGY: ['psychological', 'psychology center', 'psychological center'],
+  DAILY_DEV: ['daily development', 'daily dev'], PSYCHOLOGY: ['psychological', 'psychology center', 'psychological center'],
   CALMING_TOOLS: ['calming', 'tool suite', 'breathing'], MOTIVATION: ['motivation'], RESEARCH: ['academic research', 'research'], FREEHAND_WORKSPACE: ['freehand', 'canvas'],
   PRO_LEARNING: ['pro learning', 'trading learning', 'learning'],
   COMMUNITY: ['contacts', 'student chat', 'live chat', 'chat with classmates', 'friends and groups'],
-  BOOK_SESSION: ['book a session', 'course', 'trading course'], WALLET: ['wallet'],
+  BOOK_SESSION: ['book a session', 'course', 'trading course'], 
 };
 
 const STRIP = /[^a-z0-9؀-ۿ ]+/g;
@@ -50,14 +50,14 @@ export function describeCategory(id: string, user: any): string {
   if (['ADMIN','EVOLUTION'].includes(id)) return 'Administration is unavailable through Prime Agent.';
   const c = CATEGORY_SUMMARIES[id]; if (!c) return '';
   const locked = isCategoryLockedInDemo(id, false, user);
-  const access = id === 'WALLET' && locked ? 'Coming Soon.' : locked ? 'Locked on your current plan (needs a subscription).' : 'You can open it now.';
+  const access = locked ? 'Locked on your current plan (needs a subscription).' : 'You can open it now.';
   return `**${short(id)}**: ${c.overview}\n\nKey features: ${c.keyFeatures.slice(0, 5).join('; ')}.\n\nAccess: ${access}`;
 }
 
 export function listCategories(user: any): string {
   const { open, locked } = accessMap(user);
   const line = (id: string) => `- **${short(id)}**: ${CATEGORY_SUMMARIES[id].shortDesc}`;
-  return `You can open ${open.length} categories:\n${open.map(line).join('\n')}${locked.length ? `\n\nLocked on your plan: ${locked.map((id) => (id === 'WALLET' ? short(id) + ' (coming soon)' : short(id))).join(', ')}.` : ''}\n\nAsk me about any of them, or say "open <name>" and I will take you there.`;
+  return `You can open ${open.length} categories:\n${open.map(line).join('\n')}${locked.length ? `\n\nLocked on your plan: ${locked.map(short).join(', ')}.` : ''}\n\nAsk me about any of them, or say "open <name>" and I will take you there.`;
 }
 
 const LIST_Q = /\b(what|which|list|show|tell)\b.*\b(categor(y|ies)|sections?|features?|modules?|tabs?|can i (use|open|access))\b|\bwhat can i (do|use|access|open)\b|categor(y|ies) (kya|kon|kaun)|kya kya (hai|hain|milta)|terminal (me|mein) kya/;

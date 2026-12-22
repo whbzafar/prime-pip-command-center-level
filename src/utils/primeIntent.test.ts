@@ -13,7 +13,7 @@ describe('Prime actions',()=>{
     expect(primeIntent('Compare strategies on EUR/USD')).toEqual({kind:'compare',symbol:'EURUSD'});
     expect(primeIntent('Draw a circle in Freehand Canvas')).toEqual({kind:'canvas',shape:'circle'});
     expect(primeIntent('Open EURUSD with RSI and MACD')).toBeNull();
-    expect(primeIntent('Make a 3D poster called Dawn')).toMatchObject({kind:'workspace',request:{page:'create',title:'Dawn'}});
+    expect(primeIntent('Make a 3D poster called Dawn')).toBeNull();
   });
   it('keeps destructive commands out of the agent',async()=>{
     expect(primeIntent('Delete the signals category')).toEqual({kind:'blocked'});

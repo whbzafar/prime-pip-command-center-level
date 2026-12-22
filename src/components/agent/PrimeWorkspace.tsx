@@ -1,4 +1,3 @@
-import {DiscoveryLab} from './DiscoveryLab';
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, BookOpen, Check, Code2, Film, GraduationCap, Layers, MonitorUp, Music2, AppWindow, Blocks, Radio, Sparkles, X } from 'lucide-react';
 import type { StudioRequest, Workspace } from '../../utils/primeIntent';
@@ -15,9 +14,7 @@ const Player=lazy(()=>import('./PrimePlayer'));
 const Projects=lazy(()=>import('./PrimeProjects'));
 import { launchers } from '../../utils/creatorIntent';
 import { stopMusic } from '../../utils/primeMusic';
-const Gesture=lazy(()=>import('./GestureStudio'));
 const Car = lazy(()=>import('./MotorStudio'));
-const Motion = lazy(()=>import('./PrimeMotion'));
 const CourseMap=lazy(()=>import('./CourseMap').then(m=>({default:m.CourseMap})));
 import {cards,titles,warmTool} from './PrimeCatalog';
 function Directory({close}:{close:()=>void}) {
@@ -45,7 +42,7 @@ function Directory({close}:{close:()=>void}) {
 }
 
 export default function PrimeWorkspace({request,owner,close}:{request:StudioRequest;owner:boolean;close:()=>void}) {
-  const [page,setPage]=useState<Workspace>(request.page==='courses'?'tools':request.page);
+  const [page,setPage]=useState<Workspace>(request.page==='courses'||!Object.hasOwn(titles,request.page)?'tools':request.page);
   useEffect(()=>{if(page!=='music')return;window.addEventListener('ppfx-music-stop',close);return ()=>window.removeEventListener('ppfx-music-stop',close);},[page,close]);
   useEffect(()=>{if(page!=='music')stopMusic();},[page]);
   const [correction,setCorrection]=useState('');
@@ -64,7 +61,6 @@ export default function PrimeWorkspace({request,owner,close}:{request:StudioRequ
     }catch(e:any){setStatus(e.message);}
     finally{setSaving(false);}
   };
-  const [discovery,setDiscovery]=useState('');if(page==='gesture')return <Gesture close={()=>setPage('tools')}/>;
   return <section className={page==='projects'?'pa-workspace pa-projects':'pa-workspace'} role="dialog" aria-label={'Prime · '+titles[page]} onKeyDown={e=>{if(e.key==='Escape')close();}}>
     <header>{page!=='tools'?<button aria-label="All tools" onClick={()=>setPage('tools')}><ArrowLeft/></button>:<Sparkles/>}
       <div><small>PRIME AGENT</small><h2>{titles[page]}</h2></div><button aria-label="Close tools" onClick={close}><X/></button>
@@ -79,16 +75,14 @@ export default function PrimeWorkspace({request,owner,close}:{request:StudioRequ
           {status && <p role="status">{status}</p>}
         </>}
         {page==='music'&&<div className="pa-player"><Player query={request.query} source={request.source}/></div>}
-        {page==='projects'&&<Projects request={discovery?{page:"projects",query:discovery,mode:"new"}:request}/>}
+        {page==='projects'&&<Projects request={request}/>}
         {page==='launch'&&<>
           {isUserAdmin(getStoredUser())&&<Computer/>}
           <p>Choose a web app to open in a new tab. Prime does not sign in or operate other accounts.</p>
           <div className="pa-grid">{Object.entries(launchers).filter(([name])=>!request.query||name===request.query).map(([name,url])=><a key={name} href={url} target="_blank" rel="noreferrer"><ArrowUpRight/>{name}</a>)}
           <button onClick={()=>setPage('access')}><AppWindow/>Terminal categories</button></div>
         </>}
-        {page==='discovery'&&<DiscoveryLab initial={request.query||''} build={v=>{setPage('projects');setDiscovery(v)}}/>}
         {page==='car'&&<Car initial={request.page==='car'?request.query:undefined}/>}
-        {page==='create'&&<Motion {...(request.page==='create'?request:{})}/>}
         {page==='video'&&<CourseMap lecture source={request.source} query={request.query}/>}
         {page==='teach'&&<CourseMap source={request.source} query={request.query}/>}
         {page==='access'&&<Directory close={close}/>}

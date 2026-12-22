@@ -13,7 +13,6 @@ import {checkDraft,approvedRules,parseLessons,type Lesson} from '../../utils/cou
 import {parseApp,previewDocument,previewSandbox} from '../../utils/projectFiles';
 import './CourseMap.css';
 
-const Movie=React.lazy(()=>import('./PrimeMotion'));
 const Voice=React.lazy(()=>import('./TeachingStudio').then(m=>({default:m.TeachingStudio})));
 const Docs=React.lazy(()=>import('./CourseStudio').then(m=>({default:m.CourseStudio})));
 
@@ -36,7 +35,6 @@ function Notebook({lecture,storage,source,query,guestChat}:{lecture:boolean;gues
   const [task,assign]=useState(/build|create|make/i.test(query)?query.replace(source,''):'');
   const [question,ask]=useState(query==='recap'?'':query),[discussion,reply]=useState<string[]>([]);
   const [busy,setBusy]=useState(''),[error,warn]=useState(''),[storageError,storageWarn]=useState(false);
-  const [movie,film]=useState(false);
   const [draft,result]=useState<{code:string;app:boolean;bot:boolean;mt5:boolean}|null>(null);
   const [feedback,report]=useState<{kind:string;text:string;line?:number|null}|null>(null)
   const [applied,track]=useState('')
@@ -362,8 +360,7 @@ function Notebook({lecture,storage,source,query,guestChat}:{lecture:boolean;gues
       <button disabled={!count||!!busy} onClick={()=>build(true,false,true)}>Visualize lessons with AI</button>
       <button disabled={!count||!!busy} onClick={()=>build(false,true)}>Trading strategy · Pine</button>
       <button disabled={!count||!!busy} onClick={()=>build(false,true,false,true)}>Bot Builder · MT5 Tester</button>
-      <button disabled={!count||!!busy} onClick={()=>film(!movie)}>Lesson video</button></div>
-      {movie&&count>0&&<React.Suspense fallback={<p>Opening…</p>}><Movie title={items.filter(x=>x.approved).map(x=>x.notes).join('\n').slice(0,3000)}/></React.Suspense>}
+      </div>
       <button disabled={!count||!!busy} onClick={()=>{restore(draft);result({app:false,bot:false,mt5:false,code:''});correct('');warn('Paste your existing Pine code in Generated source, then describe the correction.') }}>Paste Pine for correction</button>
       {draft&&<><h3>Review draft</h3>
         {!draft.app&&!draft.bot&&<LessonChart items={items} code={draft.code}/>}

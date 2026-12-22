@@ -42,10 +42,10 @@ export interface Handlers { onRule?: (rule: any) => void; onRunBacktest?: () => 
 
 export const CATEGORIES: Record<string, string> = {
   DASHBOARD: 'Dashboard', JOURNAL: 'Trade Journal', SBT_MODELS: 'Pro SBT Course', LOT_SIZE: 'Lot Size Calculator', RISK: 'Risk Management', PRE_TRADE_PLAN: 'Pre-Trade Plan',
-  FUNDAMENTAL_CALENDAR: 'Live News Calendar', FUNDAMENTAL_INDICATORS: 'Fundamental Indicators', SIGNALS: 'Premium Signals', PRO_TRADING: 'Premium TradingView', BACKTESTING: 'Backtesting',
-  CHART_ANALYSIS: 'Unlimited Chart Analysis', META5_PREMIUM: 'MT5', COMPOUNDING: 'Compounding Tools', PERFORMANCE: 'Performance Report', DAILY_DEV: 'Daily Development',
+  FUNDAMENTAL_CALENDAR: 'Live News Calendar', FUNDAMENTAL_INDICATORS: 'Fundamental Indicators', PRO_TRADING: 'Premium TradingView', BACKTESTING: 'Backtesting',
+  CHART_ANALYSIS: 'Unlimited Chart Analysis', META5_PREMIUM: 'MT5', COMPOUNDING: 'Compounding Tools', DAILY_DEV: 'Daily Development',
   PSYCHOLOGY: 'Psychological Center', CALMING_TOOLS: 'Trading Tool Suite', RESEARCH: 'Academic Research', FREEHAND_WORKSPACE: 'Freehand Canvas',
-  PRO_LEARNING: 'Pro Trading Learning', MOTIVATION: 'Motivation', GOALS: 'Goals', STRATEGIES: 'Strategies', REPORTS:'Reports', BOOK_SESSION:'Book a Session', SUBSCRIPTION:'Subscription', IMPROVEMENT:'Improvement', AI_COACH:'AI Coach', REFERRALS:'Referrals', ACCOUNTS:'Accounts', SETTINGS:'Data Export and Backup', COMMUNITY: 'Contacts', PRIME_AGENT: 'Prime Agent',
+  PRO_LEARNING: 'Pro Trading Learning', MOTIVATION: 'Motivation', GOALS: 'Goals', STRATEGIES: 'Strategies', BOOK_SESSION:'Book a Session', SUBSCRIPTION:'Subscription', IMPROVEMENT:'Improvement', AI_COACH:'AI Coach', REFERRALS:'Referrals', ACCOUNTS:'Accounts', SETTINGS:'Data Export and Backup', COMMUNITY: 'Contacts', PRIME_AGENT: 'Prime Agent',
 };
 const VOICES = ['Kore', 'Aoede', 'Leda', 'Zephyr', 'Puck', 'Charon', 'Fenrir', 'Orus'];
 export const LIVE_VOICES = VOICES;
@@ -75,7 +75,7 @@ const OWNER_NAMES = new Set(TOOLS[0].functionDeclarations.map((t: any) => t.name
 TOOLS[0].functionDeclarations.push(...(BUILDER_TOOL_DECLS.filter((t) => !OWNER_NAMES.has(t.name)) as any[]));
 const PRO_TOOL_DECLS: {name:string;description:string;parameters:Record<string,unknown>}[] = [
   { name: 'research_h1', description: 'For SBT model frequency or outcome research use models. Supply a single market for target/stop ordering, or omit for recent counts. For an independent strategy experiment use compare with one market. Quote the sample and limitations.', parameters:{type:'OBJECT',properties:{kind:{type:'STRING',enum:['models','compare']},symbol:{type:'STRING'}},required:['kind']} },
-  { name:'open_studio',description:'Open car for any 3D object, create for video or animation, projects for apps, games and sites, video for Video Lab (include the full video link), gesture for Gesture AI hand tracking, or launch, music or access. Pass the FULL prompt in title.',parameters:{type:'OBJECT',properties:{page:{type:'STRING',enum:['video','gesture','create','access','projects','launch','music','car']},title:{type:'STRING'},theme:{type:'STRING',enum:['Ocean','Ember','Aurora']}},required:['page']} },
+  { name:'open_studio',description:'Open car for any 3D object, projects for apps, games and sites, video for Video Lab (include the full video link), or launch, music or access. Pass the FULL prompt in title.',parameters:{type:'OBJECT',properties:{page:{type:'STRING',enum:['video','access','projects','launch','music','car']},title:{type:'STRING'},theme:{type:'STRING',enum:['Ocean','Ember','Aurora']}},required:['page']} },
   { name: 'terminal_guide', description: 'What every terminal category is for and which ones this user can open on their plan. Call with category (a name like "backtesting" or an id) to explain one, or without it to list everything they can access. Use for "what is X", "what can I use", "does my plan include X".', parameters: { type: 'OBJECT', properties: { category: { type: 'STRING' } } } },
   { name: 'pair_ideas', description: 'Live fundamentals rankings: which currency pairs are favoured long or short today (short term) and over weeks to months (long term), from the Command Center macro engine. Use for "which pairs look good today", "best pair to buy". Educational bias only, not a signal.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'terminal_action', description: 'Operate a terminal screen for the user. target PRO_TRADING (Premium TradingView): symbol, timeframe, indicator rsi|ema|sma|macd|bollinger (with optional level for a price line), engine pro|tv. target BACKTESTING: symbol, timeframe, date YYYY-MM-DD (go back as far as the data allows), balance (capital), lots or risk_pct, sl_pips, tp_pips, side buy|sell to place a paper trade. target FREEHAND: shape line|arrow|rectangle|circle|text and text. target MT5: opens MT5 (real orders still go through place_trade with confirmation). After calling, tell the user exactly what was done and any limit mentioned in the result.', parameters: { type: 'OBJECT', properties: { target: { type: 'STRING', enum: ['PRO_TRADING', 'BACKTESTING', 'FREEHAND', 'MT5'] }, symbol: { type: 'STRING' }, timeframe: { type: 'STRING' }, indicator: { type: 'STRING' }, level: { type: 'NUMBER' }, indicator_name: { type: 'STRING', description: 'Name of a Prime Pip library indicator to show on Premium TradingView' }, engine: { type: 'STRING' }, date: { type: 'STRING' }, balance: { type: 'NUMBER' }, lots: { type: 'NUMBER' }, risk_pct: { type: 'NUMBER' }, sl_pips: { type: 'NUMBER' }, tp_pips: { type: 'NUMBER' }, side: { type: 'STRING', enum: ['buy', 'sell'] }, shape: { type: 'STRING' }, text: { type: 'STRING' } }, required: ['target'] } },
@@ -504,7 +504,7 @@ class Session {
         return data;
       }
       if (name === 'open_studio') {
-        if (!['gesture','create','access','projects','launch','music','car'].includes(args.page)) return {error:'Unknown studio'};
+        if (!['access','projects','launch','music','car'].includes(args.page)) return {error:'Unknown studio'};
         const brief=String(args.title||'').slice(0,2400)
         showWorkspace({page:args.page, title:brief,query:brief,source:args.page==='video'?studioRoute(brief)?.source:undefined,theme:String(args.theme || '')});
         return {opened:args.page};

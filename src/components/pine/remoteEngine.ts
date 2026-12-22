@@ -166,6 +166,7 @@ export class RemotePineEngine {
     const { id, instanceId, scope } = req.prepared.token as { id: string; instanceId: string; scope: string };
     return executeSbt((request, callbacks, cached) => this.runSession(request, callbacks, cached), req, handlers, {
       scope, instanceId, currentMarket: this.currentMarket,startWorkerEarly:isSbtIndicator(id),
+      snapshotStatus: isSbtIndicator(id) ? this.previewStatus : undefined,
       onFirstModel: isSbtIndicator(id) ? this.onFirstSbtModel : undefined,
     });
   }
@@ -251,13 +252,14 @@ export class RemotePineEngine {
         const limit = expanded ? MAX_BARS : base;
         const quick=!expanded&&isSbtIndicator(id)&&!inputs.useDR&&inputs.visWin!==false&&limit>QUICK_BARS&&firstRound&&all.length>QUICK_BARS;
         const bars = all.slice(quick ? -QUICK_BARS : -limit).map(compact);
-        if (!bars.length) return;
+        if (!bars.length) { waitingForHistory = true; return; }
+        waitingForHistory = false;
         // Backfill often appends only older history. Do not send the same private calculation twice.
         const signature = isSbtIndicator(id) ? JSON.stringify([bars,inputs,props]) : '';
         if (signature && signature === lastDelivered && Date.now()-deliveredAt < TICK_RERUN_MS) return;
         lastAttemptAt = Date.now();
         lastBarTime = bars[bars.length - 1][0] as number;
-        const preview = !cached && !!showPreview && firstRound && base === QUICK_BARS && !expanded && bars.length > 360;
+        const preview = !cached && !previewVisible && !!showPreview && (firstRound || retries > 0) && isSbtIndicator(id) && !inputs.useDR && inputs.visWin!==false && !expanded && bars.length > 360;
         firstRound = false;
         const series: Record<string, any[]> = {};
         if (!brokerFeed && isSbtIndicator(id) && needs?.length) {
@@ -282,7 +284,7 @@ export class RemotePineEngine {
           ctrl = new AbortController();
           const r = await requestCalculation(authInit({
             method: 'POST',
-            signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(60_000)]),
+            signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(preview ? 125_000 : 105_000)]),
             body: JSON.stringify({ id, brokerFeed, preview, stream:preview, market: { symbol: req.market.symbol, timeframe: req.market.timeframe, symbolInfo: req.market.symbolInfo }, bars, inputs, props, series }),
           }));
           const j = await readChartResult(r, model => {
@@ -372,13 +374,16 @@ export class RemotePineEngine {
         }
       },
       notifyBars(reason?: 'backfill' | 'complete') {
-        if (reason === 'backfill') return;
+        if (reason === 'backfill') {
+          if (isSbtIndicator(id) && !running && !lastAttemptAt) void run();
+          return;
+        }
         if (reason === 'complete') { waitingForHistory = false; run(); return; }
-        if (waitingForHistory) return;
+        if (waitingForHistory && (!isSbtIndicator(id) || lastAttemptAt)) return;
         // Live tick: re-run on every new bar, otherwise at most every 20 s.
         const all = (req.getBars?.() || []) as any[];
         const t = all.length ? all[all.length - 1].time : 0;
-        if (t !== lastBarTime || Date.now() - Math.max(lastRunAt, lastAttemptAt) > TICK_RERUN_MS) run();
+        if (t && (t !== lastBarTime || Date.now() - Math.max(lastRunAt, lastAttemptAt) > TICK_RERUN_MS)) run();
       },
     };
   }

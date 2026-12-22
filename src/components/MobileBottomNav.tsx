@@ -89,10 +89,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       { id: 'COMPOUNDING' as MainNavTab, label: '14. Compounding Tools', desc: 'Long-term growth simulator', icon: Calculator, section: 'Market Intelligence' },
       { id: 'MOTIVATION' as MainNavTab, label: '15. Motivation', desc: 'Uplifting videos — never give up', icon: Sparkles, highlight: true, section: 'Mindset & Health' },
       { id: 'COMMUNITY' as MainNavTab, label: '16. Contacts', desc: 'Find classmates, chat, call and share', icon: Users, highlight: true, section: 'Market Intelligence' },
-      { id: 'WALLET' as MainNavTab, label: '17. Wallet', desc: 'USDT practice board, balances and address checks', icon: Wallet, highlight: true, section: 'Research & Tools' },
       { id: 'PSYCHOLOGY' as MainNavTab, label: '18. Psychological Center', desc: 'Emotional state & cognitive audit', icon: Brain, highlight: true, section: 'Mindset & Health' },
       { id: 'RESEARCH' as MainNavTab, label: '19. Academic Research', desc: 'OpenAlex academic market research engine', icon: Compass, highlight: true, section: 'Research & Tools' },
-      { id: 'PERFORMANCE' as MainNavTab, label: '20. Performance Report', desc: 'Win rates, R:R & drawdowns', icon: BarChart3, section: 'Analytics' },
       { id: 'DAILY_DEV' as MainNavTab, label: '21. Daily Development', desc: 'Traders habit tracker & routines', icon: Award, section: 'Mindset & Health' },
       { id: 'CALMING_TOOLS' as MainNavTab, label: '22. Trading Tool Suite', desc: 'Diaphragmatic breathing & focus tools', icon: Wind, highlight: true, section: 'Mindset & Health' },
       { id: 'PRO_LEARNING' as MainNavTab, label: '23. Pro Trading Learning', desc: 'Learn trading from zero · institutional trading · SBT bot', icon: GraduationCap, highlight: true, section: 'Research & Tools' },
@@ -100,7 +98,6 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       { id: 'SETTINGS' as MainNavTab, label: '25. Data Export & Backup', desc: 'Export journal & restore state', icon: Settings2, section: 'Operations' },
       ...((currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') ? [{ id: 'PRIME_AGENT' as MainNavTab, label: '26. Prime Agent (Beta)', desc: 'Teach a setup, test it on real gold history', icon: Brain, highlight: true, section: 'Administration' }] : []),
       { id: 'ADMIN' as MainNavTab, label: '27. Admin Panel (Owner)', desc: 'User access & customer controls', icon: ShieldCheck, highlight: true, section: 'Administration' },
-      { id: 'SIGNALS' as MainNavTab, label: '28. Premium Signals', desc: 'Institutional VIP trade setups', icon: Radio, comingSoon: false, isLive: true, highlight: true, section: 'Community' },
     ].filter((c: any) => isTabInMode(c.id, appMode));
   }, [currentUser, appMode]);
 

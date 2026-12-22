@@ -8,7 +8,6 @@ import {PrimeStarters,PrimeControls} from './LiveAgent'
 import {cards,titles,warmTool} from './PrimeCatalog'
 import {Mic,ArrowLeft,Maximize2,Radio,MonitorUp,Paperclip,SendHorizontal,Info} from 'lucide-react'
 import {openLauncher,launchers} from '../../utils/creatorIntent';
-import { DiscoveryLab } from './DiscoveryLab';
 import '../TerminalThemes.css';
 import { GuestCall, guestFile, type GuestFile } from './GuestCall';
 import { agentApi } from '../../utils/agentCloud';
@@ -27,12 +26,10 @@ const CourseMap = lazy(() => import('./CourseMap').then((m) => ({ default: m.Cou
 const Projects = lazy(() => import('./PrimeProjects'));
 const Music = lazy(() => import('./PrimePlayer'));
 const Car = lazy(() => import('./MotorStudio'));
-const Motion = lazy(() => import('./PrimeMotion'));
 const entries = Object.entries(CATEGORY_SUMMARIES).filter(
   ([id, c]) => !['ADMIN', 'EVOLUTION','PRIME_AGENT'].includes(id) && !/(admin|developer|owner)/i.test(c.roleRequired || ''),
 );
-const Gesture=lazy(()=>import('./GestureStudio'))
-const tabs = ['Chat', 'Guide', 'Lessons', 'Projects', 'Music', '3D studio', 'Motion','Discovery Lab','Launch','Video Lab','Gesture AI'] as const;
+const tabs = ['Chat', 'Guide', 'Lessons', 'Projects', 'Music', '3D studio', 'Launch','Video Lab'] as const;
 type Tab = (typeof tabs)[number];
 export default function GuestPrime() {
   const [open, show] = useState(false),
@@ -204,11 +201,10 @@ export default function GuestPrime() {
       return;
     }
     const route=!shared?studioRoute(t):null
-    if(/^(?:(?:open|launch|start) )?gesture ai[.!]?$/i.test(t)){go('Gesture AI');return}
     if(route?.page==='video'){go('Video Lab',t);return}
-    if(route){
+    if(route?.page==='car'){
       set('');detail('');respond('')
-      go(route.page==='car'?'3D studio':'Motion',t)
+      go('3D studio',t)
       return
     }
     if (!shared && !wantsVisual(t)) {
@@ -287,7 +283,7 @@ export default function GuestPrime() {
       wait(false);
     }
   }
-  const destinations:Record<typeof cards[number][0],Tab>={video:'Video Lab',discovery:'Discovery Lab',projects:'Projects',launch:'Launch',music:'Music',car:'3D studio',create:'Motion',gesture:'Gesture AI',access:'Guide'}
+  const destinations:Record<typeof cards[number][0],Tab>={video:'Video Lab',projects:'Projects',launch:'Launch',music:'Music',car:'3D studio',access:'Guide'}
   function dismiss(close:boolean){
     stopScreen();stopMusic();if(close)attach(null);show(false)
   }
@@ -418,8 +414,7 @@ export default function GuestPrime() {
                   <div className="pa-grid">{Object.entries(launchers).map(([name,url])=><a key={name} href={url} target="_blank" rel="noreferrer">{name}</a>)}</div>
                 ) : page==='Video Lab'?(
                   <CourseMap guest lecture source={studioRoute(brief)?.source} query={studioRoute(brief)?.query}/>
-                ) : page==='Gesture AI'?(
-                  <Gesture close={()=>{go('Chat');menu(true)}}/>
+
                 ) : page === 'Lessons' ? (
                   <CourseMap
                     guest guestChat={thread.map((x,i)=>(i%2?'Prime: ':'Teacher: ')+x).join('\n')}
@@ -433,10 +428,7 @@ export default function GuestPrime() {
                   />
                 ) : page === '3D studio' ? (
                   <Car initial={brief} />
-                ) : page==='Discovery Lab'?(
-                    <DiscoveryLab guest initial={brief} build={v=>go('Projects',v)}/>
-                  ) : page === 'Motion' ? (
-                  <Motion title={brief} />
+
                 ) : (
                   <Music query={brief} />
                 )}

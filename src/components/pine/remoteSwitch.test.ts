@@ -135,3 +135,49 @@ it('uses a single upload for a cold streamed chart and finishes once',async()=>{
   expect(onDone).toHaveBeenCalledTimes(1);
   session.stop();
 });
+
+it('starts on the first backfill even when complete never arrives',async()=>{
+  vi.stubGlobal('window',new EventTarget());
+  const engine=new RemotePineEngine();
+  const prepared=await engine.prepare('ppfx:s','ind_s');
+  const bars:any[]=[];
+  const onModel=vi.fn();
+  vi.mocked(requestCalculation).mockResolvedValueOnce(Response.json({ok:true,model:{labels:[]}}));
+  const session=engine.execute({prepared,bars,market:{symbol:'CADJPY',timeframe:'60'},historyState:'backfill'},{onModel});
+  await Promise.resolve();
+  expect(requestCalculation).not.toHaveBeenCalled();
+  bars.push({time:1,open:1,high:3,low:1,close:2});
+  session.notifyBars('backfill');
+  await vi.waitFor(()=>expect(onModel).toHaveBeenCalledOnce());
+  session.stop();
+});
+
+it('labels same-candle snapshots, refreshes on the new tick and isolates other brokers',async()=>{
+  vi.stubGlobal('window',new EventTarget());
+  const status=vi.fn(),onModel=vi.fn(),onDone=vi.fn();
+  const engine=new RemotePineEngine('FOREXCOM',undefined,undefined,t=>'FOREXCOM:'+t,status);
+  const prepared=await engine.prepare('ppfx:s','ind_s');
+  const bars=[{time:1,open:1,high:4,low:1,close:2}];
+  const req={prepared,bars,market:{symbol:'TRADINGVIEW:GBPJPY',timeframe:'60'}};
+  vi.mocked(requestCalculation).mockResolvedValueOnce(Response.json({ok:true,model:{title:'original'}}));
+  const a=engine.execute(req,{onModel,onDone});
+  await vi.waitFor(()=>expect(onDone).toHaveBeenCalledOnce());
+  a.stop();
+  bars[0].close=3;
+  onModel.mockClear(); onDone.mockClear();
+  vi.mocked(requestCalculation).mockResolvedValueOnce(Response.json({ok:true,model:{title:'new'}}));
+  const b=engine.execute(req,{onModel,onDone});
+  await Promise.resolve();
+  expect(status).toHaveBeenCalledWith(expect.stringContaining('snapshot'));
+  expect(onDone).not.toHaveBeenCalled();
+  await vi.waitFor(()=>expect(onDone).toHaveBeenCalledOnce());
+  expect(onModel.mock.calls.map(([m])=>m.title)).toEqual(['original','new']);
+  expect(status).toHaveBeenLastCalledWith('');
+  b.stop();
+  const other=new RemotePineEngine('OANDA',undefined,undefined,t=>'OANDA:'+t,status);
+  onModel.mockClear();
+  const c=other.execute({...req,prepared:await other.prepare('ppfx:s','ind_s')},{onModel});
+  await Promise.resolve();
+  expect(onModel).not.toHaveBeenCalled();
+  c.stop();
+});

@@ -1,11 +1,8 @@
 // Import code only. Actual page and data access still go through navigation guards.
 const loaders: Record<string, () => Promise<unknown>> = {
-  WALLET: () => import('./wallet/WalletHub'),
   DASHBOARD: () => import('./MainDashboard'),
   JOURNAL: () => import('./TradeJournal'),
-  PERFORMANCE: () => import('./PerformanceLab'),
   RESEARCH: () => import('./TradingResearchCenter'),
-  SIGNALS: () => import('./PremiumSignalsHub'),
   LOT_SIZE: () => import('./LotSizeCalculator'),
   DAILY_DEV: () => import('./PersonalImprovementHub'),
   COMPOUNDING: () => import('./CompoundingEngine'),
