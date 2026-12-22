@@ -181,6 +181,18 @@ export function makeProvider(source: 'dukascopy' | 'binance' = 'dukascopy', onHi
  * so the chart can show any broker's prices while every marking is kept by the app's own drawing layer.
  */
 const brokerBarsCache = new Map<string, { at: number; bars: OHLCV[] }>();
+// Retain a warm chart only while the same venue supplies overlapping updates.
+export function joinBrokerTail(history:OHLCV[], updates:OHLCV[]) {
+  const last=history.at(-1);
+  if (!last || updates.length<2) return;
+  const overlap=updates.findIndex(b=>b.time===last.time);
+  if (overlap<0 || updates[overlap].open!==last.open) return;
+  for(let i=1;i<updates.length;i++) if(updates[i].time<=updates[i-1].time)return;
+  const start=history.length-1-overlap;
+  if(start<0 || updates.slice(0,overlap).some((b,i)=>b.time!==history[start+i].time))return;
+  return history.slice(0,start).concat(updates).slice(-history.length);
+}
+let deferPreloadsUntil=0;
 const brokerPreviews = new Map<string, Promise<OHLCV[]>>();
 type BarsRange = { limit?: number; from?: number; to?: number };
 type BrokerFeedStatus = (symbol: string, timeframe: string, error: string | null) => void;
@@ -196,7 +208,9 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
     const q = new URLSearchParams({ symbol, tf: normTf(timeframe), count: String(count) });
     if (count >= 800) q.set('format','rows');
     if (count === 1200 && context?.()) q.set('context','sbt');
-    const response = await fetch(`/api/tv/bars?${q}`, authInit({ signal: signal ? AbortSignal.any([signal, timeout]) : timeout }));
+    const began=Date.now();
+    const response = await fetch(`/api/tv/bars?${q}`, authInit({ signal: signal ? AbortSignal.any([signal, timeout]) : timeout }))
+      .finally(()=>{if(Date.now()-began>1800)deferPreloadsUntil=Date.now()+60_000;});
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.ok || !Array.isArray(data.bars) || !data.bars.length) {
       throw Object.assign(new Error(data?.error || 'The selected feed returned no candles.'), {status:response.status});
@@ -334,14 +348,23 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
     },
     subscribe(ticker: string, timeframe: string, onBar: (bar: OHLCV) => void) {
       const symbol = feedSymbol(ticker);
+      const viewer = getStoredUser()?.id ?? 'guest';
+      const prefix = viewer+'|'+symbol+'|'+normTf(timeframe)+'|';
       const controller = new AbortController();
       let polling = false;
       const tick = async () => {
         if (polling || controller.signal.aborted || document.hidden) return;
         polling = true;
         try {
+          const started=Date.now();
           const bars = await get(symbol, timeframe, 3, controller.signal);
           if (controller.signal.aborted) return;
+          if ((getStoredUser()?.id ?? 'guest')!==viewer) return;
+          for(const [key,snapshot] of brokerBarsCache){
+            if(!key.startsWith(prefix)||snapshot.at>started||started-snapshot.at>90_000)continue;
+            const merged=joinBrokerTail(snapshot.bars,bars);
+            if (merged) brokerBarsCache.set(key,{at:started,bars:merged});
+          }
           for (const bar of bars) onBar(bar);
           const last = bars.at(-1);
           if (last) priceAlerts.tick(ticker.replace(/^[^:]+:/, '').toUpperCase(), last.close);
@@ -360,7 +383,7 @@ export function prewarmBrokerTimeframes(symbol: string, current: string, alterna
   // Only warm higher timeframes for a different market once, never for each interval.
   const provider = makeTvProvider(() => symbol);
   const otherMarket = makeTvProvider(() => symbol, undefined, undefined, () => true);
-  const frames = ['60', '15', '5', '1'].filter(tf => tf !== current);
+  const frames = ['60', '240', '15', '5', '1'].filter(tf => tf !== current);
   const next = [
     ...frames.slice(0, 1).map(timeframe => ({ symbol, timeframe })),
     ...[...new Set(alternatives)].filter(other => other !== symbol).slice(0, 2).map(other => ({ symbol: other, timeframe: current })),
@@ -369,14 +392,16 @@ export function prewarmBrokerTimeframes(symbol: string, current: string, alterna
   let canceled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const loadNext = async () => {
-    if (canceled || document.hidden || !next.length) return;
+    if (canceled || document.hidden || !next.length || Date.now()<deferPreloadsUntil) return;
+    const started = Date.now();
     const slow = /2g|3g/.test((navigator as any).connection?.effectiveType || '');
-    await Promise.all(next.splice(0, slow ? 1 : 2).map(target =>
+    await Promise.all(next.splice(0, 1).map(target =>
       (target.symbol === symbol || slow ? provider : otherMarket).getBars(target.symbol, target.timeframe, { limit: 1200 }).catch(() => [])));
-    if (!canceled && next.length) timer = setTimeout(loadNext, slow ? 350 : 100);
+    if(Date.now()-started>1800){deferPreloadsUntil=Date.now()+60_000;return}
+    if (!canceled && next.length) timer = setTimeout(loadNext, slow ? 550 : 240);
   };
   // Broker context is resolved on the server. Defer speculative pairs until idle.
-  timer = setTimeout(loadNext, 900);
+  timer = setTimeout(loadNext, 2000);
   return () => { canceled = true; clearTimeout(timer); };
 }
 
