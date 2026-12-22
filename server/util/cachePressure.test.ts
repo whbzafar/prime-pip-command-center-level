@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { shouldTrimCaches } from './cachePressure';
+import { shouldTrimCaches, deferPineTrim } from './cachePressure';
 const usage = (rss=480,heap=240) => ({rss:rss*2**20,heapUsed:heap*2**20});
 it('keeps compiled studies on a healthy Micro VM, even with no container cap',()=>{
   expect(shouldTrimCaches(usage(),null,960,310,512)).toBe(false);
@@ -15,4 +15,15 @@ it('honours physical and container pressure independently',()=>{
 });
 it('falls back conservatively without telemetry',()=>{
   expect(shouldTrimCaches(usage(),null,1024,Infinity,512)).toBe(true);
+});
+
+it('allows at most two soft trims on Micro, never during a critical shortage',()=>{
+  expect(deferPineTrim(0,usage(),null,960,150,512)).toBe(true);
+  expect(deferPineTrim(1,usage(),null,960,150,512)).toBe(true);
+  expect(deferPineTrim(2,usage(),null,960,150,512)).toBe(false);
+  expect(deferPineTrim(0,usage(),null,960,110,512)).toBe(false);
+  expect(deferPineTrim(0,usage(),{limit:900,free:90},960,200,512)).toBe(false);
+  expect(deferPineTrim(0,usage(),null,960,200,275)).toBe(false);
+  expect(deferPineTrim(0,usage(700),null,960,200,512)).toBe(false);
+  expect(deferPineTrim(0,usage(300,160),null,512,200,512)).toBe(false);
 });

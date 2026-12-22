@@ -37,11 +37,28 @@ export const fetchStats = new Map<string, number>();
 
 const limit = () => (Date.now() - BOOT_AT < BOOT_WINDOW_MS ? 2 : 4);
 
-function acquire(): Promise<void> {
+function acquire(signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
   if (active < limit()) { active++; return Promise.resolve(); }
-  return new Promise<void>((resolve) => {
-    const timer = setTimeout(() => { const i = waiters.indexOf(go); if (i >= 0) waiters.splice(i, 1); active++; resolve(); }, MAX_WAIT_MS);
-    const go = () => { clearTimeout(timer); active++; resolve(); };
+  return new Promise<void>((resolve,reject) => {
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort',abort);
+    };
+    const remove = () => {
+      const i=waiters.indexOf(go);
+      if (i>=0) waiters.splice(i,1);
+      cleanup();
+    };
+    const abort = () => { remove(); reject(signal?.reason); };
+    const go = () => { cleanup(); active++; resolve(); };
+    // Never launch a burst of expired requests when the server is overloaded.
+    const timer = setTimeout(() => {
+      remove();
+      if (signal?.aborted) reject(signal.reason);
+      else { active++; resolve(); }
+    }, MAX_WAIT_MS);
+    signal?.addEventListener('abort',abort,{once:true});
     waiters.push(go);
   });
 }
@@ -62,9 +79,11 @@ export function installFetchGate(): void {
       if (foregroundStorage(target)) return orig(input, init); } catch { /* relative or invalid: let fetch report it */ }
     if (Date.now() - BOOT_AT < 60_000) fetchStats.set(host || '?', (fetchStats.get(host || '?') || 0) + 1);
     if (!host || EXEMPT.test(host)) return orig(input, init);
-    await acquire();
+    const signal = init && 'signal' in init ? init.signal : input?.signal;
+    await acquire(signal);
     try {
       if (Date.now() - BOOT_AT < BOOT_WINDOW_MS) await calm(1_500, 150);
+      signal?.throwIfAborted();
       return await orig(input, init);
     } finally { release(); }
   }) as typeof fetch;

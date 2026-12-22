@@ -30,3 +30,17 @@ export function shouldTrimCaches(
   const heapCap = legacy ? 220 : Math.min(1024, limit * 0.36, heapLimit * 0.8);
   return headroom < reserve || usage.rss / MiB > rssCap || usage.heapUsed / MiB > heapCap;
 }
+
+// On a Micro VM, give the history caches a chance to release memory before
+// discarding compiled indicators. Never defer under critical pressure.
+export function deferPineTrim(
+  previousDeferrals: number, usage: {rss:number;heapUsed:number},
+  container: {limit:number;free:number}|null, host=totalmem()/MiB,
+  available=availableMiB(), heapLimit=getHeapStatistics().heap_size_limit/MiB,
+) {
+  const limit=Math.min(host,container?.limit ?? Infinity);
+  return limit>768 && limit<=1536 && previousDeferrals<2 &&
+    available!==undefined && Number.isFinite(available) &&
+    Math.min(available,container?.free ?? Infinity)>=128 &&
+    usage.rss/MiB<limit*0.70 && usage.heapUsed/MiB<Math.min(limit*0.4,heapLimit*0.85);
+}
