@@ -650,6 +650,8 @@ export const PineMainChart: React.FC<{
         if (res?.ok) {
           running.current.set(id, { key: w.key, remove: () => { try { res.remove(); } catch { /* gone */ } } });
           const st = res.run?.strategy;
+          // Registration can succeed before the private service has returned any drawing.
+          if (w.language === REMOTE_LANG && /\bSBT\b/i.test(w.name)) continue;
           setIndicatorStatus(id, { kind: 'ok', text: `“${res.run?.title || w.name}” is on the chart.${st ? ` Strategy: net P&L ${Number(st.netPnl ?? 0).toFixed(2)}, ${st.closedTrades ?? st.totalTrades ?? 0} closed trades.` : ''}` });
         } else {
           const err = res?.error;
