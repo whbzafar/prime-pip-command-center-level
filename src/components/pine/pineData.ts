@@ -212,8 +212,12 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
     const response = await fetch(`/api/tv/bars?${q}`, authInit({ signal: signal ? AbortSignal.any([signal, timeout]) : timeout }))
       .finally(()=>{if(Date.now()-began>1800)deferPreloadsUntil=Date.now()+60_000;});
     const data = await response.json().catch(() => null);
+    signal?.throwIfAborted();
     if (!response.ok || !data?.ok || !Array.isArray(data.bars) || !data.bars.length) {
-      throw Object.assign(new Error(data?.error || 'The selected feed returned no candles.'), {status:response.status});
+      // Headers can arrive before the body times out. A 200 here previously
+      // skipped both the retry and the shorter same-feed history fallback.
+      const transient = response.ok && (!data || data.ok === true);
+      throw Object.assign(new Error(data?.error || (data ? 'The selected feed returned no candles.' : 'The candle download was interrupted.')), {status:transient ? 502 : response.status});
     }
     if (Array.isArray(data.bars[0])) return data.bars.map(([time,open,high,low,close,volume]:number[]) => ({time,open,high,low,close,volume}));
     return data.bars;
