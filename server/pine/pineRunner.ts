@@ -129,10 +129,17 @@ export async function prepareScript(source: string, instanceId: string) {
   preparingSettings.set(k,task);
   return task;
 }
-async function compileSettings(source:string,instanceId:string,k:string){
-  const engine0 = await newEngine();
-  const prepared: any = await engine0.prepare(pineCompat(source), instanceId);
-  const { token: _token, ...safe } = prepared;
+export async function prepareDisplaySchema(source:string) {
+  const { token: _token, ...schema } = await prepareCached(await newEngine(), source);
+  return schema;
+}
+async function compileSettings(source:string,_instanceId:string,k:string){
+  // Parse in the worker that will execute this source. The source-bearing
+  // token stays there. Only the serializable display schema crosses back.
+  const slot = isMainThread && workerHeap >= 224 && !isMediaActive() ? pickWorker() : null;
+  const safe = slot && !slot.busy
+    ? await settingsInWorker(slot, source)
+    : await prepareDisplaySchema(source);
   safePrepared.set(k, safe); if (safePrepared.size > 12) safePrepared.delete(safePrepared.keys().next().value as string);
   return safe;
 }
@@ -182,7 +189,7 @@ export async function runScriptInProcess(input: RunInput): Promise<RunOutput> {
       clearTimeout(timer);
       try { session?.stop(); } catch { /* ignore */ }
       const full = { ...out, ms: Date.now() - t0 };
-      if (full.ok && !full.need) { resultCache.set(cacheKey, { at: Date.now(), out: full }); if (resultCache.size > 10) resultCache.delete(resultCache.keys().next().value as string); }
+      if (full.ok && !full.need) { resultCache.set(cacheKey, { at: Date.now(), out: full }); if (resultCache.size > (isMainThread ? 10 : 2)) resultCache.delete(resultCache.keys().next().value as string); }
       resolve(full);
     };
     const timer = setTimeout(() => finish({ ok: false, error: 'The script took too long to run on this many bars.' }), RUN_TIMEOUT_MS);
@@ -220,7 +227,7 @@ export async function runScriptInProcess(input: RunInput): Promise<RunOutput> {
 
 // ── Worker threads: Pine runs never block the web server (other users, charts, data keep answering).
 // A small pool (one worker per spare CPU core) lets several students load the indicator at the same time instead of queueing.
-import { Worker } from 'worker_threads';
+import { Worker, isMainThread } from 'worker_threads';
 import fs from 'fs';
 import { containerMemory, isMediaActive } from '../runtimeMemory.js';
 // One worker by default: each worker is a full extra JS engine (tens of MB each, up to 128 MB under load). On the 512 MB server three of them
@@ -230,6 +237,12 @@ import { containerMemory, isMediaActive } from '../runtimeMemory.js';
 const resources = containerMemory();
 const roomy = (resources?.limit ?? totalmem()/2**20) >= 3072 &&
   (resources?.free ?? freemem()/2**20) >= 1024;
+// Full 1,200-bar SBT with W/D/H4 context can exhaust a 168 MiB old
+// generation. Keep the existing low ceiling on small service containers.
+export function pineWorkerHeapMiB(hostMiB: number, containerMiB?: number) {
+  return Math.min(hostMiB, containerMiB ?? Infinity) >= 850 ? 256 : 112;
+}
+const workerHeap = pineWorkerHeapMiB(totalmem()/2**20, resources?.limit);
 const defaultWorkers = roomy && availableParallelism() >= 3 ? 2 : 1;
 const POOL_SIZE = Math.max(1, Math.min(3, Number(process.env.PPFX_PINE_WORKERS) || defaultWorkers));
 // An idle worker is ended after this long, which returns its memory (~100+ MB resident) to the 512 MB host; the next run starts a fresh one.
@@ -239,7 +252,10 @@ const POOL_SIZE = Math.max(1, Math.min(3, Number(process.env.PPFX_PINE_WORKERS) 
 const WARM_IDLE_MS = Math.max(10_000, Number(process.env.PPFX_PINE_IDLE_MS) || (roomy ? 600_000 : 1_200_000));
 const LOW_MEMORY_IDLE_MS = 45_000;
 const WORKER_IDLE_MS = WARM_IDLE_MS;
-const memoryIsTight = () => { const m = containerMemory(); return !!m && m.limit <= 768 && m.free < 200; };
+const memoryIsTight = () => {
+  const m = containerMemory();
+  return (m && m.free < 200) || (totalmem() < 1.5 * 2**30 && (process.availableMemory?.() ?? freemem()) < 160 * 2**20);
+};
 type Slot = { w: Worker; busy: number; idle?: ReturnType<typeof setTimeout> };
 const pool: (Slot | null)[] = Array.from({ length: POOL_SIZE }, () => null);
 let seq = 0;
@@ -256,12 +272,34 @@ export async function trimIdlePineWorkers() {
   }
   await Promise.allSettled(releasing);
 }
+function settingsInWorker(slot: Slot, source: string) {
+  return new Promise<any>((resolve, reject) => {
+    const id = ++seq;
+    clearTimeout(slot.idle);
+    slot.busy++;
+    const watchdog = setTimeout(() => {
+      if (pending.has(id)) void slot.w.terminate();
+    }, 30_000);
+    pending.set(id, {slot, done: result => {
+      clearTimeout(watchdog);
+      if (result.ok && result.model) resolve(result.model);
+      else reject(new Error(result.error || 'Could not prepare indicator settings.'));
+    }});
+    try { slot.w.postMessage({id, prepareSource: source}); }
+    catch (error) {
+      clearTimeout(watchdog);
+      pending.delete(id);
+      slot.busy--;
+      reject(error);
+    }
+  });
+}
 function slotFor(i: number): Slot | null {
   if (pool[i]) return pool[i];
   const file = path.join(process.cwd(), 'dist', 'pine-worker.cjs');
   if (!fs.existsSync(file)) return null;
   try {
-    const w = new Worker(file, { resourceLimits: { maxOldGenerationSizeMb: 112, maxYoungGenerationSizeMb: 12 } }); const slot: Slot = { w, busy: 0 };
+    const w = new Worker(file, { resourceLimits: { maxOldGenerationSizeMb: workerHeap, maxYoungGenerationSizeMb: 12 } }); const slot: Slot = { w, busy: 0 };
     w.on('message', (m: { id: number; out: RunOutput }) => { const f = pending.get(m.id); if (f) { pending.delete(m.id); slot.busy = Math.max(0, slot.busy - 1); f.done(m.out); if (slot.busy === 0) { clearTimeout(slot.idle); slot.idle = setTimeout(() => { if (slot.busy === 0) { try { void w.terminate(); } catch { /* ignore */ } } }, memoryIsTight() ? LOW_MEMORY_IDLE_MS : WORKER_IDLE_MS); (slot.idle as any)?.unref?.(); } } });
     const fail = (why: string) => { for (const [id, f] of pending) if (f.slot === slot) { pending.delete(id); f.done({ ok: false, retryable:true, error: why, ms: 0 }); } if (pool[i] === slot) pool[i] = null; };
     w.on('error', (e) => fail(`Indicator worker error: ${e?.message || e}`));
@@ -348,7 +386,7 @@ async function runScriptUncached(input: RunInput, lifetime?: AbortSignal): Promi
 /** At boot: every worker loads the engine and compiles the published indicators, so the first student does not wait for it. */
 export async function prewarmPine(sources: string[], workerCount = POOL_SIZE) {
   const bars = Array.from({ length: 60 }, (_, k) => ({ time: 1_700_000_000_000 + k * 3_600_000, open: 2000 + k, high: 2003 + k, low: 1997 + k, close: 2001 + k, volume: 100 }));
-  for(const source of sources) void prepareScript(source,'ind_ppfx_sbt_levels').catch(()=>{});
+  for(const source of sources) await prepareScript(source,'ind_ppfx_sbt_levels').catch(()=>{});
   for (let i = 0; i < Math.min(workerCount, POOL_SIZE); i++) {
     const slot = slotFor(i); if (!slot) break;
     for (const source of sources) {

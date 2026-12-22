@@ -23,3 +23,23 @@ it('keeps a short chart preview separate and prefers the full cached result',asy
   expect(full.previewBars).toBeUndefined();
   expect(await runScript(input,undefined,true)).toEqual({...full,ms:0});
 },20000);
+
+it('shares a private parse between settings and execution without exporting the token', async()=>{
+  const {prepareScript,runScriptInProcess}=await import('./pineRunner');
+  const source='//@version=5\nindicator("Shared", overlay=true)\nplot(close) // PRIVATE_SENTINEL';
+  const [a,b]=await Promise.all([prepareScript(source,'a'),prepareScript(source,'b')]);
+  expect(a).toBe(b);
+  expect(a.token).toBeUndefined();
+  expect(JSON.stringify(a)).not.toContain('PRIVATE_SENTINEL');
+  const output=await runScriptInProcess({source,market:{symbol:'EURUSD',timeframe:'60'},
+    bars:Array.from({length:30},(_,i)=>({time:1700000000000+i*3600000,open:1,high:3,low:1,close:2}))});
+  expect(output.ok).toBe(true);
+  expect(output.model).toBeTruthy();
+},20000);
+
+it('allows full SBT history on a Micro host while respecting smaller container limits', async()=>{
+  const {pineWorkerHeapMiB}=await import('./pineRunner');
+  expect(pineWorkerHeapMiB(960)).toBe(256);
+  expect(pineWorkerHeapMiB(12000,512)).toBe(112);
+  expect(pineWorkerHeapMiB(700,2048)).toBe(112);
+});
