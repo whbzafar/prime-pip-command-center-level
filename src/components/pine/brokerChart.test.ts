@@ -68,6 +68,16 @@ describe('TradingView indicator chart', () => {
     expect(fetchBars).toHaveBeenCalledTimes(2);
     expect(fetchBars.mock.calls[1][0]).toBe(fetchBars.mock.calls[0][0]);
   });
+  it.each(['{"ok":true,"bars":[]}', '{"ok":true,"bars":['])('recovers an empty or interrupted 200 on the same broker (%s)',async body=>{
+    const fetchBars=vi.fn().mockResolvedValueOnce(new Response(body))
+      .mockResolvedValueOnce(Response.json({ok:true,bars:[[1000,1,3,1,2,0]]}));
+    vi.stubGlobal('fetch',fetchBars);
+    const pair=body.endsWith('}')?'GBPUSD':'GBPAUD';
+    const provider=makeTvProvider(()=> 'FOREXCOM:'+pair);
+    expect(await provider.getBars(pair,'4H',{limit:1200})).toMatchObject([{time:1000,close:2}]);
+    expect(fetchBars).toHaveBeenCalledTimes(2);
+    expect(fetchBars.mock.calls[1][0]).toEqual(fetchBars.mock.calls[0][0]);
+  });
   it('shares the Pro download while a cancelled chart cannot paint over the next chart', async()=>{
     const api = vi.spyOn(FullHistoryDatafeed.prototype,'getHistoryKLineData').mockResolvedValue([{timestamp:1234,open:1,high:3,low:1,close:2,volume:0}] as any);
     const p = makeProvider() as any;
