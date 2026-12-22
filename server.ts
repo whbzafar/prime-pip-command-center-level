@@ -8,21 +8,26 @@ import { registerChartShareRoutes, registerDrawingSyncRoutes } from "./server/ch
 import { registerTvFeedRoutes } from "./server/tvFeed.js";
 import { registerPartnerRoutes } from "./server/partners.js";
 import { registerPaymentRoutes } from "./server/payments.js";
-import { shouldTrimCaches } from './server/util/cachePressure.js';
+import { shouldTrimCaches, deferPineTrim } from './server/util/cachePressure.js';
 import { containerMemory, smallContainer } from './server/runtimeMemory.js';
 import { clearArchiveCache } from './server/history/archive.js';
 import { clearHistoryCache } from './server/history/historyService.js';
 import { clearPineCaches, trimIdlePineWorkers } from './server/pine/pineRunner.js';
 // Memory guard: drop rebuildable caches and idle compute workers near the cap.
 let lastMemLog = 0;
+let softTrims = 0;
 setInterval(() => {
   const m = process.memoryUsage();
   const mb = (n: number) => Math.round(n / 1048576);
   const container = containerMemory();
   if (shouldTrimCaches(m, container)) {
-    clearArchiveCache(); clearHistoryCache(); clearPineCaches(); void trimIdlePineWorkers();
+    clearArchiveCache(); clearHistoryCache();
+    if (deferPineTrim(softTrims, m, container)) { softTrims++; return; }
+    clearPineCaches(); void trimIdlePineWorkers();
     console.warn(`[MemoryGuard] rss ${mb(m.rss)} MB, heap ${mb(m.heapUsed)} MB — caches and idle workers cleared`);
-  } else if (Date.now() - lastMemLog > 10 * 60_000) {
+  } else {
+    softTrims = 0;
+    if (Date.now() - lastMemLog <= 10 * 60_000) return;
     lastMemLog = Date.now();
     console.log(`[Memory] rss ${mb(m.rss)} MB · heap ${mb(m.heapUsed)}/${mb(m.heapTotal)} MB · external ${mb(m.external)} MB · buffers ${mb(m.arrayBuffers)} MB`);
   }
