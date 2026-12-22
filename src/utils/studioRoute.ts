@@ -23,7 +23,7 @@ export function studioRoute(input:string):StudioRequest|null{
  if(!/\b(create|build|design|make|draw|generate|model|render|animate|produce|open|launch|show|craft|develop)\b|بناؤ|بنائیں|banao/i.test(t))return null
  if(/\b(game|website|app|application|webpage)\b/i.test(t))return null
  if(/\b(video|animation|motion studio|movie|reel|cinematic|trailer|animate|animated|film|motion graphics)\b|ویڈیو/i.test(t))
-   return {page:'create',title:t,query:t}
+   return null
  if(/\b([34][ -]?d|three[- ]dimensional|object studio|mesh|sculpture|coupe|supercar|car)\b/i.test(t)&&! /\b(title|poster|intro|cover)\b/i.test(t))
    return {page:'car',query:t}
  return null

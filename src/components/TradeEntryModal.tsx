@@ -2783,7 +2783,7 @@ export const TradeEntryModal: React.FC<TradeEntryModalProps> = ({
                   ))}
                 </select>
                 <div className="text-[11px] text-slate-400 mt-1">
-                  Powers your Performance Report & Psychology Center analytics.
+                  Powers your Psychology Center analytics.
                 </div>
               </div>
 

@@ -55,7 +55,7 @@ export async function executePrimeIntent(intent: PrimeIntent, question: string, 
       showWorkspace(intent.request);
       if(intent.request.page==='teach')return intent.request.query==='recap'?'Opened your lesson map with reviewed rules and pending notes.':'Use screen sharing to study a window, review your current chat or bring in a video. Approve the rules before building.';
       if(intent.request.page==='music'&&intent.request.query)return 'Searching Audius and starting the first public match. Check the player for results.';
-      return 'Opened ' + ({car:'3D object studio',music:'the music player',launch:'app shortcuts',projects:'Projects',gesture:'Gesture AI',video:'Video Lab',access:'your terminal',teach:'screen teaching',courses:'your course library',create:'Motion Studio'} as Record<string,string>)[intent.request.page] + '.';
+      return 'Opened ' + ({car:'3D object studio',music:'the music player',launch:'app shortcuts',projects:'Projects',video:'Video Lab',access:'your terminal',teach:'screen teaching',courses:'your course library'} as Record<string,string>)[intent.request.page] + '.';
     case 'access': {
       const {plan,features} = await agentApi('/catalog');
       return [plan.status + ' · SBT access ' + plan.sbt,

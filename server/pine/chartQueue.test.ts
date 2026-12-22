@@ -28,3 +28,21 @@ it('prioritizes first paints without starving older full calculations',async()=>
   await Promise.all([0,1,2,3,4].map(submit));
   expect(order).toEqual([0,2,3,1,4]);
 });
+
+it('interrupts only abandoned active work and frees the slot for a switch',async()=>{
+  const enqueue=chartQueue(1,()=>-1);
+  const a=new AbortController(), b=new AbortController();
+  const stopped=vi.fn();
+  const job=enqueue('60',signal=>new Promise<number>(resolve=>{
+    signal.addEventListener('abort',()=>{stopped();resolve(0)});
+  }),a.signal);
+  await Promise.resolve();
+  const other=enqueue('60',async()=>3,b.signal);
+  a.abort();
+  expect(await job).toBe(-1);
+  expect(stopped).not.toHaveBeenCalled();
+  b.abort();
+  expect(await other).toBe(-1);
+  expect(await enqueue('240',async()=>4)).toBe(4);
+  expect(stopped).toHaveBeenCalledOnce();
+});

@@ -4,7 +4,7 @@ import {studioRoute,lectureLink} from './studioRoute'
 it('selects the right studio and retains the brief',()=>{
  const query='Build a 3D telescope'
  expect(studioRoute(query)).toEqual({page:'car',query})
- expect(studioRoute('Animate a 3D telescope')?.page).toBe('create')
+ expect(studioRoute('Animate a 3D telescope')).toBeNull()
  expect(studioRoute('Design a website for a car') ).toBeNull()
  expect(studioRoute('Explain a 3D object')).toBeNull()
 })

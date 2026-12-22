@@ -468,10 +468,8 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'COMPOUNDING' as MainNavTab, label: '14. COMPOUNDING TOOLS', icon: Calculator },
     { id: 'MOTIVATION' as MainNavTab, label: '15. MOTIVATION', icon: Sparkles, highlight: true },
     { id: 'COMMUNITY' as MainNavTab, label: '16. CONTACTS', icon: Users, highlight: true },
-    { id: 'WALLET' as MainNavTab, label: '17. WALLET • USDT', icon: Wallet, highlight: true },
     { id: 'PSYCHOLOGY' as MainNavTab, label: '18. PSYCHOLOGICAL CENTER', icon: Brain, highlight: true },
     { id: 'RESEARCH' as MainNavTab, label: '19. ACADEMIC RESEARCH', icon: Compass, highlight: true },
-    { id: 'PERFORMANCE' as MainNavTab, label: '20. PERFORMANCE REPORT', icon: BarChart3 },
     { id: 'DAILY_DEV' as MainNavTab, label: '21. DAILY DEVELOPMENT', icon: Award },
     { id: 'CALMING_TOOLS' as MainNavTab, label: '22. TRADING TOOL SUITE', icon: Wind, highlight: true },
     { id: 'PRO_LEARNING' as MainNavTab, label: '23. PRO TRADING LEARNING', icon: GraduationCap, highlight: true, comingSoon: false, locked: false },
@@ -479,7 +477,6 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'SETTINGS' as MainNavTab, label: '25. DATA EXPORT & BACKUP', icon: Settings2 },
     ...((currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') ? [{ id: 'PRIME_AGENT' as MainNavTab, label: '26. PRIME AGENT (BETA)', icon: Brain, highlight: true }] : []),
     { id: 'ADMIN' as MainNavTab, label: '27. ADMIN PANEL (OWNER)', icon: ShieldCheck, highlight: currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER' },
-    { id: 'SIGNALS' as MainNavTab, label: '28. PREMIUM SIGNALS', icon: Radio, highlight: true, comingSoon: false, locked: false, isLive: true },
   ].filter((c: any) => isTabInMode(c.id, appMode));
   React.useEffect(() => { if (appMode === 'basic' && !isTabInMode(activeTab, 'basic')) switchTab('DASHBOARD'); }, [appMode]); // eslint-disable-line react-hooks/exhaustive-deps
 

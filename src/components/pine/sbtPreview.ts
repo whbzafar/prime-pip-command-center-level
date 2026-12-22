@@ -20,10 +20,11 @@ export function executeSbt(
   execute: (req: Request, handlers: Handlers, cached?: boolean) => ReturnType<Execute>,
   req: Request,
   handlers: Handlers,
-  { scope, instanceId, currentMarket, startWorkerEarly = false, onFirstModel }: {
+  { scope, instanceId, currentMarket, startWorkerEarly = false, onFirstModel, snapshotStatus }: {
     scope: string;
     instanceId: string;
     currentMarket?: () => { symbol: string; timeframe: string } | undefined;
+    snapshotStatus?: (text:string)=>void;
     startWorkerEarly?: boolean;
     onFirstModel?: (symbol: string, timeframe: string, cached: boolean) => void;
   },
@@ -39,7 +40,13 @@ export function executeSbt(
     req.market.session, req.inputs, req.props, time,
   ]);
   const time = latestBar();
-  const cached = viewer && time ? previews.get(key(time)) : undefined;
+  const candleKey = (snapshot:string) => key('candle:'+JSON.parse(snapshot)[0]);
+  const exact = viewer && time ? previews.get(key(time)) : undefined;
+  const recent = viewer && time && snapshotStatus ? previews.get(candleKey(time)) : undefined;
+  // A different tick is only a labelled visual placeholder. Never replay its alerts.
+  const cached = exact ?? (recent && Date.now()-recent.at<60_000 ? recent : undefined);
+  let showingSnapshot = false;
+  const clearSnapshot = () => { if (showingSnapshot) snapshotStatus?.(''); showingSnapshot=false; };
   const hit = cached && Date.now() - cached.at < PREVIEW_TTL ? cached.model : undefined;
   let stopped = false;
   let rendered = false;
@@ -58,8 +65,9 @@ export function executeSbt(
   // Vela attaches the returned session before it processes a model.
   if (hit) queueMicrotask(() => {
     if (active() && latestBar() === time && !rendered && !settingsChanged) {
+      if (!exact) { showingSnapshot = true; snapshotStatus?.("Previous SBT snapshot · Updating live levels"); }
       handlers.onModel({ ...hit, id: instanceId });
-      first(true);
+      if (exact) first(true);
     }
   });
 
@@ -75,14 +83,17 @@ export function executeSbt(
           if (!hit && !rendered && !settingsChanged) handlers.onModel(model);
           return;
         }
+        clearSnapshot();
         rendered = true;
         const last = latestBar();
         const snapshot = submitted.get(model) ?? (last === time ? last : undefined);
         if (viewer && snapshot && !settingsChanged && windowSize === chartWindow(true, req.inputs ?? {})) {
-          const k = key(snapshot);
-          previews.delete(k);
-          previews.set(k, { at: Date.now(), model });
-          if (previews.size > 24) previews.delete(previews.keys().next().value!);
+          const entry = {at:Date.now(),model};
+          for (const k of snapshotStatus ? [key(snapshot),candleKey(snapshot)] : [key(snapshot)]) {
+            previews.delete(k);
+            previews.set(k, entry);
+            if (previews.size > 48) previews.delete(previews.keys().next().value!);
+          }
         }
         handlers.onModel(model);
         if (model) first(false);
@@ -92,9 +103,9 @@ export function executeSbt(
   );
   return {
     ...session,
-    stop() { stopped = true; session.stop(); },
+    stop() { clearSnapshot(); stopped = true; session.stop(); },
     update(inputs, props) {
-      settingsChanged = true;
+      clearSnapshot(); settingsChanged = true;
       session.update(inputs, props);
     },
   };

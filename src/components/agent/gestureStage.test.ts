@@ -4,10 +4,10 @@ import { cards, titles } from "./PrimeCatalog";
 import { primeIntent } from "../../utils/primeIntent";
 
 describe("Gesture AI", () => {
-  it("registers the same tool for voice and menu access", () => {
-    expect(primeIntent("open gesture ai")).toEqual({kind:"workspace", request:{page:"gesture"}});
+  it("removes retired tools from voice and menu access", () => {
+    expect(primeIntent("open gesture ai")).toBeNull();
     const names=cards.map(([key])=>titles[key]);
-    expect(names).toContain("Gesture AI");
+    expect(names.join(" ")).not.toMatch(/Gesture AI|Discovery Lab|Motion Studio/i);
     expect(names.join(" ")).not.toMatch(/teach|lecture|mt5|connection provider/i);
   });
   it("keeps the whole camera visible and interprets spoken commands",()=>{

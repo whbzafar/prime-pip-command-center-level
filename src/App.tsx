@@ -107,7 +107,7 @@ const CreateAccountWizard = lazyModal<any>(() => import('./components/account/Cr
 const CommunityReviewsModal = lazyModal<any>(() => import('./components/CommunityReviewsModal'), 'CommunityReviewsModal');
 // Heavy category screens load on demand so the first screen opens fast (big win on phones).
 const LearningHub = React.lazy(() => import('./components/learning/LearningHub').then((m) => ({ default: m.LearningHub })));
-const PerformanceLab = React.lazy(() => import('./components/PerformanceLab').then((m) => ({ default: m.PerformanceLab })));
+
 const loadMotivation = () => import('./components/motivation/MotivationHub');
 const MotivationHub = React.lazy(() => loadMotivation().then((m) => ({ default: m.MotivationHub })));
 const PsychologyCenter = React.lazy(() => import('./components/PsychologyCenter').then((m) => ({ default: m.PsychologyCenter })));
@@ -127,13 +127,13 @@ const FreehandWorkspace = React.lazy(() => import('./components/FreehandWorkspac
 const CommunityChat = React.lazy(() => import('./components/CommunityChat').then((m) => ({ default: m.CommunityChat })));
 const BookSessionView = React.lazy(() => import('./components/BookSessionView').then((m) => ({ default: m.BookSessionView })));
 const TradingResearchCenter = React.lazy(() => import('./components/TradingResearchCenter').then((m) => ({ default: m.TradingResearchCenter })));
-const PremiumSignalsHub = React.lazy(() => import('./components/PremiumSignalsHub').then((m) => ({ default: m.PremiumSignalsHub })));
+
 const CalmingSuiteMaster = React.lazy(() => import('./components/calming/CalmingSuiteMaster').then((m) => ({ default: m.CalmingSuiteMaster })));
 const MetaTrader5Terminal = React.lazy(() => import('./components/meta5/MetaTrader5Terminal').then((m) => ({ default: m.MetaTrader5Terminal })));
 const BacktestingReplayPro = React.lazy(() => import('./components/backtest/BacktestingReplayPro').then((m) => ({ default: m.BacktestingReplayPro })));
 const BacktestingSuite = React.lazy(() => import('./components/backtest/BacktestingSuite').then((m) => ({ default: m.BacktestingSuite })));
 const UnlimitedChartAnalysis = React.lazy(() => import('./components/chartAnalysis/UnlimitedChartAnalysis').then((m) => ({ default: m.UnlimitedChartAnalysis })));
-const WalletHub = React.lazy(() => import('./components/wallet/WalletHub'));
+
 const ProTradingView = React.lazy(() => import('./components/ProTradingView').then((m) => ({ default: m.ProTradingView })));
 
 // Prioritize the dashboard and the last category. Other screens warm on pointer or keyboard intent.
@@ -151,7 +151,10 @@ function deferredScreen<P extends object>(load:()=>Promise<{default:React.Compon
 export default function App() {
   // Navigation State
   const [switching,startSwitch] = React.useTransition();
-  const [activeTab, setActiveTab] = useState<MainNavTab>('DASHBOARD');
+  const [activeTab, applyTab] = useState<MainNavTab>('DASHBOARD');
+  const setActiveTab = useCallback((tab: MainNavTab) => {
+    applyTab(['PERFORMANCE','REPORTS','WALLET','SIGNALS'].includes(tab) ? 'DASHBOARD' : tab);
+  }, []);
   const [newEraOpen, setNewEraOpen] = useState(false);
   const [founderOpen, setFounderOpen] = useState(false);
   const [founderMin, setFounderMin] = useState(false);
@@ -432,6 +435,7 @@ export default function App() {
   // Tab Selection with strict subscription guard
   const handleSelectTab = useCallback(
     (tab: MainNavTab | string) => {
+      if (['PERFORMANCE','REPORTS','WALLET','SIGNALS'].includes(tab)) return false;
       if ((tab === 'PRIME_AGENT' || tab === 'ADMIN') && !isUserAdmin(currentUser)) return false;
       if (isCategoryLockedInDemo(tab, isDemoMode, currentUser)) {
         const isAdminTab = tab === 'ADMIN';
@@ -1545,43 +1549,8 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'PERFORMANCE' && <div className="mb-6"><TraderDnaPanel trades={trades} /></div>}
-        {activeTab === 'PERFORMANCE' && (
-          <PerformanceLab
-            trades={trades}
-            account={activeAccount}
-            onOpenNewTrade={() => setIsEntryModalOpen(true)}
-            onNavigateToTab={(tab) => handleSelectTab(tab)}
-          />
-        )}
-
         {activeTab === 'RESEARCH' && (
           <TradingResearchCenter />
-        )}
-
-        {activeTab === 'SIGNALS' && (
-          <PremiumSignalsHub
-            isAdmin={isUserAdmin(currentUser)}
-            currentUser={currentUser}
-            onSelectSignalForTrade={(signal) => {
-              setPrefilledTradeData({
-                instrument: signal.pair.replace('/', ''),
-                type: signal.direction,
-                entryPrice: signal.entryPrice,
-                stopLoss: signal.stopLoss,
-                takeProfit: signal.takeProfit1,
-                riskAmount: ((activeAccount?.currentBalance || 10000) * (signal.recommendedRiskPercent || 1.0)) / 100,
-                notes: `Signal: ${signal.strategyNotes}`,
-              });
-              setIsEntryModalOpen(true);
-            }}
-          />
-        )}
-
-        {activeTab === 'WALLET' && (
-          <TabErrorBoundary tabName="Wallet">
-            <WalletHub />
-          </TabErrorBoundary>
         )}
 
         {activeTab === 'PRO_TRADING' && (
@@ -1642,14 +1611,6 @@ export default function App() {
           <CompoundingEngine
             account={activeAccount}
             trades={trades}
-          />
-        )}
-
-        {activeTab === 'REPORTS' && (
-          <PerformanceLab
-            trades={trades}
-            account={activeAccount}
-            onOpenNewTrade={() => setIsEntryModalOpen(true)}
           />
         )}
 

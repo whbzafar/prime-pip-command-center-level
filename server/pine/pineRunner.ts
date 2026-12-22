@@ -298,8 +298,8 @@ export async function runScript(input: RunInput, signal?: AbortSignal, preview =
     // A short window can lack enough history. Fall through to the regular pass.
   }
   if (!key) return runScriptUncached(input);
-  return schedule(key, async () => {
-    const out = await runScriptUncached(input);
+  return schedule(key, async lifetime => {
+    const out = await runScriptUncached(input, lifetime);
     if (out.ok && !out.need) {
       sharedCache.set(key, {at:Date.now(),out});
       if (sharedCache.size > 40) sharedCache.delete(sharedCache.keys().next().value!);
@@ -307,7 +307,8 @@ export async function runScript(input: RunInput, signal?: AbortSignal, preview =
     return out;
   }, signal, interactive);
 }
-async function runScriptUncached(input: RunInput): Promise<RunOutput> {
+async function runScriptUncached(input: RunInput, lifetime?: AbortSignal): Promise<RunOutput> {
+  if (lifetime?.aborted) return {ok:false,retryable:true,error:'Chart changed',ms:0};
   const memory = containerMemory();
   const constrained = memory && memory.limit <= 768;
   if (constrained && (isMediaActive() || memory.free < 124 || pending.size >= 2)) {
@@ -325,10 +326,17 @@ async function runScriptUncached(input: RunInput): Promise<RunOutput> {
   const out = await new Promise<RunOutput>((resolve) => {
     const id = ++seq; slot.busy++; clearTimeout(slot.idle);
     const dog = setTimeout(() => { if (pending.has(id)) { console.log(`[Pine] watchdog: ${input.market?.symbol} ${input.market?.timeframe} did not finish in 100 s — worker restarted`); try { void w.terminate(); } catch { /* ignore */ } } }, 100_000);
-    pending.set(id, { slot, done: (o) => { clearTimeout(dog); resolve(o); } });
+    const interrupt = () => {
+      if (!pending.has(id) || slot.busy !== 1) return;
+      const index = pool.indexOf(slot);
+      if (index >= 0) pool[index] = null;
+      void w.terminate();
+    };
+    lifetime?.addEventListener('abort', interrupt, {once:true});
+    pending.set(id, { slot, done: (o) => { lifetime?.removeEventListener('abort', interrupt); clearTimeout(dog); resolve(o); } });
     try { w.postMessage({ id, input }); }
     catch {
-      pending.delete(id); slot.busy--; clearTimeout(dog);
+      lifetime?.removeEventListener('abort', interrupt); pending.delete(id); slot.busy--; clearTimeout(dog);
       resolve({ ok: false, retryable:true, error: 'The indicator engine restarted. Try again in a moment.', ms: 0 });
     }
   });

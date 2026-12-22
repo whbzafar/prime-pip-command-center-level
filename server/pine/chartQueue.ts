@@ -1,7 +1,7 @@
 /** Keep waiting calculations off the worker message queue so they remain cancellable.
  * Identical requests share a job while retaining independent browser lifetimes. */
 export function chartQueue<T>(capacity: number, busy: () => T) {
-  type Job = { interactive: boolean; key: string; task: () => Promise<T>; listeners: Set<(value: T) => void> };
+  type Job = { interactive: boolean; key: string; controller: AbortController; task: (signal: AbortSignal) => Promise<T>; listeners: Set<(value: T) => void> };
   const jobs = new Map<string, Job>();
   const waiting = new Set<Job>();
   let running = 0;
@@ -14,8 +14,8 @@ export function chartQueue<T>(capacity: number, busy: () => T) {
       streak = job === oldest ? 0 : streak + 1;
       waiting.delete(job);
       running++;
-      Promise.resolve().then(job.task).catch(busy).then(value => {
-        jobs.delete(job.key);
+      Promise.resolve().then(()=>job.task(job.controller.signal)).catch(busy).then(value => {
+        if (jobs.get(job.key) === job) jobs.delete(job.key);
         running--;
         for (const finish of job.listeners) finish(value);
         pump();
@@ -27,7 +27,7 @@ export function chartQueue<T>(capacity: number, busy: () => T) {
     let job = jobs.get(key);
     if (!job) {
       if (signal && waiting.size >= capacity * 3) return Promise.resolve(busy());
-      job = {interactive, key, task, listeners:new Set()};
+      job = {controller:new AbortController(),interactive, key, task, listeners:new Set()};
       jobs.set(key, job);
       waiting.add(job);
     }
@@ -41,7 +41,15 @@ export function chartQueue<T>(capacity: number, busy: () => T) {
       };
       const cancel = () => {
         finish(busy());
-        if (!current.listeners.size && waiting.delete(current)) jobs.delete(key);
+        if (current.listeners.size) return;
+        if (waiting.delete(current)) { jobs.delete(key); return; }
+        // Allow a remount to reclaim identical work before interrupting the worker.
+        const retire = setTimeout(() => {
+          if (current.listeners.size || jobs.get(key) !== current) return;
+          jobs.delete(key);
+          current.controller.abort();
+        }, 150);
+        retire.unref?.();
       };
       current.listeners.add(finish);
       signal?.addEventListener('abort', cancel, {once:true});

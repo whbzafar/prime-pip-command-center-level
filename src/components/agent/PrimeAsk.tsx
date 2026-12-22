@@ -1,5 +1,4 @@
 import {liveSession} from '../../utils/liveSession';
-import {DiscoveryLab} from './DiscoveryLab';
 import { ProjectFlow } from './ProjectFlow';
 import { suggest, webTarget } from './projectFlowEngine';
 import React, { useEffect, useRef, useState } from 'react';
@@ -23,7 +22,6 @@ export const PrimeAsk: React.FC = () => {
   useEffect(() => () => clearInterval(t.current), []);
   const warmed = useRef(false); const onFocus = () => { if (!warmed.current) { warmed.current = true; warm('plain'); } };
   const setAutoP = (v: boolean) => { setAuto(v); try { localStorage.setItem(autoKey, v ? '1' : '0'); } catch { /* private mode */ } };
-  const [lab,openLab]=useState(false);
   const [project,setProject]=useState<string|null>(null);
   const [web,setWeb]=useState('');
   const go = async () => {
@@ -74,8 +72,6 @@ export const PrimeAsk: React.FC = () => {
         <button type="button" data-testid="ask-go" disabled={busy || text.trim().length < 2} onClick={go} className="rounded-xl bg-amber-400 px-6 py-2 font-bold text-black disabled:opacity-50">{busy ? 'Working…' : 'Go'}</button>
       </div>
       {web&&<a className="mt-3 block break-all text-sm text-cyan-200 underline" href={web} target="_blank" rel="noopener noreferrer">Open {web} in a new tab</a>}
-      <button type="button" className="mr-2 mt-3 rounded-xl border border-violet-300/40 bg-violet-300/10 px-3 py-2 text-sm font-semibold text-violet-100" aria-expanded={lab} onClick={()=>openLab(!lab)}>Discovery Lab</button>
-      {lab&&<DiscoveryLab initial={text} build={v=>{if(project!==null){setErr('Close the current project before opening another.');return}setProject('Web app: '+v);openLab(false)}}/>}
       {project===null?<button type="button" disabled={busy} className="mt-3 rounded-xl border border-cyan-300/40 bg-cyan-300/10 px-3 py-2 text-sm font-semibold text-cyan-200" onClick={()=>setProject(text)}>Project mode · Build multiple outputs</button>:<ProjectFlow text={project} close={()=>setProject(null)}/>}
       <label className="mt-2 flex items-center gap-2 text-xs text-slate-400"><input type="checkbox" checked={auto} onChange={(e) => setAutoP(e.target.checked)} data-testid="ask-auto" /> When a question could become a tool (a calculator, tracker, planner…), build it automatically too</label>
       {err && <p className="mt-2 rounded bg-rose-500/15 p-2 text-sm text-rose-200" role="alert">{err}</p>}

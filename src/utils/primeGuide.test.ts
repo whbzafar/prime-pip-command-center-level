@@ -13,10 +13,12 @@ describe('primeGuide', () => {
     expect(findCategory('Where are Contacts?')).toBe('COMMUNITY');
     expect(findCategory('hello there')).toBeNull();
   });
-  it('explains a category locally, and says Wallet is coming soon for non-admins', () => {
-    const a = guideAnswer('what is the wallet category', guest)!;
-    expect(a).toMatch(/Coming Soon/);
-    expect(guideAnswer('what is the wallet', admin)!).toMatch(/You can open it now/);
+  it('omits retired categories for all roles',()=>{
+    for(const u of [guest,sub,admin]) {
+      const m=accessMap(u);
+      expect([...m.open,...m.locked]).not.toEqual(expect.arrayContaining(['WALLET']));
+      for(const id of ['SIGNALS','PERFORMANCE','REPORTS']) expect([...m.open,...m.locked]).not.toContain(id);
+    }
   });
   it('lessons about a trading word are left to the model unless the category is named', () => {
     expect(guideAnswer('what is risk', guest)).toBeNull();

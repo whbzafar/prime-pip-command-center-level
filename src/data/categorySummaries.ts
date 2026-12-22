@@ -22,7 +22,6 @@ export const ALLOWED_DEMO_CATEGORIES: string[] = [
   'PRE_TRADE_PLAN',
   'SBT_MODELS',
   'COMPOUNDING',
-  'PERFORMANCE',
   'REPORTS',
   'DAILY_DEV',
   'EVOLUTION',
@@ -46,7 +45,7 @@ export const isCategoryLockedInDemo = (
 ): boolean => {
   const effectiveUser = user !== undefined ? user : getStoredUser();
   if (categoryId === 'ADMIN') return !isUserAdmin(effectiveUser); // Admin Panel: owner only, never for subscribers
-  if (categoryId === 'WALLET') return !isUserAdmin(effectiveUser); // Wallet is still being built: owner only, everyone else sees "Coming Soon"
+  if (['PERFORMANCE','REPORTS','WALLET','SIGNALS'].includes(categoryId)) return true;
   if (hasFullAccess(effectiveUser)) return false; // paid subscribers (and the owner) get everything else, Meta 5 included
   return !ALLOWED_DEMO_CATEGORIES.includes(categoryId);
 };
@@ -143,25 +142,6 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
       'Live, unthrottled data feeds',
     ],
   },
-  SIGNALS: {
-    id: 'SIGNALS',
-    name: '28. Premium Signals Hub',
-    shortDesc: 'Institutional VIP trade setups, entry/exit notifications, and verified alpha confluences.',
-    overview: 'Direct access to institutional setups curated by verified analysts. Receive real-time notifications with exact entry, stop loss, take profit targets, and confluence breakdowns.',
-    keyFeatures: [
-      'Real-time institutional trade setup dispatches with TP/SL targets',
-      'Technical, Macro, and Sentiment confluence breakdown per signal',
-      'Timeframe and risk parameter specifications',
-      'Live signal status tracking: Active, Hit Target, or Closed',
-    ],
-  },
-  WALLET: {
-    id: 'WALLET',
-    name: '17. Wallet',
-    shortDesc: 'USDT safety hub: address checker, read-only balances, deal calculator and the licensed route.',
-    overview: 'A safe place to prepare for USDT transfers. Check a TRON, Ethereum or BNB Smart Chain address before sending, watch your own public balances without any key, calculate a deal, and learn how to pick a PVARA-licensed platform. Prime Pip FX never holds, buys, sells or transfers money or crypto for anyone.',
-    keyFeatures: ['Address checker with checksum verification', 'Blocks seed phrases and private keys', 'Read-only balance viewer (TRC20, ERC20, BEP20)', 'Deal calculator with your own rate', 'Scam checklist and licensed-platform guide'],
-  },
   COMMUNITY: {
     id: 'COMMUNITY',
     name: 'Contacts',
@@ -224,18 +204,6 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
     shortDesc: 'Long-term equity compounding simulator and growth milestones.',
     overview: 'Simulate long-term capital compounding and projected equity milestones with risk-adjusted returns.',
     keyFeatures: ['Custom compound interest periods', 'Milestone target setting', 'Drawdown projections'],
-  },
-  PERFORMANCE: {
-    id: 'PERFORMANCE',
-    name: '20. Performance Report',
-    shortDesc: 'Win rates, risk-reward matrices, equity curves, and performance benchmarking.',
-    overview: 'Deep statistical autopsy of your trading performance. Identifies which pairs, sessions, and setups yield the highest profitability while flagging behavioral leaks.',
-    keyFeatures: [
-      'Comprehensive win/loss ratio and profit factor analysis',
-      'Performance breakdown by currency pair, session, and day of week',
-      'Average win vs. average loss distribution curves',
-      'Actionable recommendations to plug profitability leaks',
-    ],
   },
   DAILY_DEV: {
     id: 'DAILY_DEV',
