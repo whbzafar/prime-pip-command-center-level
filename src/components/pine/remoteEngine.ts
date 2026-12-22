@@ -164,6 +164,8 @@ export class RemotePineEngine {
 
   execute(req: any, handlers: Handlers) {
     const { id, instanceId, scope } = req.prepared.token as { id: string; instanceId: string; scope: string };
+    if (isSbtIndicator(id) && pineLib.get().shown.includes(id))
+      setIndicatorStatus(id,{kind:'busy',text:'Calculating SBT for '+req.market.symbol+' · '+req.market.timeframe});
     return executeSbt((request, callbacks, cached) => this.runSession(request, callbacks, cached), req, handlers, {
       scope, instanceId, currentMarket: this.currentMarket,startWorkerEarly:isSbtIndicator(id),
       snapshotStatus: isSbtIndicator(id) ? this.previewStatus : undefined,
@@ -196,7 +198,7 @@ export class RemotePineEngine {
     let ctrl: AbortController | null = null;
     let waitingForHistory = req.historyState === 'backfill';
     const reportFailure = (error: Error) => {
-      if (previewVisible) this.previewStatus?.('SBT preview only · Full calculation failed. Retry the indicator.');
+      if (previewVisible || cached) this.previewStatus?.('SBT preview only · Full calculation failed. Retry the indicator.');
       setIndicatorStatus(id, { kind: 'error', text: error.message });
       handlers.onError?.(error);
     };
@@ -259,7 +261,7 @@ export class RemotePineEngine {
         if (signature && signature === lastDelivered && Date.now()-deliveredAt < TICK_RERUN_MS) return;
         lastAttemptAt = Date.now();
         lastBarTime = bars[bars.length - 1][0] as number;
-        const preview = !cached && !previewVisible && !!showPreview && (firstRound || retries > 0) && isSbtIndicator(id) && !inputs.useDR && inputs.visWin!==false && !expanded && bars.length > 360;
+        const preview = !cached && !previewVisible && !!showPreview && (firstRound || retries > 0) && isSbtIndicator(id) && !inputs.useDR && inputs.visWin!==false && bars.length > 360;
         firstRound = false;
         const series: Record<string, any[]> = {};
         if (!brokerFeed && isSbtIndicator(id) && needs?.length) {
@@ -290,6 +292,7 @@ export class RemotePineEngine {
           const j = await readChartResult(r, model => {
             if (stopped || !preview || !model) return;
             const partial = {...sbtChartModel(model),id:instanceId};
+            markSubmittedBar(partial,bars[bars.length-1]);
             provisional.add(partial);
             previewVisible = true;
             showPreview?.('SBT preview · 240 candles · Levels may change while history loads');
@@ -324,7 +327,7 @@ export class RemotePineEngine {
             refine = true;
             return;
           }
-          if (previewVisible) { previewVisible = false; showPreview?.(''); }
+          if (previewVisible || cached) { previewVisible = false; showPreview?.(''); }
           retries = 0;
           handlers.onModel(out);
           lastDelivered = signature;
@@ -357,7 +360,7 @@ export class RemotePineEngine {
     if(isSbtIndicator(id))window.addEventListener(historyChanged,resize);
 
     return {
-      stop() { stopped = true; if (previewVisible) showPreview?.(''); clearTimeout(panTimer); clearTimeout(retryTimer); window.removeEventListener(historyChanged,resize); try { ctrl?.abort(); } catch { /* ignore */ } },
+      stop() { stopped = true; if (previewVisible || cached) showPreview?.(''); clearTimeout(panTimer); clearTimeout(retryTimer); window.removeEventListener(historyChanged,resize); try { ctrl?.abort(); } catch { /* ignore */ } },
       update(nextInputs: Record<string, any>, nextProps?: Record<string, any>) {
         inputs = { ...inputs, ...(nextInputs || {}) };
         if (nextProps) props = { ...props, ...nextProps };

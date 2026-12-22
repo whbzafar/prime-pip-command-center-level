@@ -181,3 +181,31 @@ it('labels same-candle snapshots, refreshes on the new tick and isolates other b
   expect(onModel).not.toHaveBeenCalled();
   c.stop();
 });
+
+it('restores a labelled partial result when a switch interrupts refinement before bars arrive',async()=>{
+  vi.useFakeTimers();
+  vi.stubGlobal('window',new EventTarget());
+  const status=vi.fn(),onModel=vi.fn(),onDone=vi.fn();
+  const engine=new RemotePineEngine('FOREXCOM',undefined,undefined,t=>'FOREXCOM:'+t,status);
+  const prepared=await engine.prepare('ppfx:s','ind_s');
+  const bars=Array.from({length:1200},(_,i)=>({time:i+1,open:2,high:3,low:1,close:2}));
+  const market={symbol:'TRADINGVIEW:EURCHF',timeframe:'240'};
+  vi.mocked(requestCalculation).mockResolvedValueOnce(Response.json({ok:true,previewBars:240,model:{title:'short'}}))
+    .mockResolvedValueOnce(Response.json({ok:true,model:{title:'full'}}));
+  const a=engine.execute({prepared,bars,market},{onModel,onDone});
+  await vi.advanceTimersByTimeAsync(1);
+  a.stop();
+  onModel.mockClear();
+  const rows:any[]=[];
+  const b=engine.execute({prepared,bars:rows,market},{onModel,onDone});
+  await vi.advanceTimersByTimeAsync(1);
+  rows.push(...bars);
+  b.notifyBars('backfill');
+  expect(status).toHaveBeenLastCalledWith(expect.stringContaining('Previous SBT preview'));
+  expect(onModel.mock.calls[0][0].title).toBe('short');
+  expect(onDone).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(onModel.mock.calls[1][0].title).toBe('full');
+  expect(status).toHaveBeenLastCalledWith('');
+  b.stop();
+});

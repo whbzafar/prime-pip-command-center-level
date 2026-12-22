@@ -39,15 +39,19 @@ export function executeSbt(
     viewer, scope, windowSize, req.market.symbol, req.market.timeframe, req.market.chartStyle,
     req.market.session, req.inputs, req.props, time,
   ]);
-  const time = latestBar();
+  let time = latestBar();
   const candleKey = (snapshot:string) => key('candle:'+JSON.parse(snapshot)[0]);
-  const exact = viewer && time ? previews.get(key(time)) : undefined;
-  const recent = viewer && time && snapshotStatus ? previews.get(candleKey(time)) : undefined;
-  // A different tick is only a labelled visual placeholder. Never replay its alerts.
-  const cached = exact ?? (recent && Date.now()-recent.at<60_000 ? recent : undefined);
+  function find(snapshot?:string) {
+    if (!viewer || !snapshot) return;
+    const exact = previews.get(key(snapshot));
+    if (exact && Date.now()-exact.at < PREVIEW_TTL) return {model:exact.model,exact:true};
+    if (!snapshotStatus) return;
+    const recent = previews.get(candleKey(snapshot));
+    if (recent && Date.now()-recent.at < PREVIEW_TTL) return {model:recent.model,exact:false};
+  }
   let showingSnapshot = false;
   const clearSnapshot = () => { if (showingSnapshot) snapshotStatus?.(''); showingSnapshot=false; };
-  const hit = cached && Date.now() - cached.at < PREVIEW_TTL ? cached.model : undefined;
+  let hit = find(time);
   let stopped = false;
   let rendered = false;
   let measured = false;
@@ -63,13 +67,20 @@ export function executeSbt(
   };
 
   // Vela attaches the returned session before it processes a model.
-  if (hit) queueMicrotask(() => {
+  function paintCached() {
+    if (!hit) return;
     if (active() && latestBar() === time && !rendered && !settingsChanged) {
-      if (!exact) { showingSnapshot = true; snapshotStatus?.("Previous SBT snapshot · Updating live levels"); }
-      handlers.onModel({ ...hit, id: instanceId });
-      if (exact) first(true);
+      if (!hit.exact) {
+        showingSnapshot = true;
+        snapshotStatus?.(provisional.has(hit.model)
+          ? 'Previous SBT preview · 240 candles · Updating live levels'
+          : "Previous SBT snapshot · Updating live levels");
+      }
+      handlers.onModel({ ...hit.model, id: instanceId });
+      if (hit.exact) first(true);
     }
-  });
+  }
+  if (hit) queueMicrotask(paintCached);
 
   const session = execute(
     // With no cached drawing to show, run on the first candles. The worker
@@ -80,7 +91,19 @@ export function executeSbt(
       onModel(model) {
         if (!active()) return;
         if (provisional.has(model)) {
-          if (!hit && !rendered && !settingsChanged) handlers.onModel(model);
+          if (!rendered && !settingsChanged && !hit?.exact) {
+            const bar = submitted.get(model);
+            if (viewer && snapshotStatus && bar) {
+              const k = candleKey(bar);
+              const prior = previews.get(k);
+              if (!prior || provisional.has(prior.model) || Date.now()-prior.at >= PREVIEW_TTL) {
+                previews.delete(k);
+                previews.set(k,{at:Date.now(),model});
+                if (previews.size>48) previews.delete(previews.keys().next().value!);
+              }
+            }
+            handlers.onModel(model);
+          }
           return;
         }
         clearSnapshot();
@@ -103,6 +126,15 @@ export function executeSbt(
   );
   return {
     ...session,
+    notifyBars(reason) {
+      // On a cold venue Vela installs the session before delivering the first candles.
+      if (!time && !rendered && !settingsChanged && !stopped) {
+        time = latestBar();
+        hit = find(time);
+        paintCached();
+      }
+      session.notifyBars?.(reason);
+    },
     stop() { clearSnapshot(); stopped = true; session.stop(); },
     update(inputs, props) {
       clearSnapshot(); settingsChanged = true;
