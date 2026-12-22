@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chooseChartSurface } from './chartSurface';
 import { FullHistoryDatafeed } from '../chartAnalysis/fullHistoryDatafeed';
-import { chartCatalogFor, makeProvider, makeTvProvider, normTf, primeMarket } from './pineData';
+import { joinBrokerTail, chartCatalogFor, makeProvider, makeTvProvider, normTf, primeMarket } from './pineData';
 
 afterEach(() => {vi.restoreAllMocks();vi.unstubAllGlobals()});
 
@@ -136,4 +136,14 @@ it('does not restore an older large snapshot after a fresh small window',async()
   await p.getBarsProgressive('AUDCHF','60',{limit:5000},paint);
   expect(paint.mock.calls[0][0][0].time).toBe(6);
   expect(paint.mock.calls[1][0][0].time).toBe(7);
+});
+
+it('updates matching live candle history without bridging gaps or altering prior snapshots',()=>{
+  const bar=(time:number, close=1)=>({time,open:1,high:4,low:1,close,volume:2});
+  const old=[bar(1),bar(2),bar(3),bar(4)];
+  expect(joinBrokerTail(old,[bar(3),bar(4,3),bar(5)])).toEqual([bar(2),bar(3),bar(4,3),bar(5)]);
+  expect(old.at(-1)?.close).toBe(1);
+  expect(joinBrokerTail(old,[bar(5),bar(6)])).toBeUndefined();
+  expect(joinBrokerTail(old,[bar(1),bar(4)])).toBeUndefined();
+  expect(joinBrokerTail(old,[bar(3),{...bar(4),open:3}])).toBeUndefined();
 });
