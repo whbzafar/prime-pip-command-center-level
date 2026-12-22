@@ -20,3 +20,4 @@ e2e/out/
 
 /public/hand_landmarker.task
 /public/assets/hand_landmarker-*.task
+/data/sbt-ready.json*

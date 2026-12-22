@@ -244,6 +244,8 @@ type Slot = { w: Worker; busy: number; idle?: ReturnType<typeof setTimeout> };
 const pool: (Slot | null)[] = Array.from({ length: POOL_SIZE }, () => null);
 let seq = 0;
 const pending = new Map<number, { slot: Slot; done: (o: RunOutput) => void }>();
+/** True when no chart is being calculated, so background preparation cannot delay a person's click. */
+export const engineIdle = () => pending.size === 0 && !isMediaActive();
 /** Release idle Pine engine workers during memory pressure; active evaluations are left alone. */
 export async function trimIdlePineWorkers() {
   const releasing: Promise<number>[] = [];

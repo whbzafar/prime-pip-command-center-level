@@ -24,7 +24,7 @@ import { Bell, BellOff, Check, Loader2, Minus, Plus, RotateCcw, Search, Trash2, 
 import { VelaWorkspace } from '@luxalgo/vela/workspace';
 import { TvLeftToolbar } from './TvLeftToolbar';
 import { registerIcon, registerRendererLayer, registerWidgetAction } from '@luxalgo/vela/plugin';
-import { PineWorkerEngine } from '@luxalgo/vela-pinets';
+import { LazyPineEngine } from './lazyPineEngine';
 import { chartCatalogFor, makeProvider, makeTvProvider, warmSelection, normTf, prewarmBrokerTimeframes, prewarmPopular, velaTf, venueSymbol as dataVenueSymbol } from './pineData';
 import { takePrimeChartAction } from '../../utils/primeChartAction';
 import { DRAFT_ID, hideIndicator, indicatorStatus, loadLibrary, pineLib, setIndicatorStatus, showIndicator, type LibraryScript } from './pineLibrary';
@@ -325,7 +325,7 @@ export const PineMainChart: React.FC<{
     if (!host.current || !entry) return;
     registerPlugins(); ensureTvSkin(); host.current.classList.add('ppfx-tv-skin');
     const chartHost = host.current;
-    let pineWorker: PineWorkerEngine | undefined;
+    let pineWorker: LazyPineEngine | undefined;
     let sbtLoad: { key: string; start: number; historyMs?: number } | undefined;
     const beginTiming = (symbol: string, timeframe: string) => {
       sbtLoad = { key: `${symbol}|${timeframe}`, start: performance.now() };
@@ -378,7 +378,7 @@ export const PineMainChart: React.FC<{
       },
       engines: {
         pine: () => {
-          const engine = pineWorker = new PineWorkerEngine();
+          const engine = pineWorker = new LazyPineEngine();
           const execute = engine.execute.bind(engine);
           engine.execute = (req, handlers) => {
             const instanceId = (req.prepared.token as { instanceId?: string }).instanceId;

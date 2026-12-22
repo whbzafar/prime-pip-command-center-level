@@ -12,6 +12,7 @@ import {brokerContext} from '../pine/brokerContext.js';
  */
 import { Router, type Request, type Response } from 'express';
 import { deleteScript, getScript, pineStoreBackend, readScripts, toPublic, upsertScript } from '../pine/pineStore.js';
+import { readyResults, startReadyResults } from '../pine/sbtSnapshots.js';
 import { cachedSettings, needsFor, prepareScript, runScript } from '../pine/pineRunner.js';
 import { sbtGrants, type GrantStore } from '../pine/sbtGrants.js';
 import { readSubscriberSbtTrial, startSubscriberSbtTrial } from '../pine/sbtTrial.js';
@@ -155,6 +156,21 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
     const lifetime = new AbortController();
     res.once('close', () => lifetime.abort());
     const ticker = String(b.market?.symbol || '').replace(/^[A-Z]+:/i, '');
+    // A finished result prepared for this candle is painted first; the calculation for the live candle still follows below.
+    let sentReady = false;
+    if (isSbt(s) && b.brokerFeed && b.stream === true && /^TRADINGVIEW:/i.test(b.market?.symbol)) {
+      const recipe = { feed: String(b.brokerFeed), ticker, symbolInfo: b.market?.symbolInfo, inputs: b.inputs || {}, props: b.props || {} };
+      const hit = readyResults.find(s.source, String(b.market?.timeframe || '60'), recipe, b.bars);
+      if (hit) {
+        sentReady = true;
+        res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+        res.setHeader('Cache-Control', 'private, no-store, no-transform');
+        res.setHeader('X-Accel-Buffering', 'no');
+        res.setHeader('Server-Timing', `ready;dur=${Date.now() - t0}`);
+        res.write(JSON.stringify({ ok: true, previewBars: b.bars.length, ready: true, model: hit.model }) + '\n');
+      }
+      readyResults.learn(recipe, String(user.id));
+    }
     const series = isSbt(s) && b.brokerFeed && /^TRADINGVIEW:/i.test(b.market?.symbol)
       ? await brokerContext(b.brokerFeed, ticker, needsFor(s.source), b.series || {})
       : b.series;
@@ -168,6 +184,14 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
       props: b.props,
       series,
     };
+    if (sentReady) {
+      const full = await runScript(input, lifetime.signal, false, true)
+        .catch(() => ({ ok: false, retryable: true } as Awaited<ReturnType<typeof runScript>>));
+      if (lifetime.signal.aborted || res.destroyed) return;
+      if (expiresAt && expiresAt <= Date.now()) return res.end(JSON.stringify({ ok: false, error: 'Indicator trial expired.' }) + '\n');
+      return res.end(JSON.stringify(full.ok ? { ok: true, model: full.model, need: full.need, ms: full.ms }
+        : { ok: false, error: studentError, retryable: full.retryable }) + '\n');
+    }
     const out = await runScript(input, lifetime.signal, isSbt(s) && b.preview === true);
     if (res.destroyed) return;
     // Visible in the browser's Network tab (Timing → Server-Timing): where each calculation's time went. Numbers only.
@@ -201,5 +225,6 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
     return res.status(out.ok ? 200 : 422).json(out);
   });
 
+  startReadyResults(async () => current(await readScripts())?.source);
   return r;
 }
