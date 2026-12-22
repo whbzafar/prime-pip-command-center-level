@@ -8,17 +8,18 @@ import { registerChartShareRoutes, registerDrawingSyncRoutes } from "./server/ch
 import { registerTvFeedRoutes } from "./server/tvFeed.js";
 import { registerPartnerRoutes } from "./server/partners.js";
 import { registerPaymentRoutes } from "./server/payments.js";
+import { shouldTrimCaches } from './server/util/cachePressure.js';
 import { containerMemory, smallContainer } from './server/runtimeMemory.js';
 import { clearArchiveCache } from './server/history/archive.js';
 import { clearHistoryCache } from './server/history/historyService.js';
 import { clearPineCaches, trimIdlePineWorkers } from './server/pine/pineRunner.js';
-// Memory guard for the 512 MB server: drop rebuildable caches and idle compute workers near the cap.
+// Memory guard: drop rebuildable caches and idle compute workers near the cap.
 let lastMemLog = 0;
 setInterval(() => {
   const m = process.memoryUsage();
   const mb = (n: number) => Math.round(n / 1048576);
   const container = containerMemory();
-  if (m.heapUsed > 220 * 1048576 || m.rss > 440 * 1048576 || (container && container.limit <= 768 && container.free < 130)) {
+  if (shouldTrimCaches(m, container)) {
     clearArchiveCache(); clearHistoryCache(); clearPineCaches(); void trimIdlePineWorkers();
     console.warn(`[MemoryGuard] rss ${mb(m.rss)} MB, heap ${mb(m.heapUsed)} MB — caches and idle workers cleared`);
   } else if (Date.now() - lastMemLog > 10 * 60_000) {
