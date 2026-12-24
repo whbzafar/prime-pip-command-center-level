@@ -1,0 +1,32 @@
+/**
+ * WHAT'S NEW — the list behind the "What's new" button. Newest first.
+ *
+ * Add an entry here in the same change that adds or improves something users can notice. Write it for a trader, not a developer:
+ * what they can do now, and where. Everyone who has not seen it gets a badge and one short notice. Never reuse an id.
+ *   kind      new = something that was not there before · improved = better or faster than before · fixed = a fault that is gone
+ *   tab       the category its "Open" button goes to (leave out when there is nothing to open)
+ *   audience  'owner' = only the owner sees it (default: everyone)
+ */
+export type UpdateKind = 'new' | 'improved' | 'fixed';
+export interface UpdateEntry { id: string; date: string; kind: UpdateKind; title: string; detail: string; tab?: string; audience?: 'owner' }
+
+export const UPDATES: UpdateEntry[] = [
+  { id: 'chart-go-to-date', date: '2026-12-24', kind: 'new', title: 'Open any date in Unlimited Charts', tab: 'CHART_ANALYSIS',
+    detail: 'Press “Go to date”, choose a day and time, and the chart opens there straight away. It works on one chart or on all of them together. Press “Live” to return to the current price.' },
+  { id: 'whats-new', date: '2026-12-24', kind: 'new', title: 'What’s new',
+    detail: 'This list. When something is added, improved or fixed, a number appears on the button, and you can read here exactly what changed.' },
+  { id: 'sbt-first-view', date: '2026-12-22', kind: 'improved', title: 'SBT chart appears in stages', tab: 'PRO_TRADING',
+    detail: 'The latest candles are drawn first while the full history is still being worked out, and the chart tells you which stage it is in.' },
+  { id: 'broker-recovery', date: '2026-12-22', kind: 'fixed', title: 'Charts recover from broken price history', tab: 'PRO_TRADING',
+    detail: 'When the price source stops halfway or sends nothing, the chart now asks again.' },
+  { id: 'sbt-course-sections', date: '2026-12-21', kind: 'new', title: 'Pro SBT Course: Time Frame, Risk and Psychology', tab: 'SBT_MODELS',
+    detail: 'Three new sections: choosing time frames, risk management with break-even and partial closing, and trading psychology.' },
+  { id: 'themes-10', date: '2026-12-21', kind: 'improved', title: '10 new themes',
+    detail: 'The old colour sets were replaced with 10 themes that restyle the whole terminal. Open them with the themes button at the top right.' },
+  { id: 'share-chart', date: '2026-12-21', kind: 'improved', title: 'Shared charts keep your markings', tab: 'PRO_TRADING',
+    detail: 'A chart you share now shows your drawings, with the same broker and time frame you were using.' },
+  { id: 'sbt-trial', date: '2026-12-21', kind: 'new', title: '30-minute SBT chart trial', tab: 'PRO_TRADING',
+    detail: 'New sign-ups and terminal subscribers can try the SBT chart once for 30 minutes.' },
+  { id: 'fundamentals-reasons', date: '2026-12-20', kind: 'improved', title: 'Fundamentals explains missing scores', tab: 'FUNDAMENTAL_INDICATORS',
+    detail: 'Assets without a score are listed together with the reason.' },
+];
