@@ -7,6 +7,7 @@ const groups:[RegExp,string][]=[
   [/course|teach|lesson|screen|learn|remember/i,'look_closely search_memory save_lesson remember open_studio'],
   [/website|app\b|code|build|game|video|music|studio/i,'build_app write_code open_studio play_music'],
   [/my (computer|laptop|pc|screen|desktop)|mouse|keyboard|click|notepad|excel|file explorer/i,'use_my_computer'],
+  [/slow|frozen|freez|stuck|loading|health|server|system|down|error|not working|wrong with/i,'see_terminal'],
   [/news|calendar|economic|fundamental/i,'economic_calendar market_news pair_ideas'],
 ]
 const search={name:'find_tools',description:'Discover additional available tools by short task keywords, e.g. "compare backtests". Matching tools become callable next turn. Use before reporting a missing capability.',parameters:{type:'OBJECT',properties:{query:{type:'STRING'}},required:['query']}}

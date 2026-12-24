@@ -17,6 +17,9 @@ export interface OperatorHelpers {
   limited: (key: string, perMin: number) => boolean;
   fail: (res: Response, e: any, code?: number) => unknown;
   router: () => any;
+  /** What Prime Sight sees of the terminal itself; offered to the owner only. */
+  sight?: () => unknown;
+  isStaff?: (req: Request) => boolean;
   modelReady: (vision?: boolean) => boolean;
   saveDocument: (userId: string, title: string, markdown: string, format: string) => Promise<{ id: string; name: string; bytes: number }>;
   computer: { devices: (userId: string) => Promise<Array<{ id: string; name: string; online: boolean; roots: string[] }>>; run: (userId: string, deviceId: string, action: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<unknown> };
@@ -40,6 +43,7 @@ export function buildTools(h: OperatorHelpers, userId: string, flags: Record<str
       if (!r.ok) throw new Error(`Wikipedia answered ${r.status}`); const j: any = await r.json(); return (j?.query?.search || []).slice(0, 5).map((x: any) => ({ title: str(x.title, 120), url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(x.title).replace(/ /g, '_'))}`, extract: str(String(x.snippet || '').replace(/<[^>]+>/g, ''), 300) })); } },
     { name: 'make_document', description: 'Save a document into the person\'s Prime files. format: md, pdf, docx, xlsx or html. markdown uses # headings, - bullets and | tables.', args: '{"title": string, "markdown": string, "format": string}', risk: 'read', run: async (a) => { const f = str(a.format || 'md', 8).toLowerCase(); if (!['md', 'pdf', 'docx', 'xlsx', 'html'].includes(f)) throw new Error('format must be md, pdf, docx, xlsx or html'); const d = await h.saveDocument(userId, str(a.title || 'Document', 120), str(a.markdown, 100_000), f); return `Saved ${d.name} (${d.bytes} bytes) to the person's files (id ${d.id}).`; } },
   ];
+  if (flags.system && h.sight) t.push({ name: 'see_terminal', description: 'See the live state of this terminal: which parts are slow or failing, which outside service each part waits for, server load, and why. Real measurements from the last 5 to 10 minutes.', args: '{}', risk: 'read', run: async () => h.sight!() });
   if (flags.computer) {
     const pick = async (a: any) => { const devs = await h.computer.devices(userId); const d = devs.find((x) => x.id === str(a.deviceId, 60)) || devs.find((x) => x.online) || devs[0]; if (!d) throw new Error('No computer is paired. Pair one in My Computer first.'); if (!d.online) throw new Error(`${d.name} is offline.`); return d; };
     t.push({ name: 'computer_look', description: 'Look at the person\'s own computer (read only, inside the folders they allowed). action: list{path}, stat{path}, read{path}, search{path,query}.', args: '{"action": "list|stat|read|search", "args": object, "deviceId"?: string}', risk: 'read', run: async (a, c) => { if (!READ_ACTIONS.includes(str(a.action, 12))) throw new Error('computer_look only does list, stat, read, search'); const d = await pick(a); return clipJson(await h.computer.run(userId, d.id, a.action, a.args || {}, c.signal)); } });
@@ -54,11 +58,11 @@ export function mountOperator(r: Router, h: OperatorHelpers): { operator: Operat
   const gate = async (req: Request, res: Response, perMin = 60, staff = false): Promise<string> => { const u = staff ? await h.staffMember(req, res) : await h.member(req, res); if (!u) return ''; if (h.limited(`op:${u}:${req.method}:${req.route?.path || ''}`, perMin)) { h.fail(res, 'Too many requests in a minute.', 429); return ''; } return u; };
   const B = '/core/operator', G = '/core/guide'; let looking = 0;
 
-  r.get(`${B}/status`, async (req, res) => { const u = await gate(req, res); if (!u) return; res.json({ ok: true, model: h.modelReady(), tools: buildTools(h, u, {}).map((t) => ({ name: t.name, description: t.description, needsApproval: t.risk === 'change' })), limits: { actions: 14, minutes: 5, runsAtOnce: 2 } }); });
+  r.get(`${B}/status`, async (req, res) => { const u = await gate(req, res); if (!u) return; res.json({ ok: true, model: h.modelReady(), tools: buildTools(h, u, { system: h.isStaff?.(req) === true }).map((t) => ({ name: t.name, description: t.description, needsApproval: t.risk === 'change' })), limits: { actions: 14, minutes: 5, runsAtOnce: 2 } }); });
   r.get(`${B}/runs`, async (req, res) => { const u = await gate(req, res); if (!u) return; res.json({ ok: true, runs: op.list(u) }); });
   r.post(`${B}/start`, async (req, res) => {
     const wantsComputer = req.body?.useComputer === true; const u = await gate(req, res, 8, wantsComputer); if (!u) return;
-    try { res.json({ ok: true, run: op.start(u, str(req.body?.goal, 2000), { computer: wantsComputer }) }); } catch (e) { h.fail(res, e, 422); }
+    try { res.json({ ok: true, run: op.start(u, str(req.body?.goal, 2000), { computer: wantsComputer, system: h.isStaff?.(req) === true }) }); } catch (e) { h.fail(res, e, 422); }
   });
   r.get(`${B}/:id`, async (req, res) => { const u = await gate(req, res, 240); if (!u) return; try { res.setHeader('Cache-Control', 'no-store'); res.json({ ok: true, run: op.get(u, String(req.params.id)) }); } catch (e) { h.fail(res, e, 404); } });
   r.post(`${B}/:id/steer`, async (req, res) => { const u = await gate(req, res, 30); if (!u) return; try { res.json({ ok: true, run: op.steer(u, String(req.params.id), str(req.body?.text, 1000)) }); } catch (e) { h.fail(res, e, 422); } });
