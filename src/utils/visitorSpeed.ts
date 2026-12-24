@@ -13,7 +13,7 @@ export function startVisitorSpeed() {
     const body = JSON.stringify(data); if (body === sent) return; sent = body;
     try { navigator.sendBeacon?.('/api/insights/speed', new Blob([body], { type: 'application/json' })); } catch { /* measuring must never disturb the page */ }
   };
-  const begin = () => void import('web-vitals').then(({ onLCP, onINP }) => {
+  const begin = () => void import('../vendor/web-vitals/web-vitals.js').then(({ onLCP, onINP }) => {
     onLCP(m => { data.load = Math.round(m.value); });
     // Reports every new slowest reaction, so the section it happened in is known.
     onINP(m => { data.tap = Math.round(m.value); data.screen = screen; }, { reportAllChanges: true });
