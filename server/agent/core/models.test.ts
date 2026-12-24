@@ -11,6 +11,7 @@ import { checkKey, currentModel, forgetCurrentModels, openAiCompatAdapter, PROVI
 import { keyProblem, ModelKeys } from './modelKeys';
 import { MODELS, mountModels } from './modelRoutes';
 import { primeModels } from './runtime';
+import { brandScrub } from '../../util/brand';
 
 const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mk-'));
 const groq = PROVIDERS.find((p) => p.id === 'groq')!, or = PROVIDERS.find((p) => p.id === 'openrouter')!;
@@ -64,11 +65,13 @@ describe('keys', () => {
   it('adds a key through the page without ever sending one back, for the owner only', async () => {
     const k = new ModelKeys(dir(), {}); const r = new ModelRouter(); const net = (async (u: string, i: any) => String(u).endsWith('/chat/completions') ? reply({ choices: [{ message: { content: '42' } }] }) : i.headers.Authorization.includes('BAD') ? reply('', 401) : reply({ data: groq.models.map((m) => ({ id: m.id, created: 1 })) })) as any;
     registerFreeProviders(r, k.settings, net); let owner = true; const app = express();
+    app.use((_q, res, next) => { const send = res.json.bind(res); res.json = ((b: any) => send(brandScrub(b))) as any; next(); }); // as in server.ts
     mountModels(app as any, { router: () => r, keys: () => k, staff: async (_q, s) => { if (owner) return 'wahab'; s.status(403).json({ ok: false }); return ''; }, limited: () => false, fail: (s, e: any, c = 400) => s.status(c).json({ ok: false, error: String(e?.message || e) }), googleReady: () => false, fetch: net });
     const srv = app.listen(0); await new Promise((d) => srv.once('listening', d)); const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/core`;
     const call = (m: string, u: string, b?: unknown) => fetch(base + u, { method: m, headers: { 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }).then(async (x) => ({ s: x.status, t: await x.text() }));
     expect(JSON.parse((await call('GET', '/models')).t)).toMatchObject({ ready: 0, total: 10 });
     expect(await call('POST', '/models/key', { provider: 'groq', key: 'gsk_BADBADBADBADBADBAD' })).toMatchObject({ s: 422 }); expect(k.source('groq')).toBeNull();
+    expect((await call('POST', '/models/key', { provider: 'groq', key: 'sk-or-aaaaaaaaaaaaaaaa' })).t).toContain('Copy the key from console.groq.com/keys');
     const ok = await call('POST', '/models/key', { provider: 'groq', key: 'gsk_GOODGOODGOODGOOD12' }); expect(JSON.parse(ok.t)).toMatchObject({ ready: 3, note: 'Groq is connected.' }); expect(ok.t + (await call('GET', '/models')).t).not.toMatch(/GOODGOOD/);
     expect(JSON.parse((await call('POST', '/models/test', { id: 'groq:openai/gpt-oss-120b' })).t)).toMatchObject({ works: true }); expect(JSON.parse((await call('POST', '/models/test', { id: 'openrouter:z-ai/glm-5.3:free' })).t)).toMatchObject({ works: false });
     expect(JSON.parse((await call('DELETE', '/models/key/groq')).t).ready).toBe(0);

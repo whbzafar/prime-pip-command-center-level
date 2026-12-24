@@ -16,7 +16,7 @@ export interface ToolCtx { userId: string; signal: AbortSignal; memo?: Record<st
 /** What a run has really done, for an agent's finishing check. */
 export interface Facts { ok: Record<string, number>; hosts: Set<string>; memo: Record<string, any> }
 /** A specialist: its instructions, limits, and a check its answer must pass before the run may end. */
-export interface Role { id: string; name: string; brief: string; maxSteps: number; maxMs: number; check?: (answer: string, facts: Facts) => string | null }
+export interface Role { id: string; name: string; brief: string; maxSteps: number; maxMs: number; check?: (answer: string, facts: Facts) => string | null; /** What the person is told when the check was never met. */ unmet?: string }
 export type StepKind = 'think' | 'tool' | 'observe' | 'steer' | 'approval' | 'final' | 'error';
 export interface Step { n: number; at: number; kind: StepKind; text: string; tool?: string; args?: unknown; ok?: boolean; /** Longer result kept for the model only. */ full?: string }
 export type RunStatus = 'running' | 'awaiting_approval' | 'done' | 'stopped' | 'failed' | 'budget';
@@ -78,7 +78,7 @@ export class Operator {
       if (fin) {
         const answer = clip(fin, 12_000); const gap = r.role?.check?.(answer, r.facts) ?? null;
         if (gap && r.sentBack < 2 && r.toolCalls < r.maxSteps) { r.sentBack++; this.add(r, 'observe', `Not finished yet: ${gap}`, { ok: false }); continue; }
-        return this.end(r, 'done', gap ? `${answer}\n\nNot fully checked: ${gap}` : answer);
+        return this.end(r, 'done', gap ? `${answer}\n\nPlease note: ${r.role?.unmet ?? 'this answer could not be fully checked.'}` : answer);
       }
       const tool = tools.find((t) => t.name === String(act.tool)); const args = act.args && typeof act.args === 'object' ? act.args : {};
       if (!tool) { this.add(r, 'observe', `There is no tool called "${clip(act.tool, 40)}". Available: ${tools.map((t) => t.name).join(', ')}.`, { ok: false }); r.toolCalls++; continue; }

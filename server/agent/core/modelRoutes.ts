@@ -33,11 +33,14 @@ export function modelReport(h: Pick<Host, 'router' | 'keys' | 'googleReady'>) {
   });
   const providers = [{ id: 'google', label: 'Google', source: h.googleReady() ? 'server' as const : null, signup: 'https://aistudio.google.com/apikey', limit: LIMITS.google, canAdd: false }, ...PROVIDERS.filter((p) => p.suggest).map((p) => ({ id: p.id, label: p.label, source: h.keys().source(p.id), signup: p.signup, limit: LIMITS[p.id], canAdd: true }))]
     .map((p) => ({ ...p, unlocks: MODELS.filter((m) => m.needs === p.id).map((m) => m.name) }));
-  return { ready: models.filter((m) => m.state === 'ready').length, total: MODELS.length, models, providers };
+  return { ready: models.filter((m) => m.state === 'ready').length, total: MODELS.length, /** Every connected model, a local one included. */ connected: live.size, models, providers };
 }
 
 /** Owner only. Keys go in and are never sent back out. */
-export function mountModels(r: Router, h: Host) {
+export function mountModels(r: Router, host: Host) {
+  // Members never see which companies are behind Prime: every answer passes through brand.ts, which hides the names. The owner has to see them here
+  // to connect the right key, so only these routes, and only after the owner check, answer without that filter.
+  const h: Host = { ...host, staff: async (req, res) => { const u = await host.staff(req, res); if (u) res.json = express.response.json.bind(res) as Response['json']; return u; } };
   const json = express.json({ limit: '24kb' }); const B = '/core/models';
   r.get(B, async (req, res) => { const u = await h.staff(req, res); if (!u) return; res.setHeader('Cache-Control', 'no-store'); res.json({ ok: true, ...modelReport(h) }); });
   r.post(`${B}/key`, json, async (req, res) => {

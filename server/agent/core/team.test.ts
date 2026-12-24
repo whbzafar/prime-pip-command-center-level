@@ -29,7 +29,7 @@ function engine(model: any, over: Partial<TeamHelpers> = {}) { const op: Operato
 describe('the team', () => {
   it('has ten specialists, each with real tools, a finishing check and an open-source method with a permissive licence', () => {
     const t = tools(); expect(TEAM).toHaveLength(10); expect(new Set(TEAM.map((a) => a.id)).size).toBe(10);
-    for (const a of TEAM) { for (const n of a.tools) expect(t[n], `${a.id}:${n}`).toBeTruthy(); expect(a.check).toBeTypeOf('function'); expect(['MIT', 'Apache-2.0']).toContain(a.basedOn.licence); expect(a.basedOn.url).toMatch(/^https:/); }
+    for (const a of TEAM) { for (const n of a.tools) expect(t[n], `${a.id}:${n}`).toBeTruthy(); expect(a.check).toBeTypeOf('function'); expect(a.unmet!.length).toBeGreaterThan(20); expect(['MIT', 'Apache-2.0']).toContain(a.basedOn.licence); expect(a.basedOn.url).toMatch(/^https:/); }
   });
   it('will not let a researcher finish without opening pages and giving links', async () => {
     const m = script([fin('Gold rose.'), act('read_url', { url: 'https://a.com/1' }), act('read_url', { url: 'https://b.com/2' }), fin('Gold rose 2% https://a.com/1 https://b.com/2')]); const op = engine(m);
@@ -39,7 +39,7 @@ describe('the team', () => {
   });
   it('gives the answer after two refusals, but says what was not checked', async () => {
     const op = engine(script([fin('a'), fin('b'), fin('Gold rose.')])); const r = op.start('u', 'Is it true?', {}, { role: agentById('checker')! }); await op.finished('u', r.id);
-    expect(op.get('u', r.id).answer).toBe('Gold rose.\n\nNot fully checked: read pages from at least two different sites.');
+    expect(op.get('u', r.id).answer).toBe('Gold rose.\n\nPlease note: evidence from two different sites was not found, so the verdict is not reliable.');
   });
   it('lets the Manager hand work out only after the person approves the plan', async () => {
     const m = script([act('ask_teammate', { who: 'data', task: 'Count the trades' }), act('propose_plan', { steps: [{ who: 'data', task: 'Count the trades' }] }), act('ask_teammate', { who: 'data', task: 'Count the trades' }), /* data agent: */ act('query_trades', {}), fin('You made 2 trades.'), /* manager: */ fin('Total: 2 trades.')]);

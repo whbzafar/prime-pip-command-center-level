@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 /** PRIME MODELS — which free AI models Prime can use, connecting the free keys, and asking several models at once. Owner only. */
 interface Model { id: string; name: string; maker: string; good: string; repo?: string; state: 'ready' | 'needs_key' | 'not_offered'; version: string; vision: boolean; answered: number; failed: number; avgMs: number | null; needs: string }
 interface Provider { id: string; label: string; source: 'page' | 'server' | null; signup: string; limit: string; canAdd: boolean; unlocks: string[] }
-interface Report { ready: number; total: number; models: Model[]; providers: Provider[] }
+interface Report { ready: number; total: number; connected: number; models: Model[]; providers: Provider[] }
 interface Council { text: string; agreement: 'all' | 'most' | 'split' | 'single' | 'not_compared'; differences: string[]; voices: { model: string; maker: string; text?: string; error?: string; ms: number }[]; writer: string; ms: number }
 
 const call = async (url: string, method = 'GET', body?: unknown, ms = 30_000) => {
@@ -69,7 +69,7 @@ export const PrimeModels: React.FC = () => {
           {m.state === 'ready' ? <button type="button" onClick={() => void test(m)} disabled={tests[m.id] === 'Testing…'} className="rounded-lg border border-white/15 px-3 py-1 text-xs hover:border-emerald-300">Test</button>
             : <span className="text-xs text-slate-400">{m.state === 'not_offered' ? 'Not free at the moment' : `Needs ${m.needs === 'google' ? 'a Google' : m.needs === 'groq' ? 'a Groq' : 'an OpenRouter'} key`}</span>}
         </li>)}</ul>
-        <AskAll ready={r.ready} />
+        <AskAll ready={r.connected} />
         <div className="space-y-1 text-xs text-slate-400">{r.providers.filter(p => p.source).map(p => <p key={p.id}>{p.label}: {p.limit}{p.source === 'page' && <> <button type="button" onClick={() => void remove(p)} className="text-rose-300 underline">Disconnect</button></>}</p>)}<p>When one model reaches its limit, Prime moves to the next by himself.</p></div>
       </>}
     </div>}

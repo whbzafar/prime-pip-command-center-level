@@ -20,7 +20,7 @@ export const UPDATES: UpdateEntry[] = [
   { id: 'prime-team', date: '2026-12-24', kind: 'new', title: 'Prime’s Team: ten specialist agents', tab: 'PRIME_AGENT', audience: 'owner',
     detail: 'Manager, Researcher, Fact checker, Market analyst, Strategy tester, Pine coder, Trade data analyst, Web agent, Computer assistant and System doctor. Give one a goal by text or voice, watch it, change direction or stop it.' },
   { id: 'prime-models', date: '2026-12-24', kind: 'new', title: 'Prime Models: ten free AI models', tab: 'PRIME_AGENT', audience: 'owner',
-    detail: 'Add a free Groq key and a free OpenRouter key once, and Prime can use models from seven companies. “Ask all” lets several answer the same question and shows where they disagree.' },
+    detail: 'Add two free keys once, and Prime can use models from seven companies. “Ask all” lets several answer the same question and shows where they disagree.' },
   { id: 'prime-drive', date: '2026-12-24', kind: 'new', title: 'Prime Drive: Prime uses your computer', tab: 'PRIME_AGENT', audience: 'owner',
     detail: 'With your permission each time, Prime sees your Windows screen and uses the mouse and keyboard. It needs Prime Companion 1.1 on that computer.' },
   { id: 'prime-sight', date: '2026-12-24', kind: 'new', title: 'Prime Sight: a live view of the terminal', tab: 'PRIME_AGENT', audience: 'owner',
