@@ -8,6 +8,7 @@ const groups:[RegExp,string][]=[
   [/website|app\b|code|build|game|video|music|studio/i,'build_app write_code open_studio play_music'],
   [/my (computer|laptop|pc|screen|desktop)|mouse|keyboard|click|notepad|excel|file explorer/i,'use_my_computer'],
   [/slow|frozen|freez|stuck|loading|health|server|system|down|error|not working|wrong with/i,'see_terminal'],
+  [/agent|team|manager|research|report|fact.?check|is it true|analy[sz]|both sides|journal|my trades|website|find out|investigate/i,'ask_agent'],
   [/all models|council|second opinion|double.?check|other (ai|model)|chatgpt|gpt|verify/i,'ask_council'],
   [/news|calendar|economic|fundamental/i,'economic_calendar market_news pair_ideas'],
 ]

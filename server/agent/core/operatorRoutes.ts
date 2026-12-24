@@ -1,10 +1,13 @@
-import type { Request, Response, Router } from 'express';
+import express, { type Request, type Response, type Router } from 'express';
 import { Operator, type OperatorTool } from './operator.js';
 import { guide, ocrStatus, MAX_IMAGE } from './screenGuide.js';
 import { fetchPublic, type GetFn, type ResolveFn } from './safeFetch.js';
 import { parse, evaluate, exact, showQ } from './mathEngine.js';
 import { ADAPTERS, SourceFetcher } from './discoverySources.js';
 import { quarantine } from './discovery.js';
+import { agentById, TEAM } from './team.js';
+import { teamTools, type TeamHelpers } from './teamTools.js';
+import { cleanTrades } from './tradeQuery.js';
 
 /**
  * OPERATOR + SCREEN GUIDE routes (/api/agent/core/operator/*, /api/agent/core/guide/*). New file; wired into routes.ts with one call.
@@ -24,6 +27,8 @@ export interface OperatorHelpers {
   saveDocument: (userId: string, title: string, markdown: string, format: string) => Promise<{ id: string; name: string; bytes: number }>;
   computer: { devices: (userId: string) => Promise<Array<{ id: string; name: string; online: boolean; roots: string[] }>>; run: (userId: string, deviceId: string, action: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<unknown> };
   net?: { resolve?: ResolveFn; get?: GetFn; fetch?: typeof fetch };
+  /** What Prime's team needs beyond the basic tools; without it the team is not offered. */
+  team?: Omit<TeamHelpers, 'operator'>;
 }
 const SOURCES = ['arxiv', 'github', 'huggingface', 'openalex', 'crossref', 'semanticscholar', 'zenodo'] as const;
 const READ_ACTIONS = ['list', 'stat', 'read', 'search'];
@@ -54,10 +59,21 @@ export function buildTools(h: OperatorHelpers, userId: string, flags: Record<str
 const clipJson = (v: unknown) => { const s = JSON.stringify(v, (k, x) => (k === 'base64' && typeof x === 'string' ? `[${x.length} base64 characters not shown]` : x)) ?? 'null'; return s.length > 6000 ? `${s.slice(0, 6000)} …[cut]` : s; };
 
 export function mountOperator(r: Router, h: OperatorHelpers): { operator: Operator } {
-  const op = new Operator({ router: () => (h.modelReady() ? h.router() : null), tools: (u, f) => buildTools(h, u, f) });
+  const op: Operator = new Operator({ router: () => (h.modelReady() ? h.router() : null), tools: (u, f, run) => {
+    const basic = buildTools(h, u, f); const who = agentById(run.agent); if (!who || !h.team) return basic;
+    const all = teamTools({ ...h.team, operator: () => op }, u, f, run.memo, basic); return who.tools.flatMap((n) => all[n] ?? []);
+  } });
   const gate = async (req: Request, res: Response, perMin = 60, staff = false): Promise<string> => { const u = staff ? await h.staffMember(req, res) : await h.member(req, res); if (!u) return ''; if (h.limited(`op:${u}:${req.method}:${req.route?.path || ''}`, perMin)) { h.fail(res, 'Too many requests in a minute.', 429); return ''; } return u; };
   const B = '/core/operator', G = '/core/guide'; let looking = 0;
 
+  // ── Prime's team: the owner picks a specialist (or the Manager) and gives it a goal. Watching, steering, approving and stopping use the operator routes below.
+  if (h.team) {
+    r.get('/core/team', async (req, res) => { const u = await gate(req, res, 60, true); if (!u) return; res.json({ ok: true, model: h.modelReady(), agents: TEAM.map((a) => ({ id: a.id, name: a.name, does: a.does, example: a.example, basedOn: a.basedOn, computer: !!a.computer, needsTrades: !!a.needsTrades, minutes: Math.round(a.maxMs / 60_000) })), runs: op.list(u).filter((x) => x.agent).slice(0, 8) }); });
+    r.post('/core/team/start', express.json({ limit: '900kb' }), async (req, res) => {
+      const u = await gate(req, res, 8, true); if (!u) return; const who = agentById(req.body?.agent); if (!who) return h.fail(res, 'Choose one of the agents.', 422);
+      try { res.json({ ok: true, run: op.start(u, str(req.body?.goal, 2000), { computer: !!who.computer, system: true }, { role: who, memo: { trades: cleanTrades(req.body?.trades) } }) }); } catch (e) { h.fail(res, e, 422); }
+    });
+  }
   r.get(`${B}/status`, async (req, res) => { const u = await gate(req, res); if (!u) return; res.json({ ok: true, model: h.modelReady(), tools: buildTools(h, u, { system: h.isStaff?.(req) === true }).map((t) => ({ name: t.name, description: t.description, needsApproval: t.risk === 'change' })), limits: { actions: 14, minutes: 5, runsAtOnce: 2 } }); });
   r.get(`${B}/runs`, async (req, res) => { const u = await gate(req, res); if (!u) return; res.json({ ok: true, runs: op.list(u) }); });
   r.post(`${B}/start`, async (req, res) => {

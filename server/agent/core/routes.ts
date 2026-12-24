@@ -2,7 +2,10 @@ import {profiles,experiment} from './discoveryLab.js';
 import express, { Router, type Request, type Response } from 'express';
 import { missingProviders, PROVIDERS, refreshModels, registerFreeProviders } from './providers.js';
 import { ModelKeys } from './modelKeys.js';
-import { mountModels } from './modelRoutes.js';
+import { modelReport, mountModels } from './modelRoutes.js';
+import { getBreakingNews } from '../../routes/breakingNewsRoutes.js';
+import { getRange } from '../../economicCalendarService.js';
+import { getSnapshot } from '../../macro/macroService.js';
 import { durableEnabled, privateGet, privateSet } from '../../durableStore.js';
 import { crossCheck } from './brain.js';
 import { buildProject } from './buildEngine.js';
@@ -430,6 +433,13 @@ coreRouter.post('/core/sight/diagnose', express.json({ limit: '1kb' }), async (r
 });
 mountOperator(coreRouter, {
   sight: () => { const r = primeSight.report(); return { summary: r.summary, findings: r.findings, server: r.server, areas: r.areas, links: r.links.slice(0, 20) }; },
+  team: {
+    router: () => (modelReady() ? aion().router : null), ai: () => deps.getAi(),
+    saveCode: async (u, name, code) => { const a = aion(); await a.ready; const m = await a.artifacts.put(u, { name: `${name.replace(/\.[A-Za-z0-9]{1,5}$/, '')}.pine`, data: Buffer.from(code, 'utf8'), kind: 'code', description: 'Pine Script written by Prime\'s Pine coder' }); return { id: m.id, name: m.name }; },
+    news: async () => (await getBreakingNews()).items as any, calendar: (from, to) => getRange(from, to), snapshot: () => getSnapshot() as any,
+    sight: () => primeSight.report(), probe: async (host) => { const r = await probeHost(host); return { host, stages: r.stages.map((s) => ({ stage: s.stage, ok: s.ok, ms: s.ms })), diagnosis: r.diagnosis }; },
+    models: () => { const r = modelReport({ router: () => aion().router, keys, googleReady: () => !!deps.getAi() }); return { ready: r.ready, total: r.total, models: r.models.map((m) => ({ name: m.name, state: m.state, answered: m.answered, failed: m.failed, avgMs: m.avgMs })) }; },
+  },
   isStaff: (req) => { const x: any = (req as any).currentUser; return !!x && (x.role === 'ADMIN' || x.role === 'DEVELOPER' || !!x.isDeveloper); },
   member, staffMember: staffUser, limited, fail, router: () => aion().router, modelReady,
   saveDocument: async (u, title, markdown, format) => { const a = aion(); await a.ready; const g = await generateDocument(specFromMarkdown(markdown, title), format as any); const m = await a.artifacts.put(u, { name: g.name, data: g.data, kind: 'document', description: `Made by Prime Operator (${g.format.toUpperCase()})` }); return { id: m.id, name: g.name, bytes: g.data.length }; },

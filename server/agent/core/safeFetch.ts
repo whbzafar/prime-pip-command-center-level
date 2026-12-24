@@ -9,7 +9,7 @@ import { isPrivateAddress } from './discoverySources.js';
  * then pinned to the address that was checked (so a second DNS answer cannot redirect it inward). Redirects are followed by hand, up to 3,
  * and each hop is checked the same way. Size, time and content type are capped.
  */
-export interface Fetched { url: string; status: number; title: string; text: string; truncated: boolean }
+export interface Fetched { url: string; status: number; title: string; text: string; truncated: boolean; links: Array<{ text: string; url: string }> }
 export type ResolveFn = (host: string) => Promise<Array<{ address: string; family: number }>>;
 export type GetFn = (a: { ip: string; family: number; host: string; path: string; signal?: AbortSignal; maxBytes: number }) => Promise<{ status: number; headers: Record<string, string>; body: Buffer; truncated: boolean }>;
 const MAX_BYTES = 1_500_000, MAX_TEXT = 20_000;
@@ -34,6 +34,16 @@ export function htmlToText(html: string): { title: string; text: string } {
     .replace(/[ \t\f\v\u00a0]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   return { title: decodeBasic(title), text };
 }
+/** The links people can see on a page, as absolute https addresses, without repeats. */
+export function linksOf(html: string, base: URL): Array<{ text: string; url: string }> {
+  const out: Array<{ text: string; url: string }> = []; const seen = new Set<string>();
+  for (const m of html.replace(/<(script|style|noscript|template)[\s\S]*?<\/\1>/gi, ' ').matchAll(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi)) {
+    const text = htmlToText(m[3]).text.replace(/\s+/g, ' ').slice(0, 100); if (!text) continue;
+    try { const u = new URL((m[1] ?? m[2]).replace(/&amp;/g, '&'), base); u.hash = ''; const href = u.toString(); if (u.protocol !== 'https:' || href.length > 600 || seen.has(href)) continue; seen.add(href); out.push({ text, url: href }); } catch { /* not an address */ }
+    if (out.length >= 80) break;
+  }
+  return out;
+}
 const decodeBasic = (s: string) => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 
 export async function fetchPublic(input: string, o: { resolve?: ResolveFn; get?: GetFn; signal?: AbortSignal; maxBytes?: number } = {}): Promise<Fetched> {
@@ -49,8 +59,8 @@ export async function fetchPublic(input: string, o: { resolve?: ResolveFn; get?:
     if (r.status >= 300 && r.status < 400 && r.headers.location) { if (hop === 3) throw new Error('Too many redirects.'); try { url = new URL(r.headers.location, url); } catch { throw new Error('The page sent a bad redirect.'); } continue; }
     if (r.status >= 400) throw new Error(`The site answered ${r.status}.`);
     const ct = (r.headers['content-type'] || '').toLowerCase(); if (ct && !/^(text\/|application\/(json|xml|xhtml\+xml|rss\+xml|atom\+xml))/.test(ct)) throw new Error(`That is not a text page (${ct.split(';')[0].slice(0, 40)}).`);
-    const raw = r.body.toString('utf8'); const t = /html|xhtml/.test(ct) || /^\s*<(!doctype|html)/i.test(raw) ? htmlToText(raw) : { title: '', text: raw.replace(/\r/g, '').trim() };
-    return { url: url.toString(), status: r.status, title: t.title, text: t.text.slice(0, MAX_TEXT), truncated: r.truncated || t.text.length > MAX_TEXT };
+    const raw = r.body.toString('utf8'); const isHtml = /html|xhtml/.test(ct) || /^\s*<(!doctype|html)/i.test(raw); const t = isHtml ? htmlToText(raw) : { title: '', text: raw.replace(/\r/g, '').trim() };
+    return { url: url.toString(), status: r.status, title: t.title, text: t.text.slice(0, MAX_TEXT), truncated: r.truncated || t.text.length > MAX_TEXT, links: isHtml ? linksOf(raw, url) : [] };
   }
   throw new Error('Too many redirects.');
 }
