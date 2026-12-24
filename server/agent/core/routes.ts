@@ -32,6 +32,8 @@ import { PdfCapabilityError, pdfHealth } from './pdfEngine.js';
 import { getDataDir } from '../../dataPath.js';
 import { mountMemory } from './memoryRoutes.js';
 import { mountOperator } from './operatorRoutes.js';
+import { primeSight } from './primeSight.js';
+import { probeHost } from './netDiagnose.js';
 
 /** AION core API. Staff-only for administration; members may ask the agent and see skills they are allowed to use. */
 export const coreRouter = Router();
@@ -407,7 +409,20 @@ coreRouter.get('/core/teach/:id', async (req, res) => { const u = await member(r
 coreRouter.delete('/core/teach/:id', async (req, res) => { const u = await member(req, res); if (!u) return; try { await aion().teaching.delete(String(req.params.id), u); res.json({ ok: true }); } catch (e) { fail(res, e, 404); } });
 /* ── Memory Studio: your own photos and words become a labelled reconstruction film (routes live in memoryRoutes.ts) ── */
 mountMemory(coreRouter, { member, limited, fail, startMedia, busy: () => activeMedia >= 2, router: () => aion().router, modelReady, dataDir: getDataDir });
+/* ── Prime Sight: what Prime sees of its own terminal (owner only) ── */
+coreRouter.get('/core/sight', async (req, res) => {
+  const u = await staffUser(req, res); if (!u) return; if (limited(`sight:${u}`, 60)) return fail(res, 'Too many requests.', 429);
+  res.setHeader('Cache-Control', 'no-store'); res.json({ ok: true, ...primeSight.report() });
+});
+// Diagnose only services the terminal was actually seen calling, so this cannot be used to probe other machines.
+coreRouter.post('/core/sight/diagnose', express.json({ limit: '1kb' }), async (req, res) => {
+  const u = await staffUser(req, res); if (!u) return; if (limited(`sightd:${u}`, 10)) return fail(res, 'Too many checks. Wait a minute.', 429);
+  const host = String(req.body?.host || ''); if (!primeSight.report().links.some((l) => l.host === host)) return fail(res, 'Prime has not seen the terminal use that service recently.', 422);
+  try { const r = await probeHost(host); res.json({ ok: true, host, stages: r.stages.map((s) => ({ stage: s.stage, ok: s.ok, ms: s.ms })), diagnosis: r.diagnosis }); } catch (e) { fail(res, e); }
+});
 mountOperator(coreRouter, {
+  sight: () => { const r = primeSight.report(); return { summary: r.summary, findings: r.findings, server: r.server, areas: r.areas, links: r.links.slice(0, 20) }; },
+  isStaff: (req) => { const x: any = (req as any).currentUser; return !!x && (x.role === 'ADMIN' || x.role === 'DEVELOPER' || !!x.isDeveloper); },
   member, staffMember: staffUser, limited, fail, router: () => aion().router, modelReady,
   saveDocument: async (u, title, markdown, format) => { const a = aion(); await a.ready; const g = await generateDocument(specFromMarkdown(markdown, title), format as any); const m = await a.artifacts.put(u, { name: g.name, data: g.data, kind: 'document', description: `Made by Prime Operator (${g.format.toUpperCase()})` }); return { id: m.id, name: g.name, bytes: g.data.length }; },
   computer: {

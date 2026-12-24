@@ -16,6 +16,7 @@ import { PrimeShow } from './agent/PrimeShow';
 import { PrimeMemory } from './agent/PrimeMemory';
 import { PrimeGuide } from './agent/PrimeGuide';
 import { PrimeOperator } from './agent/PrimeOperator';
+import { PrimeSight } from './agent/PrimeSight';
 import { pullMemory, queuePush, markDeleted } from '../utils/agentCloud';
 
 /**
@@ -194,6 +195,7 @@ export const PrimeAgent: React.FC = () => {
           <iframe title="Built page" sandbox="allow-scripts" srcDoc={livePage.html} className="h-[420px] w-full rounded-lg bg-white" />
         </div>
       )}
+      <PrimeSight />
       <MarketWatch rules={watchRules} />
       <TeachingStudio />
       <CourseStudio />

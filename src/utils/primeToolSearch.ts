@@ -6,6 +6,7 @@ const groups:[RegExp,string][]=[
   [/draw|sketch|pencil|move|resize|edit|layer|here|canvas/i,'live_edit look_closely draw_freehand edit_pro_chart'],
   [/course|teach|lesson|screen|learn|remember/i,'look_closely search_memory save_lesson remember open_studio'],
   [/website|app\b|code|build|game|video|music|studio/i,'build_app write_code open_studio play_music'],
+  [/slow|frozen|freez|stuck|loading|health|server|system|down|error|not working|wrong with/i,'see_terminal'],
   [/news|calendar|economic|fundamental/i,'economic_calendar market_news pair_ideas'],
 ]
 const search={name:'find_tools',description:'Discover additional available tools by short task keywords, e.g. "compare backtests". Matching tools become callable next turn. Use before reporting a missing capability.',parameters:{type:'OBJECT',properties:{query:{type:'STRING'}},required:['query']}}

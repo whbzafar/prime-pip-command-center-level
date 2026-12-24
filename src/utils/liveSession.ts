@@ -84,6 +84,8 @@ PRO_TOOL_DECLS.push({ name: 'sing', description: 'Perform a song or poem aloud o
 PRO_TOOL_DECLS.push({name:'play_music', description:'Start an original instrumental track for play a song or music requests, or stop the player. For a named recording provide its title for search. Do not claim named songs have played.', parameters:{type:'OBJECT',properties:{track:{type:'STRING',enum:['electronic','folk','lofi','stop']},recording:{type:'STRING'}},required:['track']}});
 PRO_TOOL_DECLS.unshift({name:'live_edit',description:'Inspect or change only the current Live edit preview. Call with no command to inspect layer names, selected layer and teacher diagram geometry. On a direct user request send a short command such as move Moon left 20 pixels, move it here (latest pencil mark), make it larger, set text to Welcome, undo, redo. Verify the returned receipt. Never infer a successful edit from the screen.',parameters:{type:'OBJECT',properties:{command:{type:'STRING'}}}})
 const PRO_NAMES = new Set(PRO_TOOL_DECLS.map((t) => t.name));
+// Owner only: added to the owner's list, never to the student list below.
+TOOLS[0].functionDeclarations.push({ name: 'see_terminal', description: 'See this terminal\'s own live health: which parts are slow, failing or frozen, which outside service each waits for, server load and memory, and the likely cause. Real measurements from the last few minutes. Use for "why is it slow", "what is wrong", "is the feed working", "check the system".', parameters: { type: 'OBJECT', properties: {} } } as any);
 TOOLS[0].functionDeclarations.push(...(PRO_TOOL_DECLS as any[]));
 export type Role = 'owner' | 'student';
 export interface Attachment { name: string; mime: string; data: string }
@@ -615,6 +617,7 @@ class Session {
         return {copied,codeShown:true,next:'Paste in TradingView Pine Editor and verify. Not compiled here.'};
       }
       if (name === 'mt5_account') { try { const j = await agentApi('/bridge/status'); return j.connected ? { account: j.account, positions: j.positions, lastSeen: j.lastSeen } : { error: 'MT5 Bridge is not connected' }; } catch (e: any) { return { error: e.message }; } }
+      if (name === 'see_terminal') { if (this.role !== 'owner') return { error: 'Owner only.' }; try { const r = await fetch('/api/agent/core/sight', { credentials: 'include' }).then((x) => x.json()); if (!r?.ok) return { error: r?.error || 'Prime Sight is unavailable.' }; this.add('tool', '👁 Looked at the terminal itself'); return { summary: r.summary, findings: r.findings, server: r.server, areas: r.areas, links: r.links.slice(0, 20) }; } catch { return { error: 'The server did not answer. That itself means it is overloaded or offline.' }; } }
       if (name === 'terminal_guide') {
         const u = getStoredUser(); const id = args.category ? (CATEGORIES[String(args.category)] ? String(args.category) : findCategory(String(args.category))) : null;
         return id ? { text: describeCategory(id, u) } : { text: listCategories(u) };
