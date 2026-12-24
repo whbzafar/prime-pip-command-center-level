@@ -32,6 +32,7 @@ import { PdfCapabilityError, pdfHealth } from './pdfEngine.js';
 import { getDataDir } from '../../dataPath.js';
 import { mountMemory } from './memoryRoutes.js';
 import { mountOperator } from './operatorRoutes.js';
+import { mountDrive } from './primeDrive.js';
 
 /** AION core API. Staff-only for administration; members may ask the agent and see skills they are allowed to use. */
 export const coreRouter = Router();
@@ -413,6 +414,20 @@ mountOperator(coreRouter, {
   computer: {
     devices: async (u) => (await companion().view(u)).map((d) => ({ id: d.id, name: d.name, online: d.online, roots: d.roots })),
     run: async (u, deviceId, action, args, signal) => { const c = await companion().enqueue(u, deviceId, action, args); const t0 = Date.now(); for (;;) { if (signal.aborted) throw new Error('stopped'); const x = companion().get(u, c.id); if (x.state === 'done') return x.result; if (x.state === 'declined') throw new Error('You declined this on the computer.'); if (x.state === 'failed' || x.state === 'expired') throw new Error(x.error || 'the computer could not do it'); if (Date.now() - t0 > 85_000) throw new Error('the computer did not answer in time (it may be waiting for you to confirm on it)'); await new Promise((r) => setTimeout(r, 800)); } },
+  },
+});
+/* ── Prime Drive: Prime sees the owner's screen and uses the mouse and keyboard (owner only; the computer asks and enforces the rules) ── */
+mountDrive(coreRouter, {
+  staffMember: staffUser, limited, fail, router: () => (modelReady(true) ? aion().router : null),
+  devices: async (u) => (await companion().view(u)).map((d) => ({ id: d.id, name: d.name, online: d.online, capabilities: d.capabilities })),
+  send: async (u, deviceId, action, args, signal) => {
+    const c = await companion().enqueue(u, deviceId, action, args, true); const t0 = Date.now();
+    for (;;) {
+      if (signal.aborted) throw new Error('stopped'); const x = companion().get(u, c.id);
+      if (!['queued', 'sent'].includes(x.state)) { const { result, state, error } = x; x.result = undefined; x.args = {}; if (state === 'done') return result; if (state === 'declined') return { declined: true }; throw new Error(error || 'the computer could not do it'); } // pictures and typed text are dropped at once
+      if (Date.now() - t0 > 5 * 60_000) throw new Error('The computer did not answer in time. It may be waiting for your "y" in the Prime Companion window.');
+      await new Promise((r) => setTimeout(r, 250));
+    }
   },
 });
 export { userScope };

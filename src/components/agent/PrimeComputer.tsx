@@ -61,7 +61,7 @@ export const PrimeComputer: React.FC = () => {
               <p>Pairing code <b className="font-mono text-lg tracking-widest text-cyan-200" data-testid="pc-code">{pair.code}</b> <span className="text-xs text-slate-400">(valid 10 minutes, works once)</span></p>
               <ol className="mt-2 list-decimal space-y-1 pl-5 text-slate-300">
                 <li>Install <a className="text-cyan-300 underline" href="https://nodejs.org" target="_blank" rel="noopener noreferrer">Node.js</a> (version 18 or newer) if you do not have it.</li>
-                <li>Download <a className="text-cyan-300 underline" href="/companion/prime-companion.mjs" download>prime-companion.mjs</a> into a folder.</li>
+                <li>Download <a className="text-cyan-300 underline" href="/companion/prime-companion.mjs" download>prime-companion.mjs</a> into a folder. To let Prime use your screen, mouse and keyboard (Windows), also put <a className="text-cyan-300 underline" href="/companion/prime-drive.mjs" download>prime-drive.mjs</a> and <a className="text-cyan-300 underline" href="/companion/prime-hands.ps1" download>prime-hands.ps1</a> in the same folder.</li>
                 <li>Open a terminal in that folder and run (change the folder after --allow to the one Prime may use):</li>
               </ol>
               <pre className="mt-2 overflow-x-auto rounded bg-black/50 p-2 text-xs" data-testid="pc-cmd">{cmd}</pre>

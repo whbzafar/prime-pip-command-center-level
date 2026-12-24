@@ -12,6 +12,8 @@
  * something (write, move, copy, delete, open a file or website, browser automation, screenshot, run a command) is shown
  * here and runs only if you type "y". Deleted files go to <folder>/.prime-trash unless a permanent delete was asked for
  * and you confirmed it. Every action is written to ~/.prime-companion.log. Ctrl+C stops it immediately.
+ * Prime Drive (Windows): with prime-drive.mjs and prime-hands.ps1 in the same folder, Prime can see your screen and use the mouse and
+ * keyboard during a session you allow here, for at most 10 minutes. Moving the mouse or pressing a key stops it.
  * Requires Node.js 18 or newer. Browser automation additionally needs:  npm install playwright-core  (uses your Chrome).
  */
 import fs from 'node:fs';
@@ -23,7 +25,7 @@ import { execFile, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 const HOME = os.homedir();
 const CONF = path.join(HOME, '.prime-companion.json');
 const LOG = path.join(HOME, '.prime-companion.log');
@@ -79,9 +81,19 @@ function ask(question) {
   });
 }
 
+// ---------- Prime Drive (optional files next to this one) ----------
+let drive = null; const HERE = path.dirname(fileURLToPath(import.meta.url));
+const canDrive = () => process.platform === 'win32' && ['prime-drive.mjs', 'prime-hands.ps1'].every((f) => fs.existsSync(path.join(HERE, f)));
+async function driving(c) {
+  if (!canDrive()) throw new Error('Screen control needs Windows and the files prime-drive.mjs and prime-hands.ps1 in the same folder as this program.');
+  if (!drive) { const { DriveSession } = await import('./prime-drive.mjs'); drive = new DriveSession({ confirm: ask, log }); }
+  if (c.action === 'drive_start') return drive.start(c.args || {}); if (c.action === 'drive_look') return drive.look(); if (c.action === 'drive_act') return drive.act(c.args || {}); return drive.stop('stopped from Prime Agent');
+}
+
 // ---------- actions ----------
 export async function perform(c, cfg, confirm = ask) {
   const a = c.args || {}; const roots = cfg.roots;
+  if (String(c.action).startsWith('drive_')) return driving(c); // asks for the whole session, then checks every single step
   if (!READ_ONLY.has(c.action)) {
     if (c.action === 'run' && !cfg.allowShell) throw new Error('Terminal commands are switched off on this computer. Start the companion with --allow-shell to allow them (each one is still asked).');
     const ok = await confirm(`\n[Prime Agent] wants to: ${describe(c)}\nAllow? (y/N) `); log(`${ok ? 'ALLOWED' : 'DECLINED'} ${describe(c)}`); if (!ok) return { declined: true };
@@ -155,7 +167,7 @@ async function main() {
   for (const r of roots) if (!fs.existsSync(r) || !fs.statSync(r).isDirectory()) { console.error(`Allowed folder does not exist: ${r}`); process.exit(1); }
   if (roots.some((r) => path.resolve(r) === path.parse(r).root || path.resolve(r) === HOME)) console.log('Warning: you allowed a whole drive or your entire home folder. Prime Agent can read anything in it. A dedicated folder is safer.');
   const allowShell = !!(o.allowShell ?? cfg.allowShell);
-  const capabilities = ['files', 'open', 'screenshot', ...(allowShell ? ['shell'] : [])]; try { createRequire(path.join(process.cwd(), 'x.js')).resolve('playwright-core'); capabilities.push('browser'); } catch { try { createRequire(path.join(path.dirname(fileURLToPath(import.meta.url)), 'x.js')).resolve('playwright-core'); capabilities.push('browser'); } catch { /* optional */ } }
+  const capabilities = ['files', 'open', 'screenshot', ...(allowShell ? ['shell'] : []), ...(canDrive() ? ['drive'] : [])]; try { createRequire(path.join(process.cwd(), 'x.js')).resolve('playwright-core'); capabilities.push('browser'); } catch { try { createRequire(path.join(path.dirname(fileURLToPath(import.meta.url)), 'x.js')).resolve('playwright-core'); capabilities.push('browser'); } catch { /* optional */ } }
   const api = async (p, method = 'GET', body, token = cfg.token) => { const r = await fetch(`${server}/api/agent/core/companion${p}`, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(40_000) }); const j = await r.json().catch(() => ({})); if (!r.ok || j.ok === false) { const e = new Error(j.error || `HTTP ${r.status}`); e.status = r.status; throw e; } return j; };
   if (o.code) {
     const j = await api('/claim', 'POST', { code: o.code, name: o.name || os.hostname(), platform: `${process.platform}/${process.arch}`, roots, capabilities, version: VERSION }, null);

@@ -16,6 +16,7 @@ import { PrimeShow } from './agent/PrimeShow';
 import { PrimeMemory } from './agent/PrimeMemory';
 import { PrimeGuide } from './agent/PrimeGuide';
 import { PrimeOperator } from './agent/PrimeOperator';
+import { PrimeDrive } from './agent/PrimeDrive';
 import { pullMemory, queuePush, markDeleted } from '../utils/agentCloud';
 
 /**
@@ -199,6 +200,7 @@ export const PrimeAgent: React.FC = () => {
       <CourseStudio />
       <PrimeAsk />
       <PrimeBuilder />
+      <PrimeDrive />
       <PrimeComputer />
       <PrimeShow />
       <PrimeMedia />
