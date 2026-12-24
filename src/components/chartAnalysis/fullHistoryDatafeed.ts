@@ -108,6 +108,9 @@ function combine(bars: KLineData[], base: Tf, mult: number): KLineData[] {
   return out;
 }
 
+const barMs = (p: Period) => p.multiplier * ({ minute: 60_000, hour: 3_600_000, day: 86_400_000, week: 604_800_000, month: 2_678_400_000 } as Record<string, number>)[p.timespan];
+const day = (t: number) => new Date(t).toLocaleString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+
 const isIntraday = (tf: Tf) => tf !== 'd1' && tf !== 'w1' && tf !== 'mn1';
 
 function entryFor(symbol: SymbolInfo): CatalogEntry {
@@ -152,8 +155,12 @@ export class FullHistoryDatafeed implements Datafeed {
   private timers = new Map<string, ReturnType<typeof setInterval>>();
   private dukaList: Array<{ id: string; name: string; description: string }> | null = null;
   private oldest = Infinity;
+  /** True while the chart shows a past date: live prices are not appended to old candles, and the deep archive is used. */
+  private past = false;
   constructor(private onStatus?: (s: FeedStatus) => void,private primary=false) {}
-  private report(s: FeedStatus) { try { this.onStatus?.(s); } catch { /* ignore */ } }
+  /** Why the last request failed ('' when it did not): a source that is down must never read as "no more candles". */
+  private failure = '';
+  private report(s: FeedStatus) { this.failure = s.state === 'error' ? s.message : ''; try { this.onStatus?.(s); } catch { /* ignore */ } }
 
   /** Exposed so the UI can show where each pane's data comes from. */
   static describeSource(symbol: SymbolInfo, period: Period): string {
@@ -189,11 +196,18 @@ export class FullHistoryDatafeed implements Datafeed {
     return [...base, ...extra].slice(0, 80);
   }
 
-  async getHistoryKLineData(symbol: SymbolInfo, period: Period, _from: number, to: number): Promise<KLineData[]> {
+  private running = 0;
+  /** Resolves when the chart's own load (new pair or timeframe) has finished, so it cannot replace a date opened meanwhile. */
+  async idle(max = 20_000) { for (const end = Date.now() + max; this.running && Date.now() < end;) await new Promise(r => setTimeout(r, 60)); await new Promise(r => setTimeout(r, 30)); }
+  async getHistoryKLineData(symbol: SymbolInfo, period: Period, from: number, to: number): Promise<KLineData[]> {
+    this.running++;
+    try { return await this.history(symbol, period, from, to); } finally { this.running--; }
+  }
+  private async history(symbol: SymbolInfo, period: Period, _from: number, to: number): Promise<KLineData[]> {
     const e = entryFor(symbol);
     const { base, mult, binance } = periodToTf(period);
     const before = Math.min(to + 1, Date.now() + 60_000);
-    if (before > Date.now() - 60_000) this.oldest = Infinity; // fresh load (new symbol / timeframe)
+    if (before > Date.now() - 60_000 && !this.paging) { this.oldest = Infinity; this.past = false; } // fresh load (new symbol / timeframe)
     const done = (bars: KLineData[], source: string, reachedStart = false): KLineData[] => {
       if (bars.length) this.oldest = Math.min(this.oldest, bars[0].timestamp);
       this.report({ state: !bars.length || reachedStart ? 'start' : 'ok', source, oldest: Number.isFinite(this.oldest) ? this.oldest : undefined });
@@ -201,7 +215,7 @@ export class FullHistoryDatafeed implements Datafeed {
     };
     this.report({ state: 'loading', source: '' });
     try {
-      const venue=this.primary&&!e.binance&&venueFor(e.ticker,e.market||'');
+      const venue=this.primary&&!this.past&&!e.binance&&venueFor(e.ticker,e.market||'');
       if(venue){
         const rows=await brokerBars(venue,replayTf(period.text));
         return done(rows.filter(b=>b.timestamp<before).map(b=>({...b})),venue,true);
@@ -232,7 +246,51 @@ export class FullHistoryDatafeed implements Datafeed {
     }
   }
 
-  subscribe(symbol: SymbolInfo, period: Period, callback: DatafeedSubscribeCallback): void {
+  private paging = false;
+  private async page(symbol: SymbolInfo, period: Period, end: number) {
+    this.paging = true;
+    try {
+      const rows = await this.getHistoryKLineData(symbol, period, 0, end);
+      if (!rows.length && this.failure) throw new Error(`The price source did not answer (${this.failure}). Please try again.`);
+      return rows;
+    } finally { this.paging = false; }
+  }
+  /** Candles after `last`, without skipping any: a page that starts later than `last` is joined with the pages before it. */
+  async after(symbol: SymbolInfo, period: Period, last: number): Promise<{ bars: KLineData[]; end: boolean }> {
+    const bar = barMs(period);
+    for (const span of [300, 3000, 30_000]) { // wider steps only when the market was closed (weekend, holidays, thin history)
+      const limit = Math.min(Date.now(), last + span * bar);
+      let rows = await this.page(symbol, period, limit);
+      for (let i = 0; i < 12 && rows.length && rows[0].timestamp > last + bar; i++) {
+        const older = await this.page(symbol, period, rows[0].timestamp - 1);
+        if (!older.length || older[0].timestamp >= rows[0].timestamp) break;
+        rows = [...older.filter(b => b.timestamp < rows[0].timestamp), ...rows];
+      }
+      const bars = rows.filter(b => b.timestamp > last);
+      if (bars.length || limit >= Date.now()) return { bars, end: limit >= Date.now() };
+    }
+    return { bars: [], end: true };
+  }
+  /** Candles around a moment in the past. `index` is the first candle at or after it. */
+  async around(symbol: SymbolInfo, period: Period, at: number): Promise<{ bars: KLineData[]; index: number; note: string }> {
+    this.past = true; this.oldest = Infinity;
+    const bar = barMs(period);
+    let bars = await this.page(symbol, period, Math.min(Date.now(), at + 150 * bar));
+    if (!bars.length) { // before the first record: open the beginning instead of an empty chart
+      const first = await this.after(symbol, period, at);
+      if (!first.bars.length) throw new Error('No candles are available for that date.');
+      return { bars: first.bars, index: 0, note: `History starts on ${day(first.bars[0].timestamp)}.` };
+    }
+    if (bars[bars.length - 1].timestamp < at) bars = [...bars, ...(await this.after(symbol, period, bars[bars.length - 1].timestamp)).bars];
+    let index = bars.findIndex(b => b.timestamp + bar > at);
+    if (index < 0) index = bars.length - 1;
+    const off = bars[index].timestamp - at;
+    return { bars, index, note: off > bar ? `Market closed, showing ${day(bars[index].timestamp)}` : '' };
+  }
+  get inPast() { return this.past; }
+
+  subscribe(symbol: SymbolInfo, period: Period, push: DatafeedSubscribeCallback): void {
+    const callback: DatafeedSubscribeCallback = (b) => { if (!this.past) push(b); };
     const key = `${symbol.ticker}|${period.text}`;
     this.unsubscribe(symbol, period);
     const e = entryFor(symbol);

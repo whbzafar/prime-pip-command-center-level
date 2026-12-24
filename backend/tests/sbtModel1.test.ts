@@ -204,7 +204,7 @@ describe('SBT Conditions section', () => {
       for (const v of c.variations) { expect(v.bullishImage).not.toBe(v.bearishImage); files.push(v.bullishImage, v.bearishImage); }
     }
     expect(new Set(files).size).toBe(files.length);
-    for (const f of files) expect(fs.existsSync(`public${f}`)).toBe(true);
+    for (const f of files) expect(fs.existsSync(`public${f.split("?")[0]}`), f).toBe(true); // the address may end in a version, ?v=…
   });
 });
 

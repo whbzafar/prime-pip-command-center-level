@@ -1,11 +1,17 @@
 import { RouteHealth } from './routeHealth.js';
 import { validate, type Schema } from './schema.js';
 
-export interface ModelRequest { prompt: string; images?: string[]; /* base64 JPEG */ system?: string; needs?: Array<'vision' | 'json' | 'long'>; difficulty?: 'easy' | 'normal' | 'hard'; schema?: Schema; checkOutput?: (value: unknown) => boolean; maxCostUsd?: number; /** model ids / providers to skip (used for independent cross-checks) */ exclude?: string[]; excludeProviders?: string[]; temperature?: number }
+/** The free allowance is used up or the key was refused: do not try this model again before `waitMs` has passed. */
+export class ModelBusy extends Error { constructor(message: string, readonly waitMs: number) { super(message); } }
+export interface ModelRequest { prompt: string; images?: string[]; /* base64 JPEG */ system?: string; needs?: Array<'vision' | 'json' | 'long'>; /** Use only these model ids. */ only?: string[]; difficulty?: 'easy' | 'normal' | 'hard'; schema?: Schema; checkOutput?: (value: unknown) => boolean; maxCostUsd?: number; /** model ids / providers to skip (used for independent cross-checks) */ exclude?: string[]; excludeProviders?: string[]; temperature?: number }
 export interface ModelAdapter {
   id: string; provider: string; tier: 1 | 2 | 3; local: boolean; contextTokens: number;
   vision: boolean; json: boolean; costPer1kUsd: number;
   complete: (req: ModelRequest) => Promise<string>;
+  /** Company that made the model. Answers from different makers are independent of each other. */
+  maker?: string;
+  /** False while it cannot be used (no key, or no longer offered). Such a model is skipped, never tried. */
+  available?: () => boolean;
 }
 export interface RouteResult { text: string; json?: unknown; model: string; provider?: string; attempts: Array<{ model: string; ok: boolean; error?: string; ms: number }>; costUsd: number }
 
@@ -22,7 +28,7 @@ export class ModelRouter {
   private cooldown = new Map<string, number>();
   readonly stats = new Map<string, { calls: number; fails: number; ms: number; costUsd: number }>();
   register(a: ModelAdapter) { if (this.adapters.some((x) => x.id === a.id)) throw new Error('Duplicate model id'); this.adapters.push(a); }
-  capabilities() { return this.adapters.map(({ complete, ...rest }) => ({ ...rest, stats: this.stats.get(rest.id) || null })); }
+  capabilities() { return this.adapters.filter((a) => a.available?.() !== false).map(({ complete, available, ...rest }) => ({ ...rest, stats: this.stats.get(rest.id) || null })); }
 
   candidates(req: ModelRequest): ModelAdapter[] {
     const need = new Set(req.needs || []); if (req.images?.length) need.add('vision'); if (req.schema) need.add('json');
@@ -31,7 +37,7 @@ export class ModelRouter {
     const want: 1 | 2 | 3 = req.difficulty === 'hard' ? 3 : req.difficulty === 'easy' ? 1 : 2;
     const now = Date.now();
     return this.adapters
-      .filter((a) => !(req.exclude || []).includes(a.id) && !(req.excludeProviders || []).includes(a.provider))
+      .filter((a) => a.available?.() !== false && (!req.only || req.only.includes(a.id)) && !(req.exclude || []).includes(a.id) && !(req.excludeProviders || []).includes(a.provider))
       .filter((a) => (!need.has('json') || a.json) && (!need.has('vision') || a.vision) && a.contextTokens >= tok + 500 && (this.cooldown.get(a.id) || 0) <= now)
       .filter((a) => req.maxCostUsd === undefined || (tok / 1000) * a.costPer1kUsd <= req.maxCostUsd)
       // prefer free/local, then a tier close to the wanted difficulty, then cheaper
@@ -73,7 +79,9 @@ export class ModelRouter {
         this.health.record(group, a.id, false, 0);
         st.ms += Date.now() - t0;
         st.fails++; attempts.push({ model: a.id, ok: false, error: String(e?.message || e).slice(0, 160), ms: Date.now() - t0 });
-        if (!correction && /\b404\b|model is no longer available/i.test(String(e?.message))) this.cooldown.set(a.id, Date.now() + 300000);
+        const wait = e instanceof ModelBusy ? e.waitMs : 0;
+        if (wait) this.cooldown.set(a.id, Date.now() + wait);
+        else if (!correction && /\b404\b|model is no longer available/i.test(String(e?.message))) this.cooldown.set(a.id, Date.now() + 300000);
         else if (!correction && st.fails >= 3 && st.fails / st.calls > 0.5) this.cooldown.set(a.id, Date.now() + 60_000);
       }
     }

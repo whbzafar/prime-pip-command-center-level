@@ -9,7 +9,9 @@ import { VersionedStore, type Kv } from './persist.js';
  * Device tokens are stored only as SHA-256 hashes. Commands are kept in memory and expire.
  */
 export const ACTIONS = ['list', 'stat', 'read', 'search', 'write', 'mkdir', 'move', 'copy', 'delete', 'open_file', 'open_url', 'browse', 'run', 'screenshot'] as const;
-export type Action = typeof ACTIONS[number];
+/** Prime Drive's own actions. Kept apart so the general command and plan routes can never start or steer a screen session. */
+export const DRIVE_ACTIONS = ['drive_start', 'drive_look', 'drive_act', 'drive_stop'] as const;
+export type Action = typeof ACTIONS[number] | typeof DRIVE_ACTIONS[number];
 /** Actions the companion performs without asking (read-only, inside allowed folders). Everything else asks on the device. */
 export const READ_ONLY: Action[] = ['list', 'stat', 'read', 'search'];
 export interface Device { id: string; userId: string; name: string; platform: string; roots: string[]; capabilities: string[]; tokenHash: string; createdAt: number; lastSeen: number; revoked: boolean; version: string }
@@ -27,7 +29,9 @@ export function validateArgs(action: Action, a: Record<string, unknown>): string
     case 'move': case 'copy': return s('from') && s('to') ? null : 'from and to are required';
     case 'open_url': case 'browse': { const u = String(a.url || ''); if (!/^https?:\/\//i.test(u) || u.length > 2000) return 'an http(s) url is required'; if (action === 'browse' && a.steps !== undefined && (!Array.isArray(a.steps) || a.steps.length > 30)) return 'steps must be a list of at most 30 steps'; return null; }
     case 'run': return s('command', 1000) ? null : 'command is required';
-    case 'screenshot': return null;
+    case 'screenshot': case 'drive_look': case 'drive_stop': return null;
+    case 'drive_start': return s('goal', 300) ? null : 'goal is required';
+    case 'drive_act': return Array.isArray(a.commands) && a.commands.length > 0 && a.commands.length <= 6 ? null : '1 to 6 commands are required';
   }
 }
 
@@ -61,8 +65,8 @@ export class CompanionHub {
   async view(userId: string) { return (await this.list(userId)).filter((d) => !d.revoked).map(({ tokenHash, userId: _u, ...d }) => ({ ...d, online: this.now() - d.lastSeen < ONLINE_MS })); }
   async revoke(userId: string, deviceId: string) { const d = (await this.devices.get(deviceId))?.value; if (!d || d.userId !== userId) throw new Error('Not found.'); await this.devices.put(d.id, { ...d, revoked: true }, { by: userId, reason: 'disconnected' }); for (const c of this.cmds.values()) if (c.deviceId === d.id && (c.state === 'queued' || c.state === 'sent')) { c.state = 'expired'; c.error = 'device disconnected'; } this.wake(d.id); return true; }
 
-  async enqueue(userId: string, deviceId: string, action: string, args: Record<string, unknown>): Promise<Command> {
-    if (!(ACTIONS as readonly string[]).includes(action)) throw new Error(`Unknown action. Allowed: ${ACTIONS.join(', ')}.`);
+  async enqueue(userId: string, deviceId: string, action: string, args: Record<string, unknown>, drive = false): Promise<Command> {
+    if (!((drive ? DRIVE_ACTIONS : ACTIONS) as readonly string[]).includes(action)) throw new Error(`Unknown action. Allowed: ${ACTIONS.join(', ')}.`);
     const d = (await this.devices.get(deviceId))?.value; if (!d || d.userId !== userId || d.revoked) throw new Error('That computer is not paired to your account.');
     const bad = validateArgs(action as Action, args || {}); if (bad) throw new Error(bad);
     const mine = [...this.cmds.values()].filter((c) => c.userId === userId && (c.state === 'queued' || c.state === 'sent')); if (mine.length >= 20) throw new Error('20 commands are already waiting. Let them finish first.');

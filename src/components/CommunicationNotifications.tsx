@@ -1,12 +1,17 @@
 import {TerminalThemes} from './TerminalThemes';
+import { WhatsNew } from './WhatsNew';
 import React, { useEffect, useRef, useState } from 'react';
-import { LevelAlertBanner, LevelAlertEnablePrompt } from './sbt/LevelAlerts';
-import { openChart } from './fundamentalAnalysis/LiveBiasStrip';
-import { AnnouncementsCenter } from './alerts/AnnouncementsCenter';
-import { MessageSquare, Phone, Users, X } from 'lucide-react';
+import { WhenIdle } from './common/deferred';
+import { Megaphone, MessageSquare, Phone, Users, X } from 'lucide-react';
 import { UserAccount } from '../types';
-import { DemoAnnouncements } from './alerts/DemoAnnouncements';
 import { hasFullAccess } from '../utils/authClient';
+
+// Announcements and level alerts bring market data with them, so they start right after the first screen has been drawn.
+const AnnouncementsCenter = React.lazy(() => import('./alerts/AnnouncementsCenter').then((m) => ({ default: m.AnnouncementsCenter })));
+const DemoAnnouncements = React.lazy(() => import('./alerts/DemoAnnouncements').then((m) => ({ default: m.DemoAnnouncements })));
+const LevelAlertsLayer = React.lazy(() => Promise.all([import('./sbt/LevelAlerts'), import('./fundamentalAnalysis/LiveBiasStrip')]).then(([a, b]) => ({ default: () => <><a.LevelAlertBanner onOpen={b.openChart} /><a.LevelAlertEnablePrompt /></> })));
+/** Keeps the button's place while Announcements is starting. */
+const AnnouncementsStarting = <span aria-hidden className="flex items-center gap-1.5 rounded-xl border border-fuchsia-300/60 bg-gradient-to-r from-violet-600 to-fuchsia-500 px-2.5 py-2 text-[11px] font-bold text-white opacity-60"><Megaphone className="h-4 w-4" /><span className="hidden sm:inline">Announcements</span></span>;
 
 type AppNotification = {
   id: string;
@@ -123,7 +128,7 @@ export const CommunicationNotifications: React.FC<CommunicationNotificationsProp
     // Guest / demo: only the Pakistan-news announcements are available.
     return (
       <div className="ppfx-global-float fixed top-[calc(env(safe-area-inset-top,0px)+0.75rem)] right-[calc(env(safe-area-inset-right,0px)+0.75rem)] z-[80] flex items-center gap-1.5">
-        <TerminalThemes/><DemoAnnouncements onOpenSubscription={onOpenSubscription} />
+        <TerminalThemes/><WhatsNew /><WhenIdle fallback={AnnouncementsStarting}><DemoAnnouncements onOpenSubscription={onOpenSubscription} /></WhenIdle>
       </div>
     );
   }
@@ -144,10 +149,9 @@ export const CommunicationNotifications: React.FC<CommunicationNotificationsProp
 
   return (
     <>
-      {isSubscriber && <LevelAlertBanner onOpen={openChart} />}
-      {isSubscriber && <LevelAlertEnablePrompt />}
+      {isSubscriber && <WhenIdle><LevelAlertsLayer /></WhenIdle>}
       <div className="ppfx-global-float fixed top-[calc(env(safe-area-inset-top,0px)+0.75rem)] right-[calc(env(safe-area-inset-right,0px)+0.75rem)] z-[80] flex items-center gap-1.5">
-        <TerminalThemes/>{isSubscriber ? <AnnouncementsCenter /> : <DemoAnnouncements onOpenSubscription={onOpenSubscription} />}
+        <TerminalThemes/><WhatsNew owner={currentUser.role === 'ADMIN' || currentUser.role === 'DEVELOPER'} /><WhenIdle fallback={AnnouncementsStarting}>{isSubscriber ? <AnnouncementsCenter /> : <DemoAnnouncements onOpenSubscription={onOpenSubscription} />}</WhenIdle>
         {onOpenCommunication && (
           <div className="relative">
             <button type="button" onClick={() => setMsgOpen((open) => !open)} title="Messages" aria-label="Messages" aria-expanded={msgOpen} className="relative p-2 rounded-xl bg-slate-950/95 border border-slate-700 hover:border-cyan-500/50">

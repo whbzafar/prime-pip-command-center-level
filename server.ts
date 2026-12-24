@@ -271,6 +271,7 @@ import { sentimentService } from "./server/sentiment/sentimentService.js";
 import { backtestRouter } from "./server/backtestReplayService.js";
 import { agentRouter, setAgentDeps } from "./server/agent/routes.js";
 import { coreRouter, setCoreDeps } from "./server/agent/core/routes.js";
+import { sightMiddleware, startSight } from "./server/agent/core/primeSight.js";
 import { cachedMediaHealth } from "./server/agent/core/mediaHealth.js";
 import { pdfSelfTest } from "./server/agent/core/pdfEngine.js";
 import { studioRouter, setStudioDeps } from "./server/agent/studio.js";
@@ -314,6 +315,9 @@ import { stream as motivationStream, similar as motivationSimilar, trending as m
 import { privateListUpdate as secListUpdate } from './server/durableStore.js';
 
 const app = express();
+// Prime Sight: passive map and timing of the terminal's own parts (counts only; no addresses, bodies or users).
+startSight();
+app.use(sightMiddleware());
 // White-label: provider/model names never reach users (error texts, notices, model labels).
 app.use('/api', (_req, res, next) => { const send = res.json.bind(res); res.json = ((b: any) => send(brandScrub(b))) as any; next(); });
 app.get("/api/health", (_req, res) => {

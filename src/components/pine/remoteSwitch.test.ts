@@ -209,3 +209,21 @@ it('restores a labelled partial result when a switch interrupts refinement befor
   expect(status).toHaveBeenLastCalledWith('');
   b.stop();
 });
+
+it('paints a prepared result first, says so, and replaces it with the live calculation',async()=>{
+  vi.useFakeTimers();
+  vi.stubGlobal('window',new EventTarget());
+  const status=vi.fn(), onModel=vi.fn(), onDone=vi.fn();
+  const engine=new RemotePineEngine('FOREXCOM',undefined,undefined,t=>'FOREXCOM:'+t,status);
+  const prepared=await engine.prepare('ppfx:s','ind_s');
+  const bars=Array.from({length:300},(_,i)=>({time:7+i*2592000000,open:1,high:2,low:0,close:1})); // short monthly history
+  const frames=[{ok:true,ready:true,previewBars:300,model:{title:'ready'}},{ok:true,model:{title:'live'}}];
+  vi.mocked(requestCalculation).mockReset();
+  vi.mocked(requestCalculation).mockResolvedValueOnce(new Response(frames.map(f=>JSON.stringify(f)).join('\n')+'\n',{headers:{'content-type':'application/x-ndjson'}}));
+  const session=engine.execute({prepared,market:{symbol:'TRADINGVIEW:XAUUSD',timeframe:'M'},bars},{onModel,onDone});
+  await vi.advanceTimersByTimeAsync(500);
+  expect(onModel.mock.calls.map(([m])=>m.title)).toEqual(['ready','live']);
+  expect(status).toHaveBeenCalledWith(expect.stringContaining('SBT ready'));
+  expect(status).toHaveBeenLastCalledWith('');
+  session.stop();
+});

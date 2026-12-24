@@ -3,10 +3,12 @@
  *   POST /api/bot/reservations        reserve a place for the SBT trading bot (public)
  *   POST /api/insights/feedback       "what is missing / how does this feel" (public)
  *   POST /api/insights/error          automatic error reports from the app (public, rate-limited)
+ *   POST /api/insights/speed          how fast the page felt (two times and a section name; memory only)
  *   POST /api/insights/usage          which sections people open (counts only, no personal data)
  *   GET  /api/admin/hub               everything above, for the owner (mounted with requireDeveloper)
  * Stored privately (Redis, or the encrypted backup store) — never in the public bucket in readable form.
  */
+import { primeSight } from '../agent/core/primeSight.js';
 import { Router, type Request, type Response, type RequestHandler } from 'express';
 import crypto from 'crypto';
 import { privateListGet, privateListUpdate } from '../durableStore.js';
@@ -80,6 +82,12 @@ export function createHubRouter(requireDeveloper: RequestHandler) {
       });
     } catch { /* best effort */ }
     return res.json({ ok: true });
+  });
+
+  // How fast the page felt to one visitor: kept in memory for Prime Sight only, never stored.
+  r.post('/insights/speed', (req: Request, res: Response) => {
+    if (!limited(req, 'spd', 30, 3_600_000)) primeSight.visit(req.body);
+    return res.status(204).end();
   });
 
   r.post('/insights/usage', async (req: Request, res: Response) => {

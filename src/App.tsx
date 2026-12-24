@@ -11,6 +11,7 @@ const FounderExperienceModal = React.lazy(() => import('./components/FounderExpe
 import { setOpenTrades } from './services/openPositions';
 import { DisciplineGuard, DisciplineToast, TraderDnaPanel } from './components/dna/TraderDnaPanel';
 import { startInsights, trackSection } from './utils/insights';
+import { speedScreen, startVisitorSpeed } from './utils/visitorSpeed';
 import { trackState, type AnalyticsState } from './services/analyticsClient';
 import { useLoginLocation } from './utils/preciseLocation';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -29,13 +30,10 @@ import { calculateDashboardMetrics, journalChange } from './utils/tradeAnalytics
 import { LoginModal } from './components/LoginModal';
 const FirstOpenLoginScreen = deferredScreen(() => import('./components/FirstOpenLoginScreen').then(m => ({default:m.FirstOpenLoginScreen})),<TabFallback />);
 import { MobileBottomNav } from './components/MobileBottomNav';
-import { SubscriptionPage } from './components/SubscriptionPage';
 import {PrivateUpdate} from './components/pine/PrivateUpdate';
-import GuestPrime from './components/agent/GuestPrime';
-import { LiveDock } from './components/agent/LiveAgent';
-import { ChartStage } from './components/agent/ChartStage';
-import { BuildStage } from './components/agent/BuildStage';
-import { liveSession, CATEGORIES } from './utils/liveSession';
+import { CATEGORIES } from './data/terminalCategories';
+import { liveContext } from './utils/liveContext';
+import { deferredScreen, lazyModal, WhenIdle } from './components/common/deferred';
 import { SubscriptionGateModal } from './components/SubscriptionGateModal';
 import { SbtIndicatorBanner } from './components/subscription/SbtIndicatorBanner';
 import { planPriceShort, isLifetimeOfferActive, PRICE_STANDARD, PRICE_WITH_CODE } from './config/pricing';
@@ -71,28 +69,17 @@ import { playDisciplineAlert } from './utils/audioAlerts';
 import { getKarachiDate, getKarachiTime } from './utils/time';
 const AppearanceControls = lazyModal<React.ComponentProps<typeof import('./components/AppearanceControls').AppearanceControls>>(()=>import('./components/AppearanceControls'),'AppearanceControls');
 // The category directory must stay available even while a release replaces lazy chunks.
-import { AllCategoriesModal } from './components/AllCategoriesModal';
 import { AppFooter } from './components/AppFooter';
 import { CommunicationNotifications } from './components/CommunicationNotifications';
 import { TabErrorBoundary } from './components/common/TabErrorBoundary';
 
-// Heavy modals load only when opened (keeps the first download small).
-function lazyModal<P extends object>(load: () => Promise<any>, name: string): React.FC<P> {
-  const C = React.lazy(async () => {
-    const module = await load();
-    // Vite can resolve to undefined when an update interrupted a preloaded import.
-    if (!module?.[name]) throw new Error('Failed to fetch dynamically imported module: ' + name);
-    return { default: module[name] };
-  });
-  return function DeferredModal(props: P) {
-    // Load on first open, then keep the component mounted to preserve drafts.
-    const open = (props as {isOpen?:boolean}).isOpen !== false;
-    const [opened, setOpened] = React.useState(open);
-    React.useEffect(() => { if (open) setOpened(true); }, [open]);
-    if (!open && !opened) return null;
-    return <React.Suspense fallback={null}><C {...(props as any)} /></React.Suspense>;
-  };
-}
+const AllCategoriesModal = lazyModal<any>(() => import('./components/AllCategoriesModal'), 'AllCategoriesModal');
+const SubscriptionPage = deferredScreen<any>(() => import('./components/SubscriptionPage').then((m) => ({ default: m.SubscriptionPage })), <div className="flex items-center justify-center gap-2 py-24 text-xs text-slate-400"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>);
+// Assistant dock and its stages: loaded right after the first screen has been drawn, never before it.
+const LiveDock = React.lazy(() => import('./components/agent/LiveAgent').then((m) => ({ default: m.LiveDock })));
+const GuestPrime = React.lazy(() => import('./components/agent/GuestPrime'));
+const ChartStage = React.lazy(() => import('./components/agent/ChartStage').then((m) => ({ default: m.ChartStage })));
+const BuildStage = React.lazy(() => import('./components/agent/BuildStage').then((m) => ({ default: m.BuildStage })));
 const UserProfileModal = lazyModal<any>(() => import('./components/UserProfileModal'), 'UserProfileModal');
 const TraderExperienceProfileModal = lazyModal<any>(() => import('./components/evolution/TraderExperienceProfileModal'), 'TraderExperienceProfileModal');
 const OnboardingModal = lazyModal<any>(() => import('./components/OnboardingModal'), 'OnboardingModal');
@@ -141,13 +128,6 @@ function TabFallback(){return (
   <div className="flex items-center justify-center gap-2 py-24 text-xs font-mono-code text-slate-400"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>
 );}
 
-function deferredScreen<P extends object>(load:()=>Promise<{default:React.ComponentType<P>}>, fallback:React.ReactNode) {
-  const Screen=React.lazy(load);
-  return function Deferred(props:P){
-    return <React.Suspense fallback={fallback}><Screen {...props as any}/></React.Suspense>
-  };
-}
-
 export default function App() {
   // Navigation State
   const [switching,startSwitch] = React.useTransition();
@@ -160,12 +140,12 @@ export default function App() {
   const [founderMin, setFounderMin] = useState(false);
   useEffect(() => { const f = () => { setFounderMin(false); setFounderOpen(true); }; window.addEventListener('ppfx-open-founder', f); return () => window.removeEventListener('ppfx-open-founder', f); }, []);
   // Prime Agent can open any category during a live call; the call itself keeps running.
-  useEffect(() => { if (CATEGORIES[activeTab]) liveSession.context(`The user opened the ${CATEGORIES[activeTab]} category`); }, [activeTab]);
+  useEffect(() => { if (CATEGORIES[activeTab]) liveContext(`The user opened the ${CATEGORIES[activeTab]} category`); }, [activeTab]);
 
   // Health + usage signals (errors on screen, which sections are opened). Declared up here: hooks must run before any early return.
-  useEffect(() => { startInsights(); }, []);
+  useEffect(() => { startInsights(); startVisitorSpeed(); }, []);
   useEffect(() => { startBackupNotice(); }, []);
-  useEffect(() => { trackSection(String(activeTab)); }, [activeTab]);
+  useEffect(() => { trackSection(String(activeTab)); speedScreen(String(activeTab)); }, [activeTab]);
 
   // Demo Mode State with persistence to prevent repeated login prompts
   const [isDemoMode, setIsDemoMode] = useState<boolean>(() => {
@@ -1221,7 +1201,7 @@ export default function App() {
   if (!currentUser && !isDemoMode) {
     return (
       <>
-        <GuestPrime/>
+        <WhenIdle><GuestPrime/></WhenIdle>
         <button className="fixed bottom-4 left-4 z-[100001] rounded-full bg-slate-950 text-amber-300 border border-amber-300/40 px-4 py-2 text-sm" onClick={()=>setIsReviewsOpen(true)}>★ Read or write reviews</button>
         {isReviewsOpen&&<CommunityReviewsModal isOpen onClose={()=>setIsReviewsOpen(false)}/>}
         <FirstOpenLoginScreen
@@ -1238,7 +1218,7 @@ export default function App() {
   if (isUnpaidUser && !gateDismissed) {
     return (
       <div className="prime-command-shell w-full min-h-screen text-slate-100 flex items-center justify-center">
-        <GuestPrime/>
+        <WhenIdle><GuestPrime/></WhenIdle>
         {gateEl}
         {subscriptionEl}
         {loginModalEl}
@@ -1844,12 +1824,11 @@ export default function App() {
       {loginModalEl}
 
       {subscriptionEl}
-      {(currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER' || currentUser?.isDeveloper)
+      <WhenIdle>{(currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER' || currentUser?.isDeveloper)
         ? <LiveDock role="owner" userId={currentUser?.id} userName={currentUser?.name || currentUser?.username} hidden={activeTab === 'PRIME_AGENT'} onOpen={() => setActiveTab('PRIME_AGENT')} />
-        : !hasPaidAccess(currentUser) ? <GuestPrime/> : (currentUser || isDemoMode) && <LiveDock role="student" userId={currentUser?.id} userName={currentUser?.name || currentUser?.username} locked={!hasFullAccess(currentUser)} onLocked={() => setIsSubscriptionModalOpen(true)} />}
+        : !hasPaidAccess(currentUser) ? <GuestPrime/> : (currentUser || isDemoMode) && <LiveDock role="student" userId={currentUser?.id} userName={currentUser?.name || currentUser?.username} locked={!hasFullAccess(currentUser)} onLocked={() => setIsSubscriptionModalOpen(true)} />}</WhenIdle>
       {isUserAdmin(currentUser) && window.location.hash==='#sbt-update' && <aside className="fixed top-20 right-4 z-[2147483646] p-4 bg-slate-950 rounded-xl"><PrivateUpdate/></aside>}
-      <ChartStage />
-      <BuildStage key={currentUser?.id || 'signed-out'} />
+      <WhenIdle><ChartStage /><BuildStage key={currentUser?.id || 'signed-out'} /></WhenIdle>
 
       {/* Automated Trade Limit & Loss Alert System */}
       <TradeLimitAlertSystem

@@ -117,6 +117,18 @@ describe('private Pine indicators', () => {
     expect(frames[0].previewBars).toBe(240);
     expect(frames[1].previewBars).toBeUndefined();
     expect(frames[1].model).toBeTruthy();
+    // A prepared gold result is written before the calculation, only for someone who has access.
+    const { readyResults } = await import('./sbtSnapshots');
+    const find = vi.spyOn(readyResults, 'find').mockReturnValue({ at: 1, barTimes: [1, 2], model: { title: 'prepared' } });
+    const goldRun = { id, market: { symbol: 'TRADINGVIEW:XAUUSD', timeframe: '60' }, brokerFeed: 'FOREXCOM:XAUUSD', stream: true, preview: true, bars };
+    const prepared = await call('student', 'POST', '/api/pine/run', goldRun);
+    const parts = (await prepared.text()).trim().split('\n').map(line => JSON.parse(line));
+    expect(parts).toHaveLength(2);
+    expect(parts[0]).toMatchObject({ ok: true, ready: true, model: { title: 'prepared' } });
+    expect(parts[1].ready).toBeUndefined();
+    expect(parts[1].model.series.length).toBeGreaterThan(0);
+    expect((await call('student2', 'POST', '/api/pine/run', goldRun)).status).toBe(404);
+    find.mockRestore();
     await call('admin', 'PUT', '/api/pine/grants/s1', { granted: false });
     expect((await call('student', 'POST', '/api/pine/run', { id, market: { symbol: 'EURUSD', timeframe: '60' }, bars })).status).toBe(404);
   });

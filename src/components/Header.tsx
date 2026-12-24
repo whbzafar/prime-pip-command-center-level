@@ -72,11 +72,12 @@ import { playDisciplineAlert, getAlertSettings, toggleSoundEnabled, AlertSetting
 import { DailyPrayerBar } from './DailyPrayerBar';
 import { LiquidGlassThemeToggle } from './LiquidGlassThemeToggle';
 import { EvolutionStatusBadge } from './evolution/EvolutionStatusBadge';
-import { GlobalTimeSessionModal } from './GlobalTimeSessionModal';
+import { lazyModal } from './common/deferred';
+const GlobalTimeSessionModal = lazyModal<any>(() => import('./GlobalTimeSessionModal'), 'GlobalTimeSessionModal');
 import { GlobalSearch } from './GlobalSearch';
 import CommandPalette from './CommandPalette';
 import { BriefHost } from './fundamentalAnalysis/Brief';
-import { openChart } from './fundamentalAnalysis/LiveBiasStrip';
+import { openChart } from '../utils/openChart';
 import { isCategoryLockedInDemo } from '../data/categorySummaries';
 import { CategoryShowcase } from './CategoryShowcase';
 import { hasFullAccess, isUserAdmin } from '../utils/authClient';

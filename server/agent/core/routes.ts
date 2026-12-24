@@ -1,6 +1,12 @@
 import {profiles,experiment} from './discoveryLab.js';
 import express, { Router, type Request, type Response } from 'express';
-import { registerFreeProviders } from './providers.js';
+import { missingProviders, PROVIDERS, refreshModels, registerFreeProviders } from './providers.js';
+import { ModelKeys } from './modelKeys.js';
+import { modelReport, mountModels } from './modelRoutes.js';
+import { getBreakingNews } from '../../routes/breakingNewsRoutes.js';
+import { getRange } from '../../economicCalendarService.js';
+import { getSnapshot } from '../../macro/macroService.js';
+import { durableEnabled, privateGet, privateSet } from '../../durableStore.js';
 import { crossCheck } from './brain.js';
 import { buildProject } from './buildEngine.js';
 import { makeModel } from './model3d.js';
@@ -32,13 +38,17 @@ import { PdfCapabilityError, pdfHealth } from './pdfEngine.js';
 import { getDataDir } from '../../dataPath.js';
 import { mountMemory } from './memoryRoutes.js';
 import { mountOperator } from './operatorRoutes.js';
+import { mountDrive } from './primeDrive.js';
+import { primeSight } from './primeSight.js';
+import { probeHost } from './netDiagnose.js';
 
 /** AION core API. Staff-only for administration; members may ask the agent and see skills they are allowed to use. */
 export const coreRouter = Router();
 type Deps = { requireStaff: (req: any, res: any) => Promise<boolean>; requireMember: (req: any, res: any) => Promise<boolean>; getAi: () => any | null };
 let deps: Deps = { requireStaff: async () => false, requireMember: async () => false, getAi: () => null };
 let booted = false;
-let brainProviders: { registered: string[]; missing: Array<{ provider: string; needs: string; signup: string }> } = { registered: [], missing: [] };
+let modelKeys: ModelKeys | null = null;
+const keys = () => (modelKeys ||= new ModelKeys(getDataDir(), process.env, durableEnabled ? { get: privateGet, set: privateSet } : undefined));
 export const setCoreDeps = (d: Deps) => { deps = d; };
 
 function aion() {
@@ -46,7 +56,10 @@ function aion() {
   if (!booted) {
     booted = true;
     for (const [m, t] of primeModels) { try { a.router.register(geminiAdapter(() => deps.getAi(), m, t)); } catch { /* already registered */ } }
-    brainProviders = registerFreeProviders(a.router);
+    registerFreeProviders(a.router, keys().settings);
+    // Free models change names often: read each service's own list shortly after start and twice a day.
+    const refresh = () => { for (const p of PROVIDERS) void refreshModels(p, keys().settings); };
+    void keys().restore().then(refresh, refresh); setInterval(refresh, 12 * 3_600_000).unref?.();
     void recoverJobs(a).catch(() => undefined);
     setInterval(() => { void a.teaching.purgeExpired().catch(() => undefined); }, 3_600_000).unref?.();
   }
@@ -177,7 +190,7 @@ coreRouter.get('/core/discover/sources', async (req, res) => { const u = await m
 // Real network probes of every source; staff only, one at a time, because it spends other people's rate limits.
 let verifying = false;
 coreRouter.post('/core/discover/verify', express.json({ limit: '1kb' }), async (req, res) => { if (!(await deps.requireStaff(req, res))) return; const u2 = await member(req, res); if (!u2) return; if (verifying) return fail(res, 'A verification is already running.', 429); verifying = true; try { const only = Array.isArray(req.body?.sources) ? req.body.sources.map(String) : undefined; const { value: results } = await aion().jobCenter.run(u2, 'discovery-verify', 'Live check of discovery sources', async (jc) => { const rs = await aion().discovery.verifyLive(only as any); rs.forEach((r, i) => jc.step(i + 1, r.source, r.ok ? 'done' : 'failed', `${r.status}: ${r.detail}`)); return rs; }); res.json({ ok: true, results, sources: await aion().discovery.sourceStatus() }); } catch (e) { fail(res, e); } finally { verifying = false; } });
-coreRouter.get('/core/brain/status', async (req, res) => { const u = await member(req, res); if (!u) return; const a = aion(); const live = a.router.capabilities().filter((m) => m.provider !== 'google' || !!deps.getAi()); res.json({ ok: true, models: live.map((m) => ({ id: m.id, provider: m.provider, tier: m.tier, local: m.local, vision: m.vision, stats: m.stats })), missing: [...(deps.getAi() ? [] : [{ provider: 'Google Gemini', needs: 'GEMINI_API_KEY', signup: 'https://aistudio.google.com/apikey (free)' }]), ...brainProviders.missing], crossCheckPossible: new Set(live.map((m) => m.provider)).size > 1 }); });
+coreRouter.get('/core/brain/status', async (req, res) => { const u = await member(req, res); if (!u) return; const a = aion(); const live = a.router.capabilities().filter((m) => m.provider !== 'google' || !!deps.getAi()); res.json({ ok: true, models: live.map((m) => ({ id: m.id, provider: m.provider, tier: m.tier, local: m.local, vision: m.vision, stats: m.stats })), missing: [...(deps.getAi() ? [] : [{ provider: 'Google Gemini', needs: 'GEMINI_API_KEY', signup: 'https://aistudio.google.com/apikey (free)' }]), ...missingProviders(keys().settings)], crossCheckPossible: new Set(live.map((m) => m.provider)).size > 1 }); });
 coreRouter.post('/core/brain/ask', express.json({ limit: '24kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`brain:${u}`, 12)) return fail(res, 'Too many questions in a minute; wait a moment.', 429); const q = String(req.body?.question || '').trim().slice(0, 8000); if (q.length < 2) return fail(res, 'Ask a question.');
   const a0 = aion(); if (!a0.router.capabilities().some((m) => m.provider !== 'google' || !!deps.getAi())) return fail(res, 'No AI model is configured on this server yet, so questions cannot be answered in words. Add any free key (GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY…). Maths, images, music, video, 3D and app building still work.', 424);
   try { const a = aion(); const r = req.body?.check === false ? await a.router.route({ prompt: q, difficulty: 'normal' }).then((x) => ({ text: x.text, agreement: 'single_model' as const, models: [x.model], issues: [], ms: 0 })) : await crossCheck(a.router, { prompt: q, difficulty: 'hard', system: 'Answer accurately and completely. State uncertainty plainly. Never invent sources, numbers or quotes.' }); res.json({ ok: true, ...r }); } catch { fail(res, 'AI review is temporarily unavailable. Please retry.', 503); } });
@@ -407,12 +420,47 @@ coreRouter.get('/core/teach/:id', async (req, res) => { const u = await member(r
 coreRouter.delete('/core/teach/:id', async (req, res) => { const u = await member(req, res); if (!u) return; try { await aion().teaching.delete(String(req.params.id), u); res.json({ ok: true }); } catch (e) { fail(res, e, 404); } });
 /* ── Memory Studio: your own photos and words become a labelled reconstruction film (routes live in memoryRoutes.ts) ── */
 mountMemory(coreRouter, { member, limited, fail, startMedia, busy: () => activeMedia >= 2, router: () => aion().router, modelReady, dataDir: getDataDir });
+/* ── Prime Sight: what Prime sees of its own terminal (owner only) ── */
+coreRouter.get('/core/sight', async (req, res) => {
+  const u = await staffUser(req, res); if (!u) return; if (limited(`sight:${u}`, 60)) return fail(res, 'Too many requests.', 429);
+  res.setHeader('Cache-Control', 'no-store'); res.json({ ok: true, ...primeSight.report() });
+});
+// Diagnose only services the terminal was actually seen calling, so this cannot be used to probe other machines.
+coreRouter.post('/core/sight/diagnose', express.json({ limit: '1kb' }), async (req, res) => {
+  const u = await staffUser(req, res); if (!u) return; if (limited(`sightd:${u}`, 10)) return fail(res, 'Too many checks. Wait a minute.', 429);
+  const host = String(req.body?.host || ''); if (!primeSight.report().links.some((l) => l.host === host)) return fail(res, 'Prime has not seen the terminal use that service recently.', 422);
+  try { const r = await probeHost(host); res.json({ ok: true, host, stages: r.stages.map((s) => ({ stage: s.stage, ok: s.ok, ms: s.ms })), diagnosis: r.diagnosis }); } catch (e) { fail(res, e); }
+});
 mountOperator(coreRouter, {
+  sight: () => { const r = primeSight.report(); return { summary: r.summary, findings: r.findings, server: r.server, areas: r.areas, links: r.links.slice(0, 20) }; },
+  team: {
+    router: () => (modelReady() ? aion().router : null), ai: () => deps.getAi(),
+    saveCode: async (u, name, code) => { const a = aion(); await a.ready; const m = await a.artifacts.put(u, { name: `${name.replace(/\.[A-Za-z0-9]{1,5}$/, '')}.pine`, data: Buffer.from(code, 'utf8'), kind: 'code', description: 'Pine Script written by Prime\'s Pine coder' }); return { id: m.id, name: m.name }; },
+    news: async () => (await getBreakingNews()).items as any, calendar: (from, to) => getRange(from, to), snapshot: () => getSnapshot() as any,
+    sight: () => primeSight.report(), probe: async (host) => { const r = await probeHost(host); return { host, stages: r.stages.map((s) => ({ stage: s.stage, ok: s.ok, ms: s.ms })), diagnosis: r.diagnosis }; },
+    models: () => { const r = modelReport({ router: () => aion().router, keys, googleReady: () => !!deps.getAi() }); return { ready: r.ready, total: r.total, models: r.models.map((m) => ({ name: m.name, state: m.state, answered: m.answered, failed: m.failed, avgMs: m.avgMs })) }; },
+  },
+  isStaff: (req) => { const x: any = (req as any).currentUser; return !!x && (x.role === 'ADMIN' || x.role === 'DEVELOPER' || !!x.isDeveloper); },
   member, staffMember: staffUser, limited, fail, router: () => aion().router, modelReady,
   saveDocument: async (u, title, markdown, format) => { const a = aion(); await a.ready; const g = await generateDocument(specFromMarkdown(markdown, title), format as any); const m = await a.artifacts.put(u, { name: g.name, data: g.data, kind: 'document', description: `Made by Prime Operator (${g.format.toUpperCase()})` }); return { id: m.id, name: g.name, bytes: g.data.length }; },
   computer: {
     devices: async (u) => (await companion().view(u)).map((d) => ({ id: d.id, name: d.name, online: d.online, roots: d.roots })),
     run: async (u, deviceId, action, args, signal) => { const c = await companion().enqueue(u, deviceId, action, args); const t0 = Date.now(); for (;;) { if (signal.aborted) throw new Error('stopped'); const x = companion().get(u, c.id); if (x.state === 'done') return x.result; if (x.state === 'declined') throw new Error('You declined this on the computer.'); if (x.state === 'failed' || x.state === 'expired') throw new Error(x.error || 'the computer could not do it'); if (Date.now() - t0 > 85_000) throw new Error('the computer did not answer in time (it may be waiting for you to confirm on it)'); await new Promise((r) => setTimeout(r, 800)); } },
+  },
+});
+/* ── Prime Drive: Prime sees the owner's screen and uses the mouse and keyboard (owner only; the computer asks and enforces the rules) ── */
+mountModels(coreRouter, { router: () => aion().router, keys, staff: async (q, s) => (await staffUser(q, s)) || '', limited, fail: (s, e, c) => fail(s, e, c), googleReady: () => !!deps.getAi() });
+mountDrive(coreRouter, {
+  staffMember: staffUser, limited, fail, router: () => (modelReady(true) ? aion().router : null),
+  devices: async (u) => (await companion().view(u)).map((d) => ({ id: d.id, name: d.name, online: d.online, capabilities: d.capabilities })),
+  send: async (u, deviceId, action, args, signal) => {
+    const c = await companion().enqueue(u, deviceId, action, args, true); const t0 = Date.now();
+    for (;;) {
+      if (signal.aborted) throw new Error('stopped'); const x = companion().get(u, c.id);
+      if (!['queued', 'sent'].includes(x.state)) { const { result, state, error } = x; x.result = undefined; x.args = {}; if (state === 'done') return result; if (state === 'declined') return { declined: true }; throw new Error(error || 'the computer could not do it'); } // pictures and typed text are dropped at once
+      if (Date.now() - t0 > 5 * 60_000) throw new Error('The computer did not answer in time. It may be waiting for your "y" in the Prime Companion window.');
+      await new Promise((r) => setTimeout(r, 250));
+    }
   },
 });
 export { userScope };

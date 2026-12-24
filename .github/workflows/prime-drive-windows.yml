@@ -1,0 +1,16 @@
+name: Prime Drive on Windows
+on:
+  pull_request:
+    paths: ['public/companion/**', 'e2e/prime-drive-windows.mjs', '.github/workflows/prime-drive-windows.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node e2e/prime-drive-windows.mjs

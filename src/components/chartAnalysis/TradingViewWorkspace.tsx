@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Search, X as XIcon, Columns2, Expand, Grid2x2, Layers3, LayoutGrid, Link2, Link2Off, Maximize2, Minimize2, Rows2, Shrink, Square } from 'lucide-react';
-import { ProChartPane, type ProPaneState } from './ProChartPane';
+import { ProChartPane, type JumpRequest, type JumpView, type ProPaneState } from './ProChartPane';
+import { DateJump } from './DateJump';
 import { CATALOG, PRO_PERIODS, type FeedStatus } from './fullHistoryDatafeed';
 
 /**
@@ -74,7 +75,7 @@ const InstrumentPicker: React.FC<{ active: string; paneNo: number; onPick: (t: s
   );
 };
 
-interface WorkspaceState { layout: LayoutId; panes: ProPaneState[]; syncSymbol: boolean; syncInterval: boolean; height: number }
+interface WorkspaceState { layout: LayoutId; panes: ProPaneState[]; syncSymbol: boolean; syncInterval: boolean; /** Go to date moves every chart (default) or only the selected one. */ syncDate?: boolean; height: number }
 const STORAGE_KEY = 'ppfx.unlimitedCharts.pro.v2';
 const DEFAULT_PANES: ProPaneState[] = [
   { ticker: 'XAUUSD', period: '1H' }, { ticker: 'EURUSD', period: '1H' }, { ticker: 'DXY', period: '1H' }, { ticker: 'BTCUSDT', period: '1H' },
@@ -102,6 +103,8 @@ export const TradingViewWorkspace: React.FC = () => {
   const [fsPane, setFsPane] = useState<number | null>(null);
   const paneRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const rootRef = useRef<HTMLDivElement>(null);
+  const [jumps, setJumps] = useState<Record<number, JumpRequest>>({});
+  const [views, setViews] = useState<Record<number, JumpView>>({});
 
   useEffect(() => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* ignore */ } }, [state]);
 
@@ -167,6 +170,14 @@ export const TradingViewWorkspace: React.FC = () => {
     });
   }, []);
 
+  const syncDate = state.syncDate !== false;
+  const jumpTo = (at: number | null) => setJumps((j) => {
+    const next = { ...j };
+    for (const i of syncDate ? visible : [visible.includes(active) ? active : visible[0]]) next[i] = { at, n: (j[i]?.n ?? 0) + 1 };
+    return next;
+  });
+  const shown = visible.includes(active) ? active : visible[0];
+
   const multiTimeframe = () => {
     const t = state.panes[active].ticker;
     const tfs = ['15m', '1H', '4H', 'D'];
@@ -205,6 +216,7 @@ export const TradingViewWorkspace: React.FC = () => {
           className="px-2.5 py-1.5 rounded-lg border border-slate-800 bg-slate-900 text-[11px] font-mono-code text-slate-300 hover:text-white hover:border-cyan-500/50 cursor-pointer">
           Multi-timeframe (15m · 1H · 4H · D)
         </button>
+        <DateJump view={views[shown]} many={visible.length > 1} all={syncDate} onAll={(v) => setState((s) => ({ ...s, syncDate: v }))} onJump={jumpTo} host={fullscreenActive ? rootRef.current : null} />
         <div className="ml-auto flex items-center gap-2">
           {!fullscreenActive && (
             <label className="flex items-center gap-2 text-[11px] font-mono-code text-slate-400">
@@ -230,7 +242,8 @@ export const TradingViewWorkspace: React.FC = () => {
               <div className="flex items-center gap-2 px-2 py-1 border-b border-slate-800 bg-slate-950 text-[10.5px] font-mono-code">
                 <span className="text-slate-500">#{i + 1}</span>
                 <span className="text-slate-200 font-bold">{p.ticker}</span>
-                <span className="text-slate-500">· {p.period}</span>
+                <span className="shrink-0 text-slate-500">· {p.period}</span>
+                <JumpNote v={views[i]} />
                 <PaneStatus st={status[i]} />
                 <button type="button" onClick={() => togglePaneFullscreen(i)} aria-label={fsPane === i ? 'Exit full screen' : 'Full screen'}
                   className="ml-auto px-1.5 py-0.5 rounded text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer flex items-center gap-1">
@@ -242,7 +255,8 @@ export const TradingViewWorkspace: React.FC = () => {
                 </button>
               </div>
               <div className="flex-1 min-h-0">
-                <ProChartPane state={p} onStateChange={(s) => updatePane(i, s)} onStatus={(st) => setStatus((m) => ({ ...m, [i]: st }))} onToggleFullscreen={() => togglePaneFullscreen(i)} />
+                <ProChartPane state={p} onStateChange={(s) => updatePane(i, s)} onStatus={(st) => setStatus((m) => ({ ...m, [i]: st }))} onToggleFullscreen={() => togglePaneFullscreen(i)}
+                  jump={jumps[i]} onJump={(v) => setViews((m) => ({ ...m, [i]: v }))} />
               </div>
             </div>
           );
@@ -252,10 +266,19 @@ export const TradingViewWorkspace: React.FC = () => {
       <p className={`text-[10.5px] font-mono-code text-slate-500 leading-relaxed ${fullscreenActive ? 'hidden' : ''}`}>
         Scroll or drag the chart to the left and older bars load automatically until the first recorded data: forex & gold minute bars from 2003 and EUR/USD daily from 1973 (Dukascopy Bank SA),
         crypto from its Binance listing at every timeframe, and index/stock daily, weekly & monthly bars from their first trade (Yahoo Finance — e.g. S&P 500 from 1927; intraday from Dukascopy CFDs).
-        Search any of 1,500+ instruments with the symbol button; drawing tools are on the left, indicators and screenshot in the top bar. Crypto streams live; other markets refresh every 15 s.
+        Use “Go to date” to open any past day directly. Search any of 1,500+ instruments with the symbol button; drawing tools are on the left, indicators and screenshot in the top bar. Crypto streams live; other markets refresh every 15 s.
       </p>
     </div>
   );
+};
+
+/** Which date a chart is showing, and anything the user should know about it. */
+const JumpNote: React.FC<{ v?: JumpView }> = ({ v }) => {
+  if (!v || (v.at === null && !v.busy && !v.error)) return null;
+  if (v.error) return <span role="alert" className="truncate text-rose-300" title={v.error}>· {v.error}</span>;
+  if (v.busy) return <span className="truncate text-cyan-300">· opening date…</span>;
+  const day = new Date(v.at!).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+  return <span className="max-w-[60%] shrink-0 truncate text-amber-200" title={v.note} data-testid="unl-date-note">· {v.note || day}</span>;
 };
 
 const PaneStatus: React.FC<{ st?: FeedStatus }> = ({ st }) => {

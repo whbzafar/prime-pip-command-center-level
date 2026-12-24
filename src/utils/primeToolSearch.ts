@@ -6,6 +6,10 @@ const groups:[RegExp,string][]=[
   [/draw|sketch|pencil|move|resize|edit|layer|here|canvas/i,'live_edit look_closely draw_freehand edit_pro_chart'],
   [/course|teach|lesson|screen|learn|remember/i,'look_closely search_memory save_lesson remember open_studio'],
   [/website|app\b|code|build|game|video|music|studio/i,'build_app write_code open_studio play_music'],
+  [/my (computer|laptop|pc|screen|desktop)|mouse|keyboard|click|notepad|excel|file explorer/i,'use_my_computer'],
+  [/slow|frozen|freez|stuck|loading|health|server|system|down|error|not working|wrong with/i,'see_terminal'],
+  [/agent|team|manager|research|report|fact.?check|is it true|analy[sz]|both sides|journal|my trades|website|find out|investigate/i,'ask_agent'],
+  [/all models|council|second opinion|double.?check|other (ai|model)|chatgpt|gpt|verify/i,'ask_council'],
   [/news|calendar|economic|fundamental/i,'economic_calendar market_news pair_ideas'],
 ]
 const search={name:'find_tools',description:'Discover additional available tools by short task keywords, e.g. "compare backtests". Matching tools become callable next turn. Use before reporting a missing capability.',parameters:{type:'OBJECT',properties:{query:{type:'STRING'}},required:['query']}}
@@ -68,7 +72,7 @@ export function toolSession(tools:Tool[],task:string,preview:boolean,user=''){
       const required=(allowed.get(name) as any)?.parameters?.required||[]
       const missing=required.filter((k:string)=>args[k]==null||args[k]==='')
       if(missing.length)return {error:'Missing parameters: '+missing.join(', ')+'. Ask the user for unknown values.'}
-      if(/^(place_trade|save_lesson|remember|draw_freehand|terminal_action|export_tradingview|make_rule|build_bot|build_app|build_indicator)$/.test(name)||(name==='live_edit'&&args.command)){
+      if(/^(place_trade|save_lesson|remember|draw_freehand|terminal_action|export_tradingview|make_rule|use_my_computer|build_bot|build_app|build_indicator)$/.test(name)||(name==='live_edit'&&args.command)){
         const key=name+JSON.stringify(Object.entries(args).sort(([a],[b])=>a.localeCompare(b)))
         if(seen.has(key))return {error:'Duplicate action skipped. Check the previous result.'}
         seen.add(key)

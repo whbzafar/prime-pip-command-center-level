@@ -82,7 +82,7 @@ type Handlers = { onModel(m: any): void; onError?(e: Error): void; onWarning?(w:
 type SeriesHint = { symbol: string; timeframe: string; range?: { from?: number; to?: number; limit?: number } };
 
 // Accept legacy JSON and incremental responses, including split UTF-8 characters.
-export async function readChartResult(response: Response, paint: (model:any)=>void) {
+export async function readChartResult(response: Response, paint: (model:any, ready?:boolean)=>void) {
   if (!response.body || !response.headers.get('content-type')?.includes('application/x-ndjson'))
     return response.json().catch(() => ({ok:false,error:'HTTP '+response.status}));
   const reader = response.body.getReader();
@@ -98,7 +98,7 @@ export async function readChartResult(response: Response, paint: (model:any)=>vo
         if (!line.trim()) continue;
         const part = JSON.parse(line);
         if (!part.ok || !part.previewBars) return part;
-        paint(part.model);
+        if (part.ready) paint(part.model, true); else paint(part.model);
       }
       if (done) throw new TypeError('Incomplete chart stream');
     }
@@ -262,6 +262,8 @@ export class RemotePineEngine {
         lastAttemptAt = Date.now();
         lastBarTime = bars[bars.length - 1][0] as number;
         const preview = !cached && !previewVisible && !!showPreview && (firstRound || retries > 0) && isSbtIndicator(id) && !inputs.useDR && inputs.visWin!==false && bars.length > 360;
+        // A prepared result can answer any first paint, including charts too short for the 240-candle preview.
+        const stream = preview || (!cached && !previewVisible && !!showPreview && firstRound && isSbtIndicator(id) && !expanded);
         firstRound = false;
         const series: Record<string, any[]> = {};
         if (!brokerFeed && isSbtIndicator(id) && needs?.length) {
@@ -287,15 +289,15 @@ export class RemotePineEngine {
           const r = await requestCalculation(authInit({
             method: 'POST',
             signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(preview ? 125_000 : 105_000)]),
-            body: JSON.stringify({ id, brokerFeed, preview, stream:preview, market: { symbol: req.market.symbol, timeframe: req.market.timeframe, symbolInfo: req.market.symbolInfo }, bars, inputs, props, series }),
+            body: JSON.stringify({ id, brokerFeed, preview, stream, market: { symbol: req.market.symbol, timeframe: req.market.timeframe, symbolInfo: req.market.symbolInfo }, bars, inputs, props, series }),
           }));
-          const j = await readChartResult(r, model => {
-            if (stopped || !preview || !model) return;
+          const j = await readChartResult(r, (model, ready) => {
+            if (stopped || !stream || !model) return;
             const partial = {...sbtChartModel(model),id:instanceId};
             markSubmittedBar(partial,bars[bars.length-1]);
             provisional.add(partial);
             previewVisible = true;
-            showPreview?.('SBT preview · 240 candles · Levels may change while history loads');
+            showPreview?.(ready ? 'SBT ready · Updating to the live candle' : 'SBT preview · 240 candles · Levels may change while history loads');
             handlers.onModel(partial);
           });
           if (stopped) return;
