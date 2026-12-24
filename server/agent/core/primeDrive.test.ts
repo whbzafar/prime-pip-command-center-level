@@ -20,6 +20,10 @@ describe('Prime Drive: rules on the computer', () => {
     expect(v(click('Next'), at('Pay now'))).toBe('refuse'); expect(v(click('Open'), at('Delete account'))).toBe('ask'); expect(v({ do: 'type', text: 'abc', label: 'Name' }, at('', 'chrome', { password: true }))).toBe('refuse');
     expect(v(click('Buy'), at(''))).toBe('refuse'); expect(v({ do: 'keys', keys: 'enter' }, at('Message'))).toBe('ask'); expect(v({ do: 'keys', keys: 'alt+f4' }, at(''))).toBe('ask');
   });
+  it('does not mistake what you wrote for a button, and never reports it', () => {
+    const essay = 'My plan: buy gold only after the sweep, then delete old alerts and send the weekly report'; const t = at(essay, 'notepad', { kind: 'Document' });
+    expect(v(click(), t)).toBe('ok'); expect(v({ do: 'type', text: 'more' }, t)).toBe('ok'); expect(v({ do: 'keys', keys: 'enter' }, t)).toBe('ask');
+  });
   it('refuses ways of starting programs and rejects malformed commands', () => {
     expect(v({ do: 'keys', keys: 'win+r' }, at(''))).toBe('refuse'); expect(v({ do: 'type', text: 'powershell -c x' }, at('Search', 'SearchHost'))).toBe('refuse'); expect(v({ do: 'type', text: 'hi\n' }, at('Message'))).toBe('ask');
     for (const bad of [null, { do: 'run', command: 'x' }, { do: 'click', x: 2000, y: 1 }, { do: 'click', x: 'a', y: 1 }, { do: 'keys', keys: 'ctrl+alt+nope' }, { do: 'keys', keys: 'ctrl' }, { do: 'type', text: '' }]) expect(cleanCommand(bad)).toBeNull();

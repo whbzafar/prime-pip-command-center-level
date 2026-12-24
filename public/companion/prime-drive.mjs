@@ -40,7 +40,8 @@ export function judge(cmd, target = {}) {
   if (!w.process) return no('Windows did not say which program this is.');
   for (const [re, why] of OFF_LIMITS) if (re.test(w.process)) return no(`Prime does not use ${why}.`);
   if (/prime companion/i.test(w.title || '')) return no('Prime cannot use its own permission window.');
-  const name = `${e.name || ''}`; const said = `${cmd.label || ''}`; const both = `${name} | ${said}`;
+  // Some programs report a text box's whole content as its name; that is the person's writing, not a label.
+  const field = /^(Edit|Document)$/.test(e.kind || ''); const name = field && (e.name || '').length > 60 ? '' : `${e.name || ''}`; const said = `${cmd.label || ''}`; const both = `${name} | ${said}`;
   if (cmd.do === 'scroll') return ok;
   if (cmd.do === 'type') {
     if (e.password || SECRET.test(both)) return no('Prime never types passwords, codes or card numbers. Please type it yourself.');
@@ -55,6 +56,7 @@ export function judge(cmd, target = {}) {
     return ok;
   }
   // click, double, drag
+  if (field && !MONEY.test(said) && !FINAL.test(said)) return ok; // putting the cursor in a text box changes nothing
   if (MONEY.test(both)) return no('Prime does not pay, buy, sell or move money. Please do that yourself.');
   if (FINAL.test(both)) return ask(`${cmd.do} "${name || said}"`);
   if (!e.known && !said) return ask(`${cmd.do} something Windows cannot name in "${w.title}"`);
@@ -127,7 +129,7 @@ export class DriveSession {
         if (nowThere.window?.process !== targets[0].window?.process || nowThere.element?.name !== targets[0].element?.name) { out.push({ ok: false, again: true, what: show(c), why: 'Something else is in that place now. Look again.' }); break; }
       }
       const send = { move: ['move', () => px(c.x, c.y)], click: ['click', () => ({ ...px(c.x, c.y), button: c.button, count: 1 })], double: ['click', () => ({ ...px(c.x, c.y), button: 'left', count: 2 })], drag: ['drag', () => { const q = px(c.x2, c.y2); return { ...px(c.x, c.y), x2: q.x, y2: q.y }; }], scroll: ['scroll', () => ({ ...px(c.x, c.y), dx: c.dx, dy: c.dy })], type: ['type', () => ({ text: c.text })], keys: ['keys', () => ({ codes: c.keys.map((k) => VK[k]) })] }[c.do];
-      const r = await s.hands.call(send[0], send[1]()); s.mark = r.input; this.log(`DRIVE ${show(c)} in ${targets[0].window?.process}`); out.push({ ok: true, what: show(c), target: targets[0].element?.name || '' }); await this.wait(120);
+      const r = await s.hands.call(send[0], send[1]()); s.mark = r.input; this.log(`DRIVE ${show(c)} in ${targets[0].window?.process}`); out.push({ ok: true, what: show(c), target: /^(Button|MenuItem|TabItem|Hyperlink|CheckBox|RadioButton)$/.test(targets[0].element?.kind || '') ? targets[0].element.name : '' }); await this.wait(120);
     }
     return { results: out };
   }

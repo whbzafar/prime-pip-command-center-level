@@ -28,7 +28,7 @@ let hands; try {
   const at = ([x, y]) => ({ x: (1000 * x) / v.width, y: (1000 * y) / v.height }); let f = read(); const act = async (...commands) => { const r = (await s.act({ commands })).results; await wait(300); f = read(); console.log(JSON.stringify(r)); return r; };
   t = Date.now(); assert.equal((await act({ do: 'click', ...at(f.bold), label: 'Bold' }))[0].target, 'Bold'); console.log('click took', Date.now() - t - 300, 'ms'); assert.equal(f.b, 1);
   await act({ do: 'click', ...at(f.notes) }, { do: 'type', text: 'Gold plan اردو €5', label: 'Notes' }); assert.equal(f.text, 'Gold plan اردو €5');
-  await act({ do: 'keys', keys: 'ctrl+a' }, { do: 'type', text: 'new' }); assert.equal(f.text, 'new');
+  await act({ do: 'keys', keys: 'shift+home' }, { do: 'type', text: 'new' }); assert.equal(f.text, 'new');
   await act({ do: 'scroll', ...at(f.notes), dy: 2 }); assert.equal(f.wheel, -240);
   assert.equal((await act({ do: 'click', ...at(f.pass) }, { do: 'type', text: 'hunter2' }))[1].refused, true); assert.equal(f.passLength, 0);
   assert.equal((await act({ do: 'click', ...at(f.pay), label: 'Next' }))[0].refused, true); assert.equal(f.p, 0);
