@@ -4,6 +4,8 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes, WindowsBase
+# Without this, PowerShell sees every classic control only as a nameless pane, and password boxes are not recognised.
+try { $a = [System.Reflection.Assembly]::Load('UIAutomationClientsideProviders, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35'); [System.Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly($a.GetName()) } catch { [Console]::Error.WriteLine("UIA providers: $_") }
 Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices; using System.Text; using System.Threading;
 public static class Hands {
@@ -24,6 +26,14 @@ public static class Hands {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int l, t, r, b; }
+  [StructLayout(LayoutKind.Sequential)] struct GUI { public int size; public int flags; public IntPtr active, focus, capture, menu, move, caret; public RECT rc; }
+  [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUI g);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+  // Second, independent check: a classic edit box with the "password" style.
+  static bool Hidden(IntPtr h) { return h != IntPtr.Zero && Class(h).ToUpperInvariant().Contains("EDIT") && (GetWindowLong(h, -16) & 0x20) != 0; }
+  public static bool PasswordAt(int x, int y) { POINT p; p.X = x; p.Y = y; return Hidden(WindowFromPoint(p)); }
+  public static bool PasswordFocused() { uint pid; GUI g = new GUI(); g.size = Marshal.SizeOf(typeof(GUI)); return GetGUIThreadInfo(GetWindowThreadProcessId(GetForegroundWindow(), out pid), ref g) && Hidden(g.focus); }
   static void Send(INPUT[] a) { uint n = SendInput((uint)a.Length, a, Marshal.SizeOf(typeof(INPUT))); if (n != a.Length) throw new Exception("Windows refused the input. The window may belong to an administrator program."); }
   static INPUT Mouse(uint f, int data) { INPUT i = new INPUT(); i.type = 0; i.u.mi.dwFlags = f; i.u.mi.mouseData = data; return i; }
   static INPUT Key(ushort vk, ushort scan, uint f) { INPUT i = new INPUT(); i.type = 1; i.u.ki.wVk = vk; i.u.ki.wScan = scan; i.u.ki.dwFlags = f; return i; }
@@ -59,8 +69,8 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         $r = @{ base64 = [Convert]::ToBase64String($m.ToArray()); width = $b.Width; height = $b.Height; x = $p.X; y = $p.Y; window = (WindowInfo ([Hands]::GetForegroundWindow())) }; $m.Dispose()
       }
       'window' { $r = @{ window = (WindowInfo ([Hands]::GetForegroundWindow())) } }
-      'at' { $e = $null; try { $e = [System.Windows.Automation.AutomationElement]::FromPoint((New-Object System.Windows.Point ([double]$q.x), ([double]$q.y))) } catch { }; $r = @{ window = (WindowInfo ([Hands]::RootAt([int]$q.x, [int]$q.y))); element = (ElementInfo $e) } }
-      'focus' { $e = $null; try { $e = [System.Windows.Automation.AutomationElement]::FocusedElement } catch { }; $r = @{ window = (WindowInfo ([Hands]::GetForegroundWindow())); element = (ElementInfo $e) } }
+      'at' { $e = $null; try { $e = [System.Windows.Automation.AutomationElement]::FromPoint((New-Object System.Windows.Point ([double]$q.x), ([double]$q.y))) } catch { }; $r = @{ window = (WindowInfo ([Hands]::RootAt([int]$q.x, [int]$q.y))); element = (ElementInfo $e) }; if ([Hands]::PasswordAt([int]$q.x, [int]$q.y)) { $r.element.password = $true } }
+      'focus' { $e = $null; try { $e = [System.Windows.Automation.AutomationElement]::FocusedElement } catch { }; $r = @{ window = (WindowInfo ([Hands]::GetForegroundWindow())); element = (ElementInfo $e) }; if ([Hands]::PasswordFocused()) { $r.element.password = $true } }
       'cursor' { $p = New-Object Hands+POINT; [void][Hands]::GetCursorPos([ref]$p); $r = @{ x = $p.X; y = $p.Y; input = [Hands]::LastInput() } }
       'move' { [Hands]::Move([int]$q.x, [int]$q.y) }
       'click' { [Hands]::Move([int]$q.x, [int]$q.y); Start-Sleep -Milliseconds 40; [Hands]::Click([string]$q.button, [int]$q.count) }

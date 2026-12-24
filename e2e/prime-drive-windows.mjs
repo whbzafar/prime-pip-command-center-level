@@ -26,6 +26,7 @@ let hands; try {
   let t = Date.now(); await s.start({ goal: 'fixture test', minutes: 3 }); console.log('session ready in', Date.now() - t, 'ms');
   t = Date.now(); const v = await s.look(); console.log('picture', v.width, 'x', v.height, Math.round(v.base64.length * 0.75 / 1024), 'KB in', Date.now() - t, 'ms, in front:', v.window.process); assert.equal(Buffer.from(v.base64, 'base64').subarray(0, 2).toString('hex'), 'ffd8');
   const at = ([x, y]) => ({ x: (1000 * x) / v.width, y: (1000 * y) / v.height }); let f = read(); const act = async (...commands) => { const r = (await s.act({ commands })).results; await wait(300); f = read(); console.log(JSON.stringify(r)); return r; };
+  const seen = {}; for (const k of ['notes', 'pass', 'bold', 'del']) { const e = (await raw.call('at', { x: f[k][0], y: f[k][1] })).element; seen[k] = `${e.kind}:${e.name}:${e.password}`; } console.log(JSON.stringify(seen)); assert.equal(seen.bold, 'Button:Bold:false'); assert.match(seen.pass, /^Edit:.*:true$/); assert.match(seen.notes, /^(Edit|Document):.*:false$/);
   t = Date.now(); assert.equal((await act({ do: 'click', ...at(f.bold), label: 'Bold' }))[0].target, 'Bold'); console.log('click took', Date.now() - t - 300, 'ms'); assert.equal(f.b, 1);
   await act({ do: 'click', ...at(f.notes) }, { do: 'type', text: 'Gold plan اردو €5', label: 'Notes' }); assert.equal(f.text, 'Gold plan اردو €5');
   await act({ do: 'keys', keys: 'shift+home' }, { do: 'type', text: 'new' }); assert.equal(f.text, 'new');
