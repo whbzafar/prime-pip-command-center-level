@@ -3,11 +3,23 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes, WindowsBase
-# Without this, PowerShell sees every classic control only as a nameless pane, and password boxes are not recognised.
-try { $a = [System.Reflection.Assembly]::Load('UIAutomationClientsideProviders, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35'); [System.Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly($a.GetName()) } catch { [Console]::Error.WriteLine("UIA providers: $_") }
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices; using System.Text; using System.Threading;
+[StructLayout(LayoutKind.Sequential)] public struct PT { public int X; public int Y; }
+// Windows' own accessibility interface (UIAutomationCore). Only the methods used here are named; the others keep their place in the table.
+[ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] public interface IElement { void _0(); void _1(); void _2(); void _3(); void _4(); void _5(); void _6(); [return: MarshalAs(UnmanagedType.Struct)] object Get(int property); }
+[ComImport, Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] public interface IAutomation { void _0(); void _1(); void _2(); void _3(); IElement FromPoint(PT p); IElement Focused(); }
+public class Seen { public string name = ""; public string kind = ""; public bool password = false; public bool known = false; }
+public static class Eyes {
+  static IAutomation a = (IAutomation)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("ff48dba4-60ef-4201-aa87-54103eef594e")));
+  static Seen Read(IElement e) {
+    Seen s = new Seen(); if (e == null) return s; int k = Convert.ToInt32(e.Get(30003)); s.name = Convert.ToString(e.Get(30005)) ?? ""; if (s.name.Length > 200) s.name = s.name.Substring(0, 200); s.password = Convert.ToBoolean(e.Get(30019));
+    s.kind = k == 50000 ? "Button" : k == 50002 ? "CheckBox" : k == 50003 ? "ComboBox" : k == 50004 ? "Edit" : k == 50005 ? "Hyperlink" : k == 50007 ? "ListItem" : k == 50011 ? "MenuItem" : k == 50013 ? "RadioButton" : k == 50019 ? "TabItem" : k == 50030 ? "Document" : k == 50033 ? "Pane" : "Other"; s.known = s.name != "" || (k != 50033 && k != 50032); return s;
+  }
+  public static Seen At(int x, int y) { try { PT p; p.X = x; p.Y = y; return Read(a.FromPoint(p)); } catch (Exception) { return new Seen(); } }
+  public static Seen Focus() { try { return Read(a.Focused()); } catch (Exception) { return new Seen(); } }
+}
 public static class Hands {
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
   [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx; public int dy; public int mouseData; public uint dwFlags; public uint time; public IntPtr extra; }
@@ -54,7 +66,7 @@ public static class Hands {
 [void][Hands]::SetProcessDPIAware()
 $frame = $null
 function WindowInfo($h) { $p = ''; try { $p = (Get-Process -Id ([Hands]::Pid($h))).ProcessName } catch { }; @{ process = $p; title = [Hands]::Title($h); class = [Hands]::Class($h) } }
-function ElementInfo($e) { if (-not $e) { return @{ name = ''; kind = ''; password = $false; known = $false } }; $c = $e.Current; $n = [string]$c.Name; if ($n.Length -gt 200) { $n = $n.Substring(0, 200) }; @{ name = $n; kind = ([string]$c.ControlType.ProgrammaticName).Replace('ControlType.', ''); password = [bool]$c.IsPassword; known = $true } }
+function ElementInfo($e) { @{ name = $e.name; kind = $e.kind; password = $e.password; known = $e.known } }
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   $id = $null
   try {
@@ -69,8 +81,8 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         $r = @{ base64 = [Convert]::ToBase64String($m.ToArray()); width = $b.Width; height = $b.Height; x = $p.X; y = $p.Y; window = (WindowInfo ([Hands]::GetForegroundWindow())) }; $m.Dispose()
       }
       'window' { $r = @{ window = (WindowInfo ([Hands]::GetForegroundWindow())) } }
-      'at' { $e = $null; try { $e = [System.Windows.Automation.AutomationElement]::FromPoint((New-Object System.Windows.Point ([double]$q.x), ([double]$q.y))) } catch { }; $r = @{ window = (WindowInfo ([Hands]::RootAt([int]$q.x, [int]$q.y))); element = (ElementInfo $e) }; if ([Hands]::PasswordAt([int]$q.x, [int]$q.y)) { $r.element.password = $true } }
-      'focus' { $e = $null; try { $e = [System.Windows.Automation.AutomationElement]::FocusedElement } catch { }; $r = @{ window = (WindowInfo ([Hands]::GetForegroundWindow())); element = (ElementInfo $e) }; if ([Hands]::PasswordFocused()) { $r.element.password = $true } }
+      'at' { $e = [Eyes]::At([int]$q.x, [int]$q.y); $r = @{ window = (WindowInfo ([Hands]::RootAt([int]$q.x, [int]$q.y))); element = (ElementInfo $e) }; if ([Hands]::PasswordAt([int]$q.x, [int]$q.y)) { $r.element.password = $true } }
+      'focus' { $e = [Eyes]::Focus(); $r = @{ window = (WindowInfo ([Hands]::GetForegroundWindow())); element = (ElementInfo $e) }; if ([Hands]::PasswordFocused()) { $r.element.password = $true } }
       'cursor' { $p = New-Object Hands+POINT; [void][Hands]::GetCursorPos([ref]$p); $r = @{ x = $p.X; y = $p.Y; input = [Hands]::LastInput() } }
       'move' { [Hands]::Move([int]$q.x, [int]$q.y) }
       'click' { [Hands]::Move([int]$q.x, [int]$q.y); Start-Sleep -Milliseconds 40; [Hands]::Click([string]$q.button, [int]$q.count) }
