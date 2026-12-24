@@ -25,7 +25,8 @@ import {
   PrayerSettings,
   playPrayerChime,
 } from '../utils/prayerTimes';
-import { PrayerSettingsModal } from './PrayerSettingsModal';
+import { lazyModal } from './common/deferred';
+const PrayerSettingsModal = lazyModal<any>(() => import('./PrayerSettingsModal'), 'PrayerSettingsModal');
 
 export const DailyPrayerBar: React.FC = () => {
   const [settings, setSettings] = useState<PrayerSettings>(() => getPrayerSettings());

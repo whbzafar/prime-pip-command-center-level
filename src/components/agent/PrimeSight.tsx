@@ -9,6 +9,7 @@ interface Link extends Omit<Node, 'name'> { from: string; host: string; label: s
 interface Report {
   ready: boolean; summary: string; findings: { level: 'critical' | 'warning' | 'info'; part: string; what: string; why: string; next: string }[];
   server: { pauseMs: number; cpuPercent: number; freeMb: number; totalMb: number; usedByAppMb: number } | null;
+  visitors?: { visits: number; loadMs: number | null; tapMs: number | null; screens: { screen: string; visits: number; tapMs: number }[] };
   areas: Node[]; links: Link[]; history: { t: number; requests: number; avgMs: number; failed: number; pauseMs: number }[];
 }
 const time = (ms: number) => ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
@@ -85,6 +86,9 @@ export const PrimeSight: React.FC = () => {
             {report.findings.length > 0 && <ul className="space-y-2">{report.findings.map((f, i) => (
               <li key={i} className={`rounded-xl border p-3 ${f.level === 'critical' ? 'border-rose-400/40 bg-rose-500/10' : 'border-amber-400/30 bg-amber-500/5'}`}><b>{f.level === 'critical' ? 'Urgent' : 'Warning'} · {f.part}</b><p>{f.what}</p><p className="text-slate-300">{f.why}</p><p className="text-slate-400">{f.next}</p></li>))}</ul>}
             {report.server && <p className="text-xs text-slate-300">Server: {report.server.freeMb} of {report.server.totalMb} MB memory free · processor {report.server.cpuPercent}% of one core · longest pause {time(report.server.pauseMs)}</p>}
+            {report.visitors && (report.visitors.visits > 0
+              ? <p className="text-xs text-slate-300" data-testid="sight-visitors">Your visitors, past day: {report.visitors.loadMs !== null && <>main screen in {time(report.visitors.loadMs)}</>}{report.visitors.loadMs !== null && report.visitors.tapMs !== null && ' · '}{report.visitors.tapMs !== null && <>taps react in {time(report.visitors.tapMs)}</>} <span className="text-slate-400">(3 of 4 visits are this fast or faster, from {report.visitors.visits} {report.visitors.visits === 1 ? 'visit' : 'visits'})</span></p>
+              : <p className="text-xs text-slate-400">No visits measured yet since the last restart.</p>)}
             {(report.areas.length > 0 || report.links.length > 0) && <><SightMap report={report} chosen={chosen} onChoose={setChosen} /><p className="text-xs text-slate-400">Green is normal, yellow is slow, red dashed is failing. Select a part to follow its path.</p></>}
             {chosen && <div className="rounded-xl border border-white/10 p-3" data-testid="sight-path"><b>{chosen}</b>{area && <span className="text-slate-400"> · {area.calls} requests, {time(area.avgMs)} average, {WORD[stateOf(area)]}</span>}
               {path.length ? <ul className="mt-2 space-y-1">{path.map(l => <li key={l.host} className="flex flex-wrap items-center justify-between gap-2"><span>→ {l.label} <span className="text-slate-400">{l.calls} calls, {l.failed} failed, {time(l.avgMs)}</span></span><button type="button" className="rounded border border-white/15 px-2 py-0.5 text-xs" onClick={() => void diagnose(l.host, l.label)}>Check now</button></li>)}</ul> : <p className="mt-1 text-slate-400">It did not wait for any outside service.</p>}

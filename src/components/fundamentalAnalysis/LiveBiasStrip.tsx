@@ -2,26 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, LineChart, RefreshCw } from 'lucide-react';
 import { fetchJsonSafe, peekJson, fmtScore } from './ui';
 import { LevelBadge } from '../sbt/LevelAlerts';
+import { chartSymbolFor, openChart } from '../../utils/openChart';
+export { chartSymbolFor, openChart };
 
 export interface RankedPair { symbol: string; display: string; assetClass: string; shortTerm: number | null; longTerm: number | null; confidence: number; basis?: string[] }
 export interface Rankings { longTerm: { bullish: RankedPair[]; bearish: RankedPair[] }; shortTerm: { bullish: RankedPair[]; bearish: RankedPair[] }; method: string; generatedAt: string; warming?: boolean }
 
-/** Engine pair symbol → chart symbol used by the TradingView workspace. */
-export function chartSymbolFor(engineSymbol: string): string {
-  const m: Record<string, string> = { BTCUSD: 'BTCUSDT', ETHUSD: 'ETHUSDT', XRPUSD: 'XRPUSDT', SOLUSD: 'SOLUSDT' };
-  return m[engineSymbol] || engineSymbol;
-}
 
-/** Ask the app to open a symbol in Premium TradingView (works from any section). */
-export function openChart(engineSymbol: string, interval?: '60'|'5') {
-  const sym = chartSymbolFor(engineSymbol);
-  try {
-    sessionStorage.setItem('ppfx_pending_chart', sym);
-    if (interval) sessionStorage.setItem('ppfx_pending_chart_interval', interval);
-    else sessionStorage.removeItem('ppfx_pending_chart_interval');
-  } catch { /* storage blocked */ }
-  window.dispatchEvent(new CustomEvent('ppfx:open-chart', { detail: { symbol: sym, interval } }));
-}
 
 let cache: { at: number; data: Rankings } | null = null;
 export function useRankings(pollMs = 60_000) {

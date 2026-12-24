@@ -37,7 +37,7 @@ export const DateJump: React.FC<{
       className="flex items-center gap-1.5 rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-mono-code font-bold text-emerald-200 cursor-pointer hover:bg-emerald-500/20"><Radio className="h-3.5 w-3.5" /> Live</button>}
     {open && createPortal(
       <div ref={box} role="dialog" aria-label="Go to date" data-testid="unl-date-box" style={{ left: pos.left, top: pos.top, width: 'min(320px, calc(100vw - 16px))' }}
-        className="fixed z-[2147483600] rounded-2xl border border-slate-700 bg-slate-900 p-3.5 text-slate-200 shadow-2xl shadow-black/60">
+        className="fixed z-[2147483600] rounded-2xl border border-slate-700 bg-[#0b1220] p-3.5 text-slate-200 shadow-2xl shadow-black/60">
         <form onSubmit={e => { e.preventDefault(); go(parseJump(date, time)); }} className="space-y-3">
           <div className="grid grid-cols-[1fr_104px] gap-2">
             <label className="space-y-1 text-[11px] text-slate-400">Date<input autoFocus type="date" value={date} min={EARLIEST} max={toDateInput(Date.now())} onChange={e => { setDate(e.target.value); setProblem(null); }} className={field} data-testid="unl-date" /></label>

@@ -49,4 +49,14 @@ describe('Prime Sight', () => {
     expect(JSON.stringify(rep) + JSON.stringify(sight.history)).not.toMatch(/SECRET|wahab|token|bars/);
     stop(); srv.closeAllConnections?.(); srv.close(); wss.close(); up.closeAllConnections?.(); up.close();
   });
+  it('measures how fast the page feels to real visitors, names the slow section, and ignores nonsense', () => {
+    let now = 1e12; const s = new PrimeSight(() => now, () => calm);
+    for (const bad of [null, 'x', {}, { load: -1 }, { load: 1e9 }, { tap: 'fast' }]) s.visit(bad); expect(s.visitors().visits).toBe(0);
+    for (let i = 0; i < 8; i++) s.visit({ load: 1000 + i * 100, tap: 80, screen: 'DASHBOARD', email: 'a@b.c' });
+    expect(s.visitors()).toMatchObject({ visits: 8, loadMs: 1500, tapMs: 80 }); expect(s.findings()).toEqual([]); expect(JSON.stringify(s.report())).not.toMatch(/a@b/);
+    for (let i = 0; i < 6; i++) s.visit({ load: 9000, tap: 900, screen: 'PRO_TRADING' }); s.visit({ tap: 5, screen: '<script>' });
+    expect(s.findings().map(f => f.part)).toEqual(['First screen', 'Pro trading']); expect(s.visitors().screens.map(x => x.screen)).toContain('OTHER');
+    for (let i = 0; i < 600; i++) s.visit({ load: 1 }); expect(s.visitors().visits).toBe(500);
+    now += 86_400_001; expect(s.visitors()).toMatchObject({ visits: 0, loadMs: null, tapMs: null });
+  });
 });

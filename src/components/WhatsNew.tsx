@@ -33,7 +33,7 @@ export const WhatsNew: React.FC<{ owner?: boolean }> = ({ owner = false }) => {
       {fresh.length > 0 && <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-500 px-1 text-[9px] font-bold text-slate-950" data-testid="whats-new-count">{fresh.length > 9 ? '9+' : fresh.length}</span>}
     </button>
 
-    {notice.length > 0 && !open && <div role="status" data-testid="whats-new-notice" className="fixed right-3 top-[calc(env(safe-area-inset-top,0px)+3.5rem)] z-[81] w-[min(330px,calc(100vw-1.5rem))] rounded-2xl border border-emerald-400/35 bg-slate-950 p-3.5 shadow-2xl shadow-black/60">
+    {notice.length > 0 && !open && <div role="status" data-testid="whats-new-notice" className="fixed right-3 top-[calc(env(safe-area-inset-top,0px)+3.5rem)] z-[81] w-[min(330px,calc(100vw-1.5rem))] rounded-2xl border border-emerald-400/35 bg-[#080c16] p-3.5 shadow-2xl shadow-black/60">
       <div className="flex items-start gap-3">
         <Gift className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
         <div className="min-w-0 flex-1">

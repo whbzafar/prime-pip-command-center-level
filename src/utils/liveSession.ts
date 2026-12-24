@@ -1,3 +1,5 @@
+import { CATEGORIES } from '../data/terminalCategories';
+import { listenLiveContext } from './liveContext';
 import {studioRoute} from './studioRoute'
 import {languagePrompt,spokenLanguage,createDiagram,wantsVisual,prefix,diagram} from './primeVisual'
 import {toolSession} from './primeToolSearch'
@@ -33,6 +35,7 @@ function singLines(lines: string[], lang: string, mood: string): number {
  * It lives outside React, so switching category (Freehand Canvas, Journal, MT5…) never closes the call,
  * the microphone or the screen share. Pages only display it; the floating dock controls it from anywhere.
  */
+export { CATEGORIES };
 export interface Line { who: 'you' | 'agent' | 'tool'; text: string; at: number }
 export type State = 'off' | 'connecting' | 'live' | 'error';
 export interface ChatSummary { id: string; title: string; updated: number; revision: number }
@@ -40,13 +43,6 @@ export const STARTERS = ['Open EUR/USD with RSI', 'Draw an arrow in Freehand Can
 export interface Snapshot { chatId: string; chats: ChatSummary[]; managing: boolean; state: State; speaking: boolean; hearing: boolean; screen: boolean; muted: boolean; lines: Line[]; err: string; model: string; voice: string; thinking: boolean; memories: string[]; userId: string }
 export interface Handlers { onRule?: (rule: any) => void; onRunBacktest?: () => void; onPage?: (p: { title: string; html: string }) => void; onPreview?: (rule: any) => void }
 
-export const CATEGORIES: Record<string, string> = {
-  DASHBOARD: 'Dashboard', JOURNAL: 'Trade Journal', SBT_MODELS: 'Pro SBT Course', LOT_SIZE: 'Lot Size Calculator', RISK: 'Risk Management', PRE_TRADE_PLAN: 'Pre-Trade Plan',
-  FUNDAMENTAL_CALENDAR: 'Live News Calendar', FUNDAMENTAL_INDICATORS: 'Fundamental Indicators', PRO_TRADING: 'Premium TradingView', BACKTESTING: 'Backtesting',
-  CHART_ANALYSIS: 'Unlimited Chart Analysis', META5_PREMIUM: 'MT5', COMPOUNDING: 'Compounding Tools', DAILY_DEV: 'Daily Development',
-  PSYCHOLOGY: 'Psychological Center', CALMING_TOOLS: 'Trading Tool Suite', RESEARCH: 'Academic Research', FREEHAND_WORKSPACE: 'Freehand Canvas',
-  PRO_LEARNING: 'Pro Trading Learning', MOTIVATION: 'Motivation', GOALS: 'Goals', STRATEGIES: 'Strategies', BOOK_SESSION:'Book a Session', SUBSCRIPTION:'Subscription', IMPROVEMENT:'Improvement', AI_COACH:'AI Coach', REFERRALS:'Referrals', ACCOUNTS:'Accounts', SETTINGS:'Data Export and Backup', COMMUNITY: 'Contacts', PRIME_AGENT: 'Prime Agent',
-};
 const VOICES = ['Kore', 'Aoede', 'Leda', 'Zephyr', 'Puck', 'Charon', 'Fenrir', 'Orus'];
 export const LIVE_VOICES = VOICES;
 const WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained';
@@ -908,3 +904,4 @@ class Session {
 }
 
 export const liveSession = new Session();
+listenLiveContext(text => liveSession.context(text));
