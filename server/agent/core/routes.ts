@@ -1,6 +1,9 @@
 import {profiles,experiment} from './discoveryLab.js';
 import express, { Router, type Request, type Response } from 'express';
-import { registerFreeProviders } from './providers.js';
+import { missingProviders, PROVIDERS, refreshModels, registerFreeProviders } from './providers.js';
+import { ModelKeys } from './modelKeys.js';
+import { mountModels } from './modelRoutes.js';
+import { durableEnabled, privateGet, privateSet } from '../../durableStore.js';
 import { crossCheck } from './brain.js';
 import { buildProject } from './buildEngine.js';
 import { makeModel } from './model3d.js';
@@ -41,7 +44,8 @@ export const coreRouter = Router();
 type Deps = { requireStaff: (req: any, res: any) => Promise<boolean>; requireMember: (req: any, res: any) => Promise<boolean>; getAi: () => any | null };
 let deps: Deps = { requireStaff: async () => false, requireMember: async () => false, getAi: () => null };
 let booted = false;
-let brainProviders: { registered: string[]; missing: Array<{ provider: string; needs: string; signup: string }> } = { registered: [], missing: [] };
+let modelKeys: ModelKeys | null = null;
+const keys = () => (modelKeys ||= new ModelKeys(getDataDir(), process.env, durableEnabled ? { get: privateGet, set: privateSet } : undefined));
 export const setCoreDeps = (d: Deps) => { deps = d; };
 
 function aion() {
@@ -49,7 +53,10 @@ function aion() {
   if (!booted) {
     booted = true;
     for (const [m, t] of primeModels) { try { a.router.register(geminiAdapter(() => deps.getAi(), m, t)); } catch { /* already registered */ } }
-    brainProviders = registerFreeProviders(a.router);
+    registerFreeProviders(a.router, keys().settings);
+    // Free models change names often: read each service's own list shortly after start and twice a day.
+    const refresh = () => { for (const p of PROVIDERS) void refreshModels(p, keys().settings); };
+    void keys().restore().then(refresh, refresh); setInterval(refresh, 12 * 3_600_000).unref?.();
     void recoverJobs(a).catch(() => undefined);
     setInterval(() => { void a.teaching.purgeExpired().catch(() => undefined); }, 3_600_000).unref?.();
   }
@@ -180,7 +187,7 @@ coreRouter.get('/core/discover/sources', async (req, res) => { const u = await m
 // Real network probes of every source; staff only, one at a time, because it spends other people's rate limits.
 let verifying = false;
 coreRouter.post('/core/discover/verify', express.json({ limit: '1kb' }), async (req, res) => { if (!(await deps.requireStaff(req, res))) return; const u2 = await member(req, res); if (!u2) return; if (verifying) return fail(res, 'A verification is already running.', 429); verifying = true; try { const only = Array.isArray(req.body?.sources) ? req.body.sources.map(String) : undefined; const { value: results } = await aion().jobCenter.run(u2, 'discovery-verify', 'Live check of discovery sources', async (jc) => { const rs = await aion().discovery.verifyLive(only as any); rs.forEach((r, i) => jc.step(i + 1, r.source, r.ok ? 'done' : 'failed', `${r.status}: ${r.detail}`)); return rs; }); res.json({ ok: true, results, sources: await aion().discovery.sourceStatus() }); } catch (e) { fail(res, e); } finally { verifying = false; } });
-coreRouter.get('/core/brain/status', async (req, res) => { const u = await member(req, res); if (!u) return; const a = aion(); const live = a.router.capabilities().filter((m) => m.provider !== 'google' || !!deps.getAi()); res.json({ ok: true, models: live.map((m) => ({ id: m.id, provider: m.provider, tier: m.tier, local: m.local, vision: m.vision, stats: m.stats })), missing: [...(deps.getAi() ? [] : [{ provider: 'Google Gemini', needs: 'GEMINI_API_KEY', signup: 'https://aistudio.google.com/apikey (free)' }]), ...brainProviders.missing], crossCheckPossible: new Set(live.map((m) => m.provider)).size > 1 }); });
+coreRouter.get('/core/brain/status', async (req, res) => { const u = await member(req, res); if (!u) return; const a = aion(); const live = a.router.capabilities().filter((m) => m.provider !== 'google' || !!deps.getAi()); res.json({ ok: true, models: live.map((m) => ({ id: m.id, provider: m.provider, tier: m.tier, local: m.local, vision: m.vision, stats: m.stats })), missing: [...(deps.getAi() ? [] : [{ provider: 'Google Gemini', needs: 'GEMINI_API_KEY', signup: 'https://aistudio.google.com/apikey (free)' }]), ...missingProviders(keys().settings)], crossCheckPossible: new Set(live.map((m) => m.provider)).size > 1 }); });
 coreRouter.post('/core/brain/ask', express.json({ limit: '24kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`brain:${u}`, 12)) return fail(res, 'Too many questions in a minute; wait a moment.', 429); const q = String(req.body?.question || '').trim().slice(0, 8000); if (q.length < 2) return fail(res, 'Ask a question.');
   const a0 = aion(); if (!a0.router.capabilities().some((m) => m.provider !== 'google' || !!deps.getAi())) return fail(res, 'No AI model is configured on this server yet, so questions cannot be answered in words. Add any free key (GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY…). Maths, images, music, video, 3D and app building still work.', 424);
   try { const a = aion(); const r = req.body?.check === false ? await a.router.route({ prompt: q, difficulty: 'normal' }).then((x) => ({ text: x.text, agreement: 'single_model' as const, models: [x.model], issues: [], ms: 0 })) : await crossCheck(a.router, { prompt: q, difficulty: 'hard', system: 'Answer accurately and completely. State uncertainty plainly. Never invent sources, numbers or quotes.' }); res.json({ ok: true, ...r }); } catch { fail(res, 'AI review is temporarily unavailable. Please retry.', 503); } });
@@ -432,6 +439,7 @@ mountOperator(coreRouter, {
   },
 });
 /* ── Prime Drive: Prime sees the owner's screen and uses the mouse and keyboard (owner only; the computer asks and enforces the rules) ── */
+mountModels(coreRouter, { router: () => aion().router, keys, staff: async (q, s) => (await staffUser(q, s)) || '', limited, fail: (s, e, c) => fail(s, e, c), googleReady: () => !!deps.getAi() });
 mountDrive(coreRouter, {
   staffMember: staffUser, limited, fail, router: () => (modelReady(true) ? aion().router : null),
   devices: async (u) => (await companion().view(u)).map((d) => ({ id: d.id, name: d.name, online: d.online, capabilities: d.capabilities })),

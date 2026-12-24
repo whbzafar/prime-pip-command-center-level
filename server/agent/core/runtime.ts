@@ -4,7 +4,7 @@ import { SkillVault } from './skillVault.js';
 import { KnowledgeBase } from './knowledge.js';
 import { PersistentJobStore } from './jobStore.js';
 import { TaskEngine } from './taskEngine.js';
-import { ModelRouter, type ModelAdapter } from './modelRouter.js';
+import { ModelBusy, ModelRouter, type ModelAdapter } from './modelRouter.js';
 import { ToolRegistry } from './toolRegistry.js';
 import { TeachingService } from './teaching.js';
 import { CourseService } from './course.js';
@@ -37,16 +37,22 @@ export async function recoverJobs(a: Aion) { const r = await a.ready; r.recovere
 
 /** Gemini through the app's existing free key pool. Registered by the server; never called without a configured client. */
 export const primeModels = [
+  ['gemini-3.8-flash', 3],
   ['gemini-3.1-flash-lite', 2],
   ['gemini-flash-latest', 2],
   ['gemini-flash-lite-latest', 1],
+  ['gemma-4-31b-it', 2],
 ] as const;
 
 export function geminiAdapter(getAi: () => any, model: string, tier: 1 | 2 | 3): ModelAdapter {
-  return { id: `gemini:${model}`, provider: 'google', tier, local: false, contextTokens: 100_000, vision: true, json: true, costPer1kUsd: 0,
+  const open = model.startsWith('gemma'); // Google's open models take their instructions inside the message and have no JSON switch
+  return { id: `gemini:${model}`, provider: 'google', maker: 'Google', tier, local: false, contextTokens: 100_000, vision: true, json: true, costPer1kUsd: 0, available: () => !!getAi(),
     complete: async (req) => {
       const ai = getAi(); if (!ai) throw new Error('Gemini is not configured');
-      const r = await ai.models.generateContent({ model, contents: req.images?.length ? [{ role: 'user', parts: [{ text: req.prompt }, ...req.images.map((d) => ({ inlineData: { mimeType: 'image/jpeg', data: d } }))] }] : req.prompt, config: { temperature: 0.2, ...(req.system ? { systemInstruction: req.system } : {}), ...(req.schema ? { responseMimeType: 'application/json' } : {}) } });
+      const prompt = open && req.system ? `${req.system}\n\n${req.prompt}` : req.prompt;
+      let r: any;
+      try { r = await ai.models.generateContent({ model, contents: req.images?.length ? [{ role: 'user', parts: [{ text: prompt }, ...req.images.map((d) => ({ inlineData: { mimeType: 'image/jpeg', data: d } }))] }] : prompt, config: { temperature: 0.2, ...(req.system && !open ? { systemInstruction: req.system } : {}), ...(req.schema && !open ? { responseMimeType: 'application/json' } : {}) } }); }
+      catch (e: any) { const m = String(e?.message || e); if (e?.status === 429 || /RESOURCE_EXHAUSTED|\b429\b/.test(m)) throw new ModelBusy(m.slice(0, 160), 45_000); throw e; }
       const text = String(r?.text || '').trim();
       if (!text) throw Error('Empty model response');
       return text;

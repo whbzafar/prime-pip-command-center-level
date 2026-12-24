@@ -36,7 +36,7 @@ describe('free providers', () => {
   it('registers only providers whose key or URL is present and lists the rest without secrets', () => {
     const r = new ModelRouter(); const out = registerFreeProviders(r, { GROQ_API_KEY: 'k-secret-value', LOCAL_LLM_URL: 'http://10.0.0.2:11434/v1/chat/completions' });
     expect(out.registered.some((m) => m.startsWith('groq:'))).toBe(true); expect(out.registered.some((m) => m.startsWith('local:'))).toBe(true);
-    expect(out.missing.map((m) => m.needs)).toEqual(expect.arrayContaining(['CEREBRAS_API_KEY', 'MISTRAL_API_KEY', 'OPENROUTER_API_KEY', 'GITHUB_MODELS_TOKEN'])); expect(JSON.stringify(out)).not.toMatch(/k-secret-value/);
+    expect(out.missing.map((m) => m.needs)).toEqual(['OPENROUTER_API_KEY']); expect(JSON.stringify(out)).not.toMatch(/k-secret-value/);
   });
   it('model lists can be overridden from the environment', () => { const r = new ModelRouter(); expect(registerFreeProviders(r, { GROQ_API_KEY: 'k', GROQ_MODELS: 'x-model,y-model' }).registered).toEqual(['groq:x-model', 'groq:y-model']); });
   it('speaks the OpenAI-compatible protocol and surfaces HTTP errors', async () => {

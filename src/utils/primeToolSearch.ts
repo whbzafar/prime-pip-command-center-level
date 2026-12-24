@@ -8,6 +8,7 @@ const groups:[RegExp,string][]=[
   [/website|app\b|code|build|game|video|music|studio/i,'build_app write_code open_studio play_music'],
   [/my (computer|laptop|pc|screen|desktop)|mouse|keyboard|click|notepad|excel|file explorer/i,'use_my_computer'],
   [/slow|frozen|freez|stuck|loading|health|server|system|down|error|not working|wrong with/i,'see_terminal'],
+  [/all models|council|second opinion|double.?check|other (ai|model)|chatgpt|gpt|verify/i,'ask_council'],
   [/news|calendar|economic|fundamental/i,'economic_calendar market_news pair_ideas'],
 ]
 const search={name:'find_tools',description:'Discover additional available tools by short task keywords, e.g. "compare backtests". Matching tools become callable next turn. Use before reporting a missing capability.',parameters:{type:'OBJECT',properties:{query:{type:'STRING'}},required:['query']}}
