@@ -3,6 +3,7 @@ import type { ModelRouter } from './modelRouter.js';
 import { checkKey, currentModel, PROVIDERS, refreshModels } from './providers.js';
 import { keyProblem, type ModelKeys } from './modelKeys.js';
 import { council } from './brain.js';
+import { FairUse } from './fairUse.js';
 
 /** The models Prime can use, in plain words. `id` is the router's id; the exact version in use comes from the service's own list. */
 export const MODELS: { id: string; name: string; maker: string; good: string; needs: 'google' | 'groq' | 'openrouter'; repo?: string }[] = [
@@ -22,7 +23,7 @@ const LIMITS: Record<string, string> = {
   groq: 'Free: about 100 questions a day for each model. No card needed.',
   openrouter: 'Free: 50 questions a day in total. No card needed.',
 };
-interface Host { router: () => ModelRouter; keys: () => ModelKeys; staff: (req: Request, res: Response) => Promise<string>; limited: (k: string, n: number) => boolean; fail: (res: Response, e: unknown, code?: number) => unknown; googleReady: () => boolean; fetch?: typeof fetch }
+interface Host { router: () => ModelRouter; keys: () => ModelKeys; staff: (req: Request, res: Response) => Promise<string>; member: (req: Request, res: Response) => Promise<string>; isStaff: (req: Request) => boolean; limited: (k: string, n: number) => boolean; fail: (res: Response, e: unknown, code?: number) => unknown; googleReady: () => boolean; fetch?: typeof fetch }
 
 export function modelReport(h: Pick<Host, 'router' | 'keys' | 'googleReady'>) {
   const live = new Map(h.router().capabilities().map((c) => [c.id, c])); const env = h.keys().settings();
@@ -41,7 +42,7 @@ export function mountModels(r: Router, host: Host) {
   // Members never see which companies are behind Prime: every answer passes through brand.ts, which hides the names. The owner has to see them here
   // to connect the right key, so only these routes, and only after the owner check, answer without that filter.
   const h: Host = { ...host, staff: async (req, res) => { const u = await host.staff(req, res); if (u) res.json = express.response.json.bind(res) as Response['json']; return u; } };
-  const json = express.json({ limit: '24kb' }); const B = '/core/models';
+  const json = express.json({ limit: '24kb' }); const B = '/core/models'; const share = new FairUse(5, 25, 'questions to all models');
   r.get(B, async (req, res) => { const u = await h.staff(req, res); if (!u) return; res.setHeader('Cache-Control', 'no-store'); res.json({ ok: true, ...modelReport(h) }); });
   r.post(`${B}/key`, json, async (req, res) => {
     const u = await h.staff(req, res); if (!u) return; if (h.limited(`mkey:${u}`, 8)) return h.fail(res, 'Too many tries. Wait a minute.', 429);
@@ -59,9 +60,16 @@ export function mountModels(r: Router, host: Host) {
     try { const a = await h.router().route({ prompt: 'What is 17 + 25? Reply with the number only.', difficulty: 'easy', only: [m.id] }); res.json({ ok: true, works: /\b42\b/.test(a.text), ms: Date.now() - t }); }
     catch (e: any) { const why = String(e?.message || e); res.json({ ok: true, works: false, ms: Date.now() - t, why: /No model can serve/.test(why) ? 'It is resting after reaching its free limit, or it is not connected.' : /HTTP 429|RESOURCE_EXHAUSTED/.test(why) ? 'Its free limit is used up for now.' : /HTTP 40[13]/.test(why) ? 'The key was refused.' : why.replace(/^All models failed: /, '').slice(0, 200) }); }
   });
+  /** Everybody with access may ask all models at once, inside Ask Prime. Only the owner is told which models answered. */
   r.post('/core/council', json, async (req, res) => {
-    const u = await h.staff(req, res); if (!u) return; if (h.limited(`council:${u}`, 5)) return h.fail(res, 'Too many questions for all models at once. Wait a minute.', 429);
-    const q = String(req.body?.question || '').trim().slice(0, 6000); if (q.length < 3) return h.fail(res, 'Write a question.');
+    const u = await host.member(req, res); if (!u) return; const staff = h.isStaff(req); if (h.limited(`council:${u}`, 5)) return h.fail(res, 'Too many questions for all models at once. Wait a minute.', 429);
+    const q = String(req.body?.question || '').trim().slice(0, staff ? 6000 : 3000); if (q.length < 3) return h.fail(res, 'Write a question.');
+    if (!staff) {
+      const full = share.take(u); if (full) return h.fail(res, full, 429);
+      try { const a = await council(h.router(), q); return void res.json({ ok: true, text: a.text, agreement: a.agreement, differences: a.differences, answered: a.voices.filter((v) => v.text).length }); }
+      catch { share.back(u); return h.fail(res, 'Prime could not get enough answers just now. Please try again in a few minutes.', 503); }
+    }
+    if (!(await h.staff(req, res))) return;
     try { const a = await council(h.router(), q); const name = (id: string) => MODELS.find((m) => m.id === id)?.name ?? id.slice(id.indexOf(':') + 1); res.json({ ok: true, ...a, writer: name(a.writer), voices: a.voices.map((v) => ({ ...v, model: name(v.model) })) }); } catch (e) { h.fail(res, e, 503); }
   });
 }

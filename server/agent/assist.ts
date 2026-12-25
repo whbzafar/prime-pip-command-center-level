@@ -6,6 +6,7 @@ import express, { Router, type Request, type Response } from 'express';
 import { editHistory, conversations, listChats, changeChat, ConversationError, type PersonalSpace } from './conversations.js';
 import { GoogleGenAI } from '@google/genai';
 import { durableEnabled, sealedEnabled, privateListGet, privateListUpdate } from '../durableStore.js';
+import { aiKey, freeModels } from './aiKeys.js';
 
 /**
  * PRIME AGENT — multi-user backend.
@@ -200,9 +201,9 @@ assistRouter.post('/me/memory', express.json({ limit: '10kb' }), async (req, res
 // ── free OpenAI-compatible providers (failover chain; each used only when its key is set in Render) ──
 type Compat = { name: string; url: string; key: () => string | undefined; models: string[] };
 export const COMPAT: Compat[] = [
-  { name: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', key: () => process.env.GROQ_API_KEY, models: ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b'] },
-  { name: 'cerebras', url: 'https://api.cerebras.ai/v1/chat/completions', key: () => process.env.CEREBRAS_API_KEY, models: ['gpt-oss-120b', 'llama-3.3-70b'] },
-  { name: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', key: () => process.env.OPENROUTER_API_KEY, models: ['openrouter/free'] },
+  { name: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', key: () => aiKey('GROQ_API_KEY'), get models() { return freeModels('groq', ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b']); } },
+  { name: 'cerebras', url: 'https://api.cerebras.ai/v1/chat/completions', key: () => aiKey('CEREBRAS_API_KEY'), models: ['gpt-oss-120b', 'llama-3.3-70b'] },
+  { name: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', key: () => aiKey('OPENROUTER_API_KEY'), get models() { return freeModels('openrouter', ['openrouter/free']); } },
   { name: 'github', url: 'https://models.github.ai/inference/chat/completions', key: () => process.env.GITHUB_MODELS_TOKEN, models: ['openai/gpt-4.1-mini'] },
 ];
 const cool = new Map<string, number>(); // engine -> retry-after timestamp

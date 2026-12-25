@@ -42,4 +42,6 @@ export const TEAM: AgentDef[] = [
     brief: `Start with see_terminal. Follow the slowest or failing part to the service it waits for, and test that service with check_service. Separate what you measured from what you suspect. Answer: what is wrong, how sure you are, what it means for users, and the one fix to do first. If everything is normal, say so. ${HONEST}`,
     check: (_a, f) => (f.ok.see_terminal ? null : 'look at the live state with see_terminal.') },
 ];
+/** Agents that only read, count and write files for the person. Members may use them through Ask Prime. */
+export const MEMBER_AGENTS = ['researcher', 'checker', 'analyst', 'tester', 'coder', 'data', 'web'];
 export const agentById = (id: unknown) => TEAM.find((a) => a.id === String(id ?? ''));

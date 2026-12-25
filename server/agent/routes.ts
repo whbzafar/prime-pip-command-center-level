@@ -6,6 +6,7 @@ import { agentSpeech } from '../voice.js';
 import { scanRule, lastClosedIndex, auditTrades } from './scan.js';
 import { ruleToMql5, ruleToPine, setupStats, robustness } from './codegen.js';
 import { buildPrompt, parseOutput, type ChatInput, type Mode } from './chat.js';
+import { aiKey, freeModels } from './aiKeys.js';
 
 /**
  * Prime Agent API — stateless compute. Lessons live in the user's own browser (they can export / delete them),
@@ -117,7 +118,7 @@ agentRouter.post('/assistant', express.json({ limit: '20kb' }), async (req, res)
   const features = STUDENT_FEATURES.map(([id, name, description]) => `${id} | ${name}: ${description}`).join('\n');
   const prompt = `You are Ask Prime, a concise guide inside the PrimePipFX trading education app. Answer app navigation and feature questions from this catalog. The signed-in member's verified plan is ${plan}. Explain the listed features, but honor any access or coming-soon notes and never promise features not listed. Do not infer billing periods. For navigation requests, set navigateTo only to an exact catalog ID. Never execute or claim to execute broker trades, place orders, change account security, or guarantee market outcomes. For trading education, be clear about uncertainty and simulation/backtesting. Return only JSON: {"reply":"...","navigateTo":null|"CATALOG_ID"}.\nCATALOG:\n${features}\nMember asks: ${message}`;
   const ai = deps.getAi();
-  if (!ai && !process.env.GROQ_API_KEY && !process.env.OPENROUTER_API_KEY) return res.status(503).json({ ok: false, error: 'The assistant service is not configured right now.' });
+  if (!ai && !aiKey('GROQ_API_KEY') && !aiKey('OPENROUTER_API_KEY')) return res.status(503).json({ ok: false, error: 'The assistant service is not configured right now.' });
   const started = Date.now();
   const models = ['gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite'];
   if (ai) for (const model of models) {
@@ -145,10 +146,10 @@ agentRouter.post('/assistant', express.json({ limit: '20kb' }), async (req, res)
 
 /** OpenAI-compatible free tiers (text only). Each is used only if its key exists, and only after Gemini fails or is missing. */
 const COMPAT = [
-  { name: 'groq', key: () => process.env.GROQ_API_KEY, url: 'https://api.groq.com/openai/v1/chat/completions', models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'] },
-  { name: 'openrouter', key: () => process.env.OPENROUTER_API_KEY, url: 'https://openrouter.ai/api/v1/chat/completions', models: ['meta-llama/llama-3.3-70b-instruct:free', 'google/gemma-3-27b-it:free'] },
+  { name: 'groq', key: () => aiKey('GROQ_API_KEY'), url: 'https://api.groq.com/openai/v1/chat/completions', get models() { return freeModels('groq', ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant']); } },
+  { name: 'openrouter', key: () => aiKey('OPENROUTER_API_KEY'), url: 'https://openrouter.ai/api/v1/chat/completions', get models() { return freeModels('openrouter', ['meta-llama/llama-3.3-70b-instruct:free', 'google/gemma-3-27b-it:free']); } },
 ];
-const providers = () => ({ gemini: Boolean(deps?.getAi()), groq: Boolean(process.env.GROQ_API_KEY), openrouter: Boolean(process.env.OPENROUTER_API_KEY) });
+const providers = () => ({ gemini: Boolean(deps?.getAi()), groq: Boolean(aiKey('GROQ_API_KEY')), openrouter: Boolean(aiKey('OPENROUTER_API_KEY')) });
 
 async function compat(c: typeof COMPAT[number], model: string, prompt: string, temperature: number): Promise<string> {
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 40_000);

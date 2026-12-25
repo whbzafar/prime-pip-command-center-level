@@ -33,6 +33,10 @@ describe('document generation', () => {
   it('rejects bad input', () => { expect(() => normalise(null)).toThrow(); expect(() => normalise({ title: '', sections: [{}] })).toThrow(/title/); expect(() => normalise({ title: 'a', sections: [] })).toThrow(/section/); expect(() => normalise({ title: 'a', sections: [{ heading: 'h', table: { headers: [], rows: [] } }] })).toThrow(/column/); });
   it('unknown format refused', async () => { await expect(generateDocument(SPEC, 'exe' as any)).rejects.toThrow(/Unknown format/); });
   it('file names are safe', async () => { const g = await generateDocument({ title: '../../etc/pass:wd*?', sections: [{ heading: 'h', paragraphs: ['x'] }] }, 'md'); expect(g.name).toMatch(/^[\p{L}\p{N} _.-]+$/u); expect(g.name).not.toContain('/'); });
+  it('keeps every word that stands before the first heading', async () => {
+    const s = specFromMarkdown('# Mission note\n\n17 × 43 = 731\n\nThe terminal answers normally.\n\n## Next\nRest.'); expect(s.sections.map((x) => [x.heading, x.paragraphs])).toEqual([['Overview', ['17 × 43 = 731', 'The terminal answers normally.']], ['Next', ['Rest.']]]);
+    expect(specFromMarkdown('Only one line').sections[0].paragraphs).toEqual(['Only one line']); expect((await generateDocument(s, 'md')).data.toString()).toContain('17 × 43 = 731');
+  });
   it('markdown input becomes sections, bullets and tables', () => { const s = specFromMarkdown('# T\n\n## A\ntext one\ntext two\n- b1\n- b2\n\n## B\n| x | y |\n|---|---|\n| 1 | two |\n'); expect(s.title).toBe('T'); expect(s.sections[0].paragraphs![0]).toBe('text one text two'); expect(s.sections[0].bullets).toEqual(['b1', 'b2']); expect(s.sections[1].table!.rows[0]).toEqual([1, 'two']); });
   it('well-formed checker catches broken XML', () => { expect(wellFormed('<a><b>x</b></a>')).toBeNull(); expect(wellFormed('<a><b>x</a></b>')).toMatch(/mismatched/); expect(wellFormed('<a>x & y</a>')).toMatch(/&/); expect(wellFormed('<a>')).toMatch(/unclosed/); });
   it('Urdu PDF: real Chromium render with embedded Noto fonts (skipped when no browser)', async () => {

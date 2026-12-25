@@ -19,6 +19,7 @@ import { PrimeOperator } from './agent/PrimeOperator';
 import { PrimeDrive } from './agent/PrimeDrive';
 import { PrimeSight } from './agent/PrimeSight';
 import { PrimeModels } from './agent/PrimeModels';
+import { PrimeMission } from './agent/PrimeMission';
 import { PrimeTeam } from './agent/PrimeTeam';
 import { pullMemory, queuePush, markDeleted } from '../utils/agentCloud';
 
@@ -198,6 +199,8 @@ export const PrimeAgent: React.FC = () => {
           <iframe title="Built page" sandbox="allow-scripts" srcDoc={livePage.html} className="h-[420px] w-full rounded-lg bg-white" />
         </div>
       )}
+      <PrimeMission />
+
       <PrimeTeam />
 
       <PrimeModels />

@@ -1,11 +1,12 @@
 import express, { type Request, type Response, type Router } from 'express';
-import { Operator, type OperatorTool } from './operator.js';
+import { Operator, keepFile, type OperatorTool, type RunView } from './operator.js';
+import { FairUse } from './fairUse.js';
 import { guide, ocrStatus, MAX_IMAGE } from './screenGuide.js';
 import { fetchPublic, type GetFn, type ResolveFn } from './safeFetch.js';
 import { parse, evaluate, exact, showQ } from './mathEngine.js';
 import { ADAPTERS, SourceFetcher } from './discoverySources.js';
 import { quarantine } from './discovery.js';
-import { agentById, TEAM } from './team.js';
+import { agentById, MEMBER_AGENTS, TEAM } from './team.js';
 import { teamTools, type TeamHelpers } from './teamTools.js';
 import { cleanTrades } from './tradeQuery.js';
 
@@ -46,7 +47,7 @@ export function buildTools(h: OperatorHelpers, userId: string, flags: Record<str
     { name: 'wikipedia_search', description: 'Look up encyclopedia articles on Wikipedia (English). Returns titles and short extracts with links.', args: '{"query": string}', risk: 'read', run: async (a, c) => {
       const q = encodeURIComponent(str(a.query, 150)); const f = h.net?.fetch || fetch; const r = await f(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${q}&srlimit=5&format=json&origin=*`, { signal: c.signal, headers: { 'User-Agent': 'PrimePipOperator/1.0' } });
       if (!r.ok) throw new Error(`Wikipedia answered ${r.status}`); const j: any = await r.json(); return (j?.query?.search || []).slice(0, 5).map((x: any) => ({ title: str(x.title, 120), url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(x.title).replace(/ /g, '_'))}`, extract: str(String(x.snippet || '').replace(/<[^>]+>/g, ''), 300) })); } },
-    { name: 'make_document', description: 'Save a document into the person\'s Prime files. format: md, pdf, docx, xlsx or html. markdown uses # headings, - bullets and | tables.', args: '{"title": string, "markdown": string, "format": string}', risk: 'read', run: async (a) => { const f = str(a.format || 'md', 8).toLowerCase(); if (!['md', 'pdf', 'docx', 'xlsx', 'html'].includes(f)) throw new Error('format must be md, pdf, docx, xlsx or html'); const d = await h.saveDocument(userId, str(a.title || 'Document', 120), str(a.markdown, 100_000), f); return `Saved ${d.name} (${d.bytes} bytes) to the person's files (id ${d.id}).`; } },
+    { name: 'make_document', description: 'Save a document into the person\'s Prime files. format: md, pdf, docx, xlsx or html. markdown uses # headings, - bullets and | tables.', args: '{"title": string, "markdown": string, "format": string}', risk: 'read', run: async (a, c) => { const f = str(a.format || 'md', 8).toLowerCase(); if (!['md', 'pdf', 'docx', 'xlsx', 'html'].includes(f)) throw new Error('format must be md, pdf, docx, xlsx or html'); const d = await h.saveDocument(userId, str(a.title || 'Document', 120), str(a.markdown, 100_000), f); keepFile(c.memo, d); return `Saved ${d.name} (${d.bytes} bytes) to the person's files (id ${d.id}).`; } },
   ];
   if (flags.system && h.sight) t.push({ name: 'see_terminal', description: 'See the live state of this terminal: which parts are slow or failing, which outside service each part waits for, server load, and why. Real measurements from the last 5 to 10 minutes.', args: '{}', risk: 'read', run: async () => h.sight!() });
   if (flags.computer) {
@@ -60,30 +61,37 @@ const clipJson = (v: unknown) => { const s = JSON.stringify(v, (k, x) => (k === 
 
 export function mountOperator(r: Router, h: OperatorHelpers): { operator: Operator } {
   const op: Operator = new Operator({ router: () => (h.modelReady() ? h.router() : null), tools: (u, f, run) => {
+    if (typeof run.memo.toolbox === 'function') return run.memo.toolbox(); // Prime's own missions bring their own set of tools
     const basic = buildTools(h, u, f); const who = agentById(run.agent); if (!who || !h.team) return basic;
     const all = teamTools({ ...h.team, operator: () => op }, u, f, run.memo, basic); return who.tools.flatMap((n) => all[n] ?? []);
   } });
   const gate = async (req: Request, res: Response, perMin = 60, staff = false): Promise<string> => { const u = staff ? await h.staffMember(req, res) : await h.member(req, res); if (!u) return ''; if (h.limited(`op:${u}:${req.method}:${req.route?.path || ''}`, perMin)) { h.fail(res, 'Too many requests in a minute.', 429); return ''; } return u; };
   const B = '/core/operator', G = '/core/guide'; let looking = 0;
+  const staffReq = (req: Request) => h.isStaff?.(req) === true; const share = new FairUse(3, 20, 'agent tasks');
+  /** Members never see which AI model worked for them. */
+  const shown = (req: Request, run: RunView): RunView => (staffReq(req) ? run : { ...run, model: null });
 
+  // ── Members reach the reading and calculating agents through Ask Prime; the Prime Agent page itself stays with the owner.
   // ── Prime's team: the owner picks a specialist (or the Manager) and gives it a goal. Watching, steering, approving and stopping use the operator routes below.
   if (h.team) {
-    r.get('/core/team', async (req, res) => { const u = await gate(req, res, 60, true); if (!u) return; res.json({ ok: true, model: h.modelReady(), agents: TEAM.map((a) => ({ id: a.id, name: a.name, does: a.does, example: a.example, basedOn: a.basedOn, computer: !!a.computer, needsTrades: !!a.needsTrades, minutes: Math.round(a.maxMs / 60_000) })), runs: op.list(u).filter((x) => x.agent).slice(0, 8) }); });
+    r.get('/core/team', async (req, res) => { const u = await gate(req, res, 60, true); if (!u) return; res.json({ ok: true, model: h.modelReady(), agents: TEAM.map((a) => ({ id: a.id, name: a.name, does: a.does, example: a.example, basedOn: a.basedOn, computer: !!a.computer, needsTrades: !!a.needsTrades, minutes: Math.round(a.maxMs / 60_000) })), runs: op.list(u).filter((x) => agentById(x.agent?.id)).slice(0, 8) }); });
     r.post('/core/team/start', express.json({ limit: '900kb' }), async (req, res) => {
-      const u = await gate(req, res, 8, true); if (!u) return; const who = agentById(req.body?.agent); if (!who) return h.fail(res, 'Choose one of the agents.', 422);
-      try { res.json({ ok: true, run: op.start(u, str(req.body?.goal, 2000), { computer: !!who.computer, system: true }, { role: who, memo: { trades: cleanTrades(req.body?.trades) } }) }); } catch (e) { h.fail(res, e, 422); }
+      const u = await gate(req, res, 8); if (!u) return; const staff = staffReq(req); const who = agentById(req.body?.agent); if (!who) return h.fail(res, 'Choose one of the agents.', 422);
+      if (!staff && !MEMBER_AGENTS.includes(who.id)) return h.fail(res, 'Only the admin can use this agent.', 403);
+      const full = staff ? null : share.take(u); if (full) return h.fail(res, full, 429);
+      try { res.json({ ok: true, run: shown(req, op.start(u, str(req.body?.goal, 2000), { computer: staff && !!who.computer, system: staff }, { role: who, memo: { trades: cleanTrades(req.body?.trades) }, member: !staff })) }); } catch (e) { if (!staff) share.back(u); h.fail(res, e, 422); }
     });
   }
   r.get(`${B}/status`, async (req, res) => { const u = await gate(req, res); if (!u) return; res.json({ ok: true, model: h.modelReady(), tools: buildTools(h, u, { system: h.isStaff?.(req) === true }).map((t) => ({ name: t.name, description: t.description, needsApproval: t.risk === 'change' })), limits: { actions: 14, minutes: 5, runsAtOnce: 2 } }); });
-  r.get(`${B}/runs`, async (req, res) => { const u = await gate(req, res); if (!u) return; res.json({ ok: true, runs: op.list(u) }); });
+  r.get(`${B}/runs`, async (req, res) => { const u = await gate(req, res); if (!u) return; res.json({ ok: true, runs: op.list(u).map((x) => shown(req, x)) }); });
   r.post(`${B}/start`, async (req, res) => {
     const wantsComputer = req.body?.useComputer === true; const u = await gate(req, res, 8, wantsComputer); if (!u) return;
-    try { res.json({ ok: true, run: op.start(u, str(req.body?.goal, 2000), { computer: wantsComputer, system: h.isStaff?.(req) === true }) }); } catch (e) { h.fail(res, e, 422); }
+    try { res.json({ ok: true, run: shown(req, op.start(u, str(req.body?.goal, 2000), { computer: wantsComputer, system: staffReq(req) }, { member: !staffReq(req) })) }); } catch (e) { h.fail(res, e, 422); }
   });
-  r.get(`${B}/:id`, async (req, res) => { const u = await gate(req, res, 240); if (!u) return; try { res.setHeader('Cache-Control', 'no-store'); res.json({ ok: true, run: op.get(u, String(req.params.id)) }); } catch (e) { h.fail(res, e, 404); } });
-  r.post(`${B}/:id/steer`, async (req, res) => { const u = await gate(req, res, 30); if (!u) return; try { res.json({ ok: true, run: op.steer(u, String(req.params.id), str(req.body?.text, 1000)) }); } catch (e) { h.fail(res, e, 422); } });
-  r.post(`${B}/:id/stop`, async (req, res) => { const u = await gate(req, res, 30); if (!u) return; try { res.json({ ok: true, run: op.stop(u, String(req.params.id)) }); } catch (e) { h.fail(res, e, 404); } });
-  r.post(`${B}/:id/approve`, async (req, res) => { const u = await gate(req, res, 30); if (!u) return; try { res.json({ ok: true, run: op.approve(u, String(req.params.id), req.body?.approve === true) }); } catch (e) { h.fail(res, e, 422); } });
+  r.get(`${B}/:id`, async (req, res) => { const u = await gate(req, res, 240); if (!u) return; try { res.setHeader('Cache-Control', 'no-store'); res.json({ ok: true, run: shown(req, op.get(u, String(req.params.id))) }); } catch (e) { h.fail(res, e, 404); } });
+  r.post(`${B}/:id/steer`, async (req, res) => { const u = await gate(req, res, 30); if (!u) return; try { res.json({ ok: true, run: shown(req, op.steer(u, String(req.params.id), str(req.body?.text, 1000))) }); } catch (e) { h.fail(res, e, 422); } });
+  r.post(`${B}/:id/stop`, async (req, res) => { const u = await gate(req, res, 30); if (!u) return; try { res.json({ ok: true, run: shown(req, op.stop(u, String(req.params.id))) }); } catch (e) { h.fail(res, e, 404); } });
+  r.post(`${B}/:id/approve`, async (req, res) => { const u = await gate(req, res, 30); if (!u) return; try { res.json({ ok: true, run: shown(req, op.approve(u, String(req.params.id), req.body?.approve === true)) }); } catch (e) { h.fail(res, e, 422); } });
 
   r.get(`${G}/status`, async (req, res) => { const u = await gate(req, res); if (!u) return; const o = await ocrStatus(); res.json({ ok: true, ocr: o.ok, ocrLanguages: o.langs.filter((l) => ['eng', 'urd', 'ara', 'hin'].includes(l)), model: h.modelReady(), vision: h.modelReady(true) }); });
   r.post(`${G}/look`, async (req, res) => {

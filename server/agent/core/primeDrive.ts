@@ -98,7 +98,7 @@ export class PrimeDrive {
 }
 
 export interface DriveRoutes extends DriveDeps { staffMember: (req: Request, res: Response) => Promise<string | null>; limited: (k: string, n: number) => boolean; fail: (res: Response, e: any, code?: number) => unknown }
-export function mountDrive(r: Router, h: DriveRoutes) {
+export function mountDrive(r: Router, h: DriveRoutes): PrimeDrive {
   const drive = new PrimeDrive(h); const B = '/core/drive';
   const gate = async (req: Request, res: Response, n: number) => { const u = await h.staffMember(req, res); if (!u) return ''; if (h.limited(`drive:${u}:${req.method}`, n)) { h.fail(res, 'Too many requests. Wait a moment.', 429); return ''; } res.setHeader('Cache-Control', 'no-store'); return u; };
   const out = ({ userId: _u, ...x }: Run) => x;
@@ -106,4 +106,5 @@ export function mountDrive(r: Router, h: DriveRoutes) {
   r.post(`${B}/start`, express.json({ limit: '4kb' }), async (req, res) => { const u = await gate(req, res, 12); if (!u) return; try { res.json({ ok: true, run: out(await drive.start(u, { goal: String(req.body?.goal || ''), deviceId: req.body?.deviceId ? String(req.body.deviceId) : undefined, mode: String(req.body?.mode || '') })) }); } catch (e) { h.fail(res, e, 422); } });
   r.get(`${B}/:id`, async (req, res) => { const u = await gate(req, res, 120); if (!u) return; try { res.json({ ok: true, run: out(drive.get(u, String(req.params.id))) }); } catch (e) { h.fail(res, e, 404); } });
   r.post(`${B}/:id/stop`, async (req, res) => { const u = await gate(req, res, 30); if (!u) return; try { res.json({ ok: true, run: out(drive.stop(u, String(req.params.id))) }); } catch (e) { h.fail(res, e, 404); } });
+  return drive;
 }

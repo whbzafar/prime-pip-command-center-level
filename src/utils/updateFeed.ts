@@ -1,10 +1,12 @@
 import { UPDATES, type UpdateEntry } from '../data/updates';
+import { isAdminOnly } from './adminOnly';
 
 const KEY = 'ppfx_updates_seen_v1', TOLD = 'ppfx_updates_told_v1';
 const read = (k: string): string[] | null => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : null; } catch { return null; } };
 const write = (k: string, v: string[]) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage blocked: the badge simply comes back next time */ } };
 
-export const updatesFor = (owner: boolean, all: UpdateEntry[] = UPDATES) => all.filter(u => owner || u.audience !== 'owner');
+/** An update about an admin category is never listed for anybody else, even when its author forgot to mark it. */
+export const updatesFor = (owner: boolean, all: UpdateEntry[] = UPDATES) => all.filter(u => owner || (u.audience !== 'owner' && !isAdminOnly(u.tab)));
 /** Not read yet. On the first ever visit only the newest day counts, so nobody starts with a wall of old news. */
 export function unseen(list: UpdateEntry[], seen: string[] | null): UpdateEntry[] {
   if (!seen) return list.filter(u => u.date === list[0]?.date);
