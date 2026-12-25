@@ -5,6 +5,7 @@
  * Everything is filtered: inappropriate searches return nothing, and self-harm searches get a support message instead of videos.
  */
 import zlib from 'node:zlib';
+import { promisify } from 'node:util';
 import { getShared, setShared } from './durableStore.js';
 export interface MVideo { id: string; title: string; channel: string; thumb: string; published?: string; views?: number; duration?: string; cid?: string; vibe?: string; short?: boolean; source: 'feed' | 'search' }
 
@@ -269,18 +270,18 @@ async function persist() {
   try {
     const out: Record<string, { at: number; v: any }> = {};
     for (const [k, e] of memo) if (k.startsWith('s:') || k === 'pool') out[k] = { at: e.at, v: (e.v as MVideo[]).map(({ id, title, channel, duration, views, cid, short, published, source }) => ({ id, title, channel, thumb: thumb(id), duration, views, cid, short, published, source })) };
-    const z = zlib.gzipSync(Buffer.from(JSON.stringify(out), 'utf8')).toString('base64');
+    const z = (await promisify(zlib.gzip)(Buffer.from(JSON.stringify(out), 'utf8'))).toString('base64'); // packed on a helper thread
     if (z.length < 900_000) await setShared(SNAP_KEY, { at: Date.now(), z });
   } catch { /* best effort */ }
 }
 /** Fill the caches in the background (slowly), restoring last run's copy first so even a cold start answers instantly. */
 let warming = false;
 export async function prewarm() {
-  if (warming) return; warming = true;
+  if (warming) return; warming = true; const start = reads;
   try {
     await restore();
     void feedPool().catch(() => undefined);
     for (const v of VIBES) for (const q of CFG[v].queries) { const before = reads; await search(q); await search(`${q} shorts`, 's'); if (reads !== before) await new Promise((r) => setTimeout(r, 1500)); }
-    await persist();
+    if (reads !== start) await persist(); // when nothing new was read, the stored copy is still the same
   } catch { /* best effort */ } finally { warming = false; }
 }

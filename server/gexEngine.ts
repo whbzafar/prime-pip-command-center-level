@@ -137,7 +137,13 @@ export interface GexResult {
 const dollar = (gamma: number, oi: number, S: number, mult = 100) => gamma * oi * mult * S * S * 0.01;
 const MULT = 100; const MIN_HOURS = 1;
 
-export function computeGex(all: Contract[], spot: number, now: number, opts: { maxDays?: number; band?: number } = {}): GexResult {
+type GexOpts = { maxDays?: number; band?: number };
+/** The whole calculation in one go (tests and small lists). */
+export function computeGex(all: Contract[], spot: number, now: number, opts: GexOpts = {}): GexResult { const g = gexSteps(all, spot, now, opts); for (;;) { const x = g.next(); if (x.done) return x.value; } }
+/** The same calculation in small pieces: visitors who are waiting get their turn in between, so a long option list never holds up the server. */
+export async function computeGexGently(all: Contract[], spot: number, now: number, opts: GexOpts = {}): Promise<GexResult> { const g = gexSteps(all, spot, now, opts); for (;;) { const x = g.next(); if (x.done) return x.value; await new Promise<void>((next) => setImmediate(next)); } }
+
+function* gexSteps(all: Contract[], spot: number, now: number, opts: GexOpts): Generator<void, GexResult, void> {
   const maxDays = opts.maxDays ?? 45; const band = opts.band ?? 0.18; const r = rateNow;
   // 1) eligibility, with every exclusion counted (nothing is dropped silently)
   const seen = new Set<string>(); const ex = { expired: 0, beyondWindow: 0, outsideBand: 0, duplicates: 0 }; const cs: Contract[] = [];
@@ -149,6 +155,7 @@ export function computeGex(all: Contract[], spot: number, now: number, opts: { m
     if (Math.abs(c.strike / spot - 1) > band) { ex.outsideBand++; continue; }
     cs.push(c);
   }
+  yield;
   // 2) carry per expiry from put-call parity
   const pairsBy = new Map<number, Map<number, { c?: number; p?: number }>>();
   for (const c of all) { if (c.exp <= now || c.exp - now > maxDays * 86400_000) continue; const q = quotePrice(c); if (q === null) continue; const m = pairsBy.get(c.exp) || pairsBy.set(c.exp, new Map()).get(c.exp)!; const e = m.get(c.strike) || {}; if (c.type === "C") e.c = q; else e.p = q; m.set(c.strike, e); }
@@ -164,7 +171,9 @@ export function computeGex(all: Contract[], spot: number, now: number, opts: { m
   // 3) one implied volatility per expiry+strike, from the out-of-the-money (liquid) side, applied to both sides
   const key = (c: Contract) => `${c.exp}:${c.strike}`; const ivBy = new Map<string, number>(); const groups = new Map<string, Contract[]>();
   for (const c of cs) { const k = key(c); (groups.get(k) || groups.set(k, []).get(k)!).push(c); }
+  let turn = 0;
   for (const [k, g] of groups) {
+    if (++turn % 250 === 0) yield;
     const first = g[0]; const T = timeTo(first.exp, now); const b = bOf(first.exp); const want = first.strike >= spot ? "C" : "P";
     const ordered = [...g].sort((a, b2) => (a.type === want ? -1 : 1) - (b2.type === want ? -1 : 1));
     for (const c of ordered) { const p = quotePrice(c); if (p === null) continue; const v = impliedVolG(p, spot, c.strike, T, c.type, r, b); if (v !== null) { ivBy.set(k, v); break; } }
@@ -174,6 +183,7 @@ export function computeGex(all: Contract[], spot: number, now: number, opts: { m
   const gammaOf = (c: Contract, S: number) => dollar(gbsGamma(S, c.strike, timeTo(c.exp, now), ivBy.get(key(c))!, r, bOf(c.exp)), c.oi, S, mult(c));
   // 4) aggregation by strike and expiry (classic convention: dealers +gamma from calls, -gamma from puts)
   const byStrike = new Map<number, Row>(); const byExp = new Map<number, { net: number; abs: number; oi: number; n: number }>();
+  yield;
   let callOi = 0, putOi = 0, callGex = 0, putGex = 0, vannaNet = 0, charmNet = 0, deltaNet = 0, vegaNet = 0;
   for (const c of used) {
     const v = ivBy.get(key(c))!; const T = timeTo(c.exp, now); const b = bOf(c.exp); const m = mult(c); const g = gammaOf(c, spot);
@@ -187,17 +197,18 @@ export function computeGex(all: Contract[], spot: number, now: number, opts: { m
   }
   // open interest of contracts without a usable price still belongs in the put/call ratio and Max Pain
   for (const c of cs) if (!ivBy.has(key(c))) { if (c.type === "C") callOi += c.oi; else putOi += c.oi; }
+  yield;
   const rows = [...byStrike.values()].sort((a, b) => a.strike - b.strike);
   const totalNet = callGex + putGex; const totalAbs = callGex - putGex;
   // 5) gamma profile on a grid of hypothetical prices (volatility and carry held), then every sign change refined by bisection
   // The profile needs the whole book about 200 times, so what does not depend on the price is worked out once per contract (same sums as gammaOf).
   const book = used.map((c) => { const v = ivBy.get(key(c))!, T = timeTo(c.exp, now), b = bOf(c.exp); return { K: c.strike, sd: v * Math.sqrt(T), drift: (b + 0.5 * v * v) * T, cf: Math.exp((b - r) * T), oi: c.oi, m: mult(c), call: c.type === "C" }; });
   const netAt = (S: number) => { let n = 0; for (const c of book) { const g = S > 0 && c.sd > 0 ? dollar(c.cf * pdf((Math.log(S / c.K) + c.drift) / c.sd) / (S * c.sd), c.oi, S, c.m) : 0; n += c.call ? g : -g; } return n; };
-  const scan: { spot: number; net: number }[] = []; for (let i = -60; i <= 60; i++) { const S = spot * (1 + i * 0.0025); scan.push({ spot: S, net: netAt(S) }); }
+  const scan: { spot: number; net: number }[] = []; for (let i = -60; i <= 60; i++) { const S = spot * (1 + i * 0.0025); scan.push({ spot: S, net: netAt(S) }); if (i % 4 === 0) yield; }
   const profile = scan.slice(20, 101); const flips: number[] = [];
   for (let i = 1; i < scan.length; i++) {
     const a = scan[i - 1], c = scan[i]; if (!((a.net < 0 && c.net > 0) || (a.net > 0 && c.net < 0))) continue;
-    let lo = a.spot, hi = c.spot, nLo = a.net; for (let k = 0; k < 40; k++) { const mid = (lo + hi) / 2; const nm = netAt(mid); if ((nm > 0) === (nLo > 0)) { lo = mid; nLo = nm; } else hi = mid; }
+    let lo = a.spot, hi = c.spot, nLo = a.net; for (let k = 0; k < 40; k++) { if (k % 4 === 0) yield; const mid = (lo + hi) / 2; const nm = netAt(mid); if ((nm > 0) === (nLo > 0)) { lo = mid; nLo = nm; } else hi = mid; }
     flips.push((lo + hi) / 2);
   }
   const flip = flips.length ? flips.reduce((m2, x) => (Math.abs(x - spot) < Math.abs(m2 - spot) ? x : m2)) : null;
@@ -213,7 +224,7 @@ export function computeGex(all: Contract[], spot: number, now: number, opts: { m
     for (const K of ks) { let t = 0; for (const c of list) t += c.oi * mult(c) * (c.type === "C" ? Math.max(0, K - c.strike) : Math.max(0, c.strike - K)); if (t < lowest) { lowest = t; best = K; } }
     return best;
   };
-  const maxPain = painOf(cs);
+  yield; const maxPain = painOf(cs); yield;
   const ivOfExp = (e: number, c0?: Contract) => { const a = used.filter((c) => c.exp === e).sort((x, y) => Math.abs(x.strike - spot) - Math.abs(y.strike - spot))[0]; return a ? ivBy.get(key(a)) ?? null : (c0 ? null : null); };
   const expiries: ExpiryRow[] = [...byExp.entries()].sort((a, b2) => a[0] - b2[0]).map(([exp, e]) => ({ exp, dte: Math.max(0, Math.round(((exp - now) / 86400_000) * 10) / 10), net: e.net, abs: e.abs, oi: e.oi, maxPain: painOf(cs.filter((c) => c.exp === exp)), forward: bBy.get(exp)?.F ?? null, carryFromParity: !!bBy.get(exp)?.F, iv: ivOfExp(exp), contracts: e.n }));
   // 7) expected move from the at-the-money straddle of the first expiry at least ~12 hours away
@@ -230,6 +241,7 @@ export function computeGex(all: Contract[], spot: number, now: number, opts: { m
   const nearAbs = expiries.filter((e) => e.dte <= 2).reduce((a, e) => a + e.abs, 0);
   const atSpot = profile[40]?.net ?? totalNet;
   const regime: GexResult["regime"] = Math.abs(atSpot) < 0.04 * totalAbs ? "neutral" : atSpot > 0 ? "positive" : "negative";
+  yield;
   const lo1 = netAt(spot * 0.99), hi1 = netAt(spot * 1.01); const uncertain = (lo1 > 0) !== (hi1 > 0) && lo1 !== 0 && hi1 !== 0;
   const scenarios = { classic: totalNet, customersLong: -totalAbs, customersShort: totalAbs, agree: false };
   scenarios.agree = Math.sign(scenarios.customersLong) === Math.sign(scenarios.customersShort); // by construction they are opposite: the sign of the book rests on an assumption open interest cannot confirm

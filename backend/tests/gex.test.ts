@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { bsPrice, bsGamma, bsVanna, bsCharmDay, impliedVol, computeGex, mergeGex, readout, type Contract } from '../../server/gexEngine';
+import { bsPrice, bsGamma, bsVanna, bsCharmDay, impliedVol, computeGex, computeGexGently, mergeGex, readout, type Contract } from '../../server/gexEngine';
 import { parseChain, parseYahoo, parseCboe, closeOf, usMarketOpen, SYMBOLS } from '../../server/gexService';
 
 const now = Date.UTC(2026, 10, 27, 15, 0, 0); const day = 86400_000;
@@ -56,6 +56,11 @@ describe('Nasdaq chain parser', () => {
     const c = parseChain(rows); expect(c.length).toBe(3);
     expect(c[0]).toMatchObject({ strike: 475, type: 'C', oi: 7, bid: 251.01 }); expect(c[1]).toMatchObject({ type: 'P', oi: 2569 });
     expect(c[2]).toMatchObject({ strike: 700, type: 'P', oi: 40 }); expect(c[0].exp).toBe(closeOf(2026, 10, 30)); expect(c[2].exp).toBe(closeOf(2026, 11, 18));
+  });
+  it('gives waiting visitors their turn during a long calculation, with the same result', async () => {
+    const T0 = Date.UTC(2026, 11, 25, 6), S0 = 600; const list: Contract[] = []; for (let e = 1; e <= 30; e++) for (let k = 0; k < 200; k++) for (const type of ['C', 'P'] as const) { const strike = 500 + k, exp = T0 + e * 86400_000; const px = bsPrice(S0, strike, e / 365, 0.2, type); list.push({ exp, strike, type, oi: 1 + ((k * 7 + e) % 500), bid: Math.max(0.01, px - 0.01), ask: px + 0.01 }); }
+    let turns = 0, run = true; const visitor = (async () => { while (run) { await new Promise(r => setImmediate(r)); turns++; } })(); const gentle = await computeGexGently(list, S0, T0); run = false; await visitor;
+    expect(turns).toBeGreaterThan(30); expect(gentle).toEqual(computeGex(list, S0, T0));
   });
   it('works out each date once, however long the option list is', () => {
     const list = Array.from({ length: 6000 }, (_, i) => ({ option: `SPY2701${String(1 + (i % 28)).padStart(2, '0')}${i % 2 ? 'C' : 'P'}${String(400000 + i * 10).padStart(8, '0')}`, open_interest: 5 }));
