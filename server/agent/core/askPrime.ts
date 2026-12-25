@@ -9,7 +9,7 @@ import { readTask, compute, checkClaim, type Task, type MathResult } from './mat
  * For answers it also proposes one concrete thing to BUILD from the answer (the "5% question → 95% delivered" rule).
  * Rules understand English, Roman Urdu/Hindi and Urdu script; a model is consulted only when the rules are unsure.
  */
-export type Intent = 'math' | 'build' | 'model' | 'video' | 'image' | 'music' | 'document' | 'computer' | 'trading' | 'answer';
+export type Intent = 'work' | 'math' | 'build' | 'model' | 'video' | 'image' | 'music' | 'document' | 'computer' | 'trading' | 'answer';
 export interface Route { intent: Intent; vocals?: boolean; format?: 'pdf' | 'docx' | 'pptx' | 'xlsx' | 'md'; confidence: number; reason: string; suggestion?: string; engine: 'rules' | string }
 
 const MAKE = /\b(make|create|build|design|generate|develop|code|write|draw|compose|produce|banao|bana\s*do|bnao|bana\s*dein|tayyar\s*karo|likho)\b|بناؤ|بنا دو|بنائیں|تیار کرو|لکھو/i;
@@ -24,6 +24,10 @@ const R: Array<[Intent, RegExp, string]> = [
   ['build', /\b(app|application|website|web ?site|landing page|web page|game|calculator|tracker|dashboard|tool|todo|to-do|quiz|timer|converter|planner|portfolio|form|widget|chatbot ui|crm|inventory)\b|ایپ|ویب سائٹ|گیم/i, 'software you can use'],
 ];
 const FORMAT: Array<[Route['format'], RegExp]> = [['pptx', /\b(powerpoint|pptx|slides|slide deck|presentation)\b/i], ['xlsx', /\b(excel|xlsx|spreadsheet)\b/i], ['docx', /\b(word|docx)\b/i], ['pdf', /\bpdf\b/i]];
+/** Finished work in words, numbers or code, as against a quick answer. Roman Urdu included. */
+const WORK = /\b(write|draft|rewrite|improve|likho|likh\s*do|likh\s*dein)\b|\b(make|create|prepare|give|bana\s*do|banao|bana\s*dein)\b.{0,40}\b(plan|script|course|lesson|curriculum|quiz|worksheet|strategy|calendar|schedule|budget|cv|resume|letter|speech|story|caption|captions|code|program|function|translation|summary|outline|checklist)\b|\b(translate|tarjuma|proofread)\b|\b(review|check|debug|fix)\b.{0,20}\b(code|contract|text|essay|cv|plan)\b|\b(business|marketing|study|trading|content|growth|workout|project|launch) plan\b|\b(in depth|in detail|step by step guide|complete guide|tafseel se)\b|لکھو|لکھ دیں|ترجمہ/i;
+/** The file type a request names, when it names one. */
+export const formatIn = (t: string): Route['format'] => FORMAT.find(([, re]) => re.test(t))?.[0];
 const QUESTION = /^(what|why|how|when|where|who|which|is|are|can|could|should|does|do|explain|tell me|define|compare|kya|kyun|kaise|kab|kahan|kaun)\b|\?\s*$|کیا|کیوں|کیسے/i;
 const TOOLISH = /\b(calculat|convert|estimate|lot size|position size|risk|pips?|profit|loss|compound|interest|budget|plan|schedule|track|compare|checklist|journal|timer|score|ratio|percentage|mortgage|loan|bmi|calorie|unit)\w*/i;
 
@@ -39,27 +43,31 @@ export function routeByRules(text: string): Route {
   if (hits[0]?.[0] === 'computer') return { intent: 'computer', confidence: 0.9, reason: hits[0][2], engine: 'rules' };
   if (hits[0]?.[0] === 'trading') return { intent: 'trading', confidence: 0.9, reason: hits[0][2], engine: 'rules' };
   const startsAsQuestion = /^(what|why|how|when|where|who|which|is|are|can|could|should|does|do|explain|tell me|define|compare|kya|kyun|kaise|kab|kahan|kaun)\b|^(کیا|کیوں|کیسے)/i.test(t);
+  // "write a short about gold" wants the words, "make a short about gold" wants the film
+  if (['video', 'image'].includes(hits[0]?.[0]) && /\b(write|draft|likho|likh\s*do|translate|script|captions?|storyboard)\b|لکھو/i.test(t) && !/\b(?:make|create|generate|produce|banao)\b.{0,30}\b(?:video|reel|short|image|picture|thumbnail)\b/i.test(t)) return { intent: 'work', confidence: 0.9, reason: 'the text for it, written by an expert', engine: 'rules' };
   if (hits.length && (making || !startsAsQuestion)) {
     const [intent, , reason] = hits[0]; const fmt = intent === 'document' ? (FORMAT.find(([, re]) => re.test(t))?.[0] || 'pdf') : undefined;
     const vocals = intent === 'music' && /\b(sing|sings|sung|singing|vocals?|lyrics|gana|gaana|gaao|gao)\b|گانا|گاؤ|گائیں/i.test(t) ? true : undefined;
     return { intent, vocals, format: fmt, confidence: making ? 0.9 : 0.65, reason, engine: 'rules' };
   }
+  if (WORK.test(t)) return { intent: 'work', confidence: 0.88, reason: 'work that an expert writes and others review', engine: 'rules' };
   if (making) return { intent: 'build', confidence: 0.55, reason: 'asked to make something; an app is the most useful default', engine: 'rules' };
   return { intent: 'answer', confidence: QUESTION.test(t) ? 0.85 : 0.6, reason: 'a question to answer', suggestion: suggestBuild(t), engine: 'rules' };
 }
 
-const SCHEMA: Schema = { type: 'object', required: ['intent', 'reason'], properties: { intent: { type: 'string', enum: ['math', 'build', 'model', 'video', 'image', 'music', 'document', 'computer', 'trading', 'answer'] }, format: { type: 'string', enum: ['pdf', 'docx', 'pptx', 'xlsx', 'md'] }, reason: { type: 'string', maxLength: 200 }, suggestion: { type: 'string', maxLength: 200 } } };
+const SCHEMA: Schema = { type: 'object', required: ['intent', 'reason'], properties: { intent: { type: 'string', enum: ['work', 'math', 'build', 'model', 'video', 'image', 'music', 'document', 'computer', 'trading', 'answer'] }, format: { type: 'string', enum: ['pdf', 'docx', 'pptx', 'xlsx', 'md'] }, reason: { type: 'string', maxLength: 200 }, suggestion: { type: 'string', maxLength: 200 } } };
 export async function routeRequest(text: string, router?: ModelRouter | null): Promise<Route> {
   const base = routeByRules(text); if (base.confidence >= 0.8 || !router || !router.candidates({ prompt: text }).length) return base;
   try {
-    const r = await router.route({ difficulty: 'easy', schema: SCHEMA, prompt: text, system: 'Decide which engine should handle this request. intent: math (calculation, equation, derivative, integral), build (app, website, game, interactive tool), model (3D object), video, image (logo, thumbnail, poster, graphic), music (instrumental), document (pdf/docx/pptx/xlsx/md report, letter, essay, slides), computer (act on the user\'s own computer files/apps), trading (Pine Script or MQL5 code), answer (a question). For answer, also give "suggestion": one concrete interactive tool that would put the answer to work (or omit if none fits). Output JSON {"intent","format","reason","suggestion"}.' });
+    const r = await router.route({ difficulty: 'easy', schema: SCHEMA, prompt: text, system: 'Decide which engine should handle this request. intent: work (a text, plan, script, lesson, translation, analysis or code that should be worked out carefully by an expert), math (calculation, equation, derivative, integral), build (app, website, game, interactive tool), model (3D object), video, image (logo, thumbnail, poster, graphic), music (instrumental), document (pdf/docx/pptx/xlsx/md report, letter, essay, slides), computer (act on the user\'s own computer files/apps), trading (Pine Script or MQL5 code), answer (a question). For answer, also give "suggestion": one concrete interactive tool that would put the answer to work (or omit if none fits). Output JSON {"intent","format","reason","suggestion"}.' });
     const j = r.json as any; return { intent: j.intent, format: j.intent === 'document' ? (j.format || 'pdf') : undefined, confidence: 0.8, reason: String(j.reason || base.reason), suggestion: j.intent === 'answer' ? (j.suggestion || base.suggestion) : undefined, engine: r.model };
   } catch { return base; }
 }
 
 const DOC_SYSTEM = 'Write the requested document in Markdown: a "# Title", short sections with "## " headings, bullet lists and tables where they help, precise facts, no filler, no invented statistics or quotes. Write in the language of the request. For a presentation, each "## " section becomes a slide, so keep each one short.';
 /** Writes the content of a requested document. Without a model, the person's own words are laid out honestly as the document. */
-export async function writeDocument(text: string, router?: ModelRouter | null): Promise<{ title: string; markdown: string; engine: string }> {
+export async function writeDocument(text: string, router?: ModelRouter | null, pro?: () => Promise<{ title: string; text: string; models: string[] }>): Promise<{ title: string; markdown: string; engine: string }> {
+  if (pro) try { const r = await pro(); return { title: r.title.slice(0, 80), markdown: r.text, engine: r.models[0] ?? 'Prime Pro' }; } catch { /* one model on its own */ }
   if (router && router.candidates({ prompt: text }).length) { try { const r = await router.route({ prompt: text, system: DOC_SYSTEM, difficulty: 'hard', needs: ['long'], maxMs: 170_000 }); const md = r.text.replace(/^```(?:markdown|md)?\s*|\s*```\s*$/g, '').trim(); const title = (md.match(/^#\s+(.+)$/m)?.[1] || text).slice(0, 80); return { title, markdown: md, engine: r.model }; } catch { /* fall through */ } }
   const title = text.replace(/^(please\s+)?(make|create|write|generate)\s+(me\s+)?(an?\s+)?/i, '').replace(/\b(pdf|word|docx|powerpoint|pptx|excel|xlsx|document|report)\b/gi, '').trim().slice(0, 80) || 'Document';
   return { title, markdown: `# ${title.charAt(0).toUpperCase()}${title.slice(1)}\n\n## Request\n\n${text}\n\n## Note\n\nNo AI model answered, so this document contains your request as written. Add a free AI key on the server for full documents.\n`, engine: 'no model: your own text' };

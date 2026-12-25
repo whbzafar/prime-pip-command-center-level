@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Operator } from './operator';
 import { buildTools, type OperatorHelpers } from './operatorRoutes';
-import { agentById, TEAM } from './team';
+import { agentById, chooseAgent, GROUPS, MEMBER_AGENTS, TEAM } from './team';
+import { methods } from './methods';
+import { EXPERTS, OWNER_ONLY } from '../../../src/utils/primeTeamList';
 import { teamTools, type TeamHelpers } from './teamTools';
 import { cleanTrades, queryTrades } from './tradeQuery';
 import { linksOf } from './safeFetch';
@@ -27,9 +29,28 @@ const act = (tool: string, args: any = {}) => ({ thought: 't', action: { tool, a
 function engine(model: any, over: Partial<TeamHelpers> = {}) { const op: Operator = new Operator({ router: () => model, tools: (u, f, run) => { const who = agentById(run.agent)!; const all = teamTools({ ...helpers(over), operator: () => op }, u, f, run.memo, buildTools(basic, u, f)); return who.tools.flatMap((n) => all[n] ?? []); } }); return op; }
 
 describe('the team', () => {
-  it('has ten specialists, each with real tools, a finishing check and an open-source method with a permissive licence', () => {
-    const t = tools(); expect(TEAM).toHaveLength(10); expect(new Set(TEAM.map((a) => a.id)).size).toBe(10);
-    for (const a of TEAM) { for (const n of a.tools) expect(t[n], `${a.id}:${n}`).toBeTruthy(); expect(a.check).toBeTypeOf('function'); expect(a.unmet!.length).toBeGreaterThan(20); expect(['MIT', 'Apache-2.0']).toContain(a.basedOn.licence); expect(a.basedOn.url).toMatch(/^https:/); }
+  it('has an expert for every field; each has methods that really exist and a free licence', () => {
+    const e = TEAM.filter((a) => a.expert); expect(e.length).toBe(17); expect(new Set(TEAM.map((a) => a.id)).size).toBe(TEAM.length); for (const g of GROUPS) expect(TEAM.some((a) => a.group === g), g).toBe(true);
+    for (const a of e) { expect(a.expert!.methods.length).toBeGreaterThan(0); for (const m of a.expert!.methods) expect(methods().get(m), `${a.id}: ${m}`).toBeTruthy(); expect(a.basedOn.licence).toBe('MIT'); }
+  });
+  it('the names in chat and voice are the real team, and members get everybody except the three owner agents', () => { expect(Object.keys(EXPERTS).sort()).toEqual([...MEMBER_AGENTS].sort()); expect([...Object.keys(EXPERTS), ...Object.keys(OWNER_ONLY)].sort()).toEqual(TEAM.map((a) => a.id).sort()); });
+  it('chooses the right one without asking a model', () => {
+    const cases: [string, string][] = [['Write a 90-day plan to grow my YouTube channel to 5000 subscribers', 'marketer'], ['mera CV bana do bank ki job ke liye', 'writer'], ['Is this rental contract risky? The tenant pays', 'contracts'], ['Write a python script that joins csv files', 'engineer'], ['PPSC exam ki tayyari karwao', 'teacher'], ['Translate this message into Urdu', 'translator'], ['Give me both sides on XAUUSD for this week', 'analyst'], ['Test: buy gold on H1 when EMA 20 crosses above EMA 50', 'tester'], ['Is it true that gold always rises when the dollar falls?', 'checker'], ['Should I quit my job and trade full time?', 'adviser'], ['My MT5 says no connection', 'helper'], ['Write a 60 second short script about gold', 'script'], ['Make a budget in Excel for my academy', 'numbers'], ['A ball is thrown at 20 m/s at 35 degrees, how far?', 'scientist'], ['Check this code for bugs: function a(){', 'codecheck'], ['Business plan for selling shoes online', 'business'], ['Write my trading plan for a 500 dollar account', 'tradeplan'], ['Explain quantum entanglement simply', 'teacher']];
+    for (const [q, want] of cases) expect(chooseAgent(q).id, q).toBe(want); expect(MEMBER_AGENTS).toContain(chooseAgent('organise my files', MEMBER_AGENTS).id);
+  });
+  it('ten agents work with real tools, a finishing check and an open-source method with a permissive licence', () => {
+    const t = tools(); const T = TEAM.filter((a) => !a.expert); expect(T).toHaveLength(10);
+    for (const a of T) { for (const n of a.tools) expect(t[n], `${a.id}:${n}`).toBeTruthy(); expect(a.check).toBeTypeOf('function'); expect(a.unmet!.length).toBeGreaterThan(20); expect(['MIT', 'Apache-2.0']).toContain(a.basedOn.licence); expect(a.basedOn.url).toMatch(/^https:/); }
+  });
+  it('an expert works in his own way, reports each stage, and a teammate\'s long text is passed on whole, not typed again', async () => {
+    const long = `# Plan\n${'Step with real content. '.repeat(200)}END-OF-TEXT`; const who = { ...agentById('writer')!, work: async (x: any) => { x.say('Understood the task', 'a plan'); x.say('Reviewed', '6.0 of 10'); return { answer: long, note: 'Reviewed and improved: 6.0 → 8.0 of 10.' }; } };
+    const op = engine(script([])); const r = op.start('u', 'Write a plan', {}, { role: who }); await op.finished('u', r.id); const e = op.get('u', r.id); expect(e).toMatchObject({ status: 'done', answer: long, note: 'Reviewed and improved: 6.0 → 8.0 of 10.' }); expect(e.steps.filter((s) => s.kind === 'work').map((s) => s.text)).toEqual(['Understood the task: a plan', 'Reviewed: 6.0 of 10']);
+    const memo: any = { approved: true }; let file = ''; const shared = buildTools({ ...basic, saveDocument: async (_u: string, _t: string, md: string) => { file = md; return { id: 'd', name: 'd.pdf', bytes: 1 }; } } as any, 'u', {}); const t = teamTools({ ...helpers(), operator: () => op, role: () => who }, 'u', {}, memo, shared);
+    const said = String(await t.ask_teammate.run({ who: 'writer', task: 'Write the plan' }, ctx)); expect(said).toMatch(/Writer answered \(Reviewed and improved/); expect(said).toMatch(/\{\{WORK 1\}\}/); await t.make_document.run({ title: 'Plan', markdown: '{{WORK 1}}', format: 'pdf' }, ctx); expect(file).toBe(long);
+  });
+  it('a finished answer is reviewed once more; a version that breaks the agent\'s own check is not taken', async () => {
+    const run = async (text: string) => { const op = engine(script([act('read_url', { url: 'https://a.com/1' }), act('read_url', { url: 'https://b.com/2' }), fin('Gold rose 2% https://a.com/1 https://b.com/2')])); let seen = ''; const r = op.start('u', 'Why did gold rise?', {}, { role: { ...agentById('researcher')!, lift: async (x) => { seen = x.evidence; return { text, note: 'Reviewed.' }; } } }); await op.finished('u', r.id); return { e: op.get('u', r.id), seen }; };
+    const good = await run('Better: 2% https://a.com/1 https://b.com/2'); expect(good.e.answer).toMatch(/^Better/); expect(good.e.note).toBe('Reviewed.'); expect(good.seen).toMatch(/Gold rose 2% on Tuesday/); const bad = await run('No links any more'); expect(bad.e.answer).toMatch(/^Gold rose 2%/); expect(bad.e.note).toBeNull();
   });
   it('will not let a researcher finish without opening pages and giving links', async () => {
     const m = script([fin('Gold rose.'), act('read_url', { url: 'https://a.com/1' }), act('read_url', { url: 'https://b.com/2' }), fin('Gold rose 2% https://a.com/1 https://b.com/2')]); const op = engine(m);

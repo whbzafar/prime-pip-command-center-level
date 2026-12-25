@@ -1,6 +1,6 @@
 import { calm } from './util/calm.js';
 import type { Express } from "express";
-import { computeGex, mergeGex, readout, getRate, setRate, type Contract, type GexResult } from "./gexEngine.js";
+import { computeGexGently, mergeGex, readout, getRate, setRate, type Contract, type GexResult } from "./gexEngine.js";
 import { fredSeries } from "./fundamentalLiveFeed.js";
 import { safeReadJsonFile, safeWriteJsonFile } from "./dataPath.js";
 import { defineJob, trackJob } from "./jobsRegistry.js";
@@ -254,7 +254,7 @@ const clsOf = (s: string): "etf" | "stocks" => (ETF_SET.has(s) ? "etf" : "stocks
 async function one(src: Provider, q: string, cls: "etf" | "stocks", now: number): Promise<{ res: GexResult; spot: number; at: string; open: boolean }> {
   const c = await chainFor(src, q, cls, now); if (c.contracts.length < 20) throw new Error("The options source returned too few contracts");
   await new Promise((next) => setImmediate(next)); // let waiting visitors through between reading the list and the calculation
-  const res = computeGex(c.contracts, c.spot, now); if (res.used < 10) throw new Error("Not enough priced contracts to compute gamma");
+  const res = await computeGexGently(c.contracts, c.spot, now); if (res.used < 10) throw new Error("Not enough priced contracts to compute gamma");
   return { res, spot: c.spot, at: c.at, open: c.open };
 }
 

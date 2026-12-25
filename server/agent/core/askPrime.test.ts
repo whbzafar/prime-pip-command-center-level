@@ -12,6 +12,7 @@ describe('Ask Prime routing', () => {
     ['write a pdf report on gold in 2026', 'document', 'pdf'], ['make a powerpoint about risk', 'document', 'pptx'], ['create an excel sheet for expenses', 'document', 'xlsx'], ['write a word document cover letter', 'document', 'docx'],
     ['delete old files in my downloads folder', 'computer'], ['open the file notes.txt on my laptop', 'computer'],
     ['write a pine script indicator for EMA cross', 'trading'], ['make an MT5 EA that trails stops', 'trading'],
+    ['Write a 60-second short: why beginners lose money in gold', 'work'], ['write the script for my next YouTube video', 'work'], ['Write a 90-day plan to grow my YouTube channel', 'work'], ['translate this post into Urdu', 'work'], ['mujhe ek trading plan bana do', 'work'], ['check my code for bugs', 'work'], ['write a complaint letter to my bank', 'document', 'pdf'],
     ['What is a stop loss?', 'answer'], ['how does inflation affect gold?', 'answer'], ['sona kyun barhta hai', 'answer'],
   ];
   for (const [q, want, fmt] of cases) it(`${q} → ${want}${fmt ? ` (${fmt})` : ''}`, () => { const r = routeByRules(q); expect(r.intent).toBe(want); if (fmt) expect(r.format).toBe(fmt); });

@@ -31,7 +31,15 @@ export class ModelRouter {
   private cooldown = new Map<string, number>();
   readonly stats = new Map<string, { calls: number; fails: number; ms: number; costUsd: number }>();
   register(a: ModelAdapter) { if (this.adapters.some((x) => x.id === a.id)) throw new Error('Duplicate model id'); this.adapters.push(a); }
+  /** How long this model still rests after "too many requests" (0 = it can be asked now). */
+  restLeft(id: string) { return Math.max(0, (this.cooldown.get(id) || 0) - Date.now()); }
   capabilities() { return this.adapters.filter((a) => a.available?.() !== false).map(({ complete, available, ...rest }) => ({ ...rest, stats: this.stats.get(rest.id) || null })); }
+
+  /** Every model that can do this request at all, resting ones included. */
+  able(req: ModelRequest): ModelAdapter[] {
+    const need = new Set(req.needs || []); if (req.images?.length) need.add('vision'); if (req.schema) need.add('json'); const tok = approxTokens(`${req.system || ''}${req.prompt}${req.schema ? JSON.stringify(req.schema) : ''}`);
+    return this.adapters.filter((a) => a.available?.() !== false && !(req.exclude || []).includes(a.id) && !(req.excludeProviders || []).includes(a.provider) && (!need.has('json') || a.json) && (!need.has('vision') || a.vision) && a.contextTokens >= tok + 500);
+  }
 
   candidates(req: ModelRequest): ModelAdapter[] {
     const need = new Set(req.needs || []); if (req.images?.length) need.add('vision'); if (req.schema) need.add('json');

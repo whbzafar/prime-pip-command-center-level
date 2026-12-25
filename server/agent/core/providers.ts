@@ -66,6 +66,11 @@ function pause(r: Response, body: string): number {
   return /per.?day|daily|\bRPD\b|\bTPD\b/i.test(body) ? 3_600_000 : 60_000;
 }
 
+/** A model that sends nothing for this long has stopped working. */
+const QUIET = 50_000;
+/** Joins an answer and its continuation; words that were written twice at the seam are left out once. */
+export function joinParts(a: string, b: string): string { const t = b.replace(/^\s*<think>[\s\S]*?<\/think>/i, ''); for (let n = Math.min(200, a.length, t.length); n >= 12; n--) if (a.endsWith(t.slice(0, n))) return a + t.slice(n); return a + t; }
+
 export function openAiCompatAdapter(p: ProviderDef, m: FreeModel, env: EnvSource, f: typeof fetch = fetch, timeoutMs = 60_000): ModelAdapter {
   return {
     id: `${p.id}:${m.id}`, provider: p.id, tier: m.tier, local: !!p.local, contextTokens: m.context, vision: !!m.vision, json: true, costPer1kUsd: 0, maker: m.maker,
@@ -74,15 +79,34 @@ export function openAiCompatAdapter(p: ProviderDef, m: FreeModel, env: EnvSource
       const e = envOf(env); const model = currentModel(p, m);
       const url = p.urlEnv ? e[p.urlEnv] : p.url; const key = p.keyEnv ? e[p.keyEnv] : undefined; if (!url || !model || (p.keyEnv && !key)) throw new Error(`${p.label} is not configured`);
       const user: any = req.images?.length && m.vision ? [{ type: 'text', text: req.prompt }, ...req.images.map((d) => ({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${d}` } }))] : req.prompt;
-      const body: any = { model, temperature: req.temperature ?? 0.2, messages: [...(req.system ? [{ role: 'system', content: req.system }] : []), { role: 'user', content: user }] };
-      if (req.schema && m.json !== false) body.response_format = { type: 'json_object' };
-      const r = await f(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(p.id === 'openrouter' ? { 'HTTP-Referer': 'https://primepipfx.site', 'X-Title': 'Prime Agent' } : {}) }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
-      if (!r.ok) {
-        const t = (await r.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300); const msg = `${p.label} HTTP ${r.status}${t ? `: ${t.slice(0, 120)}` : ''}`;
-        if (r.status === 429) throw new ModelBusy(msg, pause(r, t)); if (r.status === 401 || r.status === 403) throw new ModelBusy(msg, 15 * 60_000);
-        throw new Error(msg);
+      const messages: any[] = [...(req.system ? [{ role: 'system', content: req.system }] : []), { role: 'user', content: user }]; const total = req.maxMs ?? timeoutMs; const began = Date.now();
+      const ask = async (stream: boolean): Promise<{ text: string; cut: boolean }> => {
+        const body: any = { model, temperature: req.temperature ?? 0.2, messages, ...(stream ? { stream: true } : {}) };
+        if (req.schema && m.json !== false) body.response_format = { type: 'json_object' };
+        const quiet = new AbortController(); let alarm = setTimeout(() => quiet.abort(), stream ? Math.min(QUIET, total) : total); const signal = AbortSignal.any([quiet.signal, AbortSignal.timeout(Math.max(1000, total - (Date.now() - began)))]);
+        try {
+          const r = await f(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(p.id === 'openrouter' ? { 'HTTP-Referer': 'https://primepipfx.site', 'X-Title': 'Prime Agent' } : {}) }, body: JSON.stringify(body), signal });
+          if (!r.ok) {
+            const t = (await r.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300); const msg = `${p.label} HTTP ${r.status}${t ? `: ${t.slice(0, 120)}` : ''}`;
+            if (r.status === 429) throw new ModelBusy(msg, pause(r, t)); if (r.status === 401 || r.status === 403) throw new ModelBusy(msg, 15 * 60_000);
+            throw new Error(msg);
+          }
+          if (!stream || !r.body || !/event-stream/i.test(r.headers.get('content-type') || '')) { const j: any = await r.json(); const c = j?.choices?.[0]; return { text: String(c?.message?.content ?? ''), cut: c?.finish_reason === 'length' }; }
+          let text = '', cut = false, rest = ''; const read = new TextDecoder();
+          for await (const part of r.body as any) {
+            clearTimeout(alarm); alarm = setTimeout(() => quiet.abort(), QUIET); rest += read.decode(part, { stream: true }); const lines = rest.split('\n'); rest = lines.pop() ?? '';
+            for (const l of lines) { if (!l.startsWith('data:')) continue; const d = l.slice(5).trim(); if (!d || d === '[DONE]') continue; let j: any; try { j = JSON.parse(d); } catch { continue; } if (j.error) throw new ModelBusy(`${p.label}: ${String(j.error.message || 'stopped').slice(0, 120)}`, 45_000); const c = j.choices?.[0]; if (typeof c?.delta?.content === 'string') text += c.delta.content; if (c?.finish_reason === 'length') cut = true; }
+          }
+          return { text, cut };
+        } finally { clearTimeout(alarm); }
+      };
+      // Long work arrives piece by piece: a model that is still writing is never cut off, one that has gone quiet is.
+      const long = total > 60_000; let { text, cut } = await ask(long); text = text.replace(/^\s*<think>[\s\S]*?<\/think>/i, '').trim();
+      for (let n = 0; long && cut && text && !req.schema && n < 3 && Date.now() - began < total * 0.7; n++) { // it reached its own length limit: let it go on from there
+        messages.splice(req.system ? 2 : 1, messages.length, { role: 'assistant', content: text }, { role: 'user', content: 'Go on exactly where you stopped, in the middle of the sentence if necessary. Do not repeat anything and do not comment.' });
+        const more = await ask(true).catch(() => null); if (!more?.text.trim()) break; text = joinParts(text, more.text); cut = more.cut;
       }
-      const j: any = await r.json(); const text = String(j?.choices?.[0]?.message?.content ?? '').replace(/^\s*<think>[\s\S]*?<\/think>/i, '').trim(); if (!text) throw new Error(`${p.label} returned an empty answer`); return text;
+      if (!text) throw new Error(`${p.label} returned an empty answer`); return text;
     },
   };
 }

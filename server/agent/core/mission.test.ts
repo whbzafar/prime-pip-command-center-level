@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hideSecrets, LIMITS, MissionControl, planProblems, type Mission } from './mission.js';
+import { hideSecrets, LIMITS, MissionControl, planProblems, waitForFacts, type Mission } from './mission.js';
 import { Operator, type OperatorTool } from './operator.js';
 import { MemKv, type Kv } from './persist.js';
 
@@ -31,6 +31,19 @@ describe('plan check', () => {
     expect(planProblems(plan([step('S1', ['S9'])]), ['market'], [], true).join()).toMatch(/"S9", which does not exist/); expect(planProblems(plan([step('S1', ['S9'])]), ['market'], ['S9'], false)).toEqual([]);
     expect(planProblems(plan([step('S1', [], ['screen'])]), ['market'], [], true).join()).toMatch(/not available now/); expect(planProblems(plan([step('S1', [], ['nuke'])]), ['market'], [], true).join()).toMatch(/no module "nuke"/);
     expect(planProblems({ steps: [] }, ['market'], [], true)).toHaveLength(2); expect(planProblems(plan([step('S1'), step('S1')]), ['market'], [], true).join()).toMatch(/own id/);
+  });
+});
+
+describe('facts first', () => {
+  const step = (id: string, uses: string[], after: string[] = []) => ({ id, title: `Do the work of ${id}`, uses, after });
+  it('lets writing and making steps wait for the facts when the plan forgot to say so', () => {
+    expect(waitForFacts([step('S1', ['market']), step('S2', ['market', 'web']), step('S3', ['think']), step('S4', ['create'], ['S3']), step('S5', ['web'])]).map((s) => s.after.join())).toEqual(['', '', 'S1,S2', 'S3', '']);
+    expect(waitForFacts([step('S1', ['think']), step('S2', ['create'])]).map((s) => s.after)).toEqual([[], []]);
+  });
+  it('gives a step every result that is known by then', async () => {
+    const seen: string[] = []; const act = (sys: string, p: string) => { if (/GOAL \(from the person\): Write the summary/.test(p)) { seen.push(p); return { thought: 'x', final: { answer: 'Gold is at 4,120.' } }; } return once('market_view')(sys, p); };
+    const t = rig({ plan: [plan([{ id: 'a', title: 'Read the live gold price', uses: ['market'] }, { id: 'b', title: 'Write the summary', uses: ['think'] }])], act, judge: [met(['E1'])] }); const { id } = await t.mc.start('wahab', 'Gold price in one sentence'); await t.mc.finished(id);
+    expect((await t.mc.get('wahab', id)).steps[1].after).toEqual(['S1']); expect(seen[0]).toMatch(/ALREADY KNOWN[\s\S]*S1 Read the live gold price[\s\S]*4,120 \[E1\]/); expect(seen[0]).not.toMatch(/- ask_person/);
   });
 });
 
@@ -87,6 +100,11 @@ describe('mission', () => {
     const bad = plan([{ id: 'S1', title: 'Use the owner\'s screen', uses: ['screen'] }]); const t = rig({ plan: [bad, bad, bad], act: once('market_view'), judge: [met(['E1'])] }); const { id } = await t.mc.start('wahab', 'Click something'); await t.mc.finished(id);
     const m = await t.mc.get('wahab', id); expect(m.status).toBe('failed'); expect(m.error).toMatch(/not available now/); expect(t.seen.plan[1]).toMatch(/YOUR LAST PLAN HAD PROBLEMS/); await t.mc.remove('wahab', id); await expect(t.mc.get('wahab', id)).rejects.toThrow('not found');
     const none = new MissionControl({ router: () => null, operator: () => t.op, kv: () => new MemKv(), tools: async () => ({}) }); await expect(none.start('wahab', 'Anything at all')).rejects.toThrow('No AI model');
+  });
+  it('shows the judge what a saved document contains, so it is not made a second time', async () => {
+    const text = `Saved Gold.pdf (40000 bytes, 1 page) to the person's files (id a1). The file contains:\n# Gold\n${'Filler text. '.repeat(60)}Price 4,120.`;
+    const t = rig({ plan: [plan([{ id: 'S1', title: 'Make the PDF', uses: ['create'] }])], act: once('make_document'), judge: [met(['E1'])] }, { make_document: { run: () => text } });
+    const { id } = await t.mc.start('wahab', 'Make a one-page PDF with the gold price'); await t.mc.finished(id); expect(t.seen.judge[0]).toContain('1 page'); expect(t.seen.judge[0]).toContain('Price 4,120.');
   });
   it('keeps keys and passwords out of the evidence', async () => {
     const t = rig({ plan: [plan([{ id: 'S1', title: 'Read the live gold price', uses: ['market'] }])], act: once('market_view'), judge: [met(['E1'])] }, { market_view: { run: () => `key ${'gsk_'}abcdefghijkl123 and password: hunter2x` } });

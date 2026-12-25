@@ -26,5 +26,5 @@ describe('pdf engine: real render (needs a browser)', () => {
     const f = path.join(os.tmpdir(), `acc-${Date.now()}.pdf`); fs.writeFileSync(f, r.data);
     try { const fonts = execFileSync('pdffonts', [f]).toString(); expect(fonts).toMatch(/NotoNastaliqUrdu/); expect(fonts).toMatch(/NotoSans/); expect(fonts.split('\n').filter((l) => /yes yes yes/.test(l)).length).toBeGreaterThanOrEqual(3); const t = execFileSync('pdftotext', [f, '-']).toString(); expect(t).toMatch(/Page 1 \/ \d+/); expect(t).toMatch(/Page 3 \/ \d+/); } catch (e: any) { if (e.code !== 'ENOENT') throw e; } finally { fs.rmSync(f, { force: true }); }
   }, 120_000);
-  (have ? it : it.skip)('self-test (the production health check) passes here', async () => { const h = await pdfSelfTest(true); expect(h.error).toBeUndefined(); expect(h.ok).toBe(true); expect(h.embeddedFonts.join()).toMatch(/NotoNastaliq/); }, 120_000);
+  it('self-test (the production health check) passes here', async () => { const h = await pdfSelfTest(true); expect(h.error).toBeUndefined(); expect(h.ok).toBe(true); expect(h.embeddedFonts.join()).toMatch(/NotoNastaliq/); }, 120_000);
 });

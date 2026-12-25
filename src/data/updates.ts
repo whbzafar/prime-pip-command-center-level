@@ -11,6 +11,16 @@ export type UpdateKind = 'new' | 'improved' | 'fixed';
 export interface UpdateEntry { id: string; date: string; kind: UpdateKind; title: string; detail: string; tab?: string; audience?: 'owner' }
 
 export const UPDATES: UpdateEntry[] = [
+  { id: 'prime-pro-team', date: '2026-12-26', kind: 'new', title: 'Prime Pro: an expert for every field', tab: 'PRIME_AGENT', audience: 'owner',
+    detail: 'Write what you need in Prime’s Team and Prime chooses one of 27 experts: writer, script writer, teacher, translator, software engineer, designer, marketing, business, numbers, contracts and more. Two versions are written by different models, two others review them, and the best one is improved. You see every stage, and you can save the result as PDF, Word, PowerPoint or Excel.' },
+  { id: 'prime-builder-team', date: '2026-12-26', kind: 'improved', title: 'Prime Builder plans, reviews and tests your app', tab: 'PRIME_AGENT', audience: 'owner',
+    detail: 'Every app is planned first, written as real files, read by a second model and tried out in your own browser at desktop and phone size, with every button pressed. What fails is repaired. Your server no longer needs its own browser for this, so nobody else has to wait.' },
+  { id: 'ask-prime-experts', date: '2026-12-26', kind: 'improved', title: 'Ask Prime for finished work',
+    detail: 'Ask for a plan, letter, CV, video script, lesson, translation, code, budget or an explained contract. An expert works on it in the background, it is reviewed, and the finished work arrives in your chat. You have a few of these every day.' },
+  { id: 'light-pdf', date: '2026-12-25', kind: 'improved', title: 'PDF files are ready right away',
+    detail: 'PDFs in English, Urdu and Arabic are now made in a moment instead of minutes, and making one no longer slows the terminal down for everyone else.' },
+  { id: 'mission-facts', date: '2026-12-25', kind: 'fixed', title: 'Prime Mission uses what it already found', tab: 'PRIME_AGENT', audience: 'owner',
+    detail: 'Prime no longer asks you for a price that an earlier step already found, and it no longer makes the same document twice: the final check now sees what is in the file and how many pages it has.' },
   { id: 'no-more-freezes', date: '2026-12-25', kind: 'fixed', title: 'The terminal no longer stops for seconds',
     detail: 'Reading the options data for the gamma levels could hold up every page for many seconds. That calculation is now several times lighter, with exactly the same results.' },
   { id: 'prime-no-waiting', date: '2026-12-25', kind: 'fixed', title: 'Prime no longer waits for a silent AI model', tab: 'PRIME_AGENT', audience: 'owner',
