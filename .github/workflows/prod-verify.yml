@@ -22,7 +22,8 @@ jobs:
         if: github.event_name == 'workflow_run'
         run: sleep 900
       - name: Probe the live site
-        run: node scripts/prod-verify.mjs https://primepipfx.site out/prod-check.json "${{ github.sha }}" "${{ inputs.light && 'light' || 'full' }}"
+        # After a release only the light check runs: the PDF and video test made the small live server stand still for over a minute.
+        run: node scripts/prod-verify.mjs https://primepipfx.site out/prod-check.json "${{ github.sha }}" "${{ (github.event_name == 'workflow_run' || inputs.light) && 'light' || 'full' }}"
       - name: Publish report branch
         if: always()
         run: |
