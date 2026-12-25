@@ -90,8 +90,10 @@ export function impliedVolG(price: number, S: number, K: number, T: number, type
   const df = Math.exp(-r * T), cf = Math.exp((b - r) * T);
   const intrinsic = Math.max(0, type === "C" ? S * cf - K * df : K * df - S * cf);
   if (!(price > intrinsic + 1e-6) || price < 0.005) return null;
-  let lo = 0.01, hi = 4; if (gbsPrice(S, K, T, hi, type, r, b) < price) return null;
-  for (let i = 0; i < 52; i++) { const mid = (lo + hi) / 2; if (gbsPrice(S, K, T, mid, type, r, b) > price) hi = mid; else lo = mid; }
+  // the same sums as gbsPrice, with everything that does not depend on the volatility worked out once
+  const root = Math.sqrt(T), ln = Math.log(S / K); const at = (v: number) => { const sd = v * root; const d1 = (ln + (b + 0.5 * v * v) * T) / sd; const d2 = d1 - sd; return type === "C" ? S * cf * cdf(d1) - K * df * cdf(d2) : K * df * cdf(-d2) - S * cf * cdf(-d1); };
+  let lo = 0.01, hi = 4; if (at(hi) < price) return null;
+  for (let i = 0; i < 52; i++) { const mid = (lo + hi) / 2; if (at(mid) > price) hi = mid; else lo = mid; }
   const v = (lo + hi) / 2; return v > 0.015 && v < 3.9 ? v : null;
 }
 /** Forward price for one expiry from put-call parity: F = K + e^{rT}(C - P), the median of the pairs nearest the money. Null when fewer than 2 good pairs exist. */
@@ -188,7 +190,9 @@ export function computeGex(all: Contract[], spot: number, now: number, opts: { m
   const rows = [...byStrike.values()].sort((a, b) => a.strike - b.strike);
   const totalNet = callGex + putGex; const totalAbs = callGex - putGex;
   // 5) gamma profile on a grid of hypothetical prices (volatility and carry held), then every sign change refined by bisection
-  const netAt = (S: number) => { let n = 0; for (const c of used) { const g = gammaOf(c, S); n += c.type === "C" ? g : -g; } return n; };
+  // The profile needs the whole book about 200 times, so what does not depend on the price is worked out once per contract (same sums as gammaOf).
+  const book = used.map((c) => { const v = ivBy.get(key(c))!, T = timeTo(c.exp, now), b = bOf(c.exp); return { K: c.strike, sd: v * Math.sqrt(T), drift: (b + 0.5 * v * v) * T, cf: Math.exp((b - r) * T), oi: c.oi, m: mult(c), call: c.type === "C" }; });
+  const netAt = (S: number) => { let n = 0; for (const c of book) { const g = S > 0 && c.sd > 0 ? dollar(c.cf * pdf((Math.log(S / c.K) + c.drift) / c.sd) / (S * c.sd), c.oi, S, c.m) : 0; n += c.call ? g : -g; } return n; };
   const scan: { spot: number; net: number }[] = []; for (let i = -60; i <= 60; i++) { const S = spot * (1 + i * 0.0025); scan.push({ spot: S, net: netAt(S) }); }
   const profile = scan.slice(20, 101); const flips: number[] = [];
   for (let i = 1; i < scan.length; i++) {
