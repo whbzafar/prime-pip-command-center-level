@@ -138,27 +138,30 @@ export function eventMatches(e: TvEvent, pattern: Pattern, def: ConceptDef): boo
   return ok(e.key) || ok(e.indicatorKey || '');
 }
 
-// Per-array index of released events by country: findLatest runs hundreds of times per snapshot over the same
-// array, so filter once instead of re-scanning (and re-testing country/actual on) every event each time.
-const releasedIndex = new WeakMap<TvEvent[], Map<string, TvEvent[]>>();
-function releasedByCountry(events: TvEvent[], country: string): TvEvent[] {
+// Per-array index of released events by country and title. The same few titles come back every month ("cpi yoy"), so a pattern is compared with
+// each title once instead of with every event: comparing all events held up the live server for up to 28 seconds per snapshot.
+interface TitleGroup { sample: TvEvent; events: TvEvent[]; at: number[] }
+const releasedIndex = new WeakMap<TvEvent[], Map<string, Map<string, TitleGroup>>>();
+function releasedByCountry(events: TvEvent[], country: string): Iterable<TitleGroup> {
   let idx = releasedIndex.get(events);
   if (!idx) {
     idx = new Map();
-    for (const e of events) {
+    for (let i = 0; i < events.length; i++) {
+      const e = events[i];
       if (e.actual === null) continue;
-      let a = idx.get(e.country);
-      if (!a) idx.set(e.country, (a = []));
-      a.push(e);
+      let titles = idx.get(e.country);
+      if (!titles) idx.set(e.country, (titles = new Map()));
+      const id = `${e.key}\n${e.indicatorKey || ''}`;
+      const g = titles.get(id);
+      if (g) { g.events.push(e); g.at.push(i); } else titles.set(id, { sample: e, events: [e], at: [i] });
     }
     releasedIndex.set(events, idx);
   }
-  return idx.get(country) ?? [];
+  return idx.get(country)?.values() ?? [];
 }
 
 // Matches are memoised per events array (one array per snapshot): many assets share the same indicator (US CPI, policy
-// rates, ...), and re-running every regex over thousands of events for each of them cost seconds on the free host's
-// throttled CPU. Newest first; the sort is stable, so ties still resolve to the earliest event in the array, as before.
+// rates, ...). Newest first; ties resolve to the earliest event in the array.
 const matchCache = new WeakMap<TvEvent[], Map<string, TvEvent[]>>();
 function matchesNewestFirst(events: TvEvent[], concept: string, country: string, pi: number, pattern: Pattern, def: ConceptDef): TvEvent[] {
   let m = matchCache.get(events);
@@ -166,7 +169,9 @@ function matchesNewestFirst(events: TvEvent[], concept: string, country: string,
   const key = `${concept}|${country}|${pi}`;
   let list = m.get(key);
   if (!list) {
-    list = releasedByCountry(events, country).filter((e) => eventMatches(e, pattern, def)).sort((a, b) => b.timestamp - a.timestamp);
+    const found: { e: TvEvent; i: number }[] = [];
+    for (const g of releasedByCountry(events, country)) if (eventMatches(g.sample, pattern, def)) g.events.forEach((e, k) => found.push({ e, i: g.at[k] }));
+    list = found.sort((a, b) => b.e.timestamp - a.e.timestamp || a.i - b.i).map((x) => x.e);
     m.set(key, list);
   }
   return list;

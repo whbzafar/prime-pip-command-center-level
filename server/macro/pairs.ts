@@ -114,12 +114,14 @@ export function buildCorrelation(window: number): CorrelationMatrix | null {
   const allDates = new Set<string>();
   series.forEach((s) => s.rets.forEach((_, d) => allDates.add(d)));
   const dates = Array.from(allDates).sort();
+  const rows = series.map((s) => dates.map((d) => s.rets.get(d)));
   const matrix: Array<Array<number | null>> = series.map(() => series.map(() => null));
   for (let i = 0; i < series.length; i++) {
     for (let j = i; j < series.length; j++) {
       if (i === j) { matrix[i][j] = 1; continue; }
-      const common = dates.filter((d) => series[i].rets.has(d) && series[j].rets.has(d)).slice(-window);
-      const r = pearson(common.map((d) => series[i].rets.get(d)!), common.map((d) => series[j].rets.get(d)!));
+      const a: number[] = [], b: number[] = []; // from the newest day back, only as far as the window needs
+      for (let k = dates.length - 1; k >= 0 && a.length < window; k--) { const x = rows[i][k], y = rows[j][k]; if (x !== undefined && y !== undefined) { a.push(x); b.push(y); } }
+      const r = pearson(a.reverse(), b.reverse());
       const v = r === null ? null : Math.round(r * 100) / 100;
       matrix[i][j] = v; matrix[j][i] = v;
     }

@@ -105,18 +105,23 @@ const NASDAQ_HEAD = { "User-Agent": UA, Accept: "application/json, text/plain, *
 const MONTHS: Record<string, number> = { january: 0, february: 1, march: 2, april: 3, may: 4, june: 5, july: 6, august: 7, september: 8, october: 9, november: 10, december: 11 };
 const DAY = 86400_000; const WINDOW_DAYS = 45;
 
-const num = (v: unknown): number | undefined => { if (v === null || v === undefined) return undefined; const s = String(v).replace(/[$,\s]/g, ""); if (!s || s === "--" || s === "N/A") return undefined; const n = Number(s); return Number.isFinite(n) ? n : undefined; };
+const num = (v: unknown): number | undefined => { if (v === null || v === undefined) return undefined; if (typeof v === "number") return Number.isFinite(v) ? v : undefined; const s = String(v).replace(/[$,\s]/g, ""); if (!s || s === "--" || s === "N/A") return undefined; const n = Number(s); return Number.isFinite(n) ? n : undefined; };
 
 /** 16:00 New York time on a calendar date, as a UTC timestamp (handles daylight saving). */
 export function closeOf(y: number, m: number, d: number): number {
-  const guess = Date.UTC(y, m, d, 21, 0, 0);
-  const tz = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hour12: false, timeZoneName: "short" }).formatToParts(new Date(guess)).find((p) => p.type === "timeZoneName")?.value || "EST";
-  return tz === "EDT" ? Date.UTC(y, m, d, 20, 0, 0) : guess;
+  const guess = Date.UTC(y, m, d, 21, 0, 0); const known = closes.get(guess); if (known !== undefined) return known;
+  const tz = NY_ZONE.formatToParts(new Date(guess)).find((p) => p.type === "timeZoneName")?.value || "EST";
+  const at = tz === "EDT" ? Date.UTC(y, m, d, 20, 0, 0) : guess; if (closes.size > 2000) closes.clear(); closes.set(guess, at); return at;
 }
+/** An option list has up to 30,000 contracts but only a few dozen dates. Working each date out once matters: building a new time formatter for
+ *  every contract stopped the whole live server for 46 seconds at a time. */
+const closes = new Map<number, number>();
+const NY_ZONE = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hour12: false, timeZoneName: "short" });
+const NY_CLOCK = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "numeric", hour12: false });
 
 /** US cash session: weekdays 09:30-16:00 New York. Used to choose how often to refresh. */
 export function usMarketOpen(now = Date.now()): boolean {
-  const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "numeric", hour12: false }).formatToParts(new Date(now));
+  const p = NY_CLOCK.formatToParts(new Date(now));
   const g = (t: string) => p.find((x) => x.type === t)?.value || ""; const wd = g("weekday"); const mins = (Number(g("hour")) % 24) * 60 + Number(g("minute"));
   return !["Sat", "Sun"].includes(wd) && mins >= 9 * 60 + 30 && mins < 16 * 60;
 }
@@ -248,6 +253,7 @@ const clsOf = (s: string): "etf" | "stocks" => (ETF_SET.has(s) ? "etf" : "stocks
 
 async function one(src: Provider, q: string, cls: "etf" | "stocks", now: number): Promise<{ res: GexResult; spot: number; at: string; open: boolean }> {
   const c = await chainFor(src, q, cls, now); if (c.contracts.length < 20) throw new Error("The options source returned too few contracts");
+  await new Promise((next) => setImmediate(next)); // let waiting visitors through between reading the list and the calculation
   const res = computeGex(c.contracts, c.spot, now); if (res.used < 10) throw new Error("Not enough priced contracts to compute gamma");
   return { res, spot: c.spot, at: c.at, open: c.open };
 }

@@ -57,6 +57,11 @@ describe('Nasdaq chain parser', () => {
     expect(c[0]).toMatchObject({ strike: 475, type: 'C', oi: 7, bid: 251.01 }); expect(c[1]).toMatchObject({ type: 'P', oi: 2569 });
     expect(c[2]).toMatchObject({ strike: 700, type: 'P', oi: 40 }); expect(c[0].exp).toBe(closeOf(2026, 10, 30)); expect(c[2].exp).toBe(closeOf(2026, 11, 18));
   });
+  it('works out each date once, however long the option list is', () => {
+    const list = Array.from({ length: 6000 }, (_, i) => ({ option: `SPY2701${String(1 + (i % 28)).padStart(2, '0')}${i % 2 ? 'C' : 'P'}${String(400000 + i * 10).padStart(8, '0')}`, open_interest: 5 }));
+    const real = Intl.DateTimeFormat; let made = 0; (Intl as any).DateTimeFormat = function (...a: any[]) { made++; return new (real as any)(...a); };
+    try { const c = parseCboe(list); expect(c).toHaveLength(6000); expect(new Set(c.map(x => x.exp)).size).toBe(28); expect(made).toBe(0); } finally { (Intl as any).DateTimeFormat = real; }
+  });
   it('close time follows New York daylight saving', () => { expect(closeOf(2026, 6, 1)).toBe(Date.UTC(2026, 6, 1, 20)); expect(closeOf(2026, 0, 15)).toBe(Date.UTC(2026, 0, 15, 21)); });
 });
 

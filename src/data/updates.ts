@@ -11,6 +11,8 @@ export type UpdateKind = 'new' | 'improved' | 'fixed';
 export interface UpdateEntry { id: string; date: string; kind: UpdateKind; title: string; detail: string; tab?: string; audience?: 'owner' }
 
 export const UPDATES: UpdateEntry[] = [
+  { id: 'no-more-freezes', date: '2026-12-25', kind: 'fixed', title: 'The terminal no longer stops for seconds',
+    detail: 'Reading the options data for the gamma levels could hold up every page for many seconds. That calculation is now several times lighter, with exactly the same results.' },
   { id: 'prime-no-waiting', date: '2026-12-25', kind: 'fixed', title: 'Prime no longer waits for a silent AI model', tab: 'PRIME_AGENT', audience: 'owner',
     detail: 'When a model does not answer in time, Prime asks the next one. The three Groq models work with your key now, and Particle-1 replaces a model that is no longer free. Prime Sight also names what the server was busy with when it stood still.' },
   { id: 'ask-prime-helpers', date: '2026-12-25', kind: 'new', title: 'Ask Prime can do longer work for you',
