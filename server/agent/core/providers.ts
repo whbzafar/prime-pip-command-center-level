@@ -1,4 +1,4 @@
-import { FIRST_WORD, ModelBusy, type ModelAdapter, type ModelRequest } from './modelRouter.js';
+import { FIRST_WORD, ModelBusy, TooLarge, type ModelAdapter, type ModelRequest } from './modelRouter.js';
 
 /**
  * FREE MODEL PROVIDERS — OpenAI-compatible services with a free allowance, plus a local model server.
@@ -79,16 +79,18 @@ export function openAiCompatAdapter(p: ProviderDef, m: FreeModel, env: EnvSource
       const e = envOf(env); const model = currentModel(p, m);
       const url = p.urlEnv ? e[p.urlEnv] : p.url; const key = p.keyEnv ? e[p.keyEnv] : undefined; if (!url || !model || (p.keyEnv && !key)) throw new Error(`${p.label} is not configured`);
       const user: any = req.images?.length && m.vision ? [{ type: 'text', text: req.prompt }, ...req.images.map((d) => ({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${d}` } }))] : req.prompt;
-      const messages: any[] = [...(req.system ? [{ role: 'system', content: req.system }] : []), { role: 'user', content: user }]; const total = req.maxMs ?? timeoutMs; const began = Date.now();
+      const messages: any[] = [...(req.system ? [{ role: 'system', content: req.system }] : []), { role: 'user', content: user }]; const total = req.maxMs ?? timeoutMs; const began = Date.now(); let strict = !!req.schema && m.json !== false;
       const ask = async (stream: boolean): Promise<{ text: string; cut: boolean }> => {
         const body: any = { model, temperature: req.temperature ?? 0.2, messages, ...(stream ? { stream: true } : {}) };
         if (req.think && p.id === 'openrouter') body.reasoning = { effort: req.think }; if (req.think && p.id === 'groq' && /gpt-oss/.test(model)) body.reasoning_effort = req.think;
-        if (req.schema && m.json !== false) body.response_format = { type: 'json_object' };
+        if (strict) body.response_format = { type: 'json_object' };
         const quiet = new AbortController(); let alarm = setTimeout(() => quiet.abort(), stream ? Math.min(QUIET, total) : total); let begun = !stream, silent = false; const start = setTimeout(() => { if (!begun) { silent = true; quiet.abort(); } }, Math.min(FIRST_WORD, total)); const signal = AbortSignal.any([quiet.signal, AbortSignal.timeout(Math.max(1000, total - (Date.now() - began)))]);
         try {
           const r = await f(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(p.id === 'openrouter' ? { 'HTTP-Referer': 'https://primepipfx.site', 'X-Title': 'Prime Agent' } : {}) }, body: JSON.stringify(body), signal });
           if (!r.ok) {
             const t = (await r.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300); const msg = `${p.label} HTTP ${r.status}${t ? `: ${t.slice(0, 120)}` : ''}`;
+            if (r.status === 413 || /request too large/i.test(t)) { const [, limit, wanted] = /\blimit:? (\d{3,7})\b.{0,20}\brequested:? (\d{3,7})\b/i.exec(t) ?? []; throw new TooLarge(msg, limit && Number(wanted) > Number(limit) ? Number(limit) / Number(wanted) : undefined); }
+            if (strict && r.status === 400 && /failed to generate json|json_validate/i.test(t)) { strict = false; return await ask(stream); } // its own JSON check gave up; the answer is checked here anyway
             if (r.status === 429) throw new ModelBusy(msg, pause(r, t)); if (r.status === 401 || r.status === 403) throw new ModelBusy(msg, 15 * 60_000);
             throw new Error(msg);
           }

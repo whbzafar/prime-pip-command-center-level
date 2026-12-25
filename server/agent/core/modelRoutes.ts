@@ -8,7 +8,7 @@ import type { ModelTeam } from './modelTeam.js';
 
 /** The models Prime can use, in plain words. `id` is the router's id; the exact version in use comes from the service's own list. */
 export const MODELS: { id: string; name: string; maker: string; good: string; needs: 'google' | 'groq' | 'openrouter'; repo?: string }[] = [
-  { id: 'gemini:gemini-3.8-flash', name: 'Gemini 3.8 Flash', maker: 'Google', good: 'Hard questions, pictures and long documents', needs: 'google' },
+  { id: 'gemini:gemini-helium', name: 'Gemini Helium', maker: 'Google', good: 'Finished work, hard questions, pictures and long documents', needs: 'google' },
   { id: 'gemini:gemma-4-31b-it', name: 'Gemma 4 31B', maker: 'Google', good: 'Everyday questions and pictures', needs: 'google', repo: 'https://github.com/google-deepmind/gemma' },
   { id: 'groq:openai/gpt-oss-120b', name: 'GPT-OSS 120B', maker: 'OpenAI', good: 'Reasoning and maths, very fast', needs: 'groq', repo: 'https://github.com/openai/gpt-oss' },
   { id: 'groq:openai/gpt-oss-20b', name: 'GPT-OSS 20B', maker: 'OpenAI', good: 'Quick, simple tasks', needs: 'groq', repo: 'https://github.com/openai/gpt-oss' },
@@ -19,6 +19,9 @@ export const MODELS: { id: string; name: string; maker: string; good: string; ne
   { id: 'openrouter:nvidia/nemotron-3.5-super-vl:free', name: 'Nemotron 3.5 Super VL', maker: 'NVIDIA', good: 'Reading charts and screenshots', needs: 'openrouter', repo: 'https://github.com/NVIDIA-NeMo/Nemotron' },
   { id: 'openrouter:recursive/flint-v1.1:free', name: 'Flint 1.1', maker: 'Recursive', good: 'Writing and fixing code', needs: 'openrouter' },
 ];
+/** Earlier Google models with a free allowance of their own. They take over when the newest one is busy or used up. */
+export const STAND_INS: typeof MODELS = [['gemini-4-hydrogen', 'Gemini 4 Hydrogen'], ['gemini-3.8-flash', 'Gemini 3.8 Flash'], ['gemini-3.6-flash', 'Gemini 3.6 Flash'], ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite'], ['gemini-3.1-flash-lite', 'Gemini 3.1 Flash-Lite']]
+  .map(([id, name]) => ({ id: `gemini:${id}`, name, maker: 'Google', good: /lite/.test(id) ? 'Fast helper: planning and reviews' : 'Takes over when Gemini Helium is busy or used up', needs: 'google' as const }));
 const LIMITS: Record<string, string> = {
   google: 'Free allowance per model, set by Google. On the free plan Google may use what you send to improve its products.',
   groq: 'Free: about 100 questions a day for each model. No card needed.',
@@ -29,14 +32,15 @@ interface Host { router: () => ModelRouter; /** Which job each model has in Prim
 export function modelReport(h: Pick<Host, 'router' | 'keys' | 'googleReady' | 'team'>) {
   const work = new Map((h.team?.().report() ?? []).map((x) => [x.id, x]));
   const live = new Map(h.router().capabilities().map((c) => [c.id, c])); const env = h.keys().settings();
-  const models = MODELS.map((m) => {
+  const row = (m: (typeof MODELS)[number]) => {
     const c = live.get(m.id); const p = PROVIDERS.find((x) => x.id === m.needs); const fm = p?.models.find((x) => `${p.id}:${x.id}` === m.id); const now = p && fm ? currentModel(p, fm) : m.id.slice(m.id.indexOf(':') + 1);
     const hasKey = m.needs === 'google' ? h.googleReady() : !!(p?.keyEnv && env[p.keyEnv]); const s = c?.stats;
     return { ...m, state: c ? 'ready' as const : hasKey ? 'not_offered' as const : 'needs_key' as const, version: now, vision: !!c?.vision, answered: s ? s.calls - s.fails : 0, failed: s?.fails ?? 0, avgMs: s && s.calls ? Math.round(s.ms / s.calls) : null, jobs: work.get(m.id)?.jobs ?? [], marks: work.get(m.id)?.marks ?? [], lastProblem: s?.last && s.lastAt && Date.now() - s.lastAt < 3_600_000 ? s.last : null, restsFor: c ? Math.ceil(h.router().restLeft(m.id) / 1000) : 0 };
-  });
+  };
+  const models = MODELS.map(row);
   const providers = [{ id: 'google', label: 'Google', source: h.googleReady() ? 'server' as const : null, signup: 'https://aistudio.google.com/apikey', limit: LIMITS.google, canAdd: false }, ...PROVIDERS.filter((p) => p.suggest).map((p) => ({ id: p.id, label: p.label, source: h.keys().source(p.id), signup: p.signup, limit: LIMITS[p.id], canAdd: true }))]
     .map((p) => ({ ...p, unlocks: MODELS.filter((m) => m.needs === p.id).map((m) => m.name) }));
-  return { ready: models.filter((m) => m.state === 'ready').length, total: MODELS.length, /** Every connected model, a local one included. */ connected: live.size, models, providers };
+  return { ready: models.filter((m) => m.state === 'ready').length, total: MODELS.length, /** Every connected model, a local one included. */ connected: live.size, models, standIns: STAND_INS.map(row).filter((m) => m.state === 'ready'), providers };
 }
 
 /** Owner only. Keys go in and are never sent back out. */
@@ -58,7 +62,7 @@ export function mountModels(r: Router, host: Host) {
   r.delete(`${B}/key/:provider`, async (req, res) => { const u = await h.staff(req, res); if (!u) return; try { await h.keys().remove(String(req.params.provider)); res.json({ ok: true, ...modelReport(h) }); } catch (e) { h.fail(res, e, 500); } });
   r.post(`${B}/test`, json, async (req, res) => {
     const u = await h.staff(req, res); if (!u) return; if (h.limited(`mtest:${u}`, 20)) return h.fail(res, 'Too many tests. Wait a minute.', 429);
-    const m = MODELS.find((x) => x.id === String(req.body?.id || '')); if (!m) return h.fail(res, 'Unknown model.'); const t = Date.now();
+    const m = [...MODELS, ...STAND_INS].find((x) => x.id === String(req.body?.id || '')); if (!m) return h.fail(res, 'Unknown model.'); const t = Date.now();
     try { const a = await h.router().route({ prompt: 'What is 17 + 25? Reply with the number only.', difficulty: 'easy', only: [m.id] }); res.json({ ok: true, works: /\b42\b/.test(a.text), ms: Date.now() - t }); }
     catch (e: any) { const why = String(e?.message || e); res.json({ ok: true, works: false, ms: Date.now() - t, why: /No model can serve/.test(why) ? 'It is resting after reaching its free limit, or it is not connected.' : /HTTP 429|RESOURCE_EXHAUSTED/.test(why) ? 'Its free limit is used up for now.' : /HTTP 40[13]/.test(why) ? 'The key was refused.' : why.replace(/^All models failed: /, '').slice(0, 200) }); }
   });
@@ -72,6 +76,6 @@ export function mountModels(r: Router, host: Host) {
       catch { share.back(u); return h.fail(res, 'Prime could not get enough answers just now. Please try again in a few minutes.', 503); }
     }
     if (!(await h.staff(req, res))) return;
-    try { const a = await council(h.router(), q); const name = (id: string) => MODELS.find((m) => m.id === id)?.name ?? id.slice(id.indexOf(':') + 1); res.json({ ok: true, ...a, writer: name(a.writer), voices: a.voices.map((v) => ({ ...v, model: name(v.model) })) }); } catch (e) { h.fail(res, e, 503); }
+    try { const a = await council(h.router(), q); const name = (id: string) => [...MODELS, ...STAND_INS].find((m) => m.id === id)?.name ?? id.slice(id.indexOf(':') + 1); res.json({ ok: true, ...a, writer: name(a.writer), voices: a.voices.map((v) => ({ ...v, model: name(v.model) })) }); } catch (e) { h.fail(res, e, 503); }
   });
 }

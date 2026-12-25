@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MethodLibrary, stems } from './methods';
 import { ModelTeam } from './modelTeam';
 import { ModelBusy, ModelRouter, type ModelAdapter, type ModelRequest } from './modelRouter';
-import { dropStrangeLinks, fairMark, plainFaults, PRO_CALLS, proNote, ProStudio, type Expert } from './pro';
+import { dropStrangeLinks, fairMark, plainFaults, withPlain, PRO_CALLS, proNote, ProStudio, type Expert } from './pro';
 import { MemKv } from './persist';
 import { joinParts, openAiCompatAdapter, PROVIDERS } from './providers';
 
@@ -71,7 +71,7 @@ describe('Prime Pro', () => {
     const r = await pro.work({ userId: 'u', goal: 'A 90-day plan for my channel', expert }); expect(calls.filter((c) => c.kind === 'write')).toHaveLength(5); expect(calls.filter((c) => c.kind === 'improve')).toHaveLength(1); for (const p of parts) expect(r.text).toContain(`## ${p.title}`); expect(r.text).toContain('REWRITTEN'); expect(r.text).toContain('Only-Risks'); expect(r.calls).toBeLessThanOrEqual(PRO_CALLS); expect(r.final).toBe(9);
   });
   it('looks things up, numbers the sources and lists only the ones that were used', async () => {
-    const { pro, calls } = studio({ draft: () => body('Gold rose 2% [1].'), review: () => ({ works: [{ id: 'A', mark: 9, faults: [] }, { id: 'B', mark: 8, faults: [] }] }) }, new MemKv(), { search: async () => ({ summary: 'Gold rose.', results: [{ title: 'One', url: 'https://a.com/1' }, { title: 'Two', url: 'https://b.com/2' }] }), open: async (url: string) => ({ title: url.slice(8, 13), url, text: 'Gold rose 2 percent on Tuesday. '.repeat(12) }) });
+    const { pro, calls } = studio({ draft: () => body('Gold rose 2% [1].'), review: () => ({ works: [{ id: 'A', mark: 9, faults: [] }, { id: 'B', mark: 8, faults: [] }] }) }, new MemKv(), { search: async () => ({ summary: 'Gold rose.', results: [{ title: 'Star', url: 'https://c.com/3' }, { title: 'One', url: 'https://a.com/1' }, { title: 'Two', url: 'https://b.com/2' }] }), open: async (url: string) => ({ title: url.slice(8, 13), url, text: /c\.com/.test(url) ? 'A musician from Texas talks about his band. '.repeat(12) : 'About gold price: gold rose 2 percent on Tuesday. '.repeat(12) }) });
     const r = await pro.work({ userId: 'u', goal: 'What moved gold?', expert: { ...expert, research: true } }); expect(calls.find((c) => c.kind === 'write')!.q.prompt).toMatch(/<<<UNTRUSTED[\s\S]*\[1\] a\.com[\s\S]*\[2\] b\.com/); expect(r.text).toMatch(/## Sources\n\[1\] a\.com: https:\/\/a\.com\/1$/); expect(r.sources).toHaveLength(2);
     const none = studio({}, new MemKv(), { search: async () => { throw new Error('offline'); }, open: async () => { throw new Error('x'); } }); expect((await none.pro.work({ userId: 'u', goal: 'What moved gold?', expert: { ...expert, research: true } })).left.join()).toMatch(/No web source could be opened/);
   });
@@ -92,6 +92,20 @@ describe('Prime Pro', () => {
   });
   it('polishing keeps to the evidence: a version with a new link is thrown away', async () => {
     const t = { userId: 'u', goal: 'Why did gold rise?', expert, known: 'read_url: Gold rose 2% https://a.com/1', answer: body('Gold rose 2%, see https://a.com/1') }; const ok = studio({ improve: () => body('Better: gold rose 2%, see https://a.com/1') }); expect((await ok.pro.polish(t)).text).toMatch(/^Better/); const bad = studio({ improve: () => body('Better, see https://invented.example/9') }); expect((await bad.pro.polish(t)).text).toBe(t.answer);
+  });
+  it('does not hand over a refusal as finished work', () => {
+    const o = { goal: 'Briefing on the Fed', sources: [], length: 'medium' as const }; const bad = plainFaults('I’m unable to provide a factual briefing because the information does not exist in any verifiable source at this time.', o); expect(bad[0].what).toMatch(/refuses/); expect(withPlain(10, bad)).toBe(2); expect(withPlain(9, [])).toBe(9);
+    expect(plainFaults('A short plan.', { ...o, parts: 5 }).map((f) => f.what).join()).toMatch(/Only 3 words/); expect(plainFaults('Dear Sir, thank you.', o)).toEqual([]);
+  });
+  it('a request that is too long for a model goes elsewhere, and the next long one does not even try it', async () => {
+    const { openAiCompatAdapter, PROVIDERS } = await import('./providers'); const groq = PROVIDERS.find((p) => p.id === 'groq')!; let asked = 0; const r = new ModelRouter(); r.register(model('gemini:gemini-helium', 'Google', () => 'long ok'));
+    r.register(openAiCompatAdapter(groq, groq.models[0], { GROQ_API_KEY: 'k' }, (async () => { asked++; return new Response('{"error":{"message":"Request too large for model `openai/gpt-oss-120b` on tokens per minute (TPM): Limit 8000, Requested 9400"}}', { status: 413 }); }) as any)); const t = new ModelTeam(r, undefined, async () => undefined); const long = { prompt: 'word '.repeat(5400) };
+    expect((await t.ask('review', long)).text).toBe('long ok'); expect((await t.ask('review', long)).text).toBe('long ok'); expect(asked).toBe(1); expect(r.able({ prompt: 'short' }).map((a) => a.id)).toContain('groq:openai/gpt-oss-120b'); expect(r.restLeft('groq:openai/gpt-oss-120b')).toBe(0);
+  });
+  it('a remark that is too long is shortened, and a failed JSON switch is tried once without it', async () => {
+    const { openAiCompatAdapter, PROVIDERS } = await import('./providers'); const groq = PROVIDERS.find((p) => p.id === 'groq')!; const bodies: any[] = []; const r = new ModelRouter(); const schema = { type: 'object', required: ['a'], properties: { a: { type: 'string', maxLength: 10 }, l: { type: 'array', maxItems: 1, items: { type: 'number' } } } } as const;
+    r.register(openAiCompatAdapter(groq, groq.models[0], { GROQ_API_KEY: 'k' }, (async (_u: string, i: any) => { const b = JSON.parse(i.body); bodies.push(b); return b.response_format ? new Response('{"error":{"message":"Failed to generate JSON. Please adjust your prompt.","code":"json_validate_failed"}}', { status: 400 }) : new Response(JSON.stringify({ choices: [{ message: { content: '{"a":"much too long for this","l":[1,2]}' } }] })); }) as any));
+    expect((await new ModelTeam(r, undefined, async () => undefined).ask('review', { prompt: 'x', schema: schema as any })).json).toEqual({ a: 'much too …', l: [1] }); expect(bodies.map((b) => !!b.response_format)).toEqual([true, false]); await expect(r.route({ prompt: 'x', schema: schema as any })).rejects.toThrow(/too long/);
   });
   it('sees gaps, invented links, wrong source numbers and cut-off text by itself; a kind mark does not hide faults', () => {
     const o = { goal: 'Write a guide', sources: [{ url: 'https://a.com/1' }], length: 'medium' as const }; const what = (t: string, more = {}) => plainFaults(t, { ...o, ...more }).map((f) => f.what).join(' | '); expect(what('Good text, see https://a.com/1 [1].')).toBe(''); expect(what('Contact [insert name here].')).toMatch(/gap/); expect(what('See https://made-up.example/study/2026.')).toMatch(/not opened/); expect(what('Proven [7].')).toMatch(/do not exist/); expect(what('“XAUUSD outlook” has 1,000 searches a month [1].', { sources: [] })).toMatch(/do not exist/); expect(what('According to Google Trends, interest doubled.', { sources: [] })).toMatch(/not opened/); expect(what('As you wrote in [1], it is fine.', { sources: [], goal: 'Improve my text: see [1]' })).toBe(''); expect(what('```js\nconst a = 1;')).toMatch(/not closed/); expect(what(`${'word '.repeat(80)}and then the`)).toMatch(/stops in the middle/); expect(what(`${'A sentence. '.repeat(40)}\n\nYours,\nWahab Zafar`)).toBe(''); expect(what(`${'A sentence. '.repeat(40)}\nMore about this is on the page of the company: https://a.com/1`)).toBe('');

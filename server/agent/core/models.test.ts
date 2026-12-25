@@ -9,7 +9,7 @@ import { ModelRouter, type ModelAdapter } from './modelRouter';
 import { council } from './brain';
 import { checkKey, currentModel, forgetCurrentModels, openAiCompatAdapter, PROVIDERS, refreshModels, registerFreeProviders } from './providers';
 import { keyProblem, ModelKeys } from './modelKeys';
-import { MODELS, mountModels } from './modelRoutes';
+import { MODELS, mountModels, STAND_INS } from './modelRoutes';
 import { primeModels } from './runtime';
 import { brandScrub } from '../../util/brand';
 
@@ -21,7 +21,7 @@ afterEach(() => forgetCurrentModels());
 describe('free models', () => {
   it('lists ten models, every one of them registered on the router', () => {
     const r = new ModelRouter(); const ids: string[] = []; registerFreeProviders({ register: (a) => { ids.push(a.id); r.register(a); } }, {});
-    const all = new Set([...ids, ...primeModels.map(([m]) => `gemini:${m}`)]); expect(MODELS).toHaveLength(10); for (const m of MODELS) expect(all.has(m.id), m.id).toBe(true);
+    const all = new Set([...ids, ...primeModels.map(([m]) => `gemini:${m}`)]); expect(MODELS).toHaveLength(10); for (const m of [...MODELS, ...STAND_INS]) expect(all.has(m.id), m.id).toBe(true); expect(MODELS[0].id).toBe(`gemini:${primeModels[0][0]}`); expect([...all].join()).not.toMatch(/gemini-3\.[57]-flash(?!-lite)/); // Google only forwards these to other models
     expect(r.capabilities()).toEqual([]); expect(r.candidates({ prompt: 'x' })).toEqual([]); // no key: not offered, not tried
   });
   it('becomes usable the moment a key is added and stops when it is removed', async () => {

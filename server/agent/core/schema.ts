@@ -35,3 +35,11 @@ export function validate(schema: Schema, v: unknown, path = '$'): string[] {
   }
   return err;
 }
+
+/** Shortens texts and lists that are longer than allowed and rounds nothing else: a good review is not thrown away because one remark is too long. */
+export function shorten(schema: Schema, v: any): any {
+  if (schema.type === 'string') return typeof v === 'string' && !schema.enum && schema.maxLength && v.length > schema.maxLength ? `${v.slice(0, schema.maxLength - 1)}…` : v;
+  if (schema.type === 'array' && Array.isArray(v)) return (schema.maxItems === undefined ? v : v.slice(0, schema.maxItems)).map((x) => (schema.items ? shorten(schema.items, x) : x));
+  if (schema.type === 'object' && v && typeof v === 'object' && !Array.isArray(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, schema.properties && Object.hasOwn(schema.properties, k) ? shorten(schema.properties[k], x) : x]));
+  return v;
+}

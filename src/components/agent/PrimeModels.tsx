@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 /** PRIME MODELS — which free AI models Prime can use, connecting the free keys, and asking several models at once. Owner only. */
 interface Model { id: string; name: string; maker: string; good: string; repo?: string; state: 'ready' | 'needs_key' | 'not_offered'; version: string; vision: boolean; answered: number; failed: number; avgMs: number | null; needs: string; jobs?: string[]; marks?: { job: string; average: number; works: number }[]; restsFor?: number; lastProblem?: string | null }
 interface Provider { id: string; label: string; source: 'page' | 'server' | null; signup: string; limit: string; canAdd: boolean; unlocks: string[] }
-interface Report { ready: number; total: number; connected: number; models: Model[]; providers: Provider[] }
+interface Report { ready: number; total: number; connected: number; models: Model[]; standIns?: Model[]; providers: Provider[] }
 interface Council { text: string; agreement: 'all' | 'most' | 'split' | 'single' | 'not_compared'; differences: string[]; voices: { model: string; maker: string; text?: string; error?: string; ms: number }[]; writer: string; ms: number }
 
 const call = async (url: string, method = 'GET', body?: unknown, ms = 30_000) => {
@@ -62,7 +62,8 @@ export const PrimeModels: React.FC = () => {
       {!r && !err && <p className="text-slate-400">Loading…</p>}
       {r && <>
         {r.providers.filter(p => !p.source && p.canAdd).map(p => <Connect key={p.id} p={p} onDone={(x, n) => { setR(x); setNote(n); }} />)}
-        <ul className="divide-y divide-white/10 rounded-xl border border-white/10">{r.models.map(m => <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5">
+        {[r.models, r.standIns ?? []].map((list, k) => !!list.length && <React.Fragment key={k}>{k === 1 && <h4 className="pt-1 font-semibold text-slate-200">Stand-ins with a free allowance of their own</h4>}
+        <ul className="divide-y divide-white/10 rounded-xl border border-white/10">{list.map(m => <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5">
           <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${m.state === 'ready' ? 'bg-emerald-400' : m.state === 'not_offered' ? 'bg-amber-400' : 'bg-slate-600'}`} />
           <span className="min-w-0 flex-1"><span className="font-semibold text-slate-100">{m.repo ? <a href={m.repo} target="_blank" rel="noreferrer" className="hover:underline">{m.name}</a> : m.name}</span> <span className="text-xs text-slate-400">{m.maker}</span><span className="block text-xs text-slate-300">{m.good}</span>
             {m.state === 'ready' && !!m.jobs?.length && <span className="block text-xs text-slate-400">Its job: {m.jobs.join(', ').toLowerCase()}{m.marks?.length ? ` · average mark ${m.marks.map(x => `${x.average} for ${x.job.toLowerCase()} (${x.works} works)`).join(', ')}` : ''}</span>}
@@ -71,7 +72,7 @@ export const PrimeModels: React.FC = () => {
             {tests[m.id] && <span role="status" className="block text-xs text-cyan-200">{tests[m.id]}</span>}</span>
           {m.state === 'ready' ? <button type="button" onClick={() => void test(m)} disabled={tests[m.id] === 'Testing…'} className="rounded-lg border border-white/15 px-3 py-1 text-xs hover:border-emerald-300">Test</button>
             : <span className="text-xs text-slate-400">{m.state === 'not_offered' ? 'Not free at the moment' : `Needs ${m.needs === 'google' ? 'a Google' : m.needs === 'groq' ? 'a Groq' : 'an OpenRouter'} key`}</span>}
-        </li>)}</ul>
+        </li>)}</ul></React.Fragment>)}
         <AskAll ready={r.connected} />
         <div className="space-y-1 text-xs text-slate-400">{r.providers.filter(p => p.source).map(p => <p key={p.id}>{p.label}: {p.limit}{p.source === 'page' && <> <button type="button" onClick={() => void remove(p)} className="text-rose-300 underline">Disconnect</button></>}</p>)}<p>When one model reaches its limit, Prime moves to the next by himself.</p></div>
       </>}
