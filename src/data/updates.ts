@@ -11,6 +11,14 @@ export type UpdateKind = 'new' | 'improved' | 'fixed';
 export interface UpdateEntry { id: string; date: string; kind: UpdateKind; title: string; detail: string; tab?: string; audience?: 'owner' }
 
 export const UPDATES: UpdateEntry[] = [
+  { id: 'ask-prime-helpers', date: '2026-12-25', kind: 'new', title: 'Ask Prime can do longer work for you',
+    detail: 'Ask for research with sources, a fact check, both sides of a market, a tested idea, Pine Script or an answer from your own journal. Prime works on it in the background and writes the answer into your chat. You have a few of these every day.' },
+  { id: 'ask-prime-second-opinion', date: '2026-12-25', kind: 'improved', title: 'Second opinion in Ask Prime',
+    detail: 'Say “double-check this” or “give me a second opinion”. Several AI models answer on their own, and you get one checked answer that also shows where they disagree.' },
+  { id: 'prime-mission', date: '2026-12-25', kind: 'new', title: 'Prime Mission: Prime does the whole job', tab: 'PRIME_AGENT', audience: 'owner',
+    detail: 'Give one goal. Prime plans it, works with all his tools (web, market, code, files, your computer), and shows the evidence for every requirement. Anything that changes your computer waits for your yes.' },
+  { id: 'prime-admin-only', date: '2026-12-25', kind: 'improved', title: 'Prime Agent opens for the admin only', tab: 'PRIME_AGENT', audience: 'owner',
+    detail: 'Whichever link, button or notification somebody else uses, the category stays closed and says so. Members keep Ask Prime with all the AI you connected.' },
   { id: 'chart-go-to-date', date: '2026-12-24', kind: 'new', title: 'Open any date in Unlimited Charts', tab: 'CHART_ANALYSIS',
     detail: 'Press “Go to date”, choose a day and time, and the chart opens there straight away. It works on one chart or on all of them together. Press “Live” to return to the current price.' },
   { id: 'whats-new', date: '2026-12-24', kind: 'new', title: 'What’s new',

@@ -41,7 +41,7 @@ export function normalise(raw: any): DocSpec {
 /** Plain-text/Markdown-ish notes → spec: "# Title", "## Heading", "- bullet", pipe tables, blank-line paragraphs. */
 export function specFromMarkdown(text: string, fallbackTitle = 'Untitled'): DocSpec {
   const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n'); let title = fallbackTitle; const sections: Section[] = []; let cur: Section | null = null; let para: string[] = [];
-  const flush = () => { if (para.length && cur) (cur.paragraphs ||= []).push(para.join(' ')); para = []; }; const ensure = () => { if (!cur) { cur = { heading: 'Overview' }; sections.push(cur); } return cur; };
+  const ensure = () => { if (!cur) { cur = { heading: 'Overview' }; sections.push(cur); } return cur; }; const flush = () => { if (para.length) (ensure().paragraphs ||= []).push(para.join(' ')); para = []; }; // text before the first heading belongs to the document too
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i].trimEnd();
     if (/^#\s+/.test(l) && title === fallbackTitle && !sections.length) { title = l.replace(/^#\s+/, ''); continue; }

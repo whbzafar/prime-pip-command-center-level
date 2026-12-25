@@ -1,9 +1,10 @@
 /* One place that asks the free AI providers for JSON: Gemini first (several models, short retries), then Groq / OpenRouter if their keys exist.
    Returns null when nobody answers, so callers can fall back to rules instead of failing. */
+import { aiKey, freeModels } from './agent/aiKeys.js';
 const GEMINI_MODELS = ['gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
 const COMPAT = [
-  { name: 'groq', key: () => process.env.GROQ_API_KEY, url: 'https://api.groq.com/openai/v1/chat/completions', models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'] },
-  { name: 'openrouter', key: () => process.env.OPENROUTER_API_KEY, url: 'https://openrouter.ai/api/v1/chat/completions', models: ['meta-llama/llama-3.3-70b-instruct:free', 'google/gemma-3-27b-it:free'] },
+  { name: 'groq', key: () => aiKey('GROQ_API_KEY'), url: 'https://api.groq.com/openai/v1/chat/completions', get models() { return freeModels('groq', ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant']); } },
+  { name: 'openrouter', key: () => aiKey('OPENROUTER_API_KEY'), url: 'https://openrouter.ai/api/v1/chat/completions', get models() { return freeModels('openrouter', ['meta-llama/llama-3.3-70b-instruct:free', 'google/gemma-3-27b-it:free']); } },
 ];
 const transient = (m: string) => /\b(429|500|502|503|504)\b|overload|high demand|unavailable|timeout/i.test(m);
 

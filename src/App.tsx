@@ -40,6 +40,8 @@ import { planPriceShort, isLifetimeOfferActive, PRICE_STANDARD, PRICE_WITH_CODE 
 import { LifetimeOfferCountdown } from './components/subscription/LifetimeOfferCountdown';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { CATEGORY_SUMMARIES, CategorySummary, isCategoryLockedInDemo } from './data/categorySummaries';
+import { isAdminOnly } from './utils/adminOnly';
+import { AdminOnlyNotice } from './components/AdminOnlyNotice';
 import { PostTradeImpactSummary } from './types';
 import { calculatePostTradeImpact } from './utils/fundedRiskEngine';
 import { apiRecordTelemetrySignal } from './utils/evolutionClient';
@@ -212,6 +214,8 @@ export default function App() {
     trackState(next, () => analyticsRef.current);
   }, [activeTab, currentUser, isDemoMode]);
   const [lockedCategoryModal, setLockedCategoryModal] = useState<CategorySummary | null>(null);
+  const [adminNotice, setAdminNotice] = useState<string | null>(null);
+  const closeAdminNotice = useCallback(() => setAdminNotice(null), []);
 
   // Active Category / Tab State & Main Container Reference
   const activeCategory = activeTab;
@@ -416,7 +420,7 @@ export default function App() {
   const handleSelectTab = useCallback(
     (tab: MainNavTab | string) => {
       if (['PERFORMANCE','REPORTS','WALLET','SIGNALS'].includes(tab)) return false;
-      if ((tab === 'PRIME_AGENT' || tab === 'ADMIN') && !isUserAdmin(currentUser)) return false;
+      if (isAdminOnly(tab) && !isUserAdmin(currentUser)) { setAdminNotice(tab); return false; }
       if (isCategoryLockedInDemo(tab, isDemoMode, currentUser)) {
         const isAdminTab = tab === 'ADMIN';
         const summary = CATEGORY_SUMMARIES[tab] || {
@@ -465,6 +469,7 @@ export default function App() {
 
   // Safety net: whatever code path switched tab (deep link, banner button, restored state), a locked module never renders.
   useEffect(() => {
+    if (isAdminOnly(activeTab) && !isUserAdmin(currentUser)) { setActiveTab('DASHBOARD'); return; } // also when the admin signs out while it is open
     if (activeTab !== 'DASHBOARD' && isCategoryLockedInDemo(String(activeTab), isDemoMode, currentUser)) {
       const summary = CATEGORY_SUMMARIES[String(activeTab)];
       setActiveTab('DASHBOARD');
@@ -1517,7 +1522,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'ADMIN' && (
+        {activeTab === 'ADMIN' && isUserAdmin(currentUser) && (
           <DeveloperAdminPanel
             currentUser={currentUser || undefined}
             onClose={() => setActiveTab('DASHBOARD')}
@@ -1835,7 +1840,7 @@ export default function App() {
         account={activeAccount}
         metrics={metrics}
         trades={trades}
-        onNavigateToTab={(tab) => setActiveTab(tab)}
+        onNavigateToTab={handleSelectTab}
       />
 
       {/* User Profile & Identity Modal */}
@@ -1872,6 +1877,7 @@ export default function App() {
       )}
 
       {/* Locked Category Demo Guard Modal with Category Summary and Subscription Prompt */}
+      {adminNotice && <AdminOnlyNotice tab={adminNotice} onClose={closeAdminNotice} />}
       {lockedCategoryModal && (
         <LockedCategoryModal
           summary={lockedCategoryModal}

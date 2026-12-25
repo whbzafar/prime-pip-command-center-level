@@ -2,6 +2,7 @@ import {profiles,experiment} from './discoveryLab.js';
 import express, { Router, type Request, type Response } from 'express';
 import { missingProviders, PROVIDERS, refreshModels, registerFreeProviders } from './providers.js';
 import { ModelKeys } from './modelKeys.js';
+import { setAiKeys } from '../aiKeys.js';
 import { modelReport, mountModels } from './modelRoutes.js';
 import { getBreakingNews } from '../../routes/breakingNewsRoutes.js';
 import { getRange } from '../../economicCalendarService.js';
@@ -37,7 +38,8 @@ import { generateDocument, specFromMarkdown, DOC_FORMATS, needsUnicodeCompanion,
 import { PdfCapabilityError, pdfHealth } from './pdfEngine.js';
 import { getDataDir } from '../../dataPath.js';
 import { mountMemory } from './memoryRoutes.js';
-import { mountOperator } from './operatorRoutes.js';
+import { mountOperator, type OperatorHelpers } from './operatorRoutes.js';
+import { mountMission, type MakeKind } from './missionRoutes.js';
 import { mountDrive } from './primeDrive.js';
 import { primeSight } from './primeSight.js';
 import { probeHost } from './netDiagnose.js';
@@ -49,6 +51,7 @@ let deps: Deps = { requireStaff: async () => false, requireMember: async () => f
 let booted = false;
 let modelKeys: ModelKeys | null = null;
 const keys = () => (modelKeys ||= new ModelKeys(getDataDir(), process.env, durableEnabled ? { get: privateGet, set: privateSet } : undefined));
+setAiKeys(() => keys().settings()); // the keys added on the Prime Models page also serve Ask Prime and the other features members use
 export const setCoreDeps = (d: Deps) => { deps = d; };
 
 function aion() {
@@ -431,7 +434,8 @@ coreRouter.post('/core/sight/diagnose', express.json({ limit: '1kb' }), async (r
   const host = String(req.body?.host || ''); if (!primeSight.report().links.some((l) => l.host === host)) return fail(res, 'Prime has not seen the terminal use that service recently.', 422);
   try { const r = await probeHost(host); res.json({ ok: true, host, stages: r.stages.map((s) => ({ stage: s.stage, ok: s.ok, ms: s.ms })), diagnosis: r.diagnosis }); } catch (e) { fail(res, e); }
 });
-mountOperator(coreRouter, {
+const isStaffReq = (req: Request) => { const x: any = (req as any).currentUser; return !!x && (x.role === 'ADMIN' || x.role === 'DEVELOPER' || !!x.isDeveloper); };
+const operatorHelpers: OperatorHelpers = {
   sight: () => { const r = primeSight.report(); return { summary: r.summary, findings: r.findings, server: r.server, areas: r.areas, links: r.links.slice(0, 20) }; },
   team: {
     router: () => (modelReady() ? aion().router : null), ai: () => deps.getAi(),
@@ -440,17 +444,18 @@ mountOperator(coreRouter, {
     sight: () => primeSight.report(), probe: async (host) => { const r = await probeHost(host); return { host, stages: r.stages.map((s) => ({ stage: s.stage, ok: s.ok, ms: s.ms })), diagnosis: r.diagnosis }; },
     models: () => { const r = modelReport({ router: () => aion().router, keys, googleReady: () => !!deps.getAi() }); return { ready: r.ready, total: r.total, models: r.models.map((m) => ({ name: m.name, state: m.state, answered: m.answered, failed: m.failed, avgMs: m.avgMs })) }; },
   },
-  isStaff: (req) => { const x: any = (req as any).currentUser; return !!x && (x.role === 'ADMIN' || x.role === 'DEVELOPER' || !!x.isDeveloper); },
+  isStaff: isStaffReq,
   member, staffMember: staffUser, limited, fail, router: () => aion().router, modelReady,
   saveDocument: async (u, title, markdown, format) => { const a = aion(); await a.ready; const g = await generateDocument(specFromMarkdown(markdown, title), format as any); const m = await a.artifacts.put(u, { name: g.name, data: g.data, kind: 'document', description: `Made by Prime Operator (${g.format.toUpperCase()})` }); return { id: m.id, name: g.name, bytes: g.data.length }; },
   computer: {
     devices: async (u) => (await companion().view(u)).map((d) => ({ id: d.id, name: d.name, online: d.online, roots: d.roots })),
     run: async (u, deviceId, action, args, signal) => { const c = await companion().enqueue(u, deviceId, action, args); const t0 = Date.now(); for (;;) { if (signal.aborted) throw new Error('stopped'); const x = companion().get(u, c.id); if (x.state === 'done') return x.result; if (x.state === 'declined') throw new Error('You declined this on the computer.'); if (x.state === 'failed' || x.state === 'expired') throw new Error(x.error || 'the computer could not do it'); if (Date.now() - t0 > 85_000) throw new Error('the computer did not answer in time (it may be waiting for you to confirm on it)'); await new Promise((r) => setTimeout(r, 800)); } },
   },
-});
+};
+const { operator } = mountOperator(coreRouter, operatorHelpers);
 /* ── Prime Drive: Prime sees the owner's screen and uses the mouse and keyboard (owner only; the computer asks and enforces the rules) ── */
-mountModels(coreRouter, { router: () => aion().router, keys, staff: async (q, s) => (await staffUser(q, s)) || '', limited, fail: (s, e, c) => fail(s, e, c), googleReady: () => !!deps.getAi() });
-mountDrive(coreRouter, {
+mountModels(coreRouter, { router: () => aion().router, keys, staff: async (q, s) => (await staffUser(q, s)) || '', member, isStaff: isStaffReq, limited, fail: (s, e, c) => fail(s, e, c), googleReady: () => !!deps.getAi() });
+const drive = mountDrive(coreRouter, {
   staffMember: staffUser, limited, fail, router: () => (modelReady(true) ? aion().router : null),
   devices: async (u) => (await companion().view(u)).map((d) => ({ id: d.id, name: d.name, online: d.online, capabilities: d.capabilities })),
   send: async (u, deviceId, action, args, signal) => {
@@ -461,6 +466,37 @@ mountDrive(coreRouter, {
       if (Date.now() - t0 > 5 * 60_000) throw new Error('The computer did not answer in time. It may be waiting for your "y" in the Prime Companion window.');
       await new Promise((r) => setTimeout(r, 250));
     }
+  },
+});
+/* ── Prime Mission: Prime does a whole job himself with every module he has, and proves it with evidence (owner only) ── */
+type Made = { title: string; files: [string, Buffer, string][]; checks: { name: string; ok: boolean }[] };
+const MAKERS: Record<MakeKind, (q: string, say: (n: string, d: string) => void) => Promise<Made>> = {
+  picture: async (q, say) => { const r = await makeImage(q, { router: aion().router, onStep: say }); return { title: r.title, files: [['png', r.png, `PNG ${r.width}×${r.height}`], ['svg', Buffer.from(r.svg), 'Editable SVG']], checks: r.checks }; },
+  music: async (q, say) => { const r = await makeMusic(q, { router: aion().router, seconds: 45, onStep: say }); return { title: r.comp.title, files: r.mp3 ? [['mp3', r.mp3, `MP3, ${r.seconds} s`]] : [['wav', r.wav, 'WAV']], checks: r.checks }; },
+  video: async (q, say) => { const r = await makeVideo(q, { router: aion().router, seconds: 30, onStep: say }); return { title: r.plan.title, files: [['mp4', r.mp4, `MP4 video, ${r.seconds} s`]], checks: r.checks }; },
+  '3d_model': async (q) => { const r = await makeModel(q, { router: aion().router }); return { title: r.title, files: [['glb', r.glb, 'GLB 3D model'], ['stl', r.stl, 'STL for 3D printing'], ['obj', Buffer.from(r.obj), 'OBJ']], checks: r.checks }; },
+  app: async (q, say) => { const r = await buildProject(q, { router: aion().router, onStep: say }); return { title: r.project.title, files: [['html', Buffer.from(r.bundled, 'utf8'), 'Single-file app (open in any browser)']], checks: r.verification.results }; },
+};
+mountMission(coreRouter, {
+  base: operatorHelpers, operator, kv: () => aion().kv,
+  recall: (u, q) => aion().kb.search(u, q, { limit: 6 }).map((x) => ({ key: x.item.key.slice(0, 120), text: x.item.text.slice(0, 900), source: x.item.provenance.source })),
+  skill: async (u, message, inputs) => { const a = aion(); await a.ready; const o = await orchestrate({ skills: await a.vault.load(u), kb: a.kb, router: a.router, userId: u }, message, inputs); if (o.status !== 'answered') throw new Error(o.status === 'needs_input' ? `The skill needs: ${o.needs?.map((n) => n.input).join(', ')}` : 'Prime has no tested skill for this yet.'); return { result: o.result, skills: o.steps.map((x) => x.skillId) }; },
+  make: (u, kind, q) => new Promise((done, no) => {
+    const app = kind === 'app'; if (app ? activeBuilds >= 2 : activeMedia >= 2) return no(new Error('The studio is busy with other work. Try again in a minute.')); if (app) activeBuilds++;
+    void startMedia(u, app ? 'build' : kind, `${kind.replace('_', ' ')}: ${q.slice(0, 60)}`, async (say, jc) => {
+      try {
+        const r = await MAKERS[kind](q, say); const saved: Record<string, string> = {}; const b = fileBase(r.title); for (const [ext, data, what] of r.files) await saveTo(u, jc, saved, ext, `${b}.${ext}`, data, what);
+        const files = Object.entries(saved).map(([ext, id]) => ({ id, name: `${b}.${ext}` })); if (!files.length) throw new Error('The file was made but could not be saved.'); done({ title: r.title, files, checks: r.checks.map((c) => ({ name: c.name, ok: c.ok })) }); return { title: r.title, artifacts: saved };
+      } catch (e) { no(e); throw e; } finally { if (app) activeBuilds--; }
+    });
+  }),
+  screen: {
+    ready: async (u) => modelReady(true) && (await companion().view(u)).some((d) => d.online && d.capabilities.includes('drive')),
+    run: async (u, goal, signal) => {
+      const run = await drive.start(u, { goal }); const halt = () => { try { drive.stop(u, run.id); } catch { /* already over */ } }; signal.addEventListener('abort', halt, { once: true });
+      try { while (['asking', 'working'].includes(drive.get(u, run.id).state)) await new Promise((r) => setTimeout(r, 400)); } finally { signal.removeEventListener('abort', halt); }
+      const end = drive.get(u, run.id); const did = end.steps.filter((s) => s.kind !== 'say').slice(-20).map((s) => s.text); if (end.state !== 'done') throw new Error(`${end.answer || 'It did not work.'}${did.length ? ` Done so far: ${did.slice(-6).join('; ')}` : ''}`); return { answer: end.answer, did };
+    },
   },
 });
 export { userScope };

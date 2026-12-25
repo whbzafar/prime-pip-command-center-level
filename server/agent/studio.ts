@@ -1,3 +1,4 @@
+import { aiKey, freeModels } from './aiKeys.js';
 import express, { Router, type Request, type Response } from 'express';
 import { privateListGet, privateListUpdate } from '../durableStore.js';
 
@@ -54,8 +55,8 @@ export function retrieve(notes: Note[], q: string, k = 8): Note[] {
 // ── AI (Gemini first, then free OpenAI-compatible backups) ──
 const GEMINI = ['gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
 const COMPAT = [
-  { name: 'groq', key: () => process.env.GROQ_API_KEY, url: 'https://api.groq.com/openai/v1/chat/completions', models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'] },
-  { name: 'openrouter', key: () => process.env.OPENROUTER_API_KEY, url: 'https://openrouter.ai/api/v1/chat/completions', models: ['meta-llama/llama-3.3-70b-instruct:free'] },
+  { name: 'groq', key: () => aiKey('GROQ_API_KEY'), url: 'https://api.groq.com/openai/v1/chat/completions', get models() { return freeModels('groq', ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant']); } },
+  { name: 'openrouter', key: () => aiKey('OPENROUTER_API_KEY'), url: 'https://openrouter.ai/api/v1/chat/completions', get models() { return freeModels('openrouter', ['meta-llama/llama-3.3-70b-instruct:free']); } },
 ];
 export async function think(prompt: string, temp = 0.3, budgetMs = 50_000, perCallMs = 30_000): Promise<{ text: string; model: string }> {
   const started = Date.now(); const errs: string[] = [];
@@ -540,8 +541,8 @@ while True:
 // ── 9. Close look: a full-resolution capture with a labelled grid (Set-of-Mark prompting) so positions, drawings,
 //      handwriting and the cursor are described precisely. Used by the realtime agent's look_closely tool. ──
 const VISION_COMPAT = [
-  { name: 'groq', key: () => process.env.GROQ_API_KEY, url: 'https://api.groq.com/openai/v1/chat/completions', models: ['meta-llama/llama-4-scout-17b-16e-instruct'] },
-  { name: 'openrouter', key: () => process.env.OPENROUTER_API_KEY, url: 'https://openrouter.ai/api/v1/chat/completions', models: ['qwen/qwen2.5-vl-72b-instruct:free', 'meta-llama/llama-4-scout:free'] },
+  { name: 'groq', key: () => aiKey('GROQ_API_KEY'), url: 'https://api.groq.com/openai/v1/chat/completions', get models() { return freeModels('groq', ['meta-llama/llama-4-scout-17b-16e-instruct'], true); } },
+  { name: 'openrouter', key: () => aiKey('OPENROUTER_API_KEY'), url: 'https://openrouter.ai/api/v1/chat/completions', get models() { return freeModels('openrouter', ['qwen/qwen2.5-vl-72b-instruct:free', 'meta-llama/llama-4-scout:free'], true); } },
 ];
 const VISION = ['gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-flash-latest', 'gemini-3.8-flash'];
 export function visionPrompt(question: string, context: string) {

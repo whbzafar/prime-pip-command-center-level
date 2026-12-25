@@ -73,7 +73,9 @@ export const LiveAgent: React.FC<Handlers> = ({ onRule, onRunBacktest, onPage, o
 };
 
 /** Tiny safe formatter: **bold**, `code`, line breaks. */
-const Fmt: React.FC<{ t: string }> = ({ t }) => <>{t.split('\n').map((ln, i) => <React.Fragment key={i}>{i > 0 && <br />}{ln.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((seg, k) => seg.startsWith('**') && seg.endsWith('**') ? <b key={k}>{seg.slice(2, -2)}</b> : seg.startsWith('`') && seg.endsWith('`') ? <code key={k} className="rounded bg-white/10 px-1">{seg.slice(1, -1)}</code> : <React.Fragment key={k}>{seg}</React.Fragment>)}</React.Fragment>)}</>;
+/** Web addresses become links; nothing else in an answer is ever treated as page code. */
+const linked = (t: string) => t.split(/(https?:\/\/[^\s)\]>"']+)/g).map((x, i) => i % 2 ? <a key={i} href={x} target="_blank" rel="noreferrer noopener" className="break-all underline">{/\/artifacts\/[^/]+\/file/.test(x) ? 'Download' : x.length > 60 ? `${x.slice(0, 57)}…` : x}</a> : x);
+const Fmt: React.FC<{ t: string }> = ({ t }) => <>{t.split('\n').map((ln, i) => <React.Fragment key={i}>{i > 0 && <br />}{ln.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((seg, k) => seg.startsWith('**') && seg.endsWith('**') ? <b key={k}>{seg.slice(2, -2)}</b> : seg.startsWith('`') && seg.endsWith('`') ? <code key={k} className="rounded bg-white/10 px-1">{seg.slice(1, -1)}</code> : <React.Fragment key={k}>{linked(seg)}</React.Fragment>)}</React.Fragment>)}</>;
 
 /**
  * Floating Prime Agent on every category. Launcher → panel with the user's own conversation (saved to their
