@@ -13,7 +13,7 @@ export const MODELS: { id: string; name: string; maker: string; good: string; ne
   { id: 'groq:openai/gpt-oss-20b', name: 'GPT-OSS 20B', maker: 'OpenAI', good: 'Quick, simple tasks', needs: 'groq', repo: 'https://github.com/openai/gpt-oss' },
   { id: 'groq:qwen/qwen3.8-27b', name: 'Qwen 3.8 27B', maker: 'Alibaba', good: 'Many languages and code', needs: 'groq', repo: 'https://github.com/QwenLM' },
   { id: 'openrouter:z-ai/glm-5.3:free', name: 'GLM 5.3', maker: 'Z.ai', good: 'Coding and long tasks', needs: 'openrouter', repo: 'https://github.com/zai-org' },
-  { id: 'openrouter:meta/muse-ember-1.1:free', name: 'Muse Ember 1.1', maker: 'Meta', good: 'Hard questions and pictures', needs: 'openrouter' },
+  { id: 'openrouter:particle-ai/particle-1:free', name: 'Particle-1', maker: 'Particle AI', good: 'Long tasks, code and pictures', needs: 'openrouter' },
   { id: 'openrouter:nvidia/nemotron-3-ultra-550b-a55b:free', name: 'Nemotron 3 Ultra', maker: 'NVIDIA', good: 'The largest one: deep reasoning', needs: 'openrouter', repo: 'https://github.com/NVIDIA-NeMo/Nemotron' },
   { id: 'openrouter:nvidia/nemotron-3.5-super-vl:free', name: 'Nemotron 3.5 Super VL', maker: 'NVIDIA', good: 'Reading charts and screenshots', needs: 'openrouter', repo: 'https://github.com/NVIDIA-NeMo/Nemotron' },
   { id: 'openrouter:recursive/flint-v1.1:free', name: 'Flint 1.1', maker: 'Recursive', good: 'Writing and fixing code', needs: 'openrouter' },

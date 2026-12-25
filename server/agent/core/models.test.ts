@@ -34,10 +34,14 @@ describe('free models', () => {
       { id: 'z-ai/glm-5.3:free', created: 1, pricing: { prompt: '0', completion: '0' } }, { id: 'z-ai/glm-5.4:free', created: 2, pricing: { prompt: '0', completion: '0' } }, { id: 'z-ai/glm-6', created: 3, pricing: { prompt: '0.1', completion: '0.2' } },
       { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', created: 1, pricing: { prompt: '0', completion: '0' } }];
     expect(await refreshModels(or, env, (async () => reply({ data: rows })) as any)).toBe(true);
-    const m = (s: string) => or.models.find((x) => x.id.startsWith(s))!; expect(currentModel(or, m('z-ai/'))).toBe('z-ai/glm-5.4:free'); expect(currentModel(or, m('meta/'))).toBeNull();
+    const m = (s: string) => or.models.find((x) => x.id.startsWith(s))!; expect(currentModel(or, m('z-ai/'))).toBe('z-ai/glm-5.4:free'); expect(currentModel(or, m('particle-ai/'))).toBeNull();
     let sent: any; const a = openAiCompatAdapter(or, m('z-ai/'), env, (async (_u: string, i: any) => { sent = JSON.parse(i.body); return reply({ choices: [{ message: { content: '<think>hmm</think>\nhi' } }] }); }) as any);
-    expect(await a.complete({ prompt: 'q' })).toBe('hi'); expect(sent.model).toBe('z-ai/glm-5.4:free'); expect(openAiCompatAdapter(or, m('meta/'), env).available!()).toBe(false);
+    expect(await a.complete({ prompt: 'q' })).toBe('hi'); expect(sent.model).toBe('z-ai/glm-5.4:free'); expect(openAiCompatAdapter(or, m('particle-ai/'), env).available!()).toBe(false);
     expect(await refreshModels(or, env, (async () => reply('down', 503)) as any)).toBe(false); expect(currentModel(or, m('z-ai/'))).toBe('z-ai/glm-5.4:free');
+  });
+  it('uses Groq models that have a list price, because its free plan covers them', async () => {
+    const env = { GROQ_API_KEY: 'k' }; const rows = [{ id: 'openai/gpt-oss-120b', created: 5, active: true, pricing: { prompt: '0.00000033', completion: '0.00000071' } }, { id: 'openai/gpt-oss-20b', created: 5, active: false }, { id: 'qwen/qwen3.9-27b', created: 9, pricing: { prompt: '0.0000008', completion: '0.000004' } }, { id: 'qwen/qwen3.8-27b', created: 6 }];
+    expect(await refreshModels(groq, env, (async () => reply({ data: rows })) as any)).toBe(true); expect(groq.models.map((x) => currentModel(groq, x))).toEqual(['openai/gpt-oss-120b', 'qwen/qwen3.9-27b', 'openai/gpt-oss-20b']); for (const x of groq.models) expect(openAiCompatAdapter(groq, x, env).available!()).toBe(true);
   });
   it('rests a model that reached its limit and goes on with another', async () => {
     const r = new ModelRouter(); let tries = 0; r.register(openAiCompatAdapter(groq, groq.models[0], { GROQ_API_KEY: 'k' }, (async () => { tries++; return reply('Rate limit reached: requests per day (RPD)', 429); }) as any));

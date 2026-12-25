@@ -10,7 +10,7 @@ import { ModelBusy, type ModelAdapter, type ModelRequest } from './modelRouter.j
  * Keys are read at call time and never logged or returned by any route.
  */
 export interface FreeModel { id: string; tier: 1 | 2 | 3; context: number; vision?: boolean; json?: boolean; maker?: string; family?: RegExp }
-export interface ProviderDef { id: string; label: string; url: string; keyEnv: string | null; urlEnv?: string; modelsEnv: string; models: FreeModel[]; local?: boolean; signup: string; /** Address that answers 401 for a wrong key. */ checkUrl?: string; suggest?: boolean }
+export interface ProviderDef { id: string; label: string; url: string; keyEnv: string | null; urlEnv?: string; modelsEnv: string; models: FreeModel[]; local?: boolean; signup: string; /** Address that answers 401 for a wrong key. */ checkUrl?: string; suggest?: boolean; /** Its list marks free models with a price of zero. Elsewhere the free plan covers models that also have a list price. */ freeByPrice?: boolean }
 export const PROVIDERS: ProviderDef[] = [
   { id: 'groq', label: 'Groq', url: 'https://api.groq.com/openai/v1/chat/completions', checkUrl: 'https://api.groq.com/openai/v1/models', keyEnv: 'GROQ_API_KEY', modelsEnv: 'GROQ_MODELS', suggest: true, signup: 'https://console.groq.com/keys',
     // The free plan allows 8,000 tokens a minute, so longer requests are left to other models instead of failing here.
@@ -19,10 +19,10 @@ export const PROVIDERS: ProviderDef[] = [
       { id: 'qwen/qwen3.8-27b', tier: 2, context: 7_500, maker: 'Alibaba', family: /^qwen\/qwen[\d.]+-\d+b$/ },
       { id: 'openai/gpt-oss-20b', tier: 1, context: 7_500, maker: 'OpenAI', family: /^openai\/gpt-oss-20b$/ },
     ] },
-  { id: 'openrouter', label: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions', checkUrl: 'https://openrouter.ai/api/v1/key', keyEnv: 'OPENROUTER_API_KEY', modelsEnv: 'OPENROUTER_MODELS', suggest: true, signup: 'https://openrouter.ai/keys',
+  { id: 'openrouter', label: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions', checkUrl: 'https://openrouter.ai/api/v1/key', keyEnv: 'OPENROUTER_API_KEY', modelsEnv: 'OPENROUTER_MODELS', suggest: true, freeByPrice: true, signup: 'https://openrouter.ai/keys',
     models: [
       { id: 'z-ai/glm-5.3:free', tier: 3, context: 128_000, maker: 'Z.ai', family: /^z-ai\/glm-[\d.]+:free$/ },
-      { id: 'meta/muse-ember-1.1:free', tier: 3, context: 128_000, vision: true, maker: 'Meta', family: /^meta\/muse-ember-[\d.]+:free$/ },
+      { id: 'particle-ai/particle-1:free', tier: 3, context: 128_000, vision: true, maker: 'Particle AI', family: /^particle-ai\/particle-[\d.]+:free$/ },
       { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', tier: 3, context: 128_000, json: false, maker: 'NVIDIA', family: /^nvidia\/nemotron-[\d.]+-ultra[\w.-]*:free$/ },
       { id: 'nvidia/nemotron-3.5-super-vl:free', tier: 2, context: 128_000, vision: true, maker: 'NVIDIA', family: /^nvidia\/nemotron-[\d.]+-super-vl[\w.-]*:free$/ },
       { id: 'recursive/flint-v1.1:free', tier: 2, context: 128_000, json: false, maker: 'Recursive', family: /^recursive\/flint-v[\d.]+:free$/ },
@@ -48,8 +48,8 @@ export async function refreshModels(p: ProviderDef, env: EnvSource, f: typeof fe
   try {
     const r = await f(p.url.replace(/\/chat\/completions$/, '/models'), { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(12_000) }); if (!r.ok) return false;
     const rows: any[] = (await r.json())?.data; if (!Array.isArray(rows) || !rows.length) return false;
-    const free = rows.filter((x) => typeof x?.id === 'string' && (!x.pricing || (Number(x.pricing.prompt) === 0 && Number(x.pricing.completion) === 0))).sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0));
-    for (const m of p.models) if (m.family) current.set(`${p.id}:${m.id}`, free.find((x) => m.family!.test(x.id))?.id ?? null);
+    const free = rows.filter((x) => typeof x?.id === 'string' && x.active !== false && (!p.freeByPrice || !x.pricing || (Number(x.pricing.prompt) === 0 && Number(x.pricing.completion) === 0))).sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0));
+    for (const m of p.models) if (m.family) current.set(`${p.id}:${m.id}`, free.find((x) => m.family!.test(x.id))?.id ?? (p.freeByPrice ? null : m.id)); // without prices the list cannot say "no longer free", so the known name stays and a real call decides
     return true;
   } catch { return false; }
 }
