@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 
 /** PRIME MODELS — which free AI models Prime can use, connecting the free keys, and asking several models at once. Owner only. */
-interface Model { id: string; name: string; maker: string; good: string; repo?: string; state: 'ready' | 'needs_key' | 'not_offered'; version: string; vision: boolean; answered: number; failed: number; avgMs: number | null; needs: string; jobs?: string[]; marks?: { job: string; average: number; works: number }[]; restsFor?: number }
+interface Model { id: string; name: string; maker: string; good: string; repo?: string; state: 'ready' | 'needs_key' | 'not_offered'; version: string; vision: boolean; answered: number; failed: number; avgMs: number | null; needs: string; jobs?: string[]; marks?: { job: string; average: number; works: number }[]; restsFor?: number; lastProblem?: string | null }
 interface Provider { id: string; label: string; source: 'page' | 'server' | null; signup: string; limit: string; canAdd: boolean; unlocks: string[] }
 interface Report { ready: number; total: number; connected: number; models: Model[]; providers: Provider[] }
 interface Council { text: string; agreement: 'all' | 'most' | 'split' | 'single' | 'not_compared'; differences: string[]; voices: { model: string; maker: string; text?: string; error?: string; ms: number }[]; writer: string; ms: number }
@@ -66,7 +66,8 @@ export const PrimeModels: React.FC = () => {
           <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${m.state === 'ready' ? 'bg-emerald-400' : m.state === 'not_offered' ? 'bg-amber-400' : 'bg-slate-600'}`} />
           <span className="min-w-0 flex-1"><span className="font-semibold text-slate-100">{m.repo ? <a href={m.repo} target="_blank" rel="noreferrer" className="hover:underline">{m.name}</a> : m.name}</span> <span className="text-xs text-slate-400">{m.maker}</span><span className="block text-xs text-slate-300">{m.good}</span>
             {m.state === 'ready' && !!m.jobs?.length && <span className="block text-xs text-slate-400">Its job: {m.jobs.join(', ').toLowerCase()}{m.marks?.length ? ` · average mark ${m.marks.map(x => `${x.average} for ${x.job.toLowerCase()} (${x.works} works)`).join(', ')}` : ''}</span>}
-            {!!m.restsFor && <span className="block text-xs text-amber-200">Resting for {m.restsFor > 90 ? `${Math.ceil(m.restsFor / 60)} minutes` : `${m.restsFor} seconds`}: its free limit is used up for now.</span>}
+            {!!m.restsFor && <span className="block text-xs text-amber-200">Resting for {m.restsFor > 90 ? `${Math.ceil(m.restsFor / 60)} minutes` : `${m.restsFor} seconds`}: it is busy or its free limit is used up.</span>}
+            {m.state === 'ready' && m.lastProblem && <span className="block break-words text-xs text-slate-400">Last problem: {m.lastProblem}</span>}
             {tests[m.id] && <span role="status" className="block text-xs text-cyan-200">{tests[m.id]}</span>}</span>
           {m.state === 'ready' ? <button type="button" onClick={() => void test(m)} disabled={tests[m.id] === 'Testing…'} className="rounded-lg border border-white/15 px-3 py-1 text-xs hover:border-emerald-300">Test</button>
             : <span className="text-xs text-slate-400">{m.state === 'not_offered' ? 'Not free at the moment' : `Needs ${m.needs === 'google' ? 'a Google' : m.needs === 'groq' ? 'a Groq' : 'an OpenRouter'} key`}</span>}

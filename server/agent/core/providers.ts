@@ -1,4 +1,4 @@
-import { ModelBusy, type ModelAdapter, type ModelRequest } from './modelRouter.js';
+import { FIRST_WORD, ModelBusy, type ModelAdapter, type ModelRequest } from './modelRouter.js';
 
 /**
  * FREE MODEL PROVIDERS — OpenAI-compatible services with a free allowance, plus a local model server.
@@ -82,8 +82,9 @@ export function openAiCompatAdapter(p: ProviderDef, m: FreeModel, env: EnvSource
       const messages: any[] = [...(req.system ? [{ role: 'system', content: req.system }] : []), { role: 'user', content: user }]; const total = req.maxMs ?? timeoutMs; const began = Date.now();
       const ask = async (stream: boolean): Promise<{ text: string; cut: boolean }> => {
         const body: any = { model, temperature: req.temperature ?? 0.2, messages, ...(stream ? { stream: true } : {}) };
+        if (req.think && p.id === 'openrouter') body.reasoning = { effort: req.think }; if (req.think && p.id === 'groq' && /gpt-oss/.test(model)) body.reasoning_effort = req.think;
         if (req.schema && m.json !== false) body.response_format = { type: 'json_object' };
-        const quiet = new AbortController(); let alarm = setTimeout(() => quiet.abort(), stream ? Math.min(QUIET, total) : total); const signal = AbortSignal.any([quiet.signal, AbortSignal.timeout(Math.max(1000, total - (Date.now() - began)))]);
+        const quiet = new AbortController(); let alarm = setTimeout(() => quiet.abort(), stream ? Math.min(QUIET, total) : total); let begun = !stream, silent = false; const start = setTimeout(() => { if (!begun) { silent = true; quiet.abort(); } }, Math.min(FIRST_WORD, total)); const signal = AbortSignal.any([quiet.signal, AbortSignal.timeout(Math.max(1000, total - (Date.now() - began)))]);
         try {
           const r = await f(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(p.id === 'openrouter' ? { 'HTTP-Referer': 'https://primepipfx.site', 'X-Title': 'Prime Agent' } : {}) }, body: JSON.stringify(body), signal });
           if (!r.ok) {
@@ -95,10 +96,10 @@ export function openAiCompatAdapter(p: ProviderDef, m: FreeModel, env: EnvSource
           let text = '', cut = false, rest = ''; const read = new TextDecoder();
           for await (const part of r.body as any) {
             clearTimeout(alarm); alarm = setTimeout(() => quiet.abort(), QUIET); rest += read.decode(part, { stream: true }); const lines = rest.split('\n'); rest = lines.pop() ?? '';
-            for (const l of lines) { if (!l.startsWith('data:')) continue; const d = l.slice(5).trim(); if (!d || d === '[DONE]') continue; let j: any; try { j = JSON.parse(d); } catch { continue; } if (j.error) throw new ModelBusy(`${p.label}: ${String(j.error.message || 'stopped').slice(0, 120)}`, 45_000); const c = j.choices?.[0]; if (typeof c?.delta?.content === 'string') text += c.delta.content; if (c?.finish_reason === 'length') cut = true; }
+            for (const l of lines) { if (!l.startsWith('data:')) continue; const d = l.slice(5).trim(); if (!d || d === '[DONE]') continue; let j: any; try { j = JSON.parse(d); } catch { continue; } if (j.error) throw new ModelBusy(`${p.label}: ${String(j.error.message || 'stopped').slice(0, 120)}`, 45_000); const c = j.choices?.[0]; if (typeof c?.delta?.content === 'string' && c.delta.content) { text += c.delta.content; begun = true; } if (c?.finish_reason === 'length') cut = true; }
           }
           return { text, cut };
-        } finally { clearTimeout(alarm); }
+        } catch (e) { if (silent) throw new ModelBusy(`${p.label} had written nothing after ${Math.round(FIRST_WORD / 1000)} s`, 5 * 60_000); throw e; } finally { clearTimeout(alarm); clearTimeout(start); }
       };
       // Long work arrives piece by piece: a model that is still writing is never cut off, one that has gone quiet is.
       const long = total > 60_000; let { text, cut } = await ask(long); text = text.replace(/^\s*<think>[\s\S]*?<\/think>/i, '').trim();

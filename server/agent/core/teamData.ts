@@ -35,18 +35,22 @@ export async function marketView(symbol: string) {
   if (rows.every((x) => 'error' in x)) throw new Error((rows[0] as any).error); return { symbol, readings: rows, note: 'Calculated from real candles. Check lastCandleUtc: weekends and some sources lag.' };
 }
 
+const SEARCHERS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
 export interface Found { title: string; url: string; date?: string }
 /** Google Search through the app's Gemini connection; when that is not available, the open GDELT news index. */
 export async function webSearch(ai: any | null, query: string, signal?: AbortSignal, f: typeof fetch = fetch): Promise<{ via: string; summary: string; results: Found[] }> {
-  if (ai) {
+  if (ai) for (const model of SEARCHERS) { // the light models search just as well and leave the few answers of the big ones for writing
+    if (signal?.aborted) throw new Error('stopped');
     try {
-      const r: any = await within(ai.models.generateContent({ model: 'gemini-flash-latest', contents: `Search the web and report what current, reliable sources say. State dates. If the sources do not answer it, say so. Question: ${JSON.stringify(query)}`, config: { temperature: 0, tools: [{ googleSearch: {} }] } }), 40_000);
+      const r: any = await within(ai.models.generateContent({ model, contents: `Search the web and report what current, reliable sources say. State dates. If the sources do not answer it, say so. Question: ${JSON.stringify(query)}`, config: { temperature: 0, tools: [{ googleSearch: {} }] } }), 25_000);
       const results = (r?.candidates?.[0]?.groundingMetadata?.groundingChunks ?? []).map((c: any) => ({ title: String(c?.web?.title || '').slice(0, 140), url: String(c?.web?.uri || '') })).filter((x: Found) => x.url.startsWith('https://')).slice(0, 10);
       if (results.length) return { via: 'Google Search', summary: String(r.text || '').slice(0, 2500), results };
-    } catch { /* use the open index */ }
+    } catch { /* the next one */ }
   }
   const r = await f(`https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(`${query.replace(/[^\p{L}\p{N}\s"-]/gu, ' ').trim()} sourcelang:english`)}&mode=artlist&maxrecords=10&format=json&sort=hybridrel&timespan=3m`, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000) });
-  const text = await r.text(); let j: any; try { j = JSON.parse(text); } catch { throw new Error('The news index did not accept this search. Use fewer, simpler words.'); }
+  const text = await r.text(); let j: any = null; try { j = JSON.parse(text); } catch { /* it did not accept the words */ }
   const results = (j?.articles ?? []).filter((x: any) => String(x?.url).startsWith('https://')).map((x: any) => ({ title: String(x.title || '').slice(0, 140), url: String(x.url), date: String(x.seendate || '').slice(0, 8) }));
-  return { via: 'GDELT news index (last 3 months)', summary: '', results };
+  if (results.length) return { via: 'GDELT news index (last 3 months)', summary: '', results };
+  const w = await f(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query.slice(0, 200))}&srlimit=5&format=json&origin=*`, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000), headers: { 'User-Agent': 'PrimePipOperator/1.0' } }).then((x) => x.json()).catch(() => null) as any;
+  const wiki = (w?.query?.search ?? []).map((x: any) => ({ title: String(x.title).slice(0, 120), url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(x.title).replace(/ /g, '_'))}` })); if (!wiki.length && !j) throw new Error('The web search did not accept this. Use fewer, simpler words.'); return { via: wiki.length ? 'Wikipedia' : 'GDELT news index (last 3 months)', summary: '', results: wiki };
 }

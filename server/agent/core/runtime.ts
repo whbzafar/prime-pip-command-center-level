@@ -1,10 +1,11 @@
+import { joinParts } from './providers.js';
 import path from 'path';
 import { FileKv } from './persist.js';
 import { SkillVault } from './skillVault.js';
 import { KnowledgeBase } from './knowledge.js';
 import { PersistentJobStore } from './jobStore.js';
 import { TaskEngine } from './taskEngine.js';
-import { ModelBusy, ModelRouter, type ModelAdapter, MODEL_WAIT } from './modelRouter.js';
+import { FIRST_WORD, ModelBusy, ModelRouter, type ModelAdapter, MODEL_WAIT } from './modelRouter.js';
 import { ToolRegistry } from './toolRegistry.js';
 import { TeachingService } from './teaching.js';
 import { CourseService } from './course.js';
@@ -36,13 +37,34 @@ export function getAion(dataDir: string): Aion {
 export async function recoverJobs(a: Aion) { const r = await a.ready; r.recovered = await a.jobs.recover(a.engine); return r; }
 
 /** Gemini through the app's existing free key pool. Registered by the server; never called without a configured client. */
+/** Google counts the free answers of a day for each model on its own (about 20 for a big one), so the earlier big ones stand behind the newest. */
 export const primeModels = [
   ['gemini-3.8-flash', 3],
+  ['gemini-3.7-flash', 3],
+  ['gemini-3.6-flash', 3],
+  ['gemini-3.5-flash', 3],
+  ['gemini-3.5-flash-lite', 2],
   ['gemini-3.1-flash-lite', 2],
   ['gemini-flash-latest', 2],
   ['gemini-flash-lite-latest', 1],
   ['gemma-4-31b-it', 2],
 ] as const;
+
+/** Long work arrives piece by piece. A model that has not begun after a while, or that goes quiet, gives the work back; one that reached its length limit goes on. */
+async function longAnswer(ai: any, model: string, contents: any, config: any, total: number): Promise<string> {
+  const began = Date.now(); let all = ''; let turns: any = contents;
+  for (let round = 0; round < 3; round++) {
+    const ac = new AbortController(); let text = '', reason = ''; let why = ''; let alarm = setTimeout(() => { why = `had written nothing after ${Math.round(FIRST_WORD / 1000)} s`; ac.abort(); }, Math.min(FIRST_WORD, total)); const end = setTimeout(() => { why = 'took too long'; ac.abort(); }, Math.max(1000, total - (Date.now() - began)));
+    const stopped = new Promise<never>((_, no) => ac.signal.addEventListener('abort', () => no(new ModelBusy(`${model} ${why}`, 5 * 60_000)), { once: true })); stopped.catch(() => undefined);
+    try {
+      const stream: any = await Promise.race([ai.models.generateContentStream({ model, contents: turns, config: { ...config, abortSignal: ac.signal } }), stopped]); const it = stream[Symbol.asyncIterator]();
+      for (;;) { const x: any = await Promise.race([it.next(), stopped]); if (x.done) break; const t = String(x.value?.text ?? ''); reason = x.value?.candidates?.[0]?.finishReason || reason; if (t) { text += t; clearTimeout(alarm); alarm = setTimeout(() => { why = 'stopped writing'; ac.abort(); }, 45_000); } }
+    } catch (e: any) { if (round === 0 && config.thinkingConfig && (e?.status === 400 || /thinking/i.test(String(e?.message)))) { const { thinkingConfig: _t, ...plain } = config; config = plain; round = -1; continue; } if (all) break; throw e; } finally { clearTimeout(alarm); clearTimeout(end); }
+    all = all ? joinParts(all, text) : text.trim(); if (reason !== 'MAX_TOKENS' || config.responseMimeType || !text) break;
+    turns = [...(Array.isArray(contents) ? contents : [{ role: 'user', parts: [{ text: contents }] }]), { role: 'model', parts: [{ text: all }] }, { role: 'user', parts: [{ text: 'Go on exactly where you stopped. Do not repeat anything and do not comment.' }] }];
+  }
+  return all.trim();
+}
 
 export function geminiAdapter(getAi: () => any, model: string, tier: 1 | 2 | 3): ModelAdapter {
   const open = model.startsWith('gemma'); // Google's open models take their instructions inside the message and have no JSON switch
@@ -50,10 +72,12 @@ export function geminiAdapter(getAi: () => any, model: string, tier: 1 | 2 | 3):
     complete: async (req) => {
       const ai = getAi(); if (!ai) throw new Error('Gemini is not configured');
       const prompt = open && req.system ? `${req.system}\n\n${req.prompt}` : req.prompt;
-      let r: any;
-      try { r = await ai.models.generateContent({ model, contents: req.images?.length ? [{ role: 'user', parts: [{ text: prompt }, ...req.images.map((d) => ({ inlineData: { mimeType: 'image/jpeg', data: d } }))] }] : prompt, config: { temperature: 0.2, httpOptions: { timeout: req.maxMs ?? MODEL_WAIT }, ...(req.system && !open ? { systemInstruction: req.system } : {}), ...(req.schema && !open ? { responseMimeType: 'application/json' } : {}) } }); }
-      catch (e: any) { const m = String(e?.message || e); if (e?.status === 429 || /RESOURCE_EXHAUSTED|\b429\b/.test(m)) throw new ModelBusy(m.slice(0, 160), 45_000); throw e; }
-      const text = String(r?.text || '').trim();
+      const total = req.maxMs ?? MODEL_WAIT; const contents = req.images?.length ? [{ role: 'user', parts: [{ text: prompt }, ...req.images.map((d) => ({ inlineData: { mimeType: 'image/jpeg', data: d } }))] }] : prompt;
+      const config = { temperature: req.temperature ?? 0.2, httpOptions: { timeout: total }, ...(req.system && !open ? { systemInstruction: req.system } : {}), ...(req.schema && !open ? { responseMimeType: 'application/json' } : {}) }; let text = '';
+      try {
+        if (total > 60_000 && typeof ai.models.generateContentStream === 'function') text = await longAnswer(ai, model, contents, { ...config, ...(req.think && /^gemini-(?:[3-9]|\d\d)/.test(model) ? { thinkingConfig: { thinkingLevel: req.think.toUpperCase() } } : {}) }, total);
+        else text = String((await ai.models.generateContent({ model, contents, config }))?.text || '').trim();
+      } catch (e: any) { if (e instanceof ModelBusy) throw e; const m = String(e?.message || e); if (e?.status === 429 || /RESOURCE_EXHAUSTED|\b429\b/.test(m)) throw new ModelBusy(m.slice(0, 160), /per.?day/i.test(m) ? 3_600_000 : 45_000); if (e?.status === 503 || /UNAVAILABLE|overloaded|\b503\b/i.test(m)) throw new ModelBusy(m.slice(0, 160), 30_000); throw e; }
       if (!text) throw Error('Empty model response');
       return text;
     } };
