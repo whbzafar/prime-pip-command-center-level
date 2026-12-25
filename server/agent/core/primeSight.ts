@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { watchFreezes, type Freeze } from './freezeWatch.js';
 import diagnostics from 'node:diagnostics_channel';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
@@ -14,7 +16,7 @@ import { containerMemory } from '../../runtimeMemory.js';
  * It is passive: it sends no request of its own. It keeps counts and times per part and per host name only, never a URL, a query, a body or a user.
  */
 export interface Count { n: number; bad: number; cut: number; ms: number; max: number }
-export interface Slice { t: number; areas: Record<string, Count>; links: Record<string, Count>; loop: number; cpu: number; freeMb: number; totalMb: number; rssMb: number }
+export interface Slice { t: number; areas: Record<string, Count>; links: Record<string, Count>; loop: number; cpu: number; freeMb: number; totalMb: number; rssMb: number; /** Share of the processor time the hosting provider kept from this machine, in percent. */ stolen?: number }
 export interface Finding { level: 'critical' | 'warning' | 'info'; part: string; what: string; why: string; next: string }
 /** One visit as a real screen felt it: time to the main content, slowest reaction to a tap or key, and the section where that happened. */
 export interface Visit { t: number; load?: number; tap?: number; screen: string }
@@ -51,6 +53,9 @@ const secs = (ms: number) => ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000)
 
 export class PrimeSight {
   readonly history: Slice[] = [];
+  /** The latest times the server stood still, with the part of the program that was running. */
+  readonly freezes: Freeze[] = [];
+  freeze(f: Freeze) { this.freezes.push(f); if (this.freezes.length > 30) this.freezes.shift(); console.warn(`[freeze] ${Math.round(f.ms)} ms in ${f.where.join(' < ') || 'unknown'}`); }
   private areas: Record<string, Count> = {};
   private links: Record<string, Count> = {}; // "area>host"
   private since: number;
@@ -114,8 +119,8 @@ export class PrimeSight {
   findings(): Finding[] {
     const { areas, links, vitals } = this.recent(); const out: Finding[] = [];
     const past = this.history.slice(0, -1);
-    const overloaded = !!vitals && vitals.loop > 400;
-    if (vitals && overloaded) out.push({ level: vitals.loop > 1500 ? 'critical' : 'warning', part: 'Server', what: `The server paused for up to ${secs(vitals.loop)} at a time.`, why: `One heavy job blocks every other request while it runs. Processor use was ${vitals.cpu}% of one core.`, next: 'Move heavy jobs (video, music, PDF, scans) off this server, or use a stronger one.' });
+    const overloaded = !!vitals && vitals.loop > 400; const stuck = this.freezes.filter((f) => f.where.length && f.at > this.now() - 20 * 60_000).sort((a, b) => b.ms - a.ms)[0];
+    if (vitals && overloaded) out.push({ level: vitals.loop > 1500 ? 'critical' : 'warning', part: 'Server', what: `The server paused for up to ${secs(vitals.loop)} at a time.`, why: `${stuck ? `It was busy with: ${stuck.where.join(', called by ')}.` : 'One heavy job blocks every other request while it runs.'} Processor use was ${vitals.cpu}% of one core.${(vitals.stolen ?? 0) >= 15 ? ` The hosting provider held back ${vitals.stolen}% of the processor time, so everything takes longer than it should.` : ''}`, next: 'Move heavy jobs (video, music, PDF, scans) off this server, or use a stronger one.' });
     if (vitals?.totalMb && vitals.freeMb / vitals.totalMb < 0.12) out.push({ level: vitals.freeMb / vitals.totalMb < 0.05 ? 'critical' : 'warning', part: 'Server', what: `Only ${Math.round(vitals.freeMb)} MB of ${Math.round(vitals.totalMb)} MB memory is free.`, why: 'When memory runs out the server slows down sharply or restarts.', next: 'Avoid media jobs now; a server with more memory is the lasting fix.' });
     const hosts: Record<string, Count & { users: Set<string> }> = {};
     for (const [k, c] of Object.entries(links)) { const i = k.indexOf('>'); const h = hosts[k.slice(i + 1)] ??= { ...empty(), users: new Set() }; h.n += c.n; h.bad += c.bad; h.ms += c.ms; h.users.add(k.slice(0, i)); }
@@ -146,8 +151,8 @@ export class PrimeSight {
     return {
       ready, watchingSince: this.history[0]?.t ?? this.since,
       summary: !ready ? 'Prime started watching a few minutes ago. The first full picture is ready within 5 minutes.' : findings.length ? `${findings.length} thing${findings.length > 1 ? 's need' : ' needs'} attention. Most important: ${findings[0].part}. ${findings[0].what}` : requests ? 'Everything Prime can see is answering normally.' : 'No visitor traffic in the last few minutes, so there is nothing to judge.',
-      findings, visitors: this.visitors(),
-      server: vitals && { pauseMs: vitals.loop, cpuPercent: vitals.cpu, freeMb: Math.round(vitals.freeMb), totalMb: Math.round(vitals.totalMb), usedByAppMb: Math.round(vitals.rssMb) },
+      findings, visitors: this.visitors(), freezes: this.freezes.slice(-12).reverse(),
+      server: vitals && { pauseMs: vitals.loop, cpuPercent: vitals.cpu, heldBackPercent: vitals.stolen ?? 0, freeMb: Math.round(vitals.freeMb), totalMb: Math.round(vitals.totalMb), usedByAppMb: Math.round(vitals.rssMb) },
       areas: Object.entries(areas).map(([name, c]) => ({ name, ...node(c) })).sort((a, b) => b.calls - a.calls),
       links: Object.entries(links).map(([k, c]) => { const i = k.indexOf('>'); const host = k.slice(i + 1); return { from: k.slice(0, i), host, label: hostLabel(host), ...node(c) }; }).sort((a, b) => b.calls - a.calls),
       history: this.history.map(s => { const all = Object.values(s.areas); const n = all.reduce((x, c) => x + c.n, 0); return { t: s.t, requests: n, avgMs: n ? Math.round(all.reduce((x, c) => x + c.ms, 0) / n) : 0, failed: all.reduce((x, c) => x + c.bad + c.cut, 0), pauseMs: s.loop, freeMb: Math.round(s.freeMb) }; }),
@@ -159,10 +164,15 @@ const flow = new AsyncLocalStorage<string>();
 const BACKGROUND = 'Background jobs';
 const loop = monitorEventLoopDelay({ resolution: 50 });
 let cpuMark = process.cpuUsage(); let cpuAt = Date.now();
+/** Time stolen from this virtual machine and all processor time so far, from the system's own counters. */
+const cpuClock = (): [number, number] | null => { try { const v = readFileSync('/proc/stat', 'utf8').split('\n')[0].trim().split(/\s+/).slice(1, 9).map(Number); return v.length === 8 && v.every(Number.isFinite) ? [v[7], v.reduce((a, b) => a + b, 0)] : null; } catch { return null; } };
+export const stolenShare = (a: [number, number] | null, b: [number, number] | null) => (a && b && b[1] > a[1] ? Math.round((100 * (b[0] - a[0])) / (b[1] - a[1])) : 0);
+let clockMark = cpuClock();
 export const primeSight = new PrimeSight(Date.now, () => {
   const cpu = process.cpuUsage(cpuMark); const wall = Math.max(1, Date.now() - cpuAt); cpuMark = process.cpuUsage(); cpuAt = Date.now();
+  const clock = cpuClock(); const stolen = stolenShare(clockMark, clock); clockMark = clock;
   const max = Math.round(loop.max / 1e6); loop.reset(); const box = containerMemory();
-  return { loop: Number.isFinite(max) ? Math.max(0, max - 50) : 0, cpu: Math.round((cpu.user + cpu.system) / 10 / wall), freeMb: box?.free ?? freemem() / 2 ** 20, totalMb: box?.limit ?? totalmem() / 2 ** 20, rssMb: process.memoryUsage.rss() / 2 ** 20 };
+  return { loop: Number.isFinite(max) ? Math.max(0, max - 50) : 0, cpu: Math.round((cpu.user + cpu.system) / 10 / wall), freeMb: box?.free ?? freemem() / 2 ** 20, totalMb: box?.limit ?? totalmem() / 2 ** 20, rssMb: process.memoryUsage.rss() / 2 ** 20, stolen };
 });
 
 /** First middleware: names the part of the terminal, times its first byte, and marks everything it causes. */
@@ -179,7 +189,7 @@ export function sightMiddleware(sight = primeSight) {
 let watching = false;
 /** PPFX_SIGHT=0 switches it off. Listeners only read; they never add handlers to a request, so error behaviour is unchanged. */
 export function startSight(sight = primeSight) {
-  if (watching || process.env.PPFX_SIGHT === '0') return () => undefined; watching = true; loop.enable();
+  if (watching || process.env.PPFX_SIGHT === '0') return () => undefined; watching = true; loop.enable(); if (process.env.PPFX_FREEZE_WATCH !== '0') watchFreezes((f) => sight.freeze(f), Number(process.env.PPFX_FREEZE_MS) || 3000);
   const open = new WeakMap<object, { t: number; area: string; host: string }>();
   const hostOf = (origin: unknown) => { try { return new URL(String(origin)).hostname; } catch { return ''; } };
   const begin = (request: object, host: string) => { open.set(request, { t: performance.now(), area: flow.getStore() ?? BACKGROUND, host }); };

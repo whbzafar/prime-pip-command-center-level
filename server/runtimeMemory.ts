@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { totalmem } from 'node:os';
 
 const MIB = 1024 * 1024;
 const files = [
@@ -19,7 +20,7 @@ export function containerMemory() {
   const limit = process.constrainedMemory?.();
   if (limit > 0) {
     const free = process.availableMemory?.() ?? (limit - process.memoryUsage.rss());
-    return { limit: limit / MIB, free: Math.max(0, free) / MIB };
+    return { limit: Math.min(limit, totalmem()) / MIB, free: Math.max(0, free) / MIB }; // without a limit the system reports an absurd number instead of the real memory
   }
   return null;
 }

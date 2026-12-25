@@ -4,7 +4,7 @@ import { SkillVault } from './skillVault.js';
 import { KnowledgeBase } from './knowledge.js';
 import { PersistentJobStore } from './jobStore.js';
 import { TaskEngine } from './taskEngine.js';
-import { ModelBusy, ModelRouter, type ModelAdapter } from './modelRouter.js';
+import { ModelBusy, ModelRouter, type ModelAdapter, MODEL_WAIT } from './modelRouter.js';
 import { ToolRegistry } from './toolRegistry.js';
 import { TeachingService } from './teaching.js';
 import { CourseService } from './course.js';
@@ -51,7 +51,7 @@ export function geminiAdapter(getAi: () => any, model: string, tier: 1 | 2 | 3):
       const ai = getAi(); if (!ai) throw new Error('Gemini is not configured');
       const prompt = open && req.system ? `${req.system}\n\n${req.prompt}` : req.prompt;
       let r: any;
-      try { r = await ai.models.generateContent({ model, contents: req.images?.length ? [{ role: 'user', parts: [{ text: prompt }, ...req.images.map((d) => ({ inlineData: { mimeType: 'image/jpeg', data: d } }))] }] : prompt, config: { temperature: 0.2, ...(req.system && !open ? { systemInstruction: req.system } : {}), ...(req.schema && !open ? { responseMimeType: 'application/json' } : {}) } }); }
+      try { r = await ai.models.generateContent({ model, contents: req.images?.length ? [{ role: 'user', parts: [{ text: prompt }, ...req.images.map((d) => ({ inlineData: { mimeType: 'image/jpeg', data: d } }))] }] : prompt, config: { temperature: 0.2, httpOptions: { timeout: req.maxMs ?? MODEL_WAIT }, ...(req.system && !open ? { systemInstruction: req.system } : {}), ...(req.schema && !open ? { responseMimeType: 'application/json' } : {}) } }); }
       catch (e: any) { const m = String(e?.message || e); if (e?.status === 429 || /RESOURCE_EXHAUSTED|\b429\b/.test(m)) throw new ModelBusy(m.slice(0, 160), 45_000); throw e; }
       const text = String(r?.text || '').trim();
       if (!text) throw Error('Empty model response');
