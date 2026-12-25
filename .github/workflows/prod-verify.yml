@@ -3,7 +3,9 @@ name: prod-verify
 # Reads only public endpoints and unauthenticated responses; sends no credentials. Publishes a JSON report to the
 # `prod-check` branch so it can be read through the GitHub API.
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      light: { description: 'Version, pages and routes only (no PDF or video test)', type: boolean, default: true }
   workflow_run:
     workflows: ["Build and publish to Render"]
     types: [completed]
@@ -20,7 +22,7 @@ jobs:
         if: github.event_name == 'workflow_run'
         run: sleep 900
       - name: Probe the live site
-        run: node scripts/prod-verify.mjs https://primepipfx.site out/prod-check.json "${{ github.sha }}"
+        run: node scripts/prod-verify.mjs https://primepipfx.site out/prod-check.json "${{ github.sha }}" "${{ inputs.light && 'light' || 'full' }}"
       - name: Publish report branch
         if: always()
         run: |
