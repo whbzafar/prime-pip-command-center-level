@@ -3,7 +3,9 @@ import { validate, type Schema } from './schema.js';
 
 /** The free allowance is used up or the key was refused: do not try this model again before `waitMs` has passed. */
 export class ModelBusy extends Error { constructor(message: string, readonly waitMs: number) { super(message); } }
-export interface ModelRequest { /** Longest wait for one model, in ms; after that the next one is asked. */ maxMs?: number; prompt: string; images?: string[]; /* base64 JPEG */ system?: string; needs?: Array<'vision' | 'json' | 'long'>; /** Use only these model ids. */ only?: string[]; difficulty?: 'easy' | 'normal' | 'hard'; schema?: Schema; checkOutput?: (value: unknown) => boolean; maxCostUsd?: number; /** model ids / providers to skip (used for independent cross-checks) */ exclude?: string[]; excludeProviders?: string[]; temperature?: number }
+export interface ModelRequest { /** Longest wait for one model, in ms; after that the next one is asked. */ maxMs?: number; prompt: string; images?: string[]; /* base64 JPEG */ system?: string; needs?: Array<'vision' | 'json' | 'long'>; /** Use only these model ids. */ only?: string[]; difficulty?: 'easy' | 'normal' | 'hard'; schema?: Schema; checkOutput?: (value: unknown) => boolean; maxCostUsd?: number; /** model ids / providers to skip (used for independent cross-checks) */ exclude?: string[]; excludeProviders?: string[]; temperature?: number; /** How long the model may think before it writes. Less thinking leaves more time for long work. */ think?: 'low' | 'medium' }
+/** Long work: a model that has written nothing by then loses it to the next one. */
+export const FIRST_WORD = 50_000;
 export interface ModelAdapter {
   id: string; provider: string; tier: 1 | 2 | 3; local: boolean; contextTokens: number;
   vision: boolean; json: boolean; costPer1kUsd: number;
@@ -29,7 +31,7 @@ export class ModelRouter {
   }
   private adapters: ModelAdapter[] = [];
   private cooldown = new Map<string, number>();
-  readonly stats = new Map<string, { calls: number; fails: number; ms: number; costUsd: number }>();
+  readonly stats = new Map<string, { calls: number; fails: number; ms: number; costUsd: number; /** The newest problem, for the owner. */ last?: string; lastAt?: number }>();
   register(a: ModelAdapter) { if (this.adapters.some((x) => x.id === a.id)) throw new Error('Duplicate model id'); this.adapters.push(a); }
   /** How long this model still rests after "too many requests" (0 = it can be asked now). */
   restLeft(id: string) { return Math.max(0, (this.cooldown.get(id) || 0) - Date.now()); }
@@ -90,7 +92,7 @@ export class ModelRouter {
       } catch (e: any) {
         this.health.record(group, a.id, false, 0);
         st.ms += Date.now() - t0;
-        st.fails++; attempts.push({ model: a.id, ok: false, error: String(e?.message || e).slice(0, 160), ms: Date.now() - t0 });
+        st.last = String(e?.message || e).slice(0, 160); st.lastAt = Date.now(); st.fails++; attempts.push({ model: a.id, ok: false, error: String(e?.message || e).slice(0, 160), ms: Date.now() - t0 });
         const rest = e instanceof ModelBusy ? e.waitMs : 0;
         if (rest) this.cooldown.set(a.id, Date.now() + rest);
         else if (!correction && /\b404\b|model is no longer available/i.test(String(e?.message))) this.cooldown.set(a.id, Date.now() + 300000);
