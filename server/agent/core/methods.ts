@@ -4,7 +4,7 @@ import path from 'node:path';
 /**
  * PRIME'S WORKING METHODS — how professionals do a job, as reading material for the AI models. About 200 methods for design, code, data, security,
  * writing, teaching, business, research, trading and more. Most come from ECC (github.com/affaan-m/ecc, MIT, some parts Apache-2.0), shortened;
- * 30 were written for Prime. scripts/build-prime-methods.mjs makes the two files. Only the short list stays in memory; a text is read when it is needed.
+ * the rest were written for Prime. scripts/build-prime-methods.mjs makes the two files. Only the short list stays in memory; a text is read when it is needed.
  */
 export interface Method { id: string; name: string; group: string; about: string; from: string; licence: string; heads: string; at: number; size: number }
 interface Row { m: Method; words: Map<string, number>; length: number }
