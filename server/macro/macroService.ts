@@ -189,10 +189,11 @@ function* computeSteps(now: number): Generator<void, MacroSnapshot, void> {
   const tracked: Array<{ asset: string; title: string; scheduledAt: string; forecast: number | null; previous: number | null; importance: string }> = [];
   const countryToCcy: Record<string, string> = Object.fromEntries(Object.entries(CURRENCY_COUNTRY).map(([k, v]) => [v, k]));
   countryToCcy.DE = 'EUR'; countryToCcy.CN = 'CNY';
-  const allPatterns = Object.keys(CONCEPTS);
+  const allPatterns = Object.keys(CONCEPTS); const isTracked = new Map<string, boolean>(); // each title is checked once
   for (const e of events) {
     if (e.actual !== null || e.timestamp < now - 5 * 60_000 || e.timestamp > now + 7 * 86_400_000) continue;
-    const matched = allPatterns.some((c) => patternsFor(c, e.country).some((p) => eventMatches(e, p, CONCEPTS[c])));
+    const title = `${e.country}\n${e.key}\n${e.indicatorKey || ''}`; let matched = isTracked.get(title);
+    if (matched === undefined) isTracked.set(title, matched = allPatterns.some((c) => patternsFor(c, e.country).some((p) => eventMatches(e, p, CONCEPTS[c]))));
     if (!matched) continue;
     tracked.push({ asset: countryToCcy[e.country] || e.country, title: e.title, scheduledAt: e.iso, forecast: e.forecast, previous: e.previous,
       importance: e.importance >= 1 ? 'HIGH' : e.importance === 0 ? 'MEDIUM' : 'LOW' });
