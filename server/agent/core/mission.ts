@@ -260,8 +260,8 @@ The final answer holds the complete result of this step (the text, the numbers, 
   private async judge(l: Live): Promise<{ answer: string; show: string[] }> {
     const m = l.m; const router = this.d.router(); const fallback = { answer: m.steps.filter((s) => s.status === 'done').map((s) => s.result).join('\n\n') || 'No step produced a result.', show: [] as string[] };
     const missing = (why: string) => { for (const r of m.requirements) if (r.status !== 'met') { r.status = 'unknown'; r.why = why; } return fallback; }; if (!router) return missing('No AI model was available to check it.');
-    this.note(l, 'Prime checks every requirement against the evidence.'); const cited = new Set(m.steps.flatMap((s) => s.cites)); const ev = [...m.evidence].sort((a, b) => Number(cited.has(b.id)) - Number(cited.has(a.id))); let room = 16_000;
-    const facts = ev.flatMap((e) => { const line = `${e.id} (${e.step}, ${e.tool} ${clip(e.asked, 120)}): ${clip(e.text, cited.has(e.id) ? 1200 : 300)}`; if (room < line.length) return []; room -= line.length; return [line]; }).join('\n');
+    this.note(l, 'Prime checks every requirement against the evidence.'); const cited = new Set(m.steps.flatMap((s) => s.cites)); const first = (e: Evidence) => Number(cited.has(e.id) || e.tool === 'make_document'); const ev = [...m.evidence].sort((a, b) => first(b) - first(a)); let room = 16_000;
+    const facts = ev.flatMap((e) => { const line = `${e.id} (${e.step}, ${e.tool} ${clip(e.asked, 120)}): ${clip(e.text, e.tool === 'make_document' ? 1700 : cited.has(e.id) ? 1200 : 300)}`; if (room < line.length) return []; room -= line.length; return [line]; }).join('\n');
     const system = `You are an independent judge. You did not do this work and you have no tools. Decide for each requirement whether the evidence shows that it is met.
 - "met" only when evidence really supports it; name the evidence ids (E…). For a requirement about the text itself, such as its language or length, name the step (S…) that wrote it.
 - "unmet" when the evidence shows the opposite or the work is missing; "unknown" when it cannot be told. A step saying that something is done is not proof.

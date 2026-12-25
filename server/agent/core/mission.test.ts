@@ -101,6 +101,11 @@ describe('mission', () => {
     const m = await t.mc.get('wahab', id); expect(m.status).toBe('failed'); expect(m.error).toMatch(/not available now/); expect(t.seen.plan[1]).toMatch(/YOUR LAST PLAN HAD PROBLEMS/); await t.mc.remove('wahab', id); await expect(t.mc.get('wahab', id)).rejects.toThrow('not found');
     const none = new MissionControl({ router: () => null, operator: () => t.op, kv: () => new MemKv(), tools: async () => ({}) }); await expect(none.start('wahab', 'Anything at all')).rejects.toThrow('No AI model');
   });
+  it('shows the judge what a saved document contains, so it is not made a second time', async () => {
+    const text = `Saved Gold.pdf (40000 bytes, 1 page) to the person's files (id a1). The file contains:\n# Gold\n${'Filler text. '.repeat(60)}Price 4,120.`;
+    const t = rig({ plan: [plan([{ id: 'S1', title: 'Make the PDF', uses: ['create'] }])], act: once('make_document'), judge: [met(['E1'])] }, { make_document: { run: () => text } });
+    const { id } = await t.mc.start('wahab', 'Make a one-page PDF with the gold price'); await t.mc.finished(id); expect(t.seen.judge[0]).toContain('1 page'); expect(t.seen.judge[0]).toContain('Price 4,120.');
+  });
   it('keeps keys and passwords out of the evidence', async () => {
     const t = rig({ plan: [plan([{ id: 'S1', title: 'Read the live gold price', uses: ['market'] }])], act: once('market_view'), judge: [met(['E1'])] }, { market_view: { run: () => `key ${'gsk_'}abcdefghijkl123 and password: hunter2x` } });
     const { id } = await t.mc.start('wahab', 'What is the gold price?'); await t.mc.finished(id); const all = JSON.stringify(await t.mc.get('wahab', id)); expect(all).not.toMatch(/abcdefghijkl123|hunter2x/); expect(hideSecrets('Gold token: rising. Password required')).toBe('Gold token: rising. Password required');

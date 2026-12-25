@@ -51,8 +51,10 @@ function fontCss(dir: string, ref: (f: string) => string): string {
 const cell = (c: string | number) => (typeof c === 'number' ? String(c) : c);
 const attrs = (t: string) => { const s = scriptOf(t); return s === 'en' ? ' dir="auto"' : ` dir="auto" lang="${s === 'ur' ? 'ur' : 'ar'}" class="${s}"`; };
 const cssStr = (t: string) => `"${t.replace(/[\\"]/g, '\\$&').replace(/[\r\n]+/g, ' ').replace(/[\u0000-\u001f]/g, ' ').replace(/</g, '\\3C ').replace(/>/g, '\\3E ')}"`;
+/** Numbers and prices, or a Latin word with its digits. The word is found first, so the 1 of "D1" is never moved in front of the D. */
+export const NUMBER_RUN = /[A-Za-z][A-Za-z0-9]*|(?:[$€£¥₨₹+\u2212-]\s?)?\d[\d,.:/]*\d?(?:\s?[%$€£¥₨₹])?/g;
 /** Inside Arabic-script text, number/currency runs are isolated left-to-right so "$2,650.50", "1:2", "−0.75%" keep their symbol on the correct side (UBA rule W2 would otherwise flip it). */
-export const bidiSafe = (t: string) => { const e = esc(t); return scriptOf(t) === 'en' ? e : e.replace(/(?:[$€£¥₨₹+\u2212-]\s?)?\d[\d,.:/]*\d?(?:\s?[%$€£¥₨₹])?/g, (m) => `<span dir="ltr">${m}</span>`); };
+export const bidiSafe = (t: string) => { const e = esc(t); return scriptOf(t) === 'en' ? e : e.replace(NUMBER_RUN, (m) => (/^[A-Za-z]/.test(m) ? m : `<span dir="ltr">${m}</span>`)); };
 export function toPrintHtml(d: PdfDoc, dir: string, marginBoxes = true): string {
   const block = (tag: string, t: string, extra = '') => `<${tag}${attrs(t)}${extra}>${bidiSafe(t)}</${tag}>`;
   let b = block('h1', d.title); if (d.subtitle) b += block('p', d.subtitle, ' style="color:#555"'); if (d.author) b += `<p class="by" dir="auto">${esc(d.author)}</p>`;
@@ -96,6 +98,13 @@ export function renderPdf(d: PdfDoc): Promise<PdfResult> {
   });
 }
 
+/** Writes the PDF without a browser, and starts the browser only when that is not possible: on the live 1 GB server a starting browser held up every visitor for over a minute. */
+export async function makePdf(d: PdfDoc): Promise<PdfResult> {
+  if (process.env.PRIME_PDF_BROWSER !== '1') try { const { renderPdfLight } = await import('./pdfLight.js'); return await renderPdfLight(d); }
+  catch (e: any) { if (e?.code === 'fonts-missing') throw e; console.warn('[pdf] The light writer could not make this document, the browser is used:', String(e?.message || e).slice(0, 160)); }
+  return renderPdf(d);
+}
+
 /** Diagnostic snapshot used by the health endpoint and the acceptance report. */
 export function pdfHealth() { const fc = verifyFonts(); const bin = chromiumPath(); return { chromium: bin || null, fontsOk: fc.ok, fontDir: fc.dir || null, fontProblems: fc.problems, fonts: fc.files.map((f) => `${f.file} (${f.bytes} B)`), arabicScriptPdf: !!bin && fc.ok }; }
 
@@ -110,10 +119,10 @@ export async function pdfSelfTest(force = false) {
 async function pdfSelfTestNow() {
   const base = pdfHealth(); let value: any;
   try {
-    const r = await renderPdf({ title: 'ٹریڈنگ — Trading', sections: [{ heading: 'خلاصہ', paragraphs: ['سونے کی قیمت مستحکم رہی۔ XAUUSD $2,650.50'] }] });
+    const r = await makePdf({ title: 'ٹریڈنگ — Trading', sections: [{ heading: 'خلاصہ', paragraphs: ['سونے کی قیمت مستحکم رہی۔ XAUUSD $2,650.50'] }] });
     const raw = r.data.toString('latin1'); const embedded = [...new Set((raw.match(/\/BaseFont\s*\/[A-Z]{6}\+([A-Za-z-]+)/g) || []).map((m) => m.replace(/.*\+/, '')))];
     const ok = r.data.slice(0, 5).toString() === '%PDF-' && embedded.some((n) => /NotoNastaliq/.test(n)) && embedded.some((n) => /NotoSans/.test(n));
-    value = { ok, ...base, chromiumVersion: r.chromium, bytes: r.data.length, pages: r.pages, renderMs: r.ms, browserReadyMs: r.browserMs, pool: poolStats(), fontsLoaded: r.fontsLoaded, embeddedFonts: embedded, testedAt: new Date().toISOString() };
+    value = { ok, ...base, engine: r.engine, chromiumVersion: r.chromium, bytes: r.data.length, pages: r.pages, renderMs: r.ms, browserReadyMs: r.browserMs, pool: poolStats(), fontsLoaded: r.fontsLoaded, embeddedFonts: embedded, testedAt: new Date().toISOString() };
   } catch (e: any) { value = { ok: false, ...base, error: String(e?.message || e).slice(0, 240), code: e?.code, testedAt: new Date().toISOString() }; }
   selfTestCache = { at: Date.now(), value }; return value;
 }

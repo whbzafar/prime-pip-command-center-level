@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { renderPdf, docHasArabicScript, hasArabicScript, PdfCapabilityError } from './pdfEngine.js';
+import { makePdf, docHasArabicScript, hasArabicScript, PdfCapabilityError } from './pdfEngine.js';
 
 /**
  * DOCUMENT GENERATION — deterministic, no AI model needed. One structured spec becomes DOCX, PPTX, PDF, XLSX, CSV, HTML, Markdown or JSON.
@@ -13,7 +13,7 @@ export interface Table { headers: string[]; rows: Array<Array<string | number>> 
 export interface Section { heading: string; paragraphs?: string[]; bullets?: string[]; table?: Table }
 export interface DocSpec { title: string; subtitle?: string; author?: string; sections: Section[]; urduStyle?: 'nastaliq' | 'naskh' }
 export interface Check { name: string; ok: boolean; detail: string }
-export interface Generated { data: Buffer; name: string; format: DocFormat; warnings: string[]; checks: Check[]; engine: string }
+export interface Generated { data: Buffer; name: string; format: DocFormat; warnings: string[]; checks: Check[]; engine: string; /** Only known for PDF. */ pages?: number }
 
 const clean = (s: unknown, n: number) => String(s ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').replace(/\r\n?/g, '\n').trim().slice(0, n);
 const rtl = (s: string) => /[֐-ࣿ]/.test(s);
@@ -195,14 +195,14 @@ export async function validate(format: DocFormat, data: Buffer, d: DocSpec): Pro
 export const needsUnicodeCompanion = (raw: unknown, format: string) => format === 'pdf' && docHasArabicScript(normalise(raw));
 export const toMarkdown = (raw: unknown) => toMd(normalise(raw));
 export async function generateDocument(raw: unknown, format: DocFormat): Promise<Generated> {
-  if (!DOC_FORMATS.includes(format)) throw new Error(`Unknown format. Choose one of: ${DOC_FORMATS.join(', ')}.`); const d = normalise(raw); const warnings: string[] = []; let data: Buffer; let engine = 'built-in';
+  if (!DOC_FORMATS.includes(format)) throw new Error(`Unknown format. Choose one of: ${DOC_FORMATS.join(', ')}.`); const d = normalise(raw); const warnings: string[] = []; let data: Buffer; let engine = 'built-in'; let pages: number | undefined;
   switch (format) {
     case 'md': data = Buffer.from(toMd(d), 'utf8'); break; case 'html': data = Buffer.from(toHtml(d), 'utf8'); break; case 'json': data = Buffer.from(JSON.stringify(d, null, 2), 'utf8'); break;
     case 'csv': { const tables = d.sections.filter((s) => s.table); if (!tables.length) throw new Error('CSV needs a table. Add a table to a section, or choose another format.'); if (tables.length > 1) warnings.push(`CSV holds one table; only “${tables[0].heading}” was exported. Use XLSX for several tables.`); const t = tables[0].table!; data = Buffer.from('﻿' + [t.headers, ...t.rows].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n', 'utf8'); break; }
     case 'docx': data = await toDocx(d); break; case 'pptx': data = await toPptx(d); break; case 'xlsx': data = await toXlsx(d); break;
     case 'pdf': {
       const arabic = docHasArabicScript(d);
-      try { const r = await renderPdf(d); data = r.data; engine = `chromium ${r.chromium} + bundled Noto fonts (${r.fontsLoaded.length} faces loaded)`; if (arabic) warnings.push('Copying or searching text inside an Urdu/Arabic PDF can return scrambled letters, because the shaped glyphs do not map back one-to-one. The exact Unicode text is saved alongside as a Markdown file.'); }
+      try { const r = await makePdf(d); data = r.data; pages = r.pages; engine = r.engine === 'light' ? 'built-in + bundled Noto fonts' : `chromium ${r.chromium} + bundled Noto fonts (${r.fontsLoaded.length} faces loaded)`; if (arabic) warnings.push('Copying or searching text inside an Urdu/Arabic PDF can return scrambled letters, because the shaped glyphs do not map back one-to-one. The exact Unicode text is saved alongside as a Markdown file.'); }
       catch (e: any) {
         if (arabic) throw e instanceof PdfCapabilityError ? e : new PdfCapabilityError(String(e?.message || e), 'render-failed'); // never a silent Latin-only fallback for Urdu/Arabic
         const b = pdfBasic(d); data = b.data; engine = 'built-in (Latin text only)'; warnings.push(`${e?.message || 'Chromium is not available'} A simple built-in PDF was written instead; layout is basic.`); if (b.lossy) warnings.push('Some characters could not be written and were replaced with "?".');
@@ -211,5 +211,5 @@ export async function generateDocument(raw: unknown, format: DocFormat): Promise
     }
   }
   const checks = await validate(format, data, d); const failed = checks.filter((x) => !x.ok); if (failed.length) throw new Error(`The generated ${format} failed its own checks: ${failed.map((f) => `${f.name} (${f.detail})`).join('; ')}`);
-  return { data, name: `${fileStem(d.title)}.${format}`, format, warnings, checks, engine };
+  return { data, name: `${fileStem(d.title)}.${format}`, format, warnings, checks, engine, ...(pages ? { pages } : {}) };
 }
