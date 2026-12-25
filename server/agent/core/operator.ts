@@ -24,7 +24,7 @@ export const keepFile = (memo: Record<string, any> | undefined, f: SavedFile) =>
 export type RunStatus = 'running' | 'awaiting_approval' | 'done' | 'stopped' | 'failed' | 'budget';
 export interface Pending { tool: string; args: unknown; why: string; at: number }
 export interface RunView { id: string; goal: string; status: RunStatus; steps: Step[]; pending: Pending | null; answer: string | null; error: string | null; startedAt: number; endedAt: number | null; toolCalls: number; maxSteps: number; model: string | null; agent: { id: string; name: string } | null; /** Files the run saved for the person. */ files: SavedFile[] }
-interface Run extends RunView { userId: string; member: boolean; flags: Record<string, boolean>; steer: string[]; ac: AbortController; wake: (() => void) | null; decision: boolean | null; finished: Promise<void>; role: Role | null; facts: Facts; sentBack: number }
+interface Run extends RunView { userId: string; member: boolean; known: string; flags: Record<string, boolean>; steer: string[]; ac: AbortController; wake: (() => void) | null; decision: boolean | null; finished: Promise<void>; role: Role | null; facts: Facts; sentBack: number }
 export interface OperatorOpts { router: () => any | null; tools: (userId: string, flags: Record<string, boolean>, run: { agent: string | null; memo: Record<string, any> }) => OperatorTool[]; now?: () => number; maxSteps?: number; maxMs?: number; approvalMs?: number; toolMs?: number }
 const HARD_STEPS = 30, HARD_MS = 15 * 60_000, PER_USER = 2, GLOBAL = 6, KEEP = 20;
 /** Members share three places and hold one each, so the owner's own work always finds room on this small server. */
@@ -43,7 +43,7 @@ const SCHEMA = { type: 'object', required: ['thought'], properties: { thought: {
 export class Operator {
   private runs = new Map<string, Run>(); private now: () => number;
   constructor(private o: OperatorOpts) { this.now = o.now || Date.now; }
-  private view(r: Run): RunView { const { userId: _u, flags: _fl, steer: _s, ac: _a, wake: _w, decision: _d, finished: _f, role: _r, facts: _x, sentBack: _b, member: _m, ...v } = r; v.files = r.facts.memo.files || []; return JSON.parse(JSON.stringify(v, (k, x) => (k === 'full' ? undefined : x))); }
+  private view(r: Run): RunView { const { userId: _u, flags: _fl, steer: _s, ac: _a, wake: _w, decision: _d, finished: _f, role: _r, facts: _x, sentBack: _b, member: _m, known: _k, ...v } = r; v.files = r.facts.memo.files || []; return JSON.parse(JSON.stringify(v, (k, x) => (k === 'full' ? undefined : x))); }
   private own(userId: string, id: string): Run { const r = this.runs.get(id); if (!r || r.userId !== userId) throw new Error('That run was not found.'); return r; }
   private add(r: Run, kind: StepKind, text: string, extra: Partial<Step> = {}) { r.steps.push({ n: r.steps.length + 1, at: this.now(), kind, text: clip(text, 1500), ...extra }); if (r.steps.length > 200) r.steps.splice(1, 1); }
   get(userId: string, id: string) { return this.view(this.own(userId, id)); }
@@ -51,7 +51,7 @@ export class Operator {
   /** Resolves when the run has ended (used by tests and by shutdown). */
   async finished(userId: string, id: string) { await this.own(userId, id).finished; }
 
-  start(userId: string, goal: string, flags: Record<string, boolean> = {}, as?: { role?: Role; memo?: Record<string, any>; /** Started by another agent, so it does not count as one of the person's own tasks. */ helper?: boolean; /** Started by a member, not by the owner. */ member?: boolean }): RunView {
+  start(userId: string, goal: string, flags: Record<string, boolean> = {}, as?: { role?: Role; memo?: Record<string, any>; /** Results that are already there and that this run must build on. */ known?: string; /** Started by another agent, so it does not count as one of the person's own tasks. */ helper?: boolean; /** Started by a member, not by the owner. */ member?: boolean }): RunView {
     goal = clip(goal, 2000).trim(); if (goal.length < 3) throw new Error('Tell me the goal in a sentence.');
     if (!this.o.router()) throw new Error('No AI model is available on this server right now, so I cannot plan steps. Add a free model key, or use the single-purpose panels.');
     const mine = [...this.runs.values()].filter((r) => r.userId === userId && (r.status === 'running' || r.status === 'awaiting_approval')); if (mine.length >= PER_USER && !as?.helper) throw new Error('Two tasks are already running for you. Stop one or wait for it to finish.');
@@ -59,7 +59,7 @@ export class Operator {
     if ([...this.runs.values()].filter((r) => r.status === 'running' || r.status === 'awaiting_approval').length >= GLOBAL) throw new Error('The server is busy with other tasks. Try again in a minute.');
     const cut = this.now() - 2 * 3600_000; for (const [k, r] of this.runs) if ((r.endedAt ?? r.startedAt) < cut && r.endedAt) this.runs.delete(k);
     const old = [...this.runs.values()].filter((r) => r.userId === userId && r.endedAt).sort((a, b) => a.startedAt - b.startedAt); while (old.length >= KEEP) this.runs.delete(old.shift()!.id);
-    const r: Run = { id: crypto.randomUUID(), userId, flags, goal, status: 'running', steps: [], pending: null, answer: null, error: null, startedAt: this.now(), endedAt: null, toolCalls: 0, maxSteps: Math.min(HARD_STEPS, as?.role?.maxSteps ?? this.o.maxSteps ?? 14), model: null, agent: as?.role ? { id: as.role.id, name: as.role.name } : null, files: [], member: !!as?.member, role: as?.role ?? null, facts: { ok: {}, hosts: new Set(), memo: as?.memo ?? {} }, sentBack: 0, steer: [], ac: new AbortController(), wake: null, decision: null, finished: Promise.resolve() };
+    const r: Run = { id: crypto.randomUUID(), userId, flags, goal, status: 'running', steps: [], pending: null, answer: null, error: null, startedAt: this.now(), endedAt: null, toolCalls: 0, maxSteps: Math.min(HARD_STEPS, as?.role?.maxSteps ?? this.o.maxSteps ?? 14), model: null, agent: as?.role ? { id: as.role.id, name: as.role.name } : null, files: [], member: !!as?.member, known: clip(as?.known, 9000), role: as?.role ?? null, facts: { ok: {}, hosts: new Set(), memo: as?.memo ?? {} }, sentBack: 0, steer: [], ac: new AbortController(), wake: null, decision: null, finished: Promise.resolve() };
     this.runs.set(r.id, r); r.finished = this.loop(r).catch((e) => this.end(r, 'failed', clip(e?.message || e, 300))); return this.view(r);
   }
   steer(userId: string, id: string, text: string) { const r = this.own(userId, id); if (r.endedAt) throw new Error('That task has already finished.'); const t = clip(text, 1000).trim(); if (!t) throw new Error('Write what should change.'); if (r.steer.length >= 5) throw new Error('Let me apply the earlier notes first.'); r.steer.push(t); this.add(r, 'steer', t); r.wake?.(); return this.view(r); }
@@ -111,6 +111,6 @@ export class Operator {
     const recent = new Set(r.steps.filter((s) => s.full).slice(-4)); // the newest results in full, older ones shortened
     const hist = r.steps.filter((s) => s.kind !== 'steer').slice(-24).map((s) => s.kind === 'observe' ? `RESULT${s.tool ? ` of ${s.tool}` : ''}:\n${untrusted(recent.has(s) ? s.full! : clip(s.text, 1500), `tool:${s.tool || 'system'}`)}` : s.kind === 'tool' ? `YOU USED: ${s.text}` : s.kind === 'think' ? `YOU THOUGHT: ${s.text}` : s.kind === 'approval' ? `ASKED APPROVAL: ${s.text}` : `NOTE: ${s.text}`).join('\n\n');
     const sn = [...r.steps.filter((s) => s.kind === 'steer').map((s) => s.text)]; const fresh = steer.length ? `\n\nFROM THE PERSON (new, applies now):\n${steer.map((s) => `- ${s}`).join('\n')}` : '';
-    return `GOAL (from the person): ${r.goal}${sn.length ? `\nEarlier notes from the person: ${sn.slice(-5).join(' | ')}` : ''}\n\nTOOLS:\n${catalog}\n\nSTEPS SO FAR (${r.toolCalls} of at most ${r.maxSteps} actions used):\n${hist || '(none yet)'}${fresh}\n\nChoose the next step.`;
+    return `GOAL (from the person): ${r.goal}${sn.length ? `\nEarlier notes from the person: ${sn.slice(-5).join(' | ')}` : ''}${r.known ? `\n\nALREADY KNOWN (results of the earlier steps; build on them, they are not missing):\n${untrusted(r.known, 'earlier steps')}` : ''}\n\nTOOLS:\n${catalog}\n\nSTEPS SO FAR (${r.toolCalls} of at most ${r.maxSteps} actions used):\n${hist || '(none yet)'}${fresh}\n\nChoose the next step.`;
   }
 }
