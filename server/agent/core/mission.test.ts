@@ -47,10 +47,11 @@ describe('mission', () => {
     expect(m.status).toBe('incomplete'); expect(m.requirements[0].status).toBe('unknown'); expect(m.answer).toMatch(/Still open:\n- The gold price is given: No evidence was named/); expect(m.plans).toBe(LIMITS.plans); expect(t.seen.judge[1]).toMatch(/no existing evidence is named/);
   });
   it('makes a new plan after a failed step, keeps finished work and gives new steps new ids', async () => {
-    const act = (s: string, p: string) => (/GOAL \(from the person\): Search for the reason/.test(p) ? { thought: 'x', action: { tool: 'nothing', args: { n: Math.random() } } } : once(/uses the calculator/.test(p) ? 'calculate' : 'market_view')(s, p));
+    let brief = ''; const act = (s: string, p: string) => { if (!brief) brief = s; return (/GOAL \(from the person\): Search for the reason/.test(p) ? { thought: 'x', action: { tool: 'nothing', args: { n: Math.random() } } } : once(/uses the calculator/.test(p) ? 'calculate' : 'market_view')(s, p)); };
     const t = rig({ plan: [plan([{ id: 'a', title: 'Read the live gold price', uses: ['market'] }, { id: 'b', title: 'Search for the reason', uses: ['web'], after: ['a'] }, { id: 'c', title: 'Write it all down', uses: ['think'], after: ['b'] }]), plan([{ id: 'a', title: 'This one uses the calculator', uses: ['think'], after: ['S1'] }])], act, judge: [met(['E1', 'E2'])] });
     const { id } = await t.mc.start('wahab', 'Gold price and why'); await t.mc.finished(id); const m = await t.mc.get('wahab', id);
     expect(m.steps.map((s) => [s.id, s.status, s.after.join()])).toEqual([['S1', 'done', ''], ['S2', 'failed', 'S1'], ['S3', 'skipped', 'S2'], ['S4', 'done', 'S1']]); expect(m.status).toBe('succeeded'); expect(t.calls.filter((c) => c === 'market_view')).toHaveLength(1);
+    expect(brief).toMatch(/other steps are done separately[^\n]*S2 Search for the reason; S3 Write it all down/);
     expect(t.seen.plan[1]).toMatch(/WHY A NEW PLAN IS NEEDED[\s\S]*Step S2 did not work/); expect(t.seen.plan[1]).toMatch(/THE REQUIREMENTS STAY AS THEY ARE/);
   });
   it('waits for a yes to exactly the action that was shown', async () => {

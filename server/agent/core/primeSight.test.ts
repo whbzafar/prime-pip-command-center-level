@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import express from 'express';
 import WebSocket, { WebSocketServer } from 'ws';
 import { describe, expect, it } from 'vitest';
-import { areaOf, KEEP, PrimeSight, sightMiddleware, startSight } from './primeSight';
+import { areaOf, KEEP, PrimeSight, sightMiddleware, startSight, stolenShare } from './primeSight';
 
 const calm = { loop: 20, cpu: 5, freeMb: 600, totalMb: 1000, rssMb: 200 };
 describe('Prime Sight', () => {
@@ -58,5 +58,13 @@ describe('Prime Sight', () => {
     expect(s.findings().map(f => f.part)).toEqual(['First screen', 'Pro trading']); expect(s.visitors().screens.map(x => x.screen)).toContain('OTHER');
     for (let i = 0; i < 600; i++) s.visit({ load: 1 }); expect(s.visitors().visits).toBe(500);
     now += 86_400_001; expect(s.visitors()).toMatchObject({ visits: 0, loadMs: null, tapMs: null });
+  });
+  it('names what the server was busy with when it stood still', () => {
+    const now = Date.UTC(2026, 11, 25, 10); const s = new PrimeSight(() => now, () => ({ loop: 31_000, cpu: 42, freeMb: 400, totalMb: 1000, rssMb: 200 })); s.freeze({ at: now - 60_000, ms: 31_000, where: ['parseArchive', 'warmHistory'] }); s.roll();
+    const f = s.report(); expect(f.freezes[0].where).toEqual(['parseArchive', 'warmHistory']); expect(f.findings[0].why).toMatch(/It was busy with: parseArchive, called by warmHistory\./);
+  });
+  it('says so when the provider holds the processor back', () => {
+    const s = new PrimeSight(Date.now, () => ({ loop: 24_000, cpu: 30, freeMb: 400, totalMb: 1000, rssMb: 200, stolen: 61 })); s.roll(); expect(s.report().server).toMatchObject({ heldBackPercent: 61 }); expect(s.report().findings[0].why).toMatch(/provider held back 61%/);
+    expect([stolenShare([0, 0], [70, 100]), stolenShare([70, 100], [70, 100]), stolenShare(null, [1, 2])]).toEqual([70, 0, 0]);
   });
 });

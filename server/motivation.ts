@@ -63,6 +63,8 @@ export const diag: Record<string, string> = {};
 const memo = new Map<string, { at: number; v: any }>();
 const flying = new Map<string, Promise<any>>();
 const HARD = 12 * 3600_000;
+/** One search page is over a megabyte to unpack and read. Refreshing all 200 of them every 40 minutes, and again after every restart, kept the small server busy. */
+const FRESH = 6 * 3600_000;
 /** Stale-while-revalidate: fresh → instant; stale (but < 12 h) → answer instantly from the old copy and refresh in the background; empty → wait once. */
 async function cached<T>(key: string, ttl: number, fn: () => Promise<T>): Promise<T> {
   const h = memo.get(key); const age = h ? Date.now() - h.at : Infinity;
@@ -140,7 +142,9 @@ function walk(o: any, out: any[], reels: any[]) {
   for (const k in o) walk(o[k], out, reels);
 }
 /** Raw results (filtering happens per vibe). filter: 'v' = videos, 's' = videos under 4 min incl. Shorts. */
+let reads = 0;
 async function searchPage(q: string, filter: 'v' | 's'): Promise<MVideo[]> {
+  reads++;
   const key = process.env.YOUTUBE_API_KEY;
   if (key) {
     const j = JSON.parse(await get(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=25&safeSearch=strict&videoEmbeddable=true${filter === 's' ? '&videoDuration=short' : ''}&relevanceLanguage=en&q=${encodeURIComponent(q)}&key=${key}`));
@@ -160,7 +164,7 @@ async function searchPage(q: string, filter: 'v' | 's'): Promise<MVideo[]> {
   }
   return out;
 }
-const search = (q: string, filter: 'v' | 's' = 'v') => cached(`s:${filter}:${q.toLowerCase()}`, 40 * 60_000, () => searchPage(q, filter)).catch((e) => { diag[`search:${filter}`] = `${q} → ${e?.message}`; return [] as MVideo[]; });
+const search = (q: string, filter: 'v' | 's' = 'v') => cached(`s:${filter}:${q.toLowerCase()}`, FRESH, () => searchPage(q, filter)).catch((e) => { diag[`search:${filter}`] = `${q} → ${e?.message}`; return [] as MVideo[]; });
 
 /** Per-vibe quality gate: safe, on-theme, right length, not a song/clip dump. */
 export function passes(v: MVideo, vibe: Vibe, reel: boolean): boolean {
@@ -276,7 +280,7 @@ export async function prewarm() {
   try {
     await restore();
     void feedPool().catch(() => undefined);
-    for (const v of VIBES) for (const q of CFG[v].queries) { await search(q); await search(`${q} shorts`, 's'); await new Promise((r) => setTimeout(r, 250)); }
+    for (const v of VIBES) for (const q of CFG[v].queries) { const before = reads; await search(q); await search(`${q} shorts`, 's'); if (reads !== before) await new Promise((r) => setTimeout(r, 1500)); }
     await persist();
   } catch { /* best effort */ } finally { warming = false; }
 }

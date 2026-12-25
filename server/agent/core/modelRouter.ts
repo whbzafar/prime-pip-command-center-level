@@ -3,7 +3,7 @@ import { validate, type Schema } from './schema.js';
 
 /** The free allowance is used up or the key was refused: do not try this model again before `waitMs` has passed. */
 export class ModelBusy extends Error { constructor(message: string, readonly waitMs: number) { super(message); } }
-export interface ModelRequest { prompt: string; images?: string[]; /* base64 JPEG */ system?: string; needs?: Array<'vision' | 'json' | 'long'>; /** Use only these model ids. */ only?: string[]; difficulty?: 'easy' | 'normal' | 'hard'; schema?: Schema; checkOutput?: (value: unknown) => boolean; maxCostUsd?: number; /** model ids / providers to skip (used for independent cross-checks) */ exclude?: string[]; excludeProviders?: string[]; temperature?: number }
+export interface ModelRequest { /** Longest wait for one model, in ms; after that the next one is asked. */ maxMs?: number; prompt: string; images?: string[]; /* base64 JPEG */ system?: string; needs?: Array<'vision' | 'json' | 'long'>; /** Use only these model ids. */ only?: string[]; difficulty?: 'easy' | 'normal' | 'hard'; schema?: Schema; checkOutput?: (value: unknown) => boolean; maxCostUsd?: number; /** model ids / providers to skip (used for independent cross-checks) */ exclude?: string[]; excludeProviders?: string[]; temperature?: number }
 export interface ModelAdapter {
   id: string; provider: string; tier: 1 | 2 | 3; local: boolean; contextTokens: number;
   vision: boolean; json: boolean; costPer1kUsd: number;
@@ -18,6 +18,9 @@ export interface RouteResult { text: string; json?: unknown; model: string; prov
 const approxTokens = (s: string) => Math.ceil(s.length / 4);
 
 /** Provider-agnostic router: capability filter -> cheapest adequate tier -> automatic fallback, with cost/latency tracking. */
+/** A model that does not answer in time is left alone for a while and the next one is asked, so one hanging service can never hold up the work. */
+export const MODEL_WAIT = 100_000; const ROUTE_WAIT = 170_000;
+const inTime = <T,>(p: Promise<T>, ms: number): Promise<T> => new Promise<T>((ok, no) => { const t = setTimeout(() => no(new ModelBusy(`no answer within ${Math.round(ms / 1000)} s`, 120_000)), ms); p.then((v) => { clearTimeout(t); ok(v); }, (e) => { clearTimeout(t); no(e); }); });
 export class ModelRouter {
   private health = new RouteHealth();
   private group(req: ModelRequest) {
@@ -48,12 +51,13 @@ export class ModelRouter {
     const list = this.candidates(req); const attempts: RouteResult['attempts'] = [];
     if (!list.length) throw new Error('No model can serve this request (capability, context or budget).');
     const group = this.group(req);
-    let correction = '';
+    let correction = ''; const began = Date.now();
     for (const a of list) {
+      const left = Math.max(ROUTE_WAIT, 2 * (req.maxMs ?? 0)) - (Date.now() - began); if (attempts.length && left < 5_000) break; const wait = Math.min(req.maxMs ?? MODEL_WAIT, left);
       const t0 = Date.now(); const st = this.stats.get(a.id) || { calls: 0, fails: 0, ms: 0, costUsd: 0 }; this.stats.set(a.id, st); st.calls++;
       try {
         const system = req.schema ? [req.system, 'Return only JSON satisfying these constraints:', JSON.stringify(req.schema), correction].filter(Boolean).join('\n') : req.system;
-        const text = await a.complete({ ...req, system });
+        const text = await inTime(a.complete({ ...req, system }), wait);
         correction = '';
         if (!text?.trim()) throw Error('Empty model response');
         const ms = Date.now() - t0;
@@ -79,8 +83,8 @@ export class ModelRouter {
         this.health.record(group, a.id, false, 0);
         st.ms += Date.now() - t0;
         st.fails++; attempts.push({ model: a.id, ok: false, error: String(e?.message || e).slice(0, 160), ms: Date.now() - t0 });
-        const wait = e instanceof ModelBusy ? e.waitMs : 0;
-        if (wait) this.cooldown.set(a.id, Date.now() + wait);
+        const rest = e instanceof ModelBusy ? e.waitMs : 0;
+        if (rest) this.cooldown.set(a.id, Date.now() + rest);
         else if (!correction && /\b404\b|model is no longer available/i.test(String(e?.message))) this.cooldown.set(a.id, Date.now() + 300000);
         else if (!correction && st.fails >= 3 && st.fails / st.calls > 0.5) this.cooldown.set(a.id, Date.now() + 60_000);
       }

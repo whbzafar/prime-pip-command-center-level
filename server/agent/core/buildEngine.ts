@@ -146,7 +146,7 @@ export async function buildProject(request: string, o: BuildOpts = {}): Promise<
   if (hasModel) {
     say('Plan and write', o.base ? 'asking the model to change the existing project' : 'asking the model for a complete project');
     const prompt = o.base ? `Here is an existing working project:\n${o.base.files.map((f) => `=== ${f.path} ===\n${f.content}`).join('\n\n').slice(0, 120_000)}\n\nExisting behaviour checks (keep them passing unless the change makes one obsolete):\n${JSON.stringify(o.base.checks).slice(0, 8000)}\n\nApply this change and return the COMPLETE updated project:\n${req}` : `Build this:\n${req}`;
-    try { const r = await o.router!.route({ prompt, system, schema: PROJECT_SCHEMA, difficulty: 'hard', needs: ['long'] }); project = r.json as Project; engine = r.model; }
+    try { const r = await o.router!.route({ prompt, system, schema: PROJECT_SCHEMA, difficulty: 'hard', needs: ['long'], maxMs: 170_000 }); project = r.json as Project; engine = r.model; }
     catch (e: any) { modelUsable = false; const why = String(e?.message || e).replace(/\s+/g, ' ').slice(0, 220); history.push({ round: 0, failed: [`AI model unavailable: ${why}`] }); say('Plan and write', `no AI model answered (${why.slice(0, 120)}); switching to the built-in engine`); }
   }
   if (!project) {
@@ -159,7 +159,7 @@ export async function buildProject(request: string, o: BuildOpts = {}): Promise<
   while (!v.ok && modelUsable && round < max) {
     round++; say('Repair', `round ${round}: fixing ${v.results.filter((r) => !r.ok).length} failing check(s)`);
     try {
-      const r = await o.router!.route({ prompt: repairPrompt(req, project, v), system, schema: PROJECT_SCHEMA, difficulty: 'hard', needs: ['long'] });
+      const r = await o.router!.route({ prompt: repairPrompt(req, project, v), system, schema: PROJECT_SCHEMA, difficulty: 'hard', needs: ['long'], maxMs: 170_000 });
       const next = r.json as Project; problems = checkProject(next); if (problems.length) { history.push({ round, failed: problems }); continue; }
       // a repair may not silently drop the behaviour checks it was asked to satisfy
       if (next.checks.length < Math.min(3, project.checks.length)) next.checks = project.checks;

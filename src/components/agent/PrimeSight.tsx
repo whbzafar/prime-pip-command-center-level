@@ -8,7 +8,7 @@ interface Node { name: string; calls: number; failed: number; unanswered: number
 interface Link extends Omit<Node, 'name'> { from: string; host: string; label: string }
 interface Report {
   ready: boolean; summary: string; findings: { level: 'critical' | 'warning' | 'info'; part: string; what: string; why: string; next: string }[];
-  server: { pauseMs: number; cpuPercent: number; freeMb: number; totalMb: number; usedByAppMb: number } | null;
+  server: { pauseMs: number; cpuPercent: number; freeMb: number; totalMb: number; usedByAppMb: number; heldBackPercent?: number } | null; freezes?: { at: number; ms: number; where: string[] }[];
   visitors?: { visits: number; loadMs: number | null; tapMs: number | null; screens: { screen: string; visits: number; tapMs: number }[] };
   areas: Node[]; links: Link[]; history: { t: number; requests: number; avgMs: number; failed: number; pauseMs: number }[];
 }
@@ -85,7 +85,8 @@ export const PrimeSight: React.FC = () => {
             <p className="font-semibold" data-testid="sight-summary">{report.summary}</p>
             {report.findings.length > 0 && <ul className="space-y-2">{report.findings.map((f, i) => (
               <li key={i} className={`rounded-xl border p-3 ${f.level === 'critical' ? 'border-rose-400/40 bg-rose-500/10' : 'border-amber-400/30 bg-amber-500/5'}`}><b>{f.level === 'critical' ? 'Urgent' : 'Warning'} · {f.part}</b><p>{f.what}</p><p className="text-slate-300">{f.why}</p><p className="text-slate-400">{f.next}</p></li>))}</ul>}
-            {report.server && <p className="text-xs text-slate-300">Server: {report.server.freeMb} of {report.server.totalMb} MB memory free · processor {report.server.cpuPercent}% of one core · longest pause {time(report.server.pauseMs)}</p>}
+            {report.server && <p className="text-xs text-slate-300">Server: {report.server.freeMb} of {report.server.totalMb} MB memory free · processor {report.server.cpuPercent}% of one core · longest pause {time(report.server.pauseMs)}{(report.server.heldBackPercent ?? 0) >= 5 && ` · ${report.server.heldBackPercent}% of the processor time was held back by the hosting provider`}</p>}
+            {!!report.freezes?.length && <details className="text-xs text-slate-400"><summary className="cursor-pointer">When the server stood still ({report.freezes.length})</summary><ul className="mt-1 space-y-1">{report.freezes.map(f => <li key={f.at}><time className="text-slate-500">{new Date(f.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time> {time(f.ms)} in {f.where.length ? f.where.join(' ← ') : 'an unknown part'}</li>)}</ul></details>}
             {report.visitors && (report.visitors.visits > 0
               ? <p className="text-xs text-slate-300" data-testid="sight-visitors">Your visitors, past day: {report.visitors.loadMs !== null && <>main screen in {time(report.visitors.loadMs)}</>}{report.visitors.loadMs !== null && report.visitors.tapMs !== null && ' · '}{report.visitors.tapMs !== null && <>taps react in {time(report.visitors.tapMs)}</>} <span className="text-slate-400">(3 of 4 visits are this fast or faster, from {report.visitors.visits} {report.visitors.visits === 1 ? 'visit' : 'visits'})</span></p>
               : <p className="text-xs text-slate-400">No visits measured yet since the last restart.</p>)}
