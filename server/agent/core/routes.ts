@@ -1,3 +1,9 @@
+import { ProStudio } from './pro.js';
+import { ModelTeam } from './modelTeam.js';
+import { methods } from './methods.js';
+import { chooseAgent, TEAM } from './team.js';
+import { webSearch } from './teamData.js';
+import { fetchPublic } from './safeFetch.js';
 import {profiles,experiment} from './discoveryLab.js';
 import express, { Router, type Request, type Response } from 'express';
 import { missingProviders, PROVIDERS, refreshModels, registerFreeProviders } from './providers.js';
@@ -9,7 +15,8 @@ import { getRange } from '../../economicCalendarService.js';
 import { getSnapshot } from '../../macro/macroService.js';
 import { durableEnabled, privateGet, privateSet } from '../../durableStore.js';
 import { crossCheck } from './brain.js';
-import { buildProject } from './buildEngine.js';
+import { buildProject, verifyProject, type Project } from './buildEngine.js';
+import { AppTestDesk } from './appTest.js';
 import { makeModel } from './model3d.js';
 import { makeVideo } from './videoMaker.js';
 import { makeImage, SIZES as IMAGE_SIZES } from './imageMaker.js';
@@ -197,6 +204,11 @@ coreRouter.get('/core/brain/status', async (req, res) => { const u = await membe
 coreRouter.post('/core/brain/ask', express.json({ limit: '24kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`brain:${u}`, 12)) return fail(res, 'Too many questions in a minute; wait a moment.', 429); const q = String(req.body?.question || '').trim().slice(0, 8000); if (q.length < 2) return fail(res, 'Ask a question.');
   const a0 = aion(); if (!a0.router.capabilities().some((m) => m.provider !== 'google' || !!deps.getAi())) return fail(res, 'No AI model is configured on this server yet, so questions cannot be answered in words. Add any free key (GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY…). Maths, images, music, video, 3D and app building still work.', 424);
   try { const a = aion(); const r = req.body?.check === false ? await a.router.route({ prompt: q, difficulty: 'normal' }).then((x) => ({ text: x.text, agreement: 'single_model' as const, models: [x.model], issues: [], ms: 0 })) : await crossCheck(a.router, { prompt: q, difficulty: 'hard', system: 'Answer accurately and completely. State uncertainty plainly. Never invent sources, numbers or quotes.' }); res.json({ ok: true, ...r }); } catch { fail(res, 'AI review is temporarily unavailable. Please retry.', 503); } });
+/* ── Apps are tried out in the browser of the person who asked for them; the server's own browser is only the fallback ── */
+const testDesk = new AppTestDesk();
+const testApp = (u: string) => async (p: Project) => (await testDesk.test(u, p)) ?? verifyProject(p);
+coreRouter.get('/core/apptest', async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`apptest:${u}`, 60)) return res.json({ ok: true, job: null }); res.setHeader('Cache-Control', 'no-store'); res.json({ ok: true, job: testDesk.next(u) }); });
+coreRouter.post('/core/apptest/:id', express.json({ limit: '64kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: testDesk.finish(u, String(req.params.id), req.body) }); });
 /* ── Universal Build Engine: request → working, browser-tested project (runs as a background job) ── */
 let learner: LearningLoop | null = null; const learning = () => (learner ||= new LearningLoop(aion().kv));
 type BuildState = { user: string; at: number; state: 'running' | 'done' | 'failed'; steps: Array<{ name: string; detail: string; at: number }>; result?: unknown; error?: string };
@@ -214,7 +226,7 @@ coreRouter.post('/core/build', express.json({ limit: '16kb' }), async (req, res)
       const st: BuildState = { user: u, at: Date.now(), state: 'running', steps: [] }; builds.set(jc.id, st); resolve(jc.id); activeBuilds++; let n = 0;
       try {
         const advice = await learning().adviceFor(request).catch(() => ({ lessons: [] as string[], exemplar: null })); if (advice.lessons.length || advice.exemplar) { n++; const d = `${advice.lessons.length} lesson(s) from past builds${advice.exemplar ? ` + a similar earlier build as reference` : ''}`; st.steps.push({ name: 'Recall what worked', detail: d, at: Date.now() }); jc.step(n, 'Recall what worked', 'done', d); }
-        const out = await buildProject(request, { router: a.router, base, lessons: advice.lessons, exemplar: advice.exemplar, onStep: (name, detail) => { n++; st.steps.push({ name, detail, at: Date.now() }); jc.step(n, name, 'done', detail); } });
+        const out = await buildProject(request, { router: a.router, team: pro().team, methods: methods(), verify: testApp(u), base, lessons: advice.lessons, exemplar: advice.exemplar, onStep: (name, detail) => { n++; st.steps.push({ name, detail, at: Date.now() }); jc.step(n, name, 'done', detail); } });
         const v = out.verification; const p = out.project; const fname = (p.title || 'project').replace(/[^A-Za-z0-9 _-]+/g, ' ').trim().slice(0, 50) || 'project';
         v.results.forEach((r) => jc.info(`${r.ok ? 'PASS' : 'FAIL'}: ${r.name} (${r.detail})`)); v.errors.slice(0, 5).forEach((e) => jc.warn(e));
         const zip = new JSZip(); for (const f of p.files) zip.file(f.path, f.content); zip.file('PRIME-BUILD-REPORT.json', JSON.stringify({ request, engine: out.engine, rounds: out.rounds, checks: v.results, errors: v.errors, history: out.history }, null, 2));
@@ -224,7 +236,7 @@ coreRouter.post('/core/build', express.json({ limit: '16kb' }), async (req, res)
         await put('zip', `${fname}.zip`, await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }), 'Project source files + test report');
         if (v.desktop) await put('desktop', `${fname} - desktop.png`, v.desktop, 'Screenshot at 1280 px'); if (v.mobile) await put('mobile', `${fname} - phone.png`, v.mobile, 'Screenshot at 390 px');
         const passed = v.results.filter((r) => r.ok).length; await learning().record(request, out, advice.lessons).catch(() => undefined);
-        st.result = { ok: v.ok, title: p.title, kind: p.kind, summary: p.summary, engine: out.engine, rounds: out.rounds, history: out.history, checks: v.results, errors: v.errors.slice(0, 10), files: p.files.map((f) => ({ path: f.path, content: f.content })), authorChecks: p.checks, bundled: out.bundled, artifacts: saved, passed, total: v.results.length, ms: v.ms };
+        st.result = { ok: v.ok, title: p.title, kind: p.kind, summary: p.summary, engine: out.engine, rounds: out.rounds, history: out.history, checks: v.results, errors: v.errors.slice(0, 10), files: p.files.map((f) => ({ path: f.path, content: f.content })), authorChecks: p.checks, bundled: out.bundled, artifacts: saved, passed, total: v.results.length, ms: v.ms, review: out.review ?? null };
         st.state = 'done'; jc.step(n + 1, 'Deliver', v.ok ? 'done' : 'failed', `${passed}/${v.results.length} checks passed after ${out.rounds} repair round(s)`); return st.result;
       } catch (e: any) { st.state = 'failed'; st.error = String(e?.message || e).slice(0, 400); jc.step(n + 1, 'Build', 'failed', st.error); throw e; } finally { activeBuilds--; }
     }).catch(() => undefined);
@@ -331,7 +343,7 @@ coreRouter.post('/core/media/document', express.json({ limit: '24kb' }), async (
   const u = await member(req, res); if (!u) return; if (limited(`adoc:${u}`, 6)) return fail(res, 'Too many requests in a minute.', 429); const text = String(req.body?.request || '').trim().slice(0, 8000); if (text.length < 3) return fail(res, 'Describe the document.');
   const format = ['pdf', 'docx', 'pptx', 'xlsx', 'md'].includes(req.body?.format) ? req.body.format : 'pdf';
   const id = await startMedia(u, 'document', `Document: ${text.slice(0, 60)}`, async (say, jc) => {
-    say('Write', 'drafting the content'); const w = await writeDocument(text, aion().router); say('Lay out', `${format.toUpperCase()} from ${w.markdown.length} characters`);
+    const who = chooseAgent(text, TEAM.filter((x) => x.expert).map((x) => x.id)); say('Write', `${who.name} takes this`); const w = await writeDocument(text, aion().router, modelReady() ? () => pro().work({ userId: u, goal: text, expert: who.expert!, light: !isStaffReq(req), say }) : undefined); say('Lay out', `${format.toUpperCase()} from ${w.markdown.length} characters`);
     const spec = specFromMarkdown(w.markdown, w.title); const g = await generateDocument(spec, format as any); const saved: Record<string, string> = {};
     await saveTo(u, jc, saved, format, g.name, g.data, `${format.toUpperCase()} document`); if (needsUnicodeCompanion(spec, format)) await saveTo(u, jc, saved, 'md', `${g.name.replace(/\.pdf$/, '')} - Unicode text.md`, Buffer.from(toMarkdown(spec), 'utf8'), 'Exact Unicode text');
     return { title: w.title, engine: w.engine, format, checks: g.checks.map((c: any) => ({ name: c.name, ok: c.ok, detail: c.detail })), ok: g.checks.every((c: any) => c.ok), warnings: g.warnings, artifacts: saved, preview: w.markdown.slice(0, 4000) };
@@ -435,7 +447,11 @@ coreRouter.post('/core/sight/diagnose', express.json({ limit: '1kb' }), async (r
   try { const r = await probeHost(host); res.json({ ok: true, host, stages: r.stages.map((s) => ({ stage: s.stage, ok: s.ok, ms: s.ms })), diagnosis: r.diagnosis }); } catch (e) { fail(res, e); }
 });
 const isStaffReq = (req: Request) => { const x: any = (req as any).currentUser; return !!x && (x.role === 'ADMIN' || x.role === 'DEVELOPER' || !!x.isDeveloper); };
+/* ── Prime Pro: every connected model gets the job it does best, and finished work is written twice, reviewed and improved ── */
+let proStudio: ProStudio | null = null;
+const pro = (): ProStudio => (proStudio ||= new ProStudio({ team: new ModelTeam(aion().router, () => aion().kv), methods: methods(), kv: () => aion().kv, search: (q, signal) => webSearch(deps.getAi(), q, signal), open: async (url, signal) => { const f = await fetchPublic(url, { signal }); return { title: f.title, url: f.url, text: f.text }; } }));
 const operatorHelpers: OperatorHelpers = {
+  pro,
   sight: () => { const r = primeSight.report(); return { summary: r.summary, findings: r.findings, server: r.server, areas: r.areas, links: r.links.slice(0, 20) }; },
   team: {
     router: () => (modelReady() ? aion().router : null), ai: () => deps.getAi(),
@@ -452,9 +468,9 @@ const operatorHelpers: OperatorHelpers = {
     run: async (u, deviceId, action, args, signal) => { const c = await companion().enqueue(u, deviceId, action, args); const t0 = Date.now(); for (;;) { if (signal.aborted) throw new Error('stopped'); const x = companion().get(u, c.id); if (x.state === 'done') return x.result; if (x.state === 'declined') throw new Error('You declined this on the computer.'); if (x.state === 'failed' || x.state === 'expired') throw new Error(x.error || 'the computer could not do it'); if (Date.now() - t0 > 85_000) throw new Error('the computer did not answer in time (it may be waiting for you to confirm on it)'); await new Promise((r) => setTimeout(r, 800)); } },
   },
 };
-const { operator } = mountOperator(coreRouter, operatorHelpers);
+const { operator, role } = mountOperator(coreRouter, operatorHelpers);
 /* ── Prime Drive: Prime sees the owner's screen and uses the mouse and keyboard (owner only; the computer asks and enforces the rules) ── */
-mountModels(coreRouter, { router: () => aion().router, keys, staff: async (q, s) => (await staffUser(q, s)) || '', member, isStaff: isStaffReq, limited, fail: (s, e, c) => fail(s, e, c), googleReady: () => !!deps.getAi() });
+mountModels(coreRouter, { router: () => aion().router, team: () => pro().team, keys, staff: async (q, s) => (await staffUser(q, s)) || '', member, isStaff: isStaffReq, limited, fail: (s, e, c) => fail(s, e, c), googleReady: () => !!deps.getAi() });
 const drive = mountDrive(coreRouter, {
   staffMember: staffUser, limited, fail, router: () => (modelReady(true) ? aion().router : null),
   devices: async (u) => (await companion().view(u)).map((d) => ({ id: d.id, name: d.name, online: d.online, capabilities: d.capabilities })),
@@ -470,22 +486,22 @@ const drive = mountDrive(coreRouter, {
 });
 /* ── Prime Mission: Prime does a whole job himself with every module he has, and proves it with evidence (owner only) ── */
 type Made = { title: string; files: [string, Buffer, string][]; checks: { name: string; ok: boolean }[] };
-const MAKERS: Record<MakeKind, (q: string, say: (n: string, d: string) => void) => Promise<Made>> = {
+const MAKERS: Record<MakeKind, (q: string, say: (n: string, d: string) => void, u: string) => Promise<Made>> = {
   picture: async (q, say) => { const r = await makeImage(q, { router: aion().router, onStep: say }); return { title: r.title, files: [['png', r.png, `PNG ${r.width}×${r.height}`], ['svg', Buffer.from(r.svg), 'Editable SVG']], checks: r.checks }; },
   music: async (q, say) => { const r = await makeMusic(q, { router: aion().router, seconds: 45, onStep: say }); return { title: r.comp.title, files: r.mp3 ? [['mp3', r.mp3, `MP3, ${r.seconds} s`]] : [['wav', r.wav, 'WAV']], checks: r.checks }; },
   video: async (q, say) => { const r = await makeVideo(q, { router: aion().router, seconds: 30, onStep: say }); return { title: r.plan.title, files: [['mp4', r.mp4, `MP4 video, ${r.seconds} s`]], checks: r.checks }; },
   '3d_model': async (q) => { const r = await makeModel(q, { router: aion().router }); return { title: r.title, files: [['glb', r.glb, 'GLB 3D model'], ['stl', r.stl, 'STL for 3D printing'], ['obj', Buffer.from(r.obj), 'OBJ']], checks: r.checks }; },
-  app: async (q, say) => { const r = await buildProject(q, { router: aion().router, onStep: say }); return { title: r.project.title, files: [['html', Buffer.from(r.bundled, 'utf8'), 'Single-file app (open in any browser)']], checks: r.verification.results }; },
+  app: async (q, say, u) => { const r = await buildProject(q, { router: aion().router, team: pro().team, methods: methods(), verify: testApp(u), onStep: say }); return { title: r.project.title, files: [['html', Buffer.from(r.bundled, 'utf8'), 'Single-file app (open in any browser)']], checks: r.verification.results }; },
 };
 mountMission(coreRouter, {
-  base: operatorHelpers, operator, kv: () => aion().kv,
+  base: operatorHelpers, operator, role, kv: () => aion().kv,
   recall: (u, q) => aion().kb.search(u, q, { limit: 6 }).map((x) => ({ key: x.item.key.slice(0, 120), text: x.item.text.slice(0, 900), source: x.item.provenance.source })),
   skill: async (u, message, inputs) => { const a = aion(); await a.ready; const o = await orchestrate({ skills: await a.vault.load(u), kb: a.kb, router: a.router, userId: u }, message, inputs); if (o.status !== 'answered') throw new Error(o.status === 'needs_input' ? `The skill needs: ${o.needs?.map((n) => n.input).join(', ')}` : 'Prime has no tested skill for this yet.'); return { result: o.result, skills: o.steps.map((x) => x.skillId) }; },
   make: (u, kind, q) => new Promise((done, no) => {
     const app = kind === 'app'; if (app ? activeBuilds >= 2 : activeMedia >= 2) return no(new Error('The studio is busy with other work. Try again in a minute.')); if (app) activeBuilds++;
     void startMedia(u, app ? 'build' : kind, `${kind.replace('_', ' ')}: ${q.slice(0, 60)}`, async (say, jc) => {
       try {
-        const r = await MAKERS[kind](q, say); const saved: Record<string, string> = {}; const b = fileBase(r.title); for (const [ext, data, what] of r.files) await saveTo(u, jc, saved, ext, `${b}.${ext}`, data, what);
+        const r = await MAKERS[kind](q, say, u); const saved: Record<string, string> = {}; const b = fileBase(r.title); for (const [ext, data, what] of r.files) await saveTo(u, jc, saved, ext, `${b}.${ext}`, data, what);
         const files = Object.entries(saved).map(([ext, id]) => ({ id, name: `${b}.${ext}` })); if (!files.length) throw new Error('The file was made but could not be saved.'); done({ title: r.title, files, checks: r.checks.map((c) => ({ name: c.name, ok: c.ok })) }); return { title: r.title, artifacts: saved };
       } catch (e) { no(e); throw e; } finally { if (app) activeBuilds--; }
     });

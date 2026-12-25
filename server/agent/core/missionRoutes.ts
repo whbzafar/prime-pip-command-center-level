@@ -1,6 +1,7 @@
 import express, { type Request, type Response, type Router } from 'express';
 import { MissionControl, MODULES } from './mission.js';
-import { keepFile, type Operator, type OperatorTool, type SavedFile } from './operator.js';
+import { keepFile, type Operator, type OperatorTool, type Role, type SavedFile } from './operator.js';
+import type { AgentDef } from './team.js';
 import { buildTools, type OperatorHelpers } from './operatorRoutes.js';
 import { teamTools } from './teamTools.js';
 import { cleanTrades } from './tradeQuery.js';
@@ -11,7 +12,7 @@ import type { ModelRouter } from './modelRouter.js';
 /** PRIME MISSION routes (/api/agent/core/mission/*). Owner only on every route: a mission may use the owner's computer. */
 export type MakeKind = 'picture' | 'music' | 'video' | '3d_model' | 'app';
 export interface MissionHelpers {
-  base: OperatorHelpers; operator: Operator; kv: () => Kv;
+  base: OperatorHelpers; operator: Operator; role?: (a: AgentDef) => Role; kv: () => Kv;
   /** Makes a file with Prime's own studio engines and saves it to the owner's files. */
   make: (userId: string, kind: MakeKind, request: string) => Promise<{ title: string; files: SavedFile[]; checks: { name: string; ok: boolean }[] }>;
   recall: (userId: string, query: string) => { key: string; text: string; source: string }[];
@@ -30,7 +31,7 @@ const MAKE: [string, MakeKind, string][] = [
 /** Everything Prime can use right now, by name. What is not connected at this moment is left out, so a plan can never rely on it. */
 export async function missionTools(h: MissionHelpers, userId: string, memo: Record<string, any>): Promise<Record<string, OperatorTool>> {
   const online = (await h.base.computer.devices(userId).catch(() => [])).some((d) => d.online); const flags = { computer: online, system: true };
-  const basic = buildTools(h.base, userId, flags); const all: Record<string, OperatorTool> = h.base.team ? { ...teamTools({ ...h.base.team, operator: () => h.operator }, userId, flags, memo, basic) } : Object.fromEntries(basic.map((t) => [t.name, t]));
+  const basic = buildTools(h.base, userId, flags); const all: Record<string, OperatorTool> = h.base.team ? { ...teamTools({ ...h.base.team, operator: () => h.operator, role: h.role }, userId, flags, memo, basic) } : Object.fromEntries(basic.map((t) => [t.name, t]));
   const add = (t: OperatorTool) => { all[t.name] = t; };
   delete all.propose_plan; if (!memo.trades?.length) delete all.query_trades;
   add({ name: 'ask_models', description: 'Ask several AI models from different companies the same question and get one checked answer with their disagreements. Slow, up to two minutes: only when the goal asks for several opinions or a wrong answer would cost money. Not for live prices, and not for writing or choosing.', args: '{"question": string}', risk: 'read', ms: 170_000, run: async (a) => { const c = await council(h.base.router() as ModelRouter, str(a.question, 6000)); return { answer: c.text, agreement: c.agreement, differences: c.differences, answered: c.voices.filter((v) => v.text).length }; } });

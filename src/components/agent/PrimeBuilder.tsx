@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { buildEvent, type BuildFile } from './BuildStage';
+import { useAppTester } from './appTester';
 
 /**
  * PRIME BUILDER — "build anything": apps, websites, games, tools, 3D scenes.
- * The server writes the project, runs it in a real headless browser with the network off, repairs what fails,
+ * Prime plans it, writes real files, has the code reviewed, tries the app out in this browser (closed frame, network off) and repairs what fails,
  * and returns the files, a preview, screenshots and every check result. Nothing here is simulated: the numbers
  * shown are the server's real test results.
  */
@@ -17,16 +18,15 @@ const EXAMPLES = [
 const lang = (p: string): BuildFile['lang'] => (/\.html$/i.test(p) ? 'html' : /\.js$/i.test(p) ? 'js' : 'text');
 const fileUrl = (id?: string) => (id ? `/api/agent/core/artifacts/${id}/file` : '');
 
-const warm = (profile: 'plain' | 'webgl') => { void fetch('/api/agent/core/warm', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profile }) }).catch(() => undefined); };
 export const PrimeBuilder: React.FC = () => {
   const [open, setOpen] = useState(false); const [text, setText] = useState(''); const [change, setChange] = useState('');
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [id, setId] = useState(''); const [steps, setSteps] = useState<any[]>([]); const [res, setRes] = useState<any>(null);
   const [brain, setBrain] = useState<any>(null); const [learn, setLearn] = useState<any>(null); const timer = useRef<any>(null);
-  useEffect(() => { if (open) warm('webgl'); }, [open]); // start the browser while the person types
   useEffect(() => { if (open && !brain) void j('/api/agent/core/brain/status').then((r) => r.ok && setBrain(r)); }, [open, brain]);
   useEffect(() => { if (open) void j('/api/agent/core/learning').then((r) => r.ok && setLearn(r)); }, [open, res]);
   useEffect(() => () => clearInterval(timer.current), []);
   useEffect(() => { const on = (e: Event) => { const d = (e as CustomEvent).detail || {}; if (d.target !== 'builder') return; setOpen(true); setText(String(d.text || '')); if (d.autostart) void start(String(d.text || '')); }; window.addEventListener('prime-ask', on); return () => window.removeEventListener('prime-ask', on); }); // re-binds each render so start() sees fresh state
+  useAppTester(busy); // the app is tried out here, in the person's own browser
   const poll = (bid: string) => {
     clearInterval(timer.current);
     timer.current = setInterval(async () => {
@@ -45,7 +45,7 @@ export const PrimeBuilder: React.FC = () => {
   return (
     <section className="rounded-2xl border border-amber-400/20 bg-gradient-to-br from-amber-500/[0.06] to-transparent p-4" data-testid="prime-builder">
       <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span><b className="text-amber-200">Prime Builder</b> <span className="text-sm text-slate-400">— build an app, website, game, tool or 3D scene, tested in a real browser</span></span>
+        <span><b className="text-amber-200">Prime Builder</b> <span className="text-sm text-slate-400">— plan, code, review and a real test for every app, website, game, tool or 3D scene</span></span>
         <span className="text-slate-400">{open ? '▲' : '▼'}</span>
       </button>
       {open && (
@@ -63,9 +63,11 @@ export const PrimeBuilder: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2">
                 <b className="text-lg">{res.title}</b>
                 <span className={`rounded-full px-2 py-0.5 text-xs ${res.ok ? 'bg-emerald-500/20 text-emerald-300' : 'bg-orange-500/20 text-orange-300'}`} data-testid="pb-score">{res.passed}/{res.total} checks passed</span>
+                {res.review && <span className="text-xs text-slate-300">Reviewed: {res.review.first !== null && res.review.final > res.review.first ? `${res.review.first.toFixed(1)} → ` : ''}{res.review.final.toFixed(1)} of 10</span>}
                 <span className="text-xs text-slate-500">engine: {res.engine} · repairs: {res.rounds}</span>
               </div>
               {res.summary && <p className="text-sm text-slate-300">{res.summary}</p>}
+              {res.review?.left?.length > 0 && <p className="text-sm text-amber-200">The reviewer would still improve: {res.review.left.join(' ')}</p>}
               <iframe title={`Preview of ${res.title}`} sandbox="allow-scripts allow-forms" srcDoc={res.bundled} className="h-[460px] w-full rounded-xl border border-white/10 bg-white" data-testid="pb-preview" />
               <div className="flex flex-wrap gap-2 text-sm">
                 <button type="button" className="rounded-lg bg-white/10 px-3 py-1.5" onClick={toStudio} data-testid="pb-studio">Open in Build Studio</button>

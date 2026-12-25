@@ -6,6 +6,9 @@ import type { Schema } from './schema.js';
 import { chromiumPath } from './pdfEngine.js';
 import { templateFor } from './buildTemplates.js';
 import { withContext } from './browserPool.js';
+import type { ModelTeam } from './modelTeam.js';
+import type { MethodLibrary } from './methods.js';
+import { fairMark } from './pro.js';
 
 /**
  * UNIVERSAL BUILD ENGINE — turns a request into a working project, not an explanation.
@@ -22,7 +25,7 @@ export interface Check { name: string; js: string }
 export interface Project { title: string; kind: string; summary: string; files: ProjectFile[]; checks: Check[] }
 export interface CheckResult { name: string; ok: boolean; detail: string; source: 'engine' | 'author' }
 export interface Verification { ok: boolean; results: CheckResult[]; errors: string[]; desktop?: Buffer; mobile?: Buffer; ms: number }
-export interface BuildResult { project: Project; bundled: string; verification: Verification; rounds: number; engine: string; history: Array<{ round: number; failed: string[] }> }
+export interface BuildResult { project: Project; bundled: string; verification: Verification; rounds: number; engine: string; history: Array<{ round: number; failed: string[] }>; /** What an independent reviewer thought of the code. */ review?: { first: number | null; final: number; left: string[] } }
 
 const ALLOWED_EXT = /\.(html|css|js|json|svg|txt|md)$/i;
 const MAX_FILE = 400_000, MAX_TOTAL = 1_500_000, MAX_FILES = 30;
@@ -136,13 +139,72 @@ Output JSON only: {"title","kind","summary","files":[{"path","content"}],"checks
 
 const repairPrompt = (req: string, p: Project, v: Verification) => `ORIGINAL REQUEST:\n${req}\n\nYour previous build FAILED these checks in a real browser:\n${v.results.filter((r) => !r.ok).map((r) => `- ${r.name}: ${r.detail}`).join('\n')}\n${v.errors.length ? `Errors:\n${v.errors.slice(0, 8).map((e) => `- ${e}`).join('\n')}\n` : ''}\nCURRENT FILES:\n${p.files.map((f) => `=== ${f.path} ===\n${f.content}`).join('\n\n').slice(0, 120_000)}\n\nFix the root cause (do not weaken or delete a check to make it pass; only correct a check if it is genuinely wrong). Return the COMPLETE corrected project as the same JSON shape.`;
 
-export interface BuildOpts { router?: ModelRouter | null; base?: Project; lessons?: string[]; exemplar?: { request: string; index: string; files: Array<{ path: string; bytes: number }> } | null; maxRepairs?: number; onStep?: (name: string, detail: string) => void; verify?: typeof verifyProject }
+// ---- the team way: plan, write real files, review, repair only what is wrong ----
+const SPEC: Schema = { type: 'object', required: ['title', 'features'], properties: { title: { type: 'string', maxLength: 100 }, kind: { type: 'string', maxLength: 40 }, summary: { type: 'string', maxLength: 600 },
+  features: { type: 'array', maxItems: 12, items: { type: 'object', required: ['name', 'works_when'], properties: { name: { type: 'string', maxLength: 100 }, works_when: { type: 'string', maxLength: 300 } } } },
+  screens: { type: 'array', maxItems: 8, items: { type: 'string', maxLength: 240 } }, look: { type: 'object', properties: { idea: { type: 'string', maxLength: 300 }, colours: { type: 'array', maxItems: 7, items: { type: 'string', maxLength: 60 } }, type: { type: 'string', maxLength: 160 }, detail: { type: 'string', maxLength: 240 } } },
+  care: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 240 } }, methods: { type: 'array', maxItems: 3, items: { type: 'string', maxLength: 60 } } } } as any;
+const FILES = `HOW TO HAND OVER: plain text, no JSON around it, no comments before or after. Every file begins with a line of exactly this form, followed by its complete content:
+=== index.html ===
+Use index.html, style.css and app.js (more .js files when it helps). Then the checks as a JSON list:
+=== checks.json ===
+[{"name": "...", "js": "..."}]
+and as the very last line:
+=== end ===`;
+/** Reads the files of an answer. Code does not have to be squeezed into JSON, which is where long programs used to break. */
+export function readFiles(text: string): { files: ProjectFile[]; checks: Check[] | null; complete: boolean } {
+  const files: ProjectFile[] = []; let checks: Check[] | null = null; const t = text.replace(/\r/g, ''); const re = /^[ \t]*(?:#+ *)?\**={3,} *`?([A-Za-z0-9_][A-Za-z0-9_\-./]*)`? *={3,}\**[ \t]*$/gm; const marks = [...t.matchAll(re)];
+  marks.forEach((m, i) => { const name = m[1].replace(/^\.\//, ''); let body = t.slice(m.index! + m[0].length, marks[i + 1]?.index ?? t.length).trim(); const f = /^```[\w-]*\n([\s\S]*?)\n?```\s*$/.exec(body); if (f) body = f[1]; if (/^end$/i.test(name)) return;
+    if (/checks\.json$/i.test(name)) { try { const j = JSON.parse(body); if (Array.isArray(j)) checks = j.filter((c) => c && typeof c.js === 'string' && typeof c.name === 'string').slice(0, 12).map((c) => ({ name: c.name.slice(0, 140), js: c.js.slice(0, 4000) })); } catch { /* written again on repair */ } return; }
+    if (body) files.push({ path: name, content: `${body}\n` }); });
+  if (!files.length) { const h = /```html\n([\s\S]*?)\n```/i.exec(t)?.[1] ?? (/^\s*<!doctype html/i.test(t) ? t : ''); if (h) files.push({ path: 'index.html', content: h }); else try { const j = JSON.parse(t.replace(/^```(?:json)?\s*|\s*```$/g, '')); if (Array.isArray(j?.files)) return { files: j.files, checks: Array.isArray(j.checks) ? j.checks : null, complete: true }; } catch { /* not that form either */ } }
+  const page = files.find((f) => f.path === 'index.html'); return { files, checks, complete: marks.some((m) => /^end$/i.test(m[1])) || (!!page && /<\/html>/i.test(page.content) && checks !== null) };
+}
+const merge = (p: Project, next: { files: ProjectFile[]; checks: Check[] | null }): Project => { const by = new Map(p.files.map((f) => [f.path, f])); for (const f of next.files) by.set(f.path, f); return { ...p, files: [...by.values()], checks: next.checks && next.checks.length >= Math.min(3, p.checks.length) ? next.checks : p.checks }; };
+const show = (p: Project, max = 90_000) => `${p.files.map((f) => `=== ${f.path} ===\n${f.content}`).join('\n')}\n=== checks.json ===\n${JSON.stringify(p.checks)}`.slice(0, max);
+
+async function buildWithTeam(req: string, o: BuildOpts & { team: ModelTeam }, system: string): Promise<BuildResult> {
+  const say = o.onStep || (() => undefined); const verify = o.verify || verifyProject; const team = o.team; const history: BuildResult['history'] = []; const lib = o.methods; const used = new Set<string>();
+  // 1. plan
+  const near = lib?.find(`${req} web app page`, 7).map((f) => f.method).filter((m) => ['code', 'design', 'trading', 'data', 'teaching', 'growth'].includes(m.group)) ?? []; const offer = [...new Map([...near, ...['single-page-web-app', 'frontend-design-direction', 'game-design'].map((id) => lib?.get(id)).filter((m): m is NonNullable<typeof m> => !!m)].map((m) => [m.id, m])).values()];
+  let spec: any = null; if (!o.base) try { const r = await team.ask('plan', { schema: SPEC, temperature: 0.3, system: `You plan a small product that one person will use at once: a page that runs in the browser without a server. Reply with JSON. "features": what it must be able to do, each with "works_when", a test that a stranger can do by clicking and typing. Include everything asked for, and the two or three things that turn a demo into a tool (for example saving, undo, export, useful defaults). "screens": what is on them, in the order of use. "look": one clear idea that fits the subject, 4 to 6 colours as hex with their use and readable contrast, type, one memorable detail; not the usual template look. "care": wrong inputs, empty states, limits and numbers with units that must be right. "methods": at most 3 ids from the list.`, prompt: `REQUEST\n${req}\n\nMETHODS\n${offer.map((m) => `- ${m.id}: ${m.about.slice(0, 120)}`).join('\n')}` }); spec = r.json; used.add(r.model); say('Plan', `${spec.features.length} features: ${spec.features.map((f: any) => f.name).join(', ').slice(0, 220)}`); } catch { say('Plan', 'going straight to the code'); }
+  const ids = [...new Set([...(spec?.methods ?? []).filter((id: string) => offer.some((m) => m.id === id)), 'single-page-web-app'])].slice(0, 3) as string[]; const how = lib ? (await Promise.all(ids.map((id) => lib.excerpt(id, req, 3200)))).filter(Boolean).join('\n\n') : ''; const wanted = spec ? `\n\nTHE PLAN (carry out all of it)\n${JSON.stringify(spec, null, 1).slice(0, 7000)}` : '';
+  const rules = `${system.replace(/Output JSON only:[^\n]*/, '')}\n${FILES}${how ? `\n\nHOW PROFESSIONALS DO THIS\n${how}` : ''}`;
+  // 2. write
+  let project: Project | null = o.base ?? null; let engine = ''; let writer = ''; let model = '';
+  for (let n = 0; n < 2 && !engine; n++) {
+    const r = await team.ask('code', { system: rules, temperature: 0.4, prompt: o.base ? `THE EXISTING PROJECT\n${show(o.base)}\n\nCHANGE IT LIKE THIS\n${req}\n\nHand over only the files that change, each complete, and checks.json with the old checks that still apply plus one for the change.` : `BUILD THIS\n${req}${wanted}\n\nWrite the complete project now.` }, n ? { avoid: [writer] } : {});
+    writer = r.maker; const got = readFiles(r.text); if (o.base ? got.files.length : got.complete && got.files.some((f) => f.path === 'index.html')) { project = o.base ? merge(o.base, got) : { title: spec?.title || /<title>([^<]+)/i.exec(got.files[0].content)?.[1] || req.slice(0, 60), kind: spec?.kind || 'app', summary: spec?.summary || req.slice(0, 200), files: got.files, checks: got.checks ?? [] }; engine = model = r.model; used.add(r.model); } else say('Write', 'the code was not complete; another model writes it');
+  }
+  if (!project || !engine) throw new Error('No AI model delivered a complete project.'); const bad = checkProject(project); if (bad.length) throw new Error(`The generated project is unsafe or incomplete: ${bad.slice(0, 3).join('; ')}`); say('Write', `${project.files.length} files, ${Math.round(project.files.reduce((a, f) => a + f.content.length, 0) / 1024)} KB`);
+  // 3. read and test at the same time
+  const read = async (p: Project): Promise<{ mark: number; faults: { where: string; what: string; fix: string; must: boolean }[] } | null> => { try {
+    const r = await team.ask('review', { needs: ['long'], temperature: 0.1, schema: { type: 'object', required: ['mark', 'faults'], properties: { mark: { type: 'number' }, faults: { type: 'array', maxItems: 10, items: { type: 'object', required: ['what', 'fix'], properties: { where: { type: 'string', maxLength: 200 }, what: { type: 'string', maxLength: 400 }, fix: { type: 'string', maxLength: 500 }, must: { type: 'boolean' } } } } } } as any, system: `You are a senior engineer and designer who accepts finished web apps. Read the code against the request and the plan, and go through each feature as a user would. Reply with JSON: "mark" 0 to 10 (5 = a usual demo, 7 = good, 9 = people would pay for it) and "faults", most serious first: features that are missing, not connected or only pretend to work; wrong calculations (recalculate one example); inputs that break it; states nobody can leave; text that is hard to read; layout that breaks at 360 px; a look that ignores the plan. "where" names file and function or element, "fix" says exactly what to change, "must" is true when it has to be repaired. Only faults you can prove from the code.`, prompt: `REQUEST\n${req}${wanted}\n\nTHE PROJECT\n${show(p)}` }, { avoid: [writer] }); used.add(r.model); const v = r.json as any; const faults = v.faults.map((f: any) => ({ where: String(f.where ?? ''), what: String(f.what), fix: String(f.fix), must: f.must !== false })); return { mark: fairMark(Number(v.mark) || 0, faults), faults }; } catch { return null; } };
+  let [v, seen] = await Promise.all([verify(project), read(project)]); const failed = (x: Verification) => x.results.filter((y) => !y.ok); history.push({ round: 0, failed: failed(v).map((x) => x.name) }); const firstMark = seen?.mark ?? null;
+  say('Test in a real browser', `${v.results.length - failed(v).length}/${v.results.length} checks passed`); if (seen) say('Review', `${seen.mark.toFixed(1)} of 10, ${seen.faults.length} thing${seen.faults.length === 1 ? '' : 's'} to improve`); if (seen) team.mark('code', model, seen.mark);
+  // 4. repair what the browser and the reviewer found
+  let round = 0; const max = o.maxRepairs ?? 3; let todo = seen?.faults ?? []; let mark = firstMark;
+  while (round < max && (!v.ok || (round < 2 && todo.some((f) => f.must)))) {
+    round++; say('Repair', `round ${round}: ${failed(v).length} failed check${failed(v).length === 1 ? '' : 's'}${todo.length ? `, ${todo.length} points of the review` : ''}`);
+    try {
+      const r = await team.ask(round === 1 ? 'code' : 'improve', { system: rules, temperature: 0.2, maxMs: 280_000, prompt: `REQUEST\n${req}${wanted}\n\nTHE PROJECT\n${show(project)}\n\n${failed(v).length || v.errors.length ? `THESE CHECKS FAILED IN A REAL BROWSER\n${failed(v).map((x) => `- ${x.name}: ${x.detail}`).join('\n')}${v.errors.length ? `\nErrors:\n${v.errors.slice(0, 8).map((e) => `- ${e}`).join('\n')}` : ''}\nFix the cause; correct a check only when the check itself is wrong.\n\n` : ''}${todo.length ? `A REVIEWER FOUND\n${todo.map((f, i) => `${i + 1}. ${f.must ? '' : '(if possible) '}${f.where}: ${f.what} → ${f.fix}`).join('\n')}\n\n` : ''}Hand over only the files that change, each one complete, and checks.json when a check has to be added or corrected.` }); used.add(r.model);
+      const got = readFiles(r.text); if (!got.files.length && !got.checks) { history.push({ round, failed: ['the repair contained no files'] }); continue; } const next = merge(project, got); const wrong = checkProject(next); if (wrong.length) { history.push({ round, failed: wrong }); continue; }
+      const nv = await verify(next); history.push({ round, failed: failed(nv).map((x) => x.name) }); const good = (x: Verification) => x.results.length - failed(x).length;
+      if (nv.ok || failed(nv).length < failed(v).length || (failed(nv).length === failed(v).length && good(nv) >= good(v))) { project = next; v = nv; engine = r.model; if (todo.length) { const again = round < max ? await read(next) : null; todo = again?.faults ?? []; if (again) { mark = again.mark; say('Review', `now ${again.mark.toFixed(1)} of 10`); } } } else todo = [];
+      say('Test in a real browser', `${good(v)}/${v.results.length} checks passed`);
+    } catch (e: any) { history.push({ round, failed: [`repair request failed: ${String(e?.message || e).slice(0, 120)}`] }); }
+  }
+  await team.save(); return { project, bundled: bundle(project), verification: v, rounds: round, engine, history, review: mark === null ? undefined : { first: firstMark, final: mark, left: todo.filter((f) => f.must).slice(0, 4).map((f) => f.what) } };
+}
+
+export interface BuildOpts { /** All connected models, each with the job it does best. */ team?: ModelTeam; methods?: MethodLibrary; router?: ModelRouter | null; base?: Project; lessons?: string[]; exemplar?: { request: string; index: string; files: Array<{ path: string; bytes: number }> } | null; maxRepairs?: number; onStep?: (name: string, detail: string) => void; verify?: typeof verifyProject }
 export async function buildProject(request: string, o: BuildOpts = {}): Promise<BuildResult> {
   const say = o.onStep || (() => undefined); const verify = o.verify || verifyProject; const history: BuildResult['history'] = [];
   const req = request.trim().slice(0, 6000); if (req.length < 4) throw new Error('Describe what to build.');
   const hasModel = !!o.router && o.router.candidates({ prompt: req }).length > 0;
   let project: Project | null = null; let engine = ''; let modelUsable = hasModel;
   const system = BUILD_SYSTEM + (o.lessons?.length ? `\nLESSONS FROM YOUR OWN PAST BUILDS (each one fixed a real failure):\n${o.lessons.map((l) => `- ${l}`).join('\n')}` : '') + (o.exemplar ? `\nREFERENCE: a similar earlier request ("${o.exemplar.request.slice(0, 160)}") passed every check with files ${o.exemplar.files.map((f) => f.path).join(', ')}. Its index.html began:\n${o.exemplar.index.slice(0, 2500)}\nUse it only as a structural reference; build what THIS request asks.` : '');
+  if (hasModel && o.team) try { return await buildWithTeam(req, { ...o, team: o.team }, system); } catch (e: any) { history.push({ round: 0, failed: [`the team could not finish: ${String(e?.message || e).slice(0, 160)}`] }); say('Plan and write', 'one model takes over'); }
   if (hasModel) {
     say('Plan and write', o.base ? 'asking the model to change the existing project' : 'asking the model for a complete project');
     const prompt = o.base ? `Here is an existing working project:\n${o.base.files.map((f) => `=== ${f.path} ===\n${f.content}`).join('\n\n').slice(0, 120_000)}\n\nExisting behaviour checks (keep them passing unless the change makes one obsolete):\n${JSON.stringify(o.base.checks).slice(0, 8000)}\n\nApply this change and return the COMPLETE updated project:\n${req}` : `Build this:\n${req}`;

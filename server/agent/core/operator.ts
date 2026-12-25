@@ -16,14 +16,17 @@ export interface ToolCtx { userId: string; signal: AbortSignal; memo?: Record<st
 /** What a run has really done, for an agent's finishing check. */
 export interface Facts { ok: Record<string, number>; hosts: Set<string>; memo: Record<string, any> }
 /** A specialist: its instructions, limits, and a check its answer must pass before the run may end. */
-export interface Role { id: string; name: string; brief: string; maxSteps: number; maxMs: number; check?: (answer: string, facts: Facts) => string | null; /** What the person is told when the check was never met. */ unmet?: string }
-export type StepKind = 'think' | 'tool' | 'observe' | 'steer' | 'approval' | 'final' | 'error';
+export interface Role { id: string; name: string; brief: string; maxSteps: number; maxMs: number; check?: (answer: string, facts: Facts) => string | null; /** What the person is told when the check was never met. */ unmet?: string;
+  /** Does the whole work in its own way instead of the step-by-step loop (Prime Pro). */ work?: (x: WorkCtx) => Promise<{ answer: string; note: string }>;
+  /** Reviews and improves a finished answer against the evidence that the run collected. */ lift?: (x: WorkCtx & { answer: string; evidence: string }) => Promise<{ text: string; note: string }> }
+export interface WorkCtx { userId: string; goal: string; known: string; member: boolean; signal: AbortSignal; memo: Record<string, any>; say: (what: string, detail: string) => void; notes: () => string[] }
+export type StepKind = 'work' | 'think' | 'tool' | 'observe' | 'steer' | 'approval' | 'final' | 'error';
 export interface Step { n: number; at: number; kind: StepKind; text: string; tool?: string; args?: unknown; ok?: boolean; /** Longer result kept for the model only. */ full?: string }
 export interface SavedFile { id: string; name: string }
 export const keepFile = (memo: Record<string, any> | undefined, f: SavedFile) => { if (memo) memo.files = [...(memo.files || []), { id: f.id, name: f.name }].slice(-12); };
 export type RunStatus = 'running' | 'awaiting_approval' | 'done' | 'stopped' | 'failed' | 'budget';
 export interface Pending { tool: string; args: unknown; why: string; at: number }
-export interface RunView { id: string; goal: string; status: RunStatus; steps: Step[]; pending: Pending | null; answer: string | null; error: string | null; startedAt: number; endedAt: number | null; toolCalls: number; maxSteps: number; model: string | null; agent: { id: string; name: string } | null; /** Files the run saved for the person. */ files: SavedFile[] }
+export interface RunView { id: string; goal: string; status: RunStatus; steps: Step[]; pending: Pending | null; answer: string | null; /** What was checked, in one line. */ note: string | null; error: string | null; startedAt: number; endedAt: number | null; toolCalls: number; maxSteps: number; model: string | null; agent: { id: string; name: string } | null; /** Files the run saved for the person. */ files: SavedFile[] }
 interface Run extends RunView { userId: string; member: boolean; known: string; flags: Record<string, boolean>; steer: string[]; ac: AbortController; wake: (() => void) | null; decision: boolean | null; finished: Promise<void>; role: Role | null; facts: Facts; sentBack: number }
 export interface OperatorOpts { router: () => any | null; tools: (userId: string, flags: Record<string, boolean>, run: { agent: string | null; memo: Record<string, any> }) => OperatorTool[]; now?: () => number; maxSteps?: number; maxMs?: number; approvalMs?: number; toolMs?: number }
 const HARD_STEPS = 30, HARD_MS = 15 * 60_000, PER_USER = 2, GLOBAL = 6, KEEP = 20;
@@ -52,14 +55,14 @@ export class Operator {
   async finished(userId: string, id: string) { await this.own(userId, id).finished; }
 
   start(userId: string, goal: string, flags: Record<string, boolean> = {}, as?: { role?: Role; memo?: Record<string, any>; /** Results that are already there and that this run must build on. */ known?: string; /** Started by another agent, so it does not count as one of the person's own tasks. */ helper?: boolean; /** Started by a member, not by the owner. */ member?: boolean }): RunView {
-    goal = clip(goal, 2000).trim(); if (goal.length < 3) throw new Error('Tell me the goal in a sentence.');
+    goal = clip(goal, as?.role?.work ? 6000 : 2000).trim(); if (goal.length < 3) throw new Error('Tell me the goal in a sentence.');
     if (!this.o.router()) throw new Error('No AI model is available on this server right now, so I cannot plan steps. Add a free model key, or use the single-purpose panels.');
     const mine = [...this.runs.values()].filter((r) => r.userId === userId && (r.status === 'running' || r.status === 'awaiting_approval')); if (mine.length >= PER_USER && !as?.helper) throw new Error('Two tasks are already running for you. Stop one or wait for it to finish.');
     if (as?.member) { if (mine.length) throw new Error('One task is already running for you. Wait for its answer first.'); if ([...this.runs.values()].filter((r) => r.member && !r.endedAt).length >= MEMBERS_AT_ONCE) throw new Error('Prime\'s agents are all busy helping other members. Try again in a few minutes.'); }
     if ([...this.runs.values()].filter((r) => r.status === 'running' || r.status === 'awaiting_approval').length >= GLOBAL) throw new Error('The server is busy with other tasks. Try again in a minute.');
     const cut = this.now() - 2 * 3600_000; for (const [k, r] of this.runs) if ((r.endedAt ?? r.startedAt) < cut && r.endedAt) this.runs.delete(k);
     const old = [...this.runs.values()].filter((r) => r.userId === userId && r.endedAt).sort((a, b) => a.startedAt - b.startedAt); while (old.length >= KEEP) this.runs.delete(old.shift()!.id);
-    const r: Run = { id: crypto.randomUUID(), userId, flags, goal, status: 'running', steps: [], pending: null, answer: null, error: null, startedAt: this.now(), endedAt: null, toolCalls: 0, maxSteps: Math.min(HARD_STEPS, as?.role?.maxSteps ?? this.o.maxSteps ?? 14), model: null, agent: as?.role ? { id: as.role.id, name: as.role.name } : null, files: [], member: !!as?.member, known: clip(as?.known, 9000), role: as?.role ?? null, facts: { ok: {}, hosts: new Set(), memo: as?.memo ?? {} }, sentBack: 0, steer: [], ac: new AbortController(), wake: null, decision: null, finished: Promise.resolve() };
+    const r: Run = { id: crypto.randomUUID(), userId, flags, goal, status: 'running', steps: [], pending: null, answer: null, note: null, error: null, startedAt: this.now(), endedAt: null, toolCalls: 0, maxSteps: Math.min(HARD_STEPS, as?.role?.maxSteps ?? this.o.maxSteps ?? 14), model: null, agent: as?.role ? { id: as.role.id, name: as.role.name } : null, files: [], member: !!as?.member, known: clip(as?.known, 9000), role: as?.role ?? null, facts: { ok: {}, hosts: new Set(), memo: as?.memo ?? {} }, sentBack: 0, steer: [], ac: new AbortController(), wake: null, decision: null, finished: Promise.resolve() };
     this.runs.set(r.id, r); r.finished = this.loop(r).catch((e) => this.end(r, 'failed', clip(e?.message || e, 300))); return this.view(r);
   }
   steer(userId: string, id: string, text: string) { const r = this.own(userId, id); if (r.endedAt) throw new Error('That task has already finished.'); const t = clip(text, 1000).trim(); if (!t) throw new Error('Write what should change.'); if (r.steer.length >= 5) throw new Error('Let me apply the earlier notes first.'); r.steer.push(t); this.add(r, 'steer', t); r.wake?.(); return this.view(r); }
@@ -69,6 +72,11 @@ export class Operator {
 
   private async loop(r: Run) {
     const maxMs = Math.min(HARD_MS, r.role?.maxMs ?? this.o.maxMs ?? 5 * 60_000); let t0 = this.now(); const seen = new Map<string, number>(); let bad = 0, warned = false;
+    const ctx = (): WorkCtx => ({ userId: r.userId, goal: r.goal, known: r.known, member: r.member, signal: r.ac.signal, memo: r.facts.memo, say: (what, detail) => { if (!r.endedAt) { r.toolCalls++; this.add(r, 'work', `${what}: ${detail}`, { ok: true }); } }, notes: () => r.steps.filter((s) => s.kind === 'steer').map((s) => s.text) });
+    if (r.role?.work) {
+      const late = setTimeout(() => this.end(r, 'budget', 'I ran out of time before the work was finished. Try again, or ask for a smaller part.'), maxMs); (late as any).unref?.();
+      try { const out = await r.role.work(ctx()); if (r.endedAt) return; r.note = out.note || null; return this.end(r, 'done', out.answer); } catch (e: any) { return this.end(r, 'failed', clip(e?.message || e, 300)); } finally { clearTimeout(late); }
+    }
     while (!r.endedAt) {
       if (this.now() - t0 > maxMs) return this.end(r, 'budget', 'I ran out of time before finishing. Here is what was done so far in the steps above.');
       if (r.toolCalls >= r.maxSteps) return this.end(r, 'budget', `I reached the limit of ${r.maxSteps} actions before finishing. The steps above show what was done.`);
@@ -81,8 +89,12 @@ export class Operator {
       const fin = out?.final?.answer, act = out?.action; if ((fin && act) || (!fin && !act?.tool)) { if (++bad >= 3) return this.end(r, 'failed', 'The AI model did not return a usable step three times in a row.'); this.add(r, 'error', 'The model did not choose exactly one next step; asking again.'); continue; }
       bad = 0;
       if (fin) {
-        const answer = clip(fin, 12_000); const gap = r.role?.check?.(answer, r.facts) ?? null;
+        let answer = clip(fin, 12_000); const gap = r.role?.check?.(answer, r.facts) ?? null;
         if (gap && r.sentBack < 2 && r.toolCalls < r.maxSteps) { r.sentBack++; this.add(r, 'observe', `Not finished yet: ${gap}`, { ok: false }); continue; }
+        if (r.role?.lift && !gap) {
+          const evidence = r.steps.filter((s) => s.full && s.ok).map((s) => `${s.tool}: ${s.full}`).reverse().join('\n\n').slice(0, 16_000);
+          const better = await r.role.lift({ ...ctx(), answer, evidence }).catch(() => null); if (r.endedAt) return; if (better?.text && !r.role.check?.(better.text, r.facts)) { answer = better.text; r.note = better.note || null; }
+        }
         return this.end(r, 'done', gap ? `${answer}\n\nPlease note: ${r.role?.unmet ?? 'this answer could not be fully checked.'}` : answer);
       }
       const tool = tools.find((t) => t.name === String(act.tool)); const args = act.args && typeof act.args === 'object' ? act.args : {};

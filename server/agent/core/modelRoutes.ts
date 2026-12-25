@@ -4,6 +4,7 @@ import { checkKey, currentModel, PROVIDERS, refreshModels } from './providers.js
 import { keyProblem, type ModelKeys } from './modelKeys.js';
 import { council } from './brain.js';
 import { FairUse } from './fairUse.js';
+import type { ModelTeam } from './modelTeam.js';
 
 /** The models Prime can use, in plain words. `id` is the router's id; the exact version in use comes from the service's own list. */
 export const MODELS: { id: string; name: string; maker: string; good: string; needs: 'google' | 'groq' | 'openrouter'; repo?: string }[] = [
@@ -23,14 +24,15 @@ const LIMITS: Record<string, string> = {
   groq: 'Free: about 100 questions a day for each model. No card needed.',
   openrouter: 'Free: 50 questions a day in total. No card needed.',
 };
-interface Host { router: () => ModelRouter; keys: () => ModelKeys; staff: (req: Request, res: Response) => Promise<string>; member: (req: Request, res: Response) => Promise<string>; isStaff: (req: Request) => boolean; limited: (k: string, n: number) => boolean; fail: (res: Response, e: unknown, code?: number) => unknown; googleReady: () => boolean; fetch?: typeof fetch }
+interface Host { router: () => ModelRouter; /** Which job each model has in Prime Pro, and the marks its work got. */ team?: () => ModelTeam; keys: () => ModelKeys; staff: (req: Request, res: Response) => Promise<string>; member: (req: Request, res: Response) => Promise<string>; isStaff: (req: Request) => boolean; limited: (k: string, n: number) => boolean; fail: (res: Response, e: unknown, code?: number) => unknown; googleReady: () => boolean; fetch?: typeof fetch }
 
-export function modelReport(h: Pick<Host, 'router' | 'keys' | 'googleReady'>) {
+export function modelReport(h: Pick<Host, 'router' | 'keys' | 'googleReady' | 'team'>) {
+  const work = new Map((h.team?.().report() ?? []).map((x) => [x.id, x]));
   const live = new Map(h.router().capabilities().map((c) => [c.id, c])); const env = h.keys().settings();
   const models = MODELS.map((m) => {
     const c = live.get(m.id); const p = PROVIDERS.find((x) => x.id === m.needs); const fm = p?.models.find((x) => `${p.id}:${x.id}` === m.id); const now = p && fm ? currentModel(p, fm) : m.id.slice(m.id.indexOf(':') + 1);
     const hasKey = m.needs === 'google' ? h.googleReady() : !!(p?.keyEnv && env[p.keyEnv]); const s = c?.stats;
-    return { ...m, state: c ? 'ready' as const : hasKey ? 'not_offered' as const : 'needs_key' as const, version: now, vision: !!c?.vision, answered: s ? s.calls - s.fails : 0, failed: s?.fails ?? 0, avgMs: s && s.calls ? Math.round(s.ms / s.calls) : null };
+    return { ...m, state: c ? 'ready' as const : hasKey ? 'not_offered' as const : 'needs_key' as const, version: now, vision: !!c?.vision, answered: s ? s.calls - s.fails : 0, failed: s?.fails ?? 0, avgMs: s && s.calls ? Math.round(s.ms / s.calls) : null, jobs: work.get(m.id)?.jobs ?? [], marks: work.get(m.id)?.marks ?? [], restsFor: c ? Math.ceil(h.router().restLeft(m.id) / 1000) : 0 };
   });
   const providers = [{ id: 'google', label: 'Google', source: h.googleReady() ? 'server' as const : null, signup: 'https://aistudio.google.com/apikey', limit: LIMITS.google, canAdd: false }, ...PROVIDERS.filter((p) => p.suggest).map((p) => ({ id: p.id, label: p.label, source: h.keys().source(p.id), signup: p.signup, limit: LIMITS[p.id], canAdd: true }))]
     .map((p) => ({ ...p, unlocks: MODELS.filter((m) => m.needs === p.id).map((m) => m.name) }));

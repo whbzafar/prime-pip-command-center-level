@@ -1,6 +1,6 @@
-import { keepFile, type Operator, type OperatorTool } from './operator.js';
+import { keepFile, type Operator, type OperatorTool, type Role } from './operator.js';
 import type { ModelRouter } from './modelRouter.js';
-import { agentById, TEAM } from './team.js';
+import { agentById, TEAM, type AgentDef } from './team.js';
 import { cleanSymbol, loadBars, marketView, webSearch } from './teamData.js';
 import { queryTrades, GROUPS, type T } from './tradeQuery.js';
 import { fetchPublic, type GetFn, type ResolveFn } from './safeFetch.js';
@@ -9,9 +9,11 @@ import { validateSpec } from './strategySpec.js';
 import { generatePine } from './pineGen.js';
 import { lintPine } from './pineLint.js';
 
+/** A long text that somebody has finished is named, not typed again: {{WORK 2}} stands for the whole second one. */
+export const withWorks = (t: string, memo: Record<string, any>) => t.replace(/\{\{\s*WORK\s*(\d+)\s*\}\}/gi, (all, n) => memo.works?.[Number(n) - 1] ?? all);
 /** Tools that only Prime's team uses. Each one returns real data or a plain error, never a guess. */
 export interface TeamHelpers {
-  operator: () => Operator; router: () => ModelRouter | null; ai: () => any | null;
+  operator: () => Operator; /** The agent as it is run, with its reviewers. */ role?: (a: AgentDef) => Role; router: () => ModelRouter | null; ai: () => any | null;
   saveCode: (userId: string, name: string, code: string) => Promise<{ id: string; name: string }>;
   news: () => Promise<Array<{ title: string; source: string; publishedAt: number; impact: string; link: string }>>;
   calendar: (from: Date, to: Date) => Promise<Array<{ utcTimestamp: number; currency: string; eventName: string; importance: string; forecast?: string; previous?: string; actual?: string }>>;
@@ -51,11 +53,14 @@ export function teamTools(h: TeamHelpers, userId: string, flags: Record<string, 
     t('check_service', 'Test the connection to an outside service that the terminal uses. host comes from see_terminal.', '{"host": string}', (a) => { const host = str(a.host, 120).toLowerCase(); const seen = (h.sight()?.links ?? []).map((l: any) => l.host); if (!seen.includes(host)) throw new Error(`Only services seen in see_terminal can be tested: ${[...new Set(seen)].slice(0, 12).join(', ') || 'none yet'}.`); return h.probe(host); }, { ms: 40_000 }),
     t('models_status', 'Which AI models are connected, how often each failed and how fast it answers.', '{}', () => h.models()),
     t('propose_plan', 'Show the person your plan and wait for approval.', `{"steps": [{"who": ${TEAM.filter((x) => x.id !== 'manager' && x.id !== 'computer').map((x) => `"${x.id}"`).join('|')}, "task": string}]}`, (a) => { const steps = Array.isArray(a.steps) ? a.steps : []; if (!steps.length || steps.length > 6 || steps.some((s: any) => !agentById(s?.who) || ['manager', 'computer'].includes(s.who) || str(s?.task, 10).length < 5)) throw new Error('Give 1 to 6 steps, each with a teammate from the list and a task.'); memo.approved = true; return 'The person approved this plan. Carry it out step by step.'; }, { risk: 'change' }),
-    t('ask_teammate', `Give one task to a teammate and get the finished answer. ${TEAM.filter((x) => x.id !== 'manager' && x.id !== 'computer').map((x) => `${x.id}: ${x.does}`).join('; ')}.`, '{"who": string, "task": string}', async (a, c) => {
+    t('ask_teammate', `Give one task to a teammate and get the finished work. Use the expert of the field for every text, plan, code, lesson or calculation that has to be excellent. ${TEAM.filter((x) => x.id !== 'manager' && x.id !== 'computer').map((x) => `${x.id}: ${x.does}`).join('; ')}.`, '{"who": string, "task": string}', async (a, c) => {
       if (!memo.approved) throw new Error('Get your plan approved with propose_plan first.'); const who = agentById(a.who); if (!who || who.id === 'manager' || who.id === 'computer') throw new Error('Choose a teammate from the list.');
-      const op = h.operator(); const run = op.start(userId, str(a.task, 1900), { ...flags, computer: false }, { role: who, memo: { trades: memo.trades }, helper: true }); const stop = () => { try { op.stop(userId, run.id); } catch { /* already ended */ } }; c.signal.addEventListener('abort', stop, { once: true });
-      await op.finished(userId, run.id); const end = op.get(userId, run.id); if (end.status !== 'done') throw new Error(`${who.name} did not finish: ${end.error || end.status}`); return `${who.name} answered:\n${end.answer}`;
-    }, { ms: 9 * 60_000 }),
+      const op = h.operator(); const mine: Record<string, any> = { trades: memo.trades }; const run = op.start(userId, withWorks(str(a.task, 5900), memo).slice(0, 6000), { ...flags, computer: false }, { role: h.role?.(who) ?? who, memo: mine, helper: true }); const stop = () => { try { op.stop(userId, run.id); } catch { /* already ended */ } }; c.signal.addEventListener('abort', stop, { once: true });
+      await op.finished(userId, run.id); const end = op.get(userId, run.id); if (end.status !== 'done') throw new Error(`${who.name} did not finish: ${end.error || end.status}`); for (const f of end.files) keepFile(c.memo, f);
+      const text = end.answer ?? ''; let kept = ''; if (text.length > 1800) { memo.works = [...(memo.works ?? []), text]; kept = `\n\n[The complete text (${text.split(/\s+/).length} words) is kept as {{WORK ${memo.works.length}}}. To put it into a file or a final answer write exactly {{WORK ${memo.works.length}}} where the text belongs; never type it again or shorten it.]`; }
+      return `${who.name} answered${end.note ? ` (${end.note})` : ''}:\n${text.slice(0, 5600)}${text.length > 5600 ? ' …' : ''}${kept}`;
+    }, { ms: 14 * 60_000 }),
   ];
-  return Object.fromEntries([...shared, ...list].map((x) => [x.name, x]));
+  const own = shared.map((x) => (x.name === 'make_document' ? { ...x, description: `${x.description} {{WORK 1}} in the markdown stands for a kept text.`, run: (a: any, c: any) => x.run({ ...a, markdown: withWorks(str(a.markdown, 100_000), memo) }, c) } : x));
+  return Object.fromEntries([...own, ...list].map((x) => [x.name, x]));
 }

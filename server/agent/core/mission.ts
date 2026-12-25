@@ -3,6 +3,7 @@ import type { Kv } from './persist.js';
 import type { ModelRouter } from './modelRouter.js';
 import type { Operator, OperatorTool, Role, SavedFile } from './operator.js';
 import { untrusted } from './guard.js';
+import { withWorks } from './teamTools.js';
 
 /**
  * PRIME MISSION — Prime carries out a whole job himself, with every module he has.
@@ -27,7 +28,7 @@ export const MODULES: Module[] = [
   { id: 'create', name: 'Create', does: 'make documents, pictures, music, short videos and 3D models as files', tools: ['make_document', 'make_picture', 'make_music', 'make_video', 'make_3d_model'] },
   { id: 'journal', name: 'Trade journal', does: 'exact numbers from the owner\'s own trades', tools: ['query_trades'] },
   { id: 'memory', name: 'Memory and skills', does: 'look up what the owner taught Prime, and use the skills he has learned', tools: ['recall', 'use_skill'] },
-  { id: 'team', name: 'Specialists', does: 'give one part to a specialist agent and get the finished answer', tools: ['ask_teammate'] },
+  { id: 'team', name: 'Specialists', does: 'experts for every field (writer, script writer, teacher, translator, software engineer, code reviewer, system planner, designer, marketing, business, numbers, contracts, planner, researcher and more): each makes finished work that two reviewers check. Use it for every text, plan, lesson, code or calculation that has to be excellent', tools: ['ask_teammate'] },
   { id: 'files', name: 'Computer files', does: 'look at, write and organise files on the owner\'s computer, run a command, open a website there', tools: ['computer_look', 'computer_do'] },
   { id: 'screen', name: 'Computer screen', does: 'use any program on the owner\'s computer by looking at the screen and using mouse and keyboard', tools: ['use_screen'] },
   { id: 'terminal', name: 'This terminal', does: 'see what is slow or failing in the terminal itself and test its connections', tools: ['see_terminal', 'check_service', 'models_status'] },
@@ -159,7 +160,7 @@ export class MissionControl {
   async remove(userId: string, id: string) { const m = await this.read(userId, id); if (this.live.has(id)) throw new Error('Stop the mission first.'); await this.d.kv().del(this.key(m)); }
 
   private end(l: Live, status: MissionStatus, text: string) {
-    if (l.m.endedAt) return; l.m.endedAt = this.now(); l.m.status = status; l.m.question = null; if (status === 'succeeded' || status === 'incomplete') l.m.answer = text; else l.m.error = text;
+    if (l.m.endedAt) return; l.m.endedAt = this.now(); l.m.status = status; l.m.question = null; if (status === 'succeeded' || status === 'incomplete') l.m.answer = withWorks(text, l.memo).slice(0, 60_000); else l.m.error = text;
     for (const s of l.m.steps) if (s.status === 'waiting' || s.status === 'running') s.status = 'skipped';
     l.ac.abort(); l.reply?.(null); l.reply = null; l.go?.(); l.go = null; this.note(l, status === 'succeeded' ? 'Finished: every requirement is supported by evidence.' : status === 'incomplete' ? 'Ended with something left open.' : text);
   }
@@ -233,6 +234,7 @@ Rules:
     const role: Role = { id: 'prime', name: 'Prime', maxSteps: Math.max(3, Math.min(12, LIMITS.actions - m.actions)), maxMs: 14 * 60_000, unmet: 'this step names no evidence.',
       brief: `You are Prime himself, doing one step of a mission for your owner. Do only this step, with your tools.
 The whole goal: ${clip(m.goal, 900)}
+When a specialist's complete text is kept under a name like {{WORK 1}}, write that name in your final answer, so that a later step can put the whole text into a file.
 ${m.steps.some((x) => x.id !== s.id && x.plan === s.plan) ? `The other steps are done separately, before or after yours. Never do them and never say they are missing: ${m.steps.filter((x) => x.id !== s.id && x.plan === s.plan).map((x) => `${x.id} ${clip(x.title, 160)}`).join('; ')}\n` : ''}What must be true at the end of the whole mission: ${m.requirements.map((r) => `${r.id} ${r.text}`).join('; ')}${m.notes.length ? `\nNotes from the owner: ${m.notes.slice(-5).join(' | ')}` : ''}
 Every tool result begins with its evidence number, for example [E3]. In your final answer put the number behind each fact it supports, like "Gold closed at 4,120 [E3]". Never cite a number you did not receive.
 The final answer holds the complete result of this step (the text, the numbers, the file names), not a description of what you did. If the step cannot be done, say exactly what is missing. Ask the owner only for a wish or a choice, never for facts or for the results of other steps. Write in the language of the goal.`,

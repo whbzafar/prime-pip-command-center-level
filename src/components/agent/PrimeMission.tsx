@@ -1,3 +1,5 @@
+import { RichText } from './RichText';
+import { useAppTester } from './appTester';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { tradesForTeam } from './PrimeTeam';
 
@@ -26,7 +28,7 @@ const Linked: React.FC<{ text: string }> = ({ text }) => <>{text.split(/(https:\
 export const PrimeMission: React.FC = () => {
   const [open, setOpen] = useState(false); const [modules, setModules] = useState<Module[]>([]); const [rows, setRows] = useState<Row[]>([]); const [model, setModel] = useState(true); const [goal, setGoal] = useState('');
   const [m, setM] = useState<Mission | null>(null); const [note, setNote] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const box = useRef<HTMLElement>(null);
-  const live = !!m && LIVE.includes(m.status); const running = live || rows.some(r => LIVE.includes(r.status));
+  const live = !!m && LIVE.includes(m.status); useAppTester(live); const running = live || rows.some(r => LIVE.includes(r.status));
   const load = useCallback(async () => { try { const has = (await tradesForTeam()).length > 0; const r = await call(has ? '?trades=1' : ''); setModules(r.modules); setRows(r.missions); setModel(r.model); return r.missions as Row[]; } catch (e: any) { setErr(e.message); return []; } }, []);
   const show = useCallback(async (id: string) => { try { setM((await call(`/${id}`)).mission); setErr(''); } catch (e: any) { setErr(e.message); } }, []);
   useEffect(() => { if (!open) return; void load().then(list => { const on = list.find(r => LIVE.includes(r.status) || r.status === 'interrupted'); if (on) void show(on.id); }); }, [open, load, show]);
@@ -65,7 +67,7 @@ export const PrimeMission: React.FC = () => {
         </div>)}
         {m.question && <p className="rounded-xl border border-cyan-400/40 bg-cyan-500/10 p-3 font-semibold text-cyan-50" dir="auto" data-testid="mission-question">{m.question}</p>}
         {live && <form onSubmit={e => { e.preventDefault(); if (note.trim()) void act('say', { text: note }); }} className="flex gap-2"><label className="flex-1"><span className="sr-only">{m.question ? 'Your answer' : 'New instruction'}</span><input value={note} onChange={e => setNote(e.target.value)} placeholder={m.question ? 'Write your answer' : 'Change direction: write a new instruction'} dir="auto" className="w-full rounded-lg border border-white/15 bg-black/40 px-3 py-2 outline-none focus:border-cyan-300" data-testid="mission-note" /></label><button className="rounded-lg border border-white/20 px-4 disabled:opacity-40" disabled={!note.trim()}>Send</button></form>}
-        {m.answer && <div className="whitespace-pre-wrap rounded-xl bg-black/30 p-3 leading-relaxed text-slate-100" dir="auto" data-testid="mission-answer"><Linked text={m.answer} /></div>}
+        {m.answer && <div className="rounded-xl bg-black/30 p-4" data-testid="mission-answer"><RichText text={m.answer} /></div>}
         {m.error && <p className="text-rose-200">{m.error}</p>}
         {m.files.length > 0 && <ul className="flex flex-wrap gap-2" aria-label="Files">{m.files.map(f => <li key={f.id}><a href={`/api/agent/core/artifacts/${f.id}/file?download=1`} className="inline-block rounded-lg border border-emerald-400/40 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:border-emerald-300">Download {f.name}</a></li>)}</ul>}
         {m.requirements.length > 0 && <div><h4 className="text-xs font-bold text-slate-300">What must be true at the end</h4><ul className="mt-1.5 space-y-1.5">{m.requirements.map(r => <li key={r.id} className="flex gap-2" dir="auto"><span aria-hidden className={`w-4 shrink-0 text-center font-bold ${MARK[r.status][2]}`}>{MARK[r.status][0]}</span><span className="min-w-0"><span className="text-slate-100">{r.text}</span> <span className={`text-xs ${MARK[r.status][2]}`}>{MARK[r.status][1]}</span>{r.why && <span className="block text-xs text-slate-400">{r.why}{r.evidence.length > 0 && ` (${r.evidence.join(', ')})`}</span>}</span></li>)}</ul></div>}
