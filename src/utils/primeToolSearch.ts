@@ -64,6 +64,7 @@ export function toolSession(tools:Tool[],task:string,preview:boolean,user=''){
   discover(task)
   const seen=new Set<string>()
   return {
+    observe:(name:string,result:unknown)=>{if(allowed.has(name))learn(name,result)},
     list:()=>[search,...Array.from(active).sort((a,b)=>weight(b)-weight(a)).flatMap(n=>allowed.has(n)?[allowed.get(n)!]:[])],
     async run(call:Call,execute:(name:string,args:any)=>Promise<any>){
       const {name,args={}}=call

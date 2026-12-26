@@ -84,6 +84,34 @@ function ask(question) {
 // ---------- Prime Drive (optional files next to this one) ----------
 let drive = null; const HERE = path.dirname(fileURLToPath(import.meta.url));
 const canDrive = () => process.platform === 'win32' && ['prime-drive.mjs', 'prime-hands.ps1'].every((f) => fs.existsSync(path.join(HERE, f)));
+// Only fixed application binaries. Never interpret a model-supplied path or arguments.
+export function launchTarget(goal) {
+  const names = {'open google chrome':'chrome','open chrome':'chrome','open notepad':'notepad','open calculator':'calc','open paint':'mspaint'};
+  const key=String(goal).trim().toLowerCase();
+  return Object.hasOwn(names,key)?names[key]:null;
+}
+let pendingApp=null;
+async function launchApp(goal,confirm,runId){
+  const app=launchTarget(goal);
+  if(!app||process.platform!=='win32')throw Error('Unsupported desktop launch.');
+  const candidates=app==='chrome'
+    ? [process.env.ProgramFiles,process.env['ProgramFiles(x86)'],process.env.LOCALAPPDATA].filter(Boolean).map(dir=>path.join(dir,'Google','Chrome','Application','chrome.exe'))
+    : [path.join(process.env.SystemRoot||'C:\\Windows','System32',app+'.exe')];
+  const file=candidates.find(f=>path.isAbsolute(f)&&fs.existsSync(f));
+  if(!file)throw Error('Application not found on this Windows PC.');
+  if(!await confirm('[Prime] '+goal+' on this PC? (y/N) '))return {declined:true};
+  pendingApp={file,runId,until:Date.now()+15000};
+  return {approved:true};
+}
+function executeLaunch(runId){
+  const ticket=pendingApp;pendingApp=null;
+  if(!ticket||!runId||ticket.runId!==runId||ticket.until<Date.now())throw Error('Expired application approval.');
+  return new Promise((resolve,reject)=>{
+    const child=spawn(ticket.file,[],{shell:false,detached:true,stdio:'ignore'});
+    child.once('error',reject);
+    child.once('spawn',()=>{child.unref();resolve({launched:true})});
+  });
+}
 async function driving(c) {
   if (!canDrive()) throw new Error('Screen control needs Windows and the files prime-drive.mjs and prime-hands.ps1 in the same folder as this program.');
   if (!drive) { const { DriveSession } = await import('./prime-drive.mjs'); drive = new DriveSession({ confirm: ask, log }); }
@@ -93,6 +121,9 @@ async function driving(c) {
 // ---------- actions ----------
 export async function perform(c, cfg, confirm = ask) {
   const a = c.args || {}; const roots = cfg.roots;
+  if(c.action==='drive_start' && a.launch===true)return launchApp(a.goal,confirm,a.runId);
+  if(c.action==='drive_act'&&a.launch===true)return executeLaunch(a.runId);
+  if(c.action==='drive_stop')pendingApp=null;
   if (String(c.action).startsWith('drive_')) return driving(c); // asks for the whole session, then checks every single step
   if (!READ_ONLY.has(c.action)) {
     if (c.action === 'run' && !cfg.allowShell) throw new Error('Terminal commands are switched off on this computer. Start the companion with --allow-shell to allow them (each one is still asked).');
@@ -181,7 +212,7 @@ async function main() {
   for (const r of roots) if (!fs.existsSync(r) || !fs.statSync(r).isDirectory()) { console.error(`Allowed folder does not exist: ${r}`); process.exit(1); }
   if (roots.some((r) => path.resolve(r) === path.parse(r).root || path.resolve(r) === HOME)) console.log('Warning: you allowed a whole drive or your entire home folder. Prime Agent can read anything in it. A dedicated folder is safer.');
   const allowShell = !!(o.allowShell ?? cfg.allowShell);
-  const capabilities = ['files', 'open', 'screenshot', ...(allowShell ? ['shell'] : []), ...(canDrive() ? ['drive'] : [])]; try { createRequire(path.join(process.cwd(), 'x.js')).resolve('playwright-core'); capabilities.push('browser'); } catch { try { createRequire(path.join(path.dirname(fileURLToPath(import.meta.url)), 'x.js')).resolve('playwright-core'); capabilities.push('browser'); } catch { /* optional */ } }
+  const capabilities = ['files', 'open', 'screenshot', ...(allowShell ? ['shell'] : []), ...(canDrive() ? ['drive','launch-v1'] : [])]; try { createRequire(path.join(process.cwd(), 'x.js')).resolve('playwright-core'); capabilities.push('browser'); } catch { try { createRequire(path.join(path.dirname(fileURLToPath(import.meta.url)), 'x.js')).resolve('playwright-core'); capabilities.push('browser'); } catch { /* optional */ } }
   const api = async (p, method = 'GET', body, token = cfg.token) => { const r = await fetch(`${server}/api/agent/core/companion${p}`, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(40_000) }); const j = await r.json().catch(() => ({})); if (!r.ok || j.ok === false) { const e = new Error(j.error || `HTTP ${r.status}`); e.status = r.status; throw e; } return j; };
   if (o.code) {
     const j = await api('/claim', 'POST', { code: o.code, name: o.name || os.hostname(), platform: `${process.platform}/${process.arch}`, roots, capabilities, version: VERSION }, null);

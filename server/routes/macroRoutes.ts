@@ -1,3 +1,4 @@
+import {fedRates} from '../macro/fedRates.js';
 import { latestCurve } from '../macro/sources/fred.js';
 import { issuerLink } from '../macro/sources/issuerReports.js';
 import { fundamentalSymbol } from '../../src/utils/fundamentalSymbol.js';
@@ -100,6 +101,11 @@ macroRouter.get('/universe', async (_req: Request, res: Response) => {
     cacheHeaders(res, s);
     res.json({ ok: true, data: buildUniverseMap(s) });
   } catch (err) { fail(res, err); }
+});
+
+macroRouter.get('/fed-rates', async (_req:Request,res:Response)=>{
+  try{const data=await fedRates();res.setHeader('Cache-Control','public, max-age=30');res.json({ok:true,data})}
+  catch{res.status(503).json({ok:false,error:'Official rate data unavailable'})}
 });
 
 /** GET /api/macro/scenario/presets — ready-made what-ifs plus every pillar a custom shock can target. */

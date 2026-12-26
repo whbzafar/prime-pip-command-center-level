@@ -5,7 +5,7 @@ import { youtubeId } from '../../src/utils/primeVideo.js';
 import express, { Router, type Request, type Response } from 'express';
 import { editHistory, conversations, listChats, changeChat, ConversationError, type PersonalSpace } from './conversations.js';
 import { GoogleGenAI } from '@google/genai';
-import { durableEnabled, sealedEnabled, privateListGet, privateListUpdate } from '../durableStore.js';
+import { mountedData, durableEnabled, sealedEnabled, privateListGet, privateListUpdate } from '../durableStore.js';
 import { aiKey, freeModels } from './aiKeys.js';
 
 /**
@@ -79,14 +79,14 @@ const limited = (k: string, perMin: number) => {
 type Space = PersonalSpace;
 const EMPTY: Space = { history: [], memories: [] };
 // Do not overwrite a remote conversation on a transient storage outage.
-const localArchive=!durableEnabled&&!sealedEnabled&&process.env.NODE_ENV==='production'&&!process.env.VERCEL;
+const localArchive=mountedData||!durableEnabled&&!sealedEnabled&&process.env.NODE_ENV==='production'&&!process.env.VERCEL;
 const temporary = !durableEnabled && !sealedEnabled&&!localArchive;
 let archive:import('node:sqlite').DatabaseSync|undefined;
 function chatDb(){
  if(!archive){
  const sqlite=process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
  const db=new sqlite.DatabaseSync('data/prime-conversations.sqlite');
- db.exec('CREATE TABLE IF NOT EXISTS spaces(owner TEXT PRIMARY KEY, data TEXT NOT NULL); PRAGMA secure_delete=ON');
+ db.exec('CREATE TABLE IF NOT EXISTS imported(owner TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS spaces(owner TEXT PRIMARY KEY, data TEXT NOT NULL); PRAGMA secure_delete=ON');
  archive=db;
  }
  return archive;
@@ -101,8 +101,38 @@ function recent(key:string) {
   if(item && item.until>Date.now())return item.space;
   sessions.delete(key);return {...EMPTY};
 }
+// Single-server Docker volume: commit locally even when remote reads are
+// quota-blocked. Import the old archive once, never upload a partial copy.
+const imports=new Map<string,Promise<void>>();
+const retry=new Map<string,number>();
+async function importSpace(key:string){
+  if(!mountedData||(!durableEnabled&&!sealedEnabled))return;
+  const db=chatDb();
+  if(db.prepare('SELECT owner FROM imported WHERE owner=?').get(key)||Date.now()<(retry.get(key)||0))return;
+  const active=imports.get(key);
+  if(active)return active;
+  const task=(async()=>{
+    const list=await privateListGet(key);
+    if(!list){retry.set(key,Date.now()+60000);return}
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      if(!db.prepare('SELECT owner FROM imported WHERE owner=?').get(key)){
+        const local=localSpace(key);
+        const old:Space={...EMPTY,...(list[0]||{})};
+        const chats=conversations(local);
+        const ids=new Set(chats.map(c=>c.id));
+        const next={...local,history:[],conversations:[...chats,...conversations(old).filter(c=>!ids.has(c.id))],
+          memories:[...old.memories,...local.memories].slice(-60)};
+        db.prepare('INSERT OR REPLACE INTO spaces VALUES (?,?)').run(key,JSON.stringify(next));
+        db.prepare('INSERT OR IGNORE INTO imported VALUES (?)').run(key);
+      }
+      db.exec('COMMIT');retry.delete(key);
+    }catch(e){db.exec('ROLLBACK');throw e}
+  })().catch(()=>{retry.set(key,Date.now()+60000)}).finally(()=>imports.delete(key));
+  imports.set(key,task);return task;
+}
 async function readSpace(key:string):Promise<Space>{
-  if(localArchive)return localSpace(key);
+  if(localArchive){await importSpace(key);return localSpace(key)}
   if(temporary)return recent(key);
   const l=await privateListGet(key);
   if(!l)throw Error('storage unavailable');
@@ -111,6 +141,7 @@ async function readSpace(key:string):Promise<Space>{
 }
 async function writeSpace(key: string, fn: (s: Space) => Space): Promise<Space> {
   if(localArchive){
+    await importSpace(key);
     const db=chatDb();
     db.exec('BEGIN IMMEDIATE');
     try{
@@ -146,7 +177,7 @@ assistRouter.get('/me/state', async (req, res) => {
     const records = conversations(s);
     const chats = listChats(records);
     const active = records.find(chat => chat.id === (req.query.chat || chats[0]?.id));
-    res.json({ ok: true, temporary, chats, active: active?.id, history: active?.lines || [], memories: s.memories.slice(-60) });
+    res.json({ ok: true, temporary, archivePending:retry.has(key), chats, active: active?.id, history: active?.lines || [], memories: s.memories.slice(-60) });
   } catch { res.status(503).json({ ok: false, error: 'Chat history is temporarily unavailable.' }); }
 });
 assistRouter.post('/me/history', express.json({ limit: '1mb' }), async (req, res) => {
@@ -155,6 +186,7 @@ assistRouter.post('/me/history', express.json({ limit: '1mb' }), async (req, res
   if (limited(`hist:${key}`, 30)) return res.status(429).json({ ok: false });
   const lines = Array.isArray(req.body?.lines) ? req.body.lines : [];
   try {
+    if(req.body?.clearAll===true&&mountedData){await importSpace(key);if(retry.has(key))return res.status(503).json({ok:false,error:"Older history unavailable. Retry clearing after recovery."})}
     if(req.body?.clearAll===true||req.body?.title!==undefined){
       const data=await writeSpace(key,s=>editHistory(s,req.body));
       return res.json({ok:true,chats:listChats(conversations(data))});
@@ -175,6 +207,7 @@ assistRouter.post('/me/history', express.json({ limit: '1mb' }), async (req, res
       const previous=conversations(s).find(c=>c.id===id);
       const keep=req.body.keep??0;
       if(!Number.isSafeInteger(keep)||keep<0||keep>(previous?.lines.length??0))throw new ConversationError(409,'Reopen this chat before saving.');
+      if(!remove&&previous&&previous.revision===revision+1&&JSON.stringify(previous.lines.slice(keep))===JSON.stringify(cleaned))return s;
       return changeChat(s,id,revision,remove?null:[...(previous?.lines.slice(0,keep)||[]),...cleaned]);
     });
     res.json({ ok: true, chats: listChats(conversations(updated)) });
