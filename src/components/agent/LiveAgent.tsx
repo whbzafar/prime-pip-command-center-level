@@ -299,4 +299,4 @@ export function PrimeStarters({busy,ask}:{busy:boolean;ask:(q:string)=>void}){
  })}</div>
 }
 
-export const LiveDock: React.FC<React.ComponentProps<typeof LiveDockInner>> = props => <><LiveDockInner {...props}/>{!props.locked && props.userId && <React.Fragment key={props.userId}><DeviceSession owner={props.role==="owner"}/></React.Fragment>}</>;
+export const LiveDock: React.FC<React.ComponentProps<typeof LiveDockInner>> = props => <><LiveDockInner {...props}/>{!props.locked && props.userId && <React.Fragment key={props.userId}><DeviceSession owner={props.role==="owner"} ask={text=>{if(liveSession.snap.thinking||liveSession.snap.managing)return "Prime is busy. Try again when the current answer finishes.";liveSession.sendText(text);return "Sent to Ask Prime. Check the chat for the answer."}}/></React.Fragment>}</>;

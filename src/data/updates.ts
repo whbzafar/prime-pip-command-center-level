@@ -11,7 +11,7 @@ export type UpdateKind = 'new' | 'improved' | 'fixed';
 export interface UpdateEntry { id: string; date: string; kind: UpdateKind; title: string; detail: string; tab?: string; audience?: 'owner' }
 
 export const UPDATES: UpdateEntry[] = [
-  { id: 'allow-device', date: '2026-12-26', kind: 'new', title: 'Device controls in Ask Prime', detail: 'Choose Device or type Open Google. Approve a ten-minute browser session for Google, Maps and YouTube. Stop ends the session.' },
+  { id: 'allow-device', date: '2026-12-26', kind: 'new', title: 'Device controls in Ask Prime', detail: 'Choose Device or type Open Google. Approve a ten-minute browser session for Facebook, Instagram, Google, YouTube and more. Stop ends the session.' },
   { id: 'build-status', date: '2026-12-26', kind: 'new', title: 'Check your terminal version',
     detail: 'Open the gift icon beside Announcements to check for updates. Save any unfinished work before choosing Update now.' },
   { id: 'broker-share-links', date: '2026-12-26', kind: 'fixed', title: 'Share the chart you marked up', tab: 'PRO_TRADING',
