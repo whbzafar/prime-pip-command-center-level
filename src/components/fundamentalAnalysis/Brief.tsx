@@ -1,3 +1,4 @@
+import {OutlookCard} from './OutlookCard';
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, FileText } from 'lucide-react';
@@ -52,10 +53,22 @@ export const BriefHost: React.FC = () => {
   useEffect(() => {
     if (!sym) return;
     let dead = false;
-    fetchJsonSafe<{ data: BriefData }>(`/api/macro/brief/${encodeURIComponent(sym)}`).then((r) => { if (!dead) setData(r.data); }).catch((e) => { if (!dead) setErr(String(e?.message || e)); });
+    let busy=false
+    const refresh=async()=>{
+      if(busy||document.hidden)return
+      busy=true
+      try{
+        const r=await fetchJsonSafe<{data:BriefData}>('/api/macro/brief/'+encodeURIComponent(sym))
+        if(!dead){setData(r.data);setErr(null)}
+      }catch{if(!dead)setErr('Refresh delayed. Retrying automatically.')}
+      finally{busy=false}
+    }
+    void refresh()
+    const timer=setInterval(refresh,60000)
+    document.addEventListener('visibilitychange',refresh)
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setSym(null); };
     window.addEventListener('keydown', k);
-    return () => { dead = true; window.removeEventListener('keydown', k); };
+    return () => { dead = true;clearInterval(timer);document.removeEventListener('visibilitychange',refresh); window.removeEventListener('keydown', k); };
   }, [sym]);
   if (!sym) return null;
 
@@ -82,12 +95,14 @@ export const BriefHost: React.FC = () => {
               <div className="mt-1.5 text-[13.5px] text-slate-200 leading-relaxed">{ur ? data.summary.ur : data.summary.en}</div>
               {data.bullishPct !== null && data.bearishPct !== null && (
                 <div className="mt-3" dir="ltr">
+                  <div className="text-[11px] text-slate-400">{ur?'اسکور کا تناسب':'Score balance · not a probability'}</div>
                   <div className="flex h-2.5 rounded-full overflow-hidden bg-slate-800"><div style={{ width: `${data.bullishPct}%`, background: '#34d399' }} /><div style={{ width: `${data.bearishPct}%`, background: '#fb3f5e' }} /></div>
                   <div className="mt-1 flex justify-between text-[12px] font-semibold tabular-nums"><span className="text-emerald-300">{Math.round(data.bullishPct)}% {ur ? 'تیزی' : 'bullish'}</span><span className="text-rose-300">{100 - Math.round(data.bullishPct)}% {ur ? 'مندی' : 'bearish'}</span></div>
                 </div>
               )}
               <div className="mt-2 text-[11.5px] text-slate-400">{ur ? data.trust.ur : data.trust.en}</div>
             </div>
+            {['FOREX','COMMODITIES'].includes(data.assetClass)&&<OutlookCard symbol={data.symbol==='XAU'?'XAUUSD':data.symbol} languageUr={ur}/>}
             <Section icon="❓" title={{ en: 'Why is it like this?', ur: 'ایسا کیوں ہے؟' }} hint={{ en: 'The main reasons, strongest first', ur: 'اہم وجوہات، سب سے مضبوط پہلے' }} lines={data.why} ur={ur} />
             <Section icon="📅" title={{ en: 'What to watch next', ur: 'آگے کیا دیکھیں' }} hint={{ en: 'Upcoming releases (Pakistan time)', ur: 'آنے والی ریلیزز (پاکستانی وقت)' }} lines={data.watch} ur={ur} />
             <Section icon="🧭" title={{ en: 'Where it may head', ur: 'یہ کس طرف جا سکتا ہے' }} lines={data.heading} ur={ur} />

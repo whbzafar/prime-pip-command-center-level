@@ -38,6 +38,7 @@ export const PrimeDrive: React.FC<{initialGoal?:string;onBusy?:(busy:boolean)=>v
         <div className="mt-3 space-y-3 text-sm">
           <p className="rounded-xl border border-cyan-400/20 bg-black/20 p-3 text-xs text-slate-300">While Prime works, pictures of your main screen go to your server and its AI model. Close private things first. Your computer asks before each session and before sending, deleting or submitting. Prime never types passwords, pays, or places trades. <b>Move the mouse or press any key to stop.</b></p>
           {err && <p role="alert" className="rounded bg-rose-500/15 p-2 text-rose-200">{err}</p>}
+          {/^open (?:google )?chrome$/i.test(goal)&&<p className="rounded-lg bg-cyan-900/30 p-3 text-sm">To launch the installed browser, use the latest Windows ZIP below and approve the task on your PC. <a className="underline text-cyan-200" href="https://www.google.com/" target="_blank" rel="noreferrer">Open Google in this browser instead ↗</a></p>}
           {info && <WindowsSetup/>}
           {chosen && (!chosen.online || !chosen.ready) && <p className="text-amber-200">{!chosen.online ? `${chosen.name} is offline. Start Prime Companion on it.` : `${chosen.name} needs the new files. Download the updated ZIP, extract it and restart.`}</p>}
           {info && !info.seesPictures && <p className="text-amber-200">No AI model that can see pictures is set up on the server, so only instant commands work, such as "scroll down" or "next tab".</p>}

@@ -36,6 +36,10 @@ export type DeviceAction =
 export function parseDevice(input:string):DeviceAction|null {
   const t=input.trim().replace(/^(?:(?:hey prime|prime|please|plz|can you|could you|kindly)[, ]+)+/i,'').replace(/[.!?۔]+$/,'').trim()
   if(!t || t.length>500)return null
+  const app=t.replace(/[।۔]+$/,'').replace(/\s+/g,' ').replace(/^(?:open|launch|start|run)\s+/i,'').replace(/\s+(?:open (?:karo|karen|karein)|kholo|khol do|ओपन कर(?:ें|ो)|खोलें|खोलो|اوپن کریں|کھولو|کھولیں)$/i,'')
+  if(app!==t&&/^(?:(?:google )?chrome|गूगल क्रोम|گوگل کروم|notepad|calculator|paint)$/i.test(app)){
+    return {kind:'pc',text:'Open '+(/chrome|क्रोम|کروم/i.test(app)?'Google Chrome':app.toLowerCase())}
+  }
   const link=t.match(/^(?:(?:open|visit|go to|show me|launch) )?((?:https:\/\/)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:[/?#][^\s]*)?)$/i)
   if(link&&!identify(link[1])){
     try{
@@ -48,6 +52,7 @@ export function parseDevice(input:string):DeviceAction|null {
   }
   if(/^(connect|control|use) (my )?(device|computer|pc|laptop)$/i.test(t))return {kind:'connect'}
   if(/^(?:use (?:my )?(?:computer|pc|laptop) to |open (?:notepad|calculator|file explorer|excel|powerpoint|word|chrome|paint|vs code|app|application)\b)/i.test(t))return {kind:'pc',text:t}
+  if(/^(?:open (?:my |the )?file |scroll (?:up|down)$|next tab$|previous tab$|type ["“]|on my (?:pc|computer) )/i.test(t))return {kind:'pc',text:t}
   const share=t.match(/^share text (.+)$/i)
   if(share)return {kind:'share',text:share[1]}
   const audio=!/ on youtube$/i.test(t)&&t.match(/^play (?:my |local )?(?:song|track|audio|recording|file) (.+)$/i)

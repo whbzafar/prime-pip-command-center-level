@@ -345,7 +345,7 @@ export const FundamentalAnalysisView: React.FC = () => {
                     <button type="button" onClick={() => openPair(ov.pairs.find((p) => p.base === selSymbol)!.symbol)}
                       className="text-[12px] text-cyan-400 hover:text-cyan-300 cursor-pointer">Open {selSymbol}/USD side-by-side analysis →</button>
                   )}
-                  {tab === 'COMMODITIES' && selSymbol === 'XAU' && <OutlookCard symbol="XAUUSD" />}
+                  {tab === 'COMMODITIES' && selSymbol && <OutlookCard symbol={ov.pairs.find(p=>p.base===selSymbol&&p.symbol.endsWith('USD'))?.symbol || selSymbol} />}
                                     <AssetDetail asset={detail.asset} mirrors={detail.mirrors} institutional={detail.institutional} />
                 </>
               ) : (
