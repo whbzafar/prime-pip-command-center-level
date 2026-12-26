@@ -84,7 +84,118 @@ let sealedQueue: Promise<unknown> = Promise.resolve();
 const USERS_KEY = 'ppfx:users';
 const LOGINS_KEY = 'ppfx:logins';
 
+import fs from 'node:fs';
+import path from 'node:path';
+import { getDataDir } from './dataPath.js';
+
+// The Docker deployment mounts a separate data volume. Never assume a
+// temporary/serverless filesystem will survive a restart.
+export const mountedData = (() => {
+  try {
+    return !process.env.VERCEL && fs.existsSync('/proc/self/mountinfo') &&
+      fs.readFileSync('/proc/self/mountinfo','utf8').split('\n').some(line=>line.split(' ')[4]?.replaceAll('\\040',' ')===path.join(process.cwd(),'data'));
+  } catch { return false; }
+})();
+let pauseUntil=0;
+let storageFault=false;
+let conflicts=0;
+const quotaMessage='Redis monthly quota reached. Automatic retry is scheduled.';
+const digest=(value:string|undefined)=>value===undefined?'absent':crypto.createHash('sha256').update(value).digest('hex');
+const dirty=new Map<string,string>();
+const privatePath=(name:string)=>path.join(getDataDir(),'.account-sync-'+name);
+function checkpoint(name:string,value:unknown){
+  if(!mountedData)return;
+  const file=privatePath(name);
+  const temp=file+'.'+crypto.randomUUID();
+  fs.writeFileSync(temp,seal(value),{mode:0o600,flag:'wx'});
+  fs.renameSync(temp,file);
+}
+function restore(name:string,fallback:any){
+  if(!mountedData)return fallback;
+  try{return unseal(fs.readFileSync(privatePath(name),'utf8'))}
+  catch(e:any){if(e.code!=='ENOENT')storageFault=true;return fallback}
+}
+let initialized=false;
+let localLog:any[]=[];
+let known=new Map<string,string>();
+let applying=false;
+let writing:Promise<void>|null=null;
+function records(users:any[]){
+  const m=new Map<string,string>();
+  for(const u of users)if(u?.id)m.set(String(u.id),JSON.stringify(u));
+  return m;
+}
+function initialize(local:any[]){
+  if(initialized)return;
+  initialized=true;
+  known=records(local);
+  if(!mountedData)return;
+  try{
+    const journal=restore('pending',[]);
+    for(const [id,hash,expected] of journal){
+      if(digest(known.get(id))!==expected)throw Error('Unverified pending change');
+      dirty.set(id,hash);
+    }
+    localLog=restore('logins',[]);
+    if(!Array.isArray(localLog))throw Error();
+    if(!local.length&&fs.existsSync(privatePath('original')))throw Error('Missing local accounts');
+    if(local.length&&!fs.existsSync(privatePath('original')))checkpoint('original',local);
+  }catch{storageFault=true}
+}
+function saveJournal(){
+  if(storageFault)return;
+  try{checkpoint('pending',[...dirty].map(([id,hash])=>[id,hash,digest(known.get(id))]))}catch{storageFault=true}
+}
+function changed(next:Map<string,string>){
+  for(const id of new Set([...known.keys(),...next.keys()])){
+    if(known.get(id)!==next.get(id)&&!dirty.has(id))dirty.set(id,digest(known.get(id)));
+  }
+  known=next;
+  saveJournal();
+}
+// Require the exact remote pre-image before replacing any field. A timeout
+// after commit is safe: the next read recognizes the saved value.
+const compareWrite=`
+for i=1,#ARGV,3 do
+  local cur=redis.call('HGET',KEYS[1],ARGV[i]) or ''
+  if cur~=ARGV[i+1] then return 0 end
+end
+for i=1,#ARGV,3 do
+  if ARGV[i+2]=='' then redis.call('HDEL',KEYS[1],ARGV[i])
+  else redis.call('HSET',KEYS[1],ARGV[i],ARGV[i+2]) end
+end
+return 1`;
+function sendChanges(){
+  if(writing||!lastHydrate||storageFault||pauseUntil>Date.now()||!dirty.size)return;
+  const task=(async()=>{
+    try{
+      while(dirty.size){
+        const batch=new Map<string,string|undefined>();
+        const args:string[]=[];
+        conflicts=0;
+        for(const [id,base] of dirty){
+          const old=snapshot.get(id), value=known.get(id);
+          if(old===value){dirty.delete(id);continue}
+          if(digest(old)!==base){conflicts++;continue}
+          batch.set(id,value);
+          args.push(id,old||'',value||'');
+        }
+        if(!batch.size){saveJournal();break}
+        if(await cmd(['EVAL',compareWrite,1,USERS_KEY,...args])!==1)throw Error('Account changed during sync');
+        for(const [id,value] of batch){
+          if(value===undefined)snapshot.delete(id);else snapshot.set(id,value);
+          if(known.get(id)===value)dirty.delete(id);else dirty.set(id,digest(value));
+        }
+        saveJournal();
+      }
+    }catch{lastError='Account sync pending. Retrying automatically.';lastHydrate=0}
+  })();
+  writing=task;pending.add(task);
+  void task.finally(()=>{pending.delete(task);writing=null});
+}
+
 async function cmd(args: (string | number)[]): Promise<any> {
+  if(Date.now()<pauseUntil)throw Error(quotaMessage);
   const r = await fetch(URL_, {
     method: 'POST',
     headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
@@ -92,7 +203,8 @@ async function cmd(args: (string | number)[]): Promise<any> {
     signal: AbortSignal.timeout(6000),
   });
   const j: any = await r.json().catch(() => ({}));
-  if (!r.ok || j.error) throw new Error(`redis ${args[0]}: ${j.error || r.status}`);
+  if (/max requests limit exceeded/i.test(String(j?.error))){pauseUntil=Date.now()+15*60_000;throw Error(quotaMessage)}
+  if (!r.ok || j.error || !Object.hasOwn(j,'result')) throw new Error(`redis ${args[0]}: ${j.error || r.status}`);
   return j.result;
 }
 
@@ -101,7 +213,7 @@ let lastHydrate = 0;
 let hydrating: Promise<void> | null = null;
 const pending = new Set<Promise<unknown>>();
 let lastError = '';
-export const durableStatus = () => ({ enabled: durableEnabled || sealedEnabled, mode: durableEnabled ? 'redis' : sealedEnabled ? 'sealed' : 'temporary', lastError, lastHydrate });
+export const durableStatus = () => ({ enabled: durableEnabled || sealedEnabled, mode: durableEnabled ? 'redis' : sealedEnabled ? 'sealed' : 'temporary', lastError: storageFault?'Local backup needs attention. Remote account writes paused.':conflicts?'Conflicting account changes preserved for review.':pauseUntil>Date.now()?quotaMessage:lastError, lastHydrate, mountedData, pendingAccounts:dirty.size, retryAt:pauseUntil>Date.now()?pauseUntil:0 });
 
 /** Pull every user from Redis and merge into the local store (Redis wins for users it has). */
 export async function hydrateUsers(read: () => any[], write: (u: any[]) => void, maxAgeMs = 4000) {
@@ -127,28 +239,49 @@ export async function hydrateUsers(read: () => any[], write: (u: any[]) => void,
     return hydrating;
   }
   if (!durableEnabled) return;
-  if (Date.now() - lastHydrate < maxAgeMs) return;
-  if (hydrating) return hydrating;
-  hydrating = (async () => {
-    try {
-      const flat: string[] = (await cmd(['HGETALL', USERS_KEY])) || [];
-      const remote = new Map<string, string>();
-      for (let i = 0; i + 1 < flat.length; i += 2) remote.set(flat[i], flat[i + 1]);
-      const local = read();
-      const merged: any[] = [];
-      const seen = new Set<string>();
-      for (const [id, json] of remote) { try { merged.push(JSON.parse(json)); seen.add(id); } catch { /* skip bad */ } }
-      const missing: any[] = [];
-      for (const u of local) if (u?.id && !seen.has(u.id)) { merged.push(u); missing.push(u); }
-      snapshot = remote;
-      write(merged); // write() mirrors `missing` (e.g. the seeded admin) up to Redis via persistUsers
-      lastHydrate = Date.now();
-      lastError = '';
-    } catch (e: any) {
-      lastError = String(e?.message || e);
-    } finally {
-      hydrating = null;
-    }
+  if(!initialized)initialize(read());
+  if(storageFault||pauseUntil>Date.now())return;
+  if (lastHydrate && Date.now()-lastHydrate < (mountedData&&maxAgeMs>0?Math.max(60_000,maxAgeMs):maxAgeMs))return;
+  if(hydrating)return hydrating;
+  hydrating=(async()=>{
+    try{
+      if(writing)await writing;
+      const flat=await cmd(['HGETALL',USERS_KEY]);
+      if(!Array.isArray(flat)||flat.length%2)throw Error('Invalid account data');
+      const remote=new Map<string,string>();
+      for(let i=0;i<flat.length;i+=2){
+        const json=flat[i+1];
+        if(!flat[i]||typeof json!=='string'||String(JSON.parse(json)?.id)!==flat[i]||remote.has(flat[i]))throw Error('Invalid user');
+        remote.set(flat[i],json);
+      }
+      const local=read();
+      const rows=records(local);
+      if(rows.size!==local.length)throw Error('Invalid local user');
+      const merged=new Map(remote);
+      // A newer local edit may predate this deployment and its journal.
+      for(const [id,json] of rows){
+        const prev=remote.get(id);
+        if(!prev||dirty.has(id)||!mountedData)continue;
+        const a=JSON.parse(json),b=JSON.parse(prev);
+        if(Date.parse(a.updatedAt)>Date.parse(b.updatedAt))dirty.set(id,'review');
+      }
+      for(const [id,json] of rows){
+        if(!remote.has(id)||dirty.has(id))merged.set(id,json);
+      }
+      for(const id of dirty.keys())if(!rows.has(id))merged.delete(id);
+      const users=[...merged.values()].map(json=>JSON.parse(json));
+      if(mountedData&&local.length&&JSON.stringify(users)!==JSON.stringify(local))checkpoint('before-refresh',local);
+      snapshot=remote;
+      known=new Map(remote);
+      applying=true;
+      try{write(users)}finally{applying=false}
+      lastHydrate=Date.now();
+      lastError='';
+      sendChanges();
+    }catch{
+      lastError='Account refresh unavailable. Retrying automatically.';
+      lastHydrate=0;
+    }finally{hydrating=null}
   })();
   return hydrating;
 }
@@ -174,23 +307,18 @@ export function persistUsers(users: any[]) {
     return;
   }
   if (!durableEnabled) return;
-  const next = new Map<string, string>();
-  for (const u of users) if (u?.id) next.set(u.id, JSON.stringify(u));
-  const set: string[] = [];
-  for (const [id, json] of next) if (snapshot.get(id) !== json) set.push(id, json);
-  const del = lastHydrate ? [...snapshot.keys()].filter((id) => !next.has(id)) : []; // never delete before a first read
-  snapshot = next;
-  const ops: Promise<unknown>[] = [];
-  if (set.length) ops.push(cmd(['HSET', USERS_KEY, ...set]));
-  if (del.length) ops.push(cmd(['HDEL', USERS_KEY, ...del]));
-  if (!ops.length) return;
-  const p = Promise.all(ops).catch((e) => { lastError = String(e?.message || e); lastHydrate = 0; });
-  pending.add(p);
-  p.finally(() => pending.delete(p));
+  if(!initialized)initialize([]);
+  changed(records(users));
+  if(!applying&&!hydrating)sendChanges();
+}
+
+export function beforeAccountWrite(users:any[]){
+  if(durableEnabled)initialize(users);
 }
 
 export function logLogin(entry: Record<string, unknown>) {
   if (!durableEnabled) return;
+  if(mountedData&&!storageFault){localLog=[entry,...localLog].slice(0,2000);try{checkpoint('logins',localLog)}catch{lastError='Login history backup unavailable.'}}
   const p = cmd(['LPUSH', LOGINS_KEY, JSON.stringify(entry)]).then(() => cmd(['LTRIM', LOGINS_KEY, 0, 1999])).catch((e) => { lastError = String(e?.message || e); });
   pending.add(p);
   p.finally(() => pending.delete(p));
@@ -200,8 +328,9 @@ export async function recentLogins(limit = 300): Promise<any[]> {
   if (!durableEnabled) return [];
   try {
     const rows: string[] = (await cmd(['LRANGE', LOGINS_KEY, 0, limit - 1])) || [];
-    return rows.map((r) => { try { return JSON.parse(r); } catch { return null; } }).filter(Boolean);
-  } catch { return []; }
+    const all=[...localLog,...rows.map(r=>{try{return JSON.parse(r)}catch{return null}}).filter(Boolean)];
+    return [...new Map(all.map(v=>[v.userId+':'+v.at,v])).values()].sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,limit);
+  } catch { return localLog.slice(0,limit); }
 }
 
 export const hasPendingWrites = () => pending.size > 0;

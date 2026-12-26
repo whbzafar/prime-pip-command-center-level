@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import { randomUUID } from 'node:crypto';
 
 let resolvedDataDir: string | null = null;
 
@@ -93,10 +94,13 @@ export function safeReadJsonFile<T>(filename: string, fallback: T): T {
   try {
     if (fs.existsSync(filePath)) {
       const raw = fs.readFileSync(filePath, 'utf8');
+      const parsed=JSON.parse(raw);
+      if(filename==='users.json'&&!Array.isArray(parsed))throw Error('Invalid account list');
       memoryFileCache.set(filename, raw);
-      return JSON.parse(raw);
+      return parsed;
     }
   } catch (err) {
+    if(filename==='users.json'||filename==='sessions.json')throw Error('Unable to read protected account file');
     console.warn(`[DATA] Error reading ${filename} from disk:`, err);
   }
 
@@ -122,6 +126,14 @@ export function safeReadJsonFile<T>(filename: string, fallback: T): T {
 
 export function safeWriteJsonFile<T>(filename: string, data: T): void {
   const raw = JSON.stringify(data, null, 2);
+  if(filename==='users.json'||filename==='sessions.json'){
+    const file=getDataFilePath(filename);
+    const temp=file+'.'+randomUUID()+'.tmp';
+    fs.writeFileSync(temp,raw,{encoding:'utf8',mode:0o600,flag:'wx'});
+    fs.renameSync(temp,file);
+    memoryFileCache.set(filename,raw);
+    return;
+  }
   memoryFileCache.set(filename, raw);
   try {
     ensureDataDir();
