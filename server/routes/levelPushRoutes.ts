@@ -14,9 +14,9 @@ import webpush from 'web-push';
 import { redisCmd } from '../durableStore.js';
 import { rawStrategySource } from '../sbt/sbtScanner.js';
 import { verifyGithubOidc } from '../sbt/githubOidc.js';
-import {readDelivery,marketEnabled} from '../whatsappPreferences.js'
+import {readBoardMarkets,readDelivery,marketEnabled} from '../whatsappPreferences.js'
 import {confirmed} from '../sbt/position.js'
-import { matchesStrategy, acceptPublishedLevels, getLiveLevels, onLiveLevels } from '../sbt/liveLevels.js';
+import { matchesStrategy, reconcileRevision, acceptPublishedLevels, getLiveLevels, onLiveLevels } from '../sbt/liveLevels.js';
 import type { LevelEvent } from '../sbt/levelEvents.js';
 
 export const levelPushRouter = Router();
@@ -26,8 +26,8 @@ const K_LEVELS = 'ppfx:sbt:levels:v2', K_SUBS = 'ppfx:push:subs', K_SENT = 'ppfx
 
 // ───────── levels
 let mem: { at: number; body: any } | null = null;
-export async function publicAlerts(b:any){
-  const prefs=await readDelivery().catch(()=>readDelivery()).catch(()=>null)
+export async function publicAlerts(b:any,display=false){
+  const prefs=await (display?readBoardMarkets():readDelivery().catch(()=>readDelivery())).catch(()=>null)
   const allowed=(symbol:string)=>!!prefs&&marketEnabled(prefs,symbol)
   const events=(b.events||[]).filter((e:LevelEvent)=>allowed(e.symbol)&&(e.kind!=='ACTIVATED'||confirmed(e)))
   const pairs=(b.pairs||[]).filter((p:any)=>allowed(p.symbol)).map((p:any)=>({...p,
@@ -61,7 +61,7 @@ levelPushRouter.get('/sbt/levels', async (_req: Request, res: Response) => {
 const views=new WeakMap<object,Promise<any>>()
 function sharedView(value:object){
   if(!views.has(value)){
-    const pending=publicAlerts(value)
+    const pending=publicAlerts(value,true)
     views.set(value,pending)
     setTimeout(()=>{if(views.get(value)===pending)views.delete(value)},5000).unref()
   }
@@ -163,6 +163,7 @@ levelPushRouter.post('/sbt/ingest', async (req: Request, res: Response) => {
       if (!Number.isFinite(at) || at>Date.now()+60000 || at<Date.now()-3600000 ||
           !Array.isArray(data.pairs) || !data.pairs.length || !Array.isArray(data.events) || !Array.isArray(data.fresh))
         return res.status(400).json({ok:false});
+      if (!matchesStrategy(data)) await reconcileRevision();
       if (!acceptPublishedLevels(data)) return res.status(409).json({ok:false});
       return res.json({ok:true,generatedAt:data.generatedAt,pairs:data.pairs.length});
     }

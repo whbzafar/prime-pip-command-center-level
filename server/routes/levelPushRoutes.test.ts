@@ -3,7 +3,7 @@ import express from 'express';
 import type {AddressInfo} from 'node:net';
 import {levelPushRouter,publicAlerts} from './levelPushRoutes';
 import {acceptPublishedLevels} from '../sbt/liveLevels';
-vi.mock('../sbt/liveLevels.js',()=>({acceptPublishedLevels:vi.fn(()=>true)}));
+vi.mock('../sbt/liveLevels.js',()=>({matchesStrategy:()=>true,acceptPublishedLevels:vi.fn(()=>true)}));
 vi.mock('../sbt/sbtScanner.js',()=>({}));
 vi.mock('../durableStore.js',()=>({}));
 vi.mock('../whatsappPreferences.js',()=>({readDelivery:async()=>{throw Error('offline')}}));

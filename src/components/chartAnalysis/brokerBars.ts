@@ -33,3 +33,25 @@ export function brokerBars(symbol: string, tf: string, count = 5000) {
   );
   return task;
 }
+
+// Revisit a replay within the same interval without requesting 5,000 candles
+// again. Keep the forming candle out even if a fetch crosses a boundary.
+const replays=new Map<string,Promise<KLineData[]>>();
+export function replayBars(symbol:string,tf:string){
+  const minutes=Number(tf);
+  if(!Number.isInteger(minutes)||minutes<1||minutes>60)return brokerBars(symbol,tf);
+  const period=minutes*60000;
+  const boundary=Math.floor(Date.now()/period)*period;
+  const key=JSON.stringify([getStoredUser()?.id,symbol,tf,boundary]);
+  const old=replays.get(key);
+  if(old)return old;
+  const task=brokerBars(symbol,tf).then(rows=>rows.filter(b=>b.timestamp+period<=boundary));
+  replays.set(key,task);
+  if(replays.size>8)replays.delete(replays.keys().next().value!);
+  const clear=()=>{if(replays.get(key)===task)replays.delete(key)};
+  task.then(rows=>{
+    if(!rows.length||rows.at(-1)!.timestamp+period!==boundary)clear();
+    else setTimeout(clear,Math.max(0,boundary+period-Date.now()));
+  },clear);
+  return task;
+}

@@ -19,7 +19,7 @@ type DeferredScan = 'disabled' | 'worker-unavailable' | 'waiting-for-media' | 'w
 type FinishedScan = { result: SbtScan | SbtFail } | { stopped: 'worker-unavailable' | 'paused-for-memory' | 'paused-for-media' | 'timed-out' | 'worker-failed' };
 
 /** A short, low-priority process for one missing candle. Never queues work in the chart engine. */
-export function scanOnOracle(symbol: string, bar: number): Promise<FinishedScan> | DeferredScan {
+export function scanOnOracle(symbol: string, bar: number, version:string): Promise<FinishedScan> | DeferredScan {
   if (process.platform !== 'linux' || process.env.RENDER === 'true' || process.env.PPFX_ORACLE_H1 === '0') return 'disabled';
   if (!existsSync(worker())) return 'worker-unavailable';
   if (isMediaActive()) return 'waiting-for-media';
@@ -60,6 +60,6 @@ export function scanOnOracle(symbol: string, bar: number): Promise<FinishedScan>
       stop('worker-unavailable');
       return;
     }
-    child.send({ symbol, bar }, error => { if (error) stop('worker-failed'); });
+    child.send({ symbol, bar, version }, error => { if (error) stop('worker-failed'); });
   });
 }

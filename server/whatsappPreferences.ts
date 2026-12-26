@@ -87,6 +87,26 @@ function localRead() {
 export async function readDelivery() {
   return decode(durableEnabled ? await redisCmd(['GET', key]) : localRead());
 }
+// For the in-app board only. Never use cached rules to authorize sending.
+let generation=0;
+let board: {at:number; preferences:Preferences} | undefined;
+let loading: Promise<Preferences> | undefined;
+export function readBoardMarkets():Promise<Preferences>{
+  if(board && Date.now()-board.at<15000)return Promise.resolve(board.preferences);
+  if(loading)return loading;
+  const start=generation;
+  loading=readDelivery().catch(()=>readDelivery()).then(value=>{
+    if(start!==generation)return readBoardMarkets();
+    const preferences={revision:value.revision,students:false,overrides:{},markets:value.markets};
+    board={at:Date.now(),preferences};
+    return preferences;
+  }).catch(error=>{
+    if(start!==generation)return readBoardMarkets();
+    if(board && Date.now()-board.at<60000)return board.preferences;
+    throw error;
+  }).finally(()=>{if(start===generation)loading=undefined});
+  return loading;
+}
 export async function saveDelivery(people: Target[], body: unknown) {
   const old = durableEnabled ? await redisCmd(['GET', key]) : localRead();
   const next = update(decode(old), people, body);
@@ -107,5 +127,6 @@ export async function saveDelivery(people: Target[], body: unknown) {
     fs.writeFileSync(temp, serialized, { flag: 'wx', mode: 0o600 });
     fs.renameSync(temp, dst);
   }
+  generation++; board=undefined; loading=undefined;
   return next;
 }

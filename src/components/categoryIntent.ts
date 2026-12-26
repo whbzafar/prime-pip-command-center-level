@@ -37,7 +37,7 @@ export function categoryIntent(id: string) {
   const press = () => {
     warm();
     if (id === 'BACKTESTING' || id === 'BACKTEST_REPLAY') {
-      void import('./chartAnalysis/brokerBars').then(m=>m.brokerBars('FOREXCOM:XAUUSD','15')).catch(()=>{});
+      void import('./chartAnalysis/brokerBars').then(m=>m.replayBars('FOREXCOM:XAUUSD','15')).catch(()=>{});
       void import('./pine/pineLibrary').then(lib => lib.loadLibrary()).catch(() => {});
     }
   };
