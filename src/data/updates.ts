@@ -11,6 +11,10 @@ export type UpdateKind = 'new' | 'improved' | 'fixed';
 export interface UpdateEntry { id: string; date: string; kind: UpdateKind; title: string; detail: string; tab?: string; audience?: 'owner' }
 
 export const UPDATES: UpdateEntry[] = [
+  { id: 'prime-research-live', date: '2026-12-26', kind: 'fixed', title: 'Ask Prime finds current facts again',
+    detail: 'Ask for research and Prime reads live pages, such as official statements and market reports, and names them with links. Before, he could open pages that had nothing to do with your question.' },
+  { id: 'prime-builder-fair-test', date: '2026-12-26', kind: 'improved', title: 'Prime Builder: bigger apps, tested fairly', tab: 'PRIME_AGENT', audience: 'owner',
+    detail: 'The strongest free models may finish their work now, and every app is tried out with its forms, buttons and saved data, even while you look at another tab. Your server no longer opens its own browser for this.' },
   { id: 'prime-pro-team', date: '2026-12-26', kind: 'new', title: 'Prime Pro: an expert for every field', tab: 'PRIME_AGENT', audience: 'owner',
     detail: 'Write what you need in Prime’s Team and Prime chooses one of 27 experts: writer, script writer, teacher, translator, software engineer, designer, marketing, business, numbers, contracts and more. Two versions are written by different models, two others review them, and the best one is improved. You see every stage, and you can save the result as PDF, Word, PowerPoint or Excel.' },
   { id: 'prime-builder-team', date: '2026-12-26', kind: 'improved', title: 'Prime Builder plans, reviews and tests your app', tab: 'PRIME_AGENT', audience: 'owner',
