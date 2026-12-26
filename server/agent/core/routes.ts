@@ -16,7 +16,7 @@ import { getSnapshot } from '../../macro/macroService.js';
 import { durableEnabled, privateGet, privateSet } from '../../durableStore.js';
 import { crossCheck } from './brain.js';
 import { buildProject, verifyProject, type Project } from './buildEngine.js';
-import { AppTestDesk } from './appTest.js';
+import { AppTestDesk, notTried, smallServer } from './appTest.js';
 import { makeModel } from './model3d.js';
 import { makeVideo } from './videoMaker.js';
 import { makeImage, SIZES as IMAGE_SIZES } from './imageMaker.js';
@@ -206,7 +206,7 @@ coreRouter.post('/core/brain/ask', express.json({ limit: '24kb' }), async (req, 
   try { const a = aion(); const r = req.body?.check === false ? await a.router.route({ prompt: q, difficulty: 'normal' }).then((x) => ({ text: x.text, agreement: 'single_model' as const, models: [x.model], issues: [], ms: 0 })) : await crossCheck(a.router, { prompt: q, difficulty: 'hard', system: 'Answer accurately and completely. State uncertainty plainly. Never invent sources, numbers or quotes.' }); res.json({ ok: true, ...r }); } catch { fail(res, 'AI review is temporarily unavailable. Please retry.', 503); } });
 /* ── Apps are tried out in the browser of the person who asked for them; the server's own browser is only the fallback ── */
 const testDesk = new AppTestDesk();
-const testApp = (u: string) => async (p: Project) => (await testDesk.test(u, p)) ?? verifyProject(p);
+const testApp = (u: string) => async (p: Project) => (await testDesk.test(u, p)) ?? (smallServer() ? notTried() : verifyProject(p));
 coreRouter.get('/core/apptest', async (req, res) => { const u = await member(req, res); if (!u) return; if (limited(`apptest:${u}`, 60)) return res.json({ ok: true, job: null }); res.setHeader('Cache-Control', 'no-store'); res.json({ ok: true, job: testDesk.next(u) }); });
 coreRouter.post('/core/apptest/:id', express.json({ limit: '64kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: testDesk.finish(u, String(req.params.id), req.body) }); });
 /* ── Universal Build Engine: request → working, browser-tested project (runs as a background job) ── */
