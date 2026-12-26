@@ -55,7 +55,7 @@ describe('account sync outage',()=>{
     for(let i=0;i<40;i++)await refresh()
     expect(requests).toBe(2)
     expect(users).toEqual([edited]);expect(db.get('a')).toBe(JSON.stringify(old))
-    vi.advanceTimersByTime(901000);offline=false;await refresh();await store.flushDurable()
+    offline=false;await vi.advanceTimersByTimeAsync(901000);await refresh();await store.flushDurable() // the store also retries by itself every minute
     expect(db.get('a')).toBe(JSON.stringify(edited));expect(store.durableStatus().pendingAccounts).toBe(0)
   })
   it('keeps both copies on a concurrent change',async()=>{
