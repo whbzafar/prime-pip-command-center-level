@@ -1,3 +1,4 @@
+import { parseDevice, requestDevice } from './deviceActions';
 import { EXPERTS, OWNER_ONLY, MEMBER_IDS, OWNER_IDS, listOf } from './primeTeamList';
 import { CATEGORIES } from '../data/terminalCategories';
 import { listenLiveContext } from './liveContext';
@@ -82,6 +83,7 @@ PRO_TOOL_DECLS.push({name:'play_music', description:'Start an original instrumen
 PRO_TOOL_DECLS.unshift({name:'live_edit',description:'Inspect or change only the current Live edit preview. Call with no command to inspect layer names, selected layer and teacher diagram geometry. On a direct user request send a short command such as move Moon left 20 pixels, move it here (latest pencil mark), make it larger, set text to Welcome, undo, redo. Verify the returned receipt. Never infer a successful edit from the screen.',parameters:{type:'OBJECT',properties:{command:{type:'STRING'}}}})
 const PRO_NAMES = new Set(PRO_TOOL_DECLS.map((t) => t.name));
 // Owner only: added to the owner's list, never to the student list below.
+TOOLS[0].functionDeclarations.push({ name: 'request_device_action', description: 'Only for explicit user requests to open Google, Google Maps, YouTube or share text on this device. Use goal like Open Google, Search Google for X, Search Google Maps for X, Search YouTube for X or Share text X. Requires review. Never report completion based on a request.', parameters:{type:'OBJECT',properties:{goal:{type:'STRING'}},required:['goal']} } as any);
 TOOLS[0].functionDeclarations.push({ name: 'use_my_computer', description: 'Do something on the owner\'s own Windows computer by looking at its screen and using the mouse and keyboard: open programs, click, scroll, type, fill forms. Use only when he directly asks for an action on his computer or in another program. He must press y on that computer first. Pass his request in goal, unchanged.', parameters: { type: 'OBJECT', properties: { goal: { type: 'STRING' } }, required: ['goal'] } } as any);
 TOOLS[0].functionDeclarations.push({ name: 'ask_agent', description: `Give a whole task to one of Prime's specialists. He works on it for some minutes in the background: two versions are written, reviewers mark them, the best one is improved. Use for every piece of finished work (a plan, text, script, lesson, translation, code, calculation, analysis) and for anything that needs many steps. auto lets Prime choose; otherwise: ${listOf(OWNER_ONLY)}, ${listOf(EXPERTS)}. Say that you started it; the answer arrives later by itself.`, parameters: { type: 'OBJECT', properties: { agent: { type: 'STRING', enum: OWNER_IDS }, goal: { type: 'STRING', description: 'The full task in his words, with every detail.' } }, required: ['agent', 'goal'] } } as any);
 TOOLS[0].functionDeclarations.push({ name: 'do_mission', description: 'You, Prime, carry out a whole job yourself with all your modules (web, market, code, documents, pictures, video, journal, memory, his computer), prove the result and report back. Use when he gives a goal with several parts or says do it yourself. action start needs goal; answer passes his answer or a new instruction (text) to the running mission; status tells how far it is; stop ends it. Say that you started; the result arrives later by itself. Permissions are given by him on the page, never by you.', parameters: { type: 'OBJECT', properties: { action: { type: 'STRING', enum: ['start', 'answer', 'status', 'stop'] }, goal: { type: 'STRING', description: 'For start: the whole goal in his words, with every detail.' }, text: { type: 'STRING', description: 'For answer: his words.' } }, required: ['action'] } } as any);
@@ -96,9 +98,10 @@ const HELPER_DECLS = [
   { name: 'ask_agent', description: `Give a whole task to one of Prime's specialist helpers, who works on it for some minutes in the background and has it reviewed: ${listOf(EXPERTS)}; auto lets Prime choose. Use when they ask for finished work (a plan, text, script, lesson, translation, code, calculation), research, a fact check, both sides, a tested idea or a question about their journal. Say that you started it; the answer arrives in this chat by itself. A student has a few of these per day.`, parameters: { type: 'OBJECT', properties: { agent: { type: 'STRING', enum: ['auto', ...MEMBER_IDS] }, goal: { type: 'STRING', description: 'The full task in their words, with every detail.' } }, required: ['agent', 'goal'] } },
   { name: 'ask_council', description: 'Let several strong AI models answer the same question on their own and get one checked answer with their disagreements. Use when they ask for a second opinion or a double check, or when a wrong answer would matter. Takes up to two minutes; say so first. Not for live prices. Never say which models they are.', parameters: { type: 'OBJECT', properties: { question: { type: 'STRING', description: 'The full question with every detail needed to answer it.' } }, required: ['question'] } },
 ];
-const STUDENT_TOOL_NAMES = new Set(['open_category', 'look_closely', ...PRO_NAMES, ...MARKET_TOOL_DECLS.map((t) => t.name), ...BUILDER_TOOL_DECLS.map((t) => t.name), ...HELPER_DECLS.map((t) => t.name)]);
+const STUDENT_TOOL_NAMES = new Set(['request_device_action','open_category', 'look_closely', ...PRO_NAMES, ...MARKET_TOOL_DECLS.map((t) => t.name), ...BUILDER_TOOL_DECLS.map((t) => t.name), ...HELPER_DECLS.map((t) => t.name)]);
 const BUILDER_NAMES = new Set(BUILDER_TOOL_DECLS.map((t) => t.name));
 const STUDENT_TOOLS = [{ functionDeclarations: [
+  TOOLS[0].functionDeclarations.find(t=>t.name==='request_device_action')!,
   { name: 'open_category', description: `Open a section of the PrimePipFX Command Center for the student. Sections: ${Object.entries(STUDENT_CATS).map(([k, v]) => `${k} (${v})`).join(', ')}.`, parameters: { type: 'OBJECT', properties: { category: { type: 'STRING', enum: Object.keys(STUDENT_CATS) } }, required: ['category'] } },
   TOOLS[0].functionDeclarations.find((t) => t.name === 'look_closely')!,
   ...MARKET_TOOL_DECLS,
@@ -265,6 +268,8 @@ class Session {
   sendText(t: string, files?: Attachment[]) {
     if ((!t.trim() && !files?.length) || this.snap.thinking || this.snap.managing) return;
     this.interrupt()
+    const action=!files?.length && parseDevice(t)
+    if(action){ void this.direct(t,()=>requestDevice(t,'typed'));return }
     const studio=!files?.length?studioRoute(t):null
     if(studio&&!(editorContext()&&editRequest(t))){void this.direct(t,()=>executePrimeIntent({kind:'workspace',request:studio},t,this.role==='owner'));return}
     if ((!files?.length || (files.length===1 && ['image/jpeg','image/png','application/pdf'].includes(files[0].mime)&&files[0].data.length<=1400000)) && !editorContext() && wantsVisual(t)) {
@@ -667,7 +672,10 @@ class Session {
         return {copied,codeShown:true,next:'Paste in TradingView Pine Editor and verify. Not compiled here.'};
       }
       if (name === 'mt5_account') { try { const j = await agentApi('/bridge/status'); return j.connected ? { account: j.account, positions: j.positions, lastSeen: j.lastSeen } : { error: 'MT5 Bridge is not connected' }; } catch (e: any) { return { error: e.message }; } }
-      if (name === 'use_my_computer') { if (this.role !== 'owner') return { error: 'Owner only.' }; try { const r = await fetch('/api/agent/core/drive/start', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ goal: String(args?.goal || '') }) }).then((x) => x.json()); if (!r?.ok) return { error: r?.error || 'Could not start.' }; this.add('tool', '🖱 Waiting for your "y" in the Prime Companion window'); window.dispatchEvent(new CustomEvent('ppfx-prime-drive', { detail: r.run })); return { started: true, tell_him: 'Press y in the Prime Companion window on the computer. Progress shows in Prime Agent, Prime Drive. Moving the mouse stops it. Do not claim it is finished.' }; } catch { return { error: 'The server did not answer.' }; } }
+      if (name === 'request_device_action'||name === 'use_my_computer') {
+        if(name==='use_my_computer' && this.role!=='owner')return {error:'Owner only.'};
+        return {status:requestDevice(String(args?.goal||''),name==='use_my_computer'?'desktop':'review'),completed:false};
+      }
       if (name === 'ask_agent') {
         const owner = this.role === 'owner';
         try {

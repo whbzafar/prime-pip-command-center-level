@@ -157,10 +157,24 @@ function parseArgs(argv) { const o = { allow: [] }; for (let i = 0; i < argv.len
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
-  const o = parseArgs(process.argv.slice(2)); const confPath = o.config || CONF;
+  const o = parseArgs(process.argv.slice(2)); const guided = process.argv.includes('--guided'); const confPath = guided ? path.join(HOME,'.prime-drive.json') : o.config || CONF;
   if (Number(process.versions.node.split('.')[0]) < 18) { console.error('Prime Companion needs Node.js 18 or newer: https://nodejs.org'); process.exit(1); }
   if (o.forget) { try { fs.unlinkSync(confPath); } catch { /* none */ } console.log('Pairing forgotten.'); return; }
   let cfg = {}; try { cfg = JSON.parse(fs.readFileSync(confPath, 'utf8')); } catch { /* first run */ }
+  if (guided) {
+    o.server = 'https://primepipfx.site';
+    o.allowShell = false;
+    o.allow = [path.join(HOME,'Prime Workspace')];
+    if (cfg.server !== o.server) cfg = {};
+    console.log('Prime Windows • primepipfx.site • Ctrl+C disconnects. Only enter a code from your own owner account.');
+    if (!cfg.token) {
+      const prompt = readline.createInterface({input:process.stdin, output:process.stdout});
+      o.code = (await new Promise(resolve=>prompt.question('Pairing code: ',resolve))).trim().toUpperCase();
+      prompt.close();
+      if (!/^[A-HJ-NP-Z2-9]{8}$/.test(o.code)) throw Error('Expected the eight characters from Device controls.');
+    } else o.code = undefined;
+    fs.mkdirSync(o.allow[0],{recursive:true,mode:0o700});
+  }
   const server = String(o.server || cfg.server || '').replace(/\/+$/, ''); if (!/^https?:\/\//.test(server)) { console.error('Give the Prime Agent address with --server, e.g. --server https://primepipfx.site'); process.exit(1); }
   const roots = (o.allow.length ? o.allow : cfg.roots || []).map((r) => path.resolve(expand(r)));
   if (!roots.length) { console.error('Allow at least one folder with --allow "<folder>". Prime Agent can only work inside folders you allow.'); process.exit(1); }
@@ -186,7 +200,7 @@ async function main() {
         await api(`/result/${c.id}`, 'POST', body).catch((e) => log(`could not report ${c.id}: ${e.message}`));
       }
     } catch (e) {
-      if (e.status === 401 || e.status === 403) { console.error(`Prime Agent refused this companion: ${e.message}`); log(`REFUSED ${e.message}`); process.exit(2); }
+      if (e.status === 401 || e.status === 403) { if (guided && e.status === 401) { fs.renameSync(confPath,confPath+'.revoked-'+Date.now()); console.error('Reopen Start Prime to pair again.'); } console.error(`Prime Agent refused this companion: ${e.message}`); log(`REFUSED ${e.message}`); process.exit(2); }
       await sleep(backoff); backoff = Math.min(30_000, backoff * 2);
     }
   }

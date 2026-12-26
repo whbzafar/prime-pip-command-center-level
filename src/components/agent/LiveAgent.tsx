@@ -1,3 +1,5 @@
+import { DeviceSession } from './DeviceSession';
+import {requestDevice} from '../../utils/deviceActions';
 import {LanguagePicker,PrimeVisual} from './PrimeVisual'
 import {prefix,language} from '../../utils/primeVisual'
 import {resetToolLearning} from '../../utils/primeToolSearch'
@@ -107,7 +109,7 @@ function Soundscape({duck}:{duck:boolean}) {
   </select></label>;
 }
 
-export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: 'owner' | 'student'; userId?: string; userName?: string; locked?: boolean; onLocked?: () => void }> = ({ hidden, onOpen, role, userId, userName, locked, onLocked }) => {
+const LiveDockInner: React.FC<{ hidden?: boolean; onOpen?: () => void; role: 'owner' | 'student'; userId?: string; userName?: string; locked?: boolean; onLocked?: () => void }> = ({ hidden, onOpen, role, userId, userName, locked, onLocked }) => {
   const s = useLiveSession();
   const [open, setOpen] = useState(false);
   const [wide,expand]=useState(false);
@@ -243,6 +245,7 @@ export const LiveDock: React.FC<{ hidden?: boolean; onOpen?: () => void; role: '
         </div>
         <footer className="prime-foot">
           <div className="prime-controls">
+            <button type="button" onClick={()=>requestDevice("connect device")}>Device</button>
             <LanguagePicker disabled={onCall||dictating}/><button disabled={dictating || s.managing || (!onCall && s.thinking)} onClick={() => onCall ? liveSession.stop() : void liveSession.start(role, userName)}>{onCall ? <Square/> : <Mic/>}{onCall ? 'End call' : 'Voice call'}</button>
             {s.state === 'live' && <><button aria-label={s.muted ? 'Unmute microphone' : 'Mute microphone'} onClick={() => liveSession.toggleMute()}>{s.muted ? <MicOff/> : <AudioLines/>}</button>
             <button disabled={!navigator.mediaDevices?.getDisplayMedia} onClick={() => void liveSession.toggleScreen()}><MonitorUp/>{s.screen ? 'Stop sharing' : 'Share screen'}</button>{s.screen&&<button onClick={()=>void liveSession.reviewScreen()}>Analyze now</button>}</>}
@@ -295,3 +298,5 @@ export function PrimeStarters({busy,ask}:{busy:boolean;ask:(q:string)=>void}){
   return <button key={q} disabled={busy} onClick={()=>ask(q)}><Icon size={15}/>{q}</button>
  })}</div>
 }
+
+export const LiveDock: React.FC<React.ComponentProps<typeof LiveDockInner>> = props => <><LiveDockInner {...props}/>{!props.locked && props.userId && <React.Fragment key={props.userId}><DeviceSession owner={props.role==="owner"}/></React.Fragment>}</>;
