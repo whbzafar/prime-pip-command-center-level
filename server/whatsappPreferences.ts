@@ -91,7 +91,7 @@ export async function readDelivery() {
 let generation=0;
 let board: {at:number; preferences:Preferences} | undefined;
 let loading: Promise<Preferences> | undefined;
-export function readBoardMarkets():Promise<Preferences>{
+function fetchMarkets():Promise<Preferences>{
   if(board && Date.now()-board.at<15000)return Promise.resolve(board.preferences);
   if(loading)return loading;
   const start=generation;
@@ -106,6 +106,23 @@ export function readBoardMarkets():Promise<Preferences>{
     throw error;
   }).finally(()=>{if(start===generation)loading=undefined});
   return loading;
+}
+// The board usually polls just once per minute. Refresh its filters before
+// expiry while people are using it, even when no new H1 candle is published.
+let lastView = 0;
+let refresh: ReturnType<typeof setTimeout> | undefined;
+function scheduleRefresh() {
+  if(refresh || Date.now()-lastView >= 90000)return;
+  refresh=setTimeout(()=>{
+    refresh=undefined;
+    if(Date.now()-lastView < 90000) void fetchMarkets().catch(()=>{}).finally(scheduleRefresh);
+  },20000);
+  refresh.unref?.();
+}
+export function readBoardMarkets(){
+  lastView=Date.now();
+  scheduleRefresh();
+  return fetchMarkets();
 }
 export async function saveDelivery(people: Target[], body: unknown) {
   const old = durableEnabled ? await redisCmd(['GET', key]) : localRead();
@@ -127,6 +144,6 @@ export async function saveDelivery(people: Target[], body: unknown) {
     fs.writeFileSync(temp, serialized, { flag: 'wx', mode: 0o600 });
     fs.renameSync(temp, dst);
   }
-  generation++; board=undefined; loading=undefined;
+  generation++; board={at:Date.now(),preferences:{revision:next.revision,markets:next.markets,students:false,overrides:{}}}; loading=undefined;
   return next;
 }
