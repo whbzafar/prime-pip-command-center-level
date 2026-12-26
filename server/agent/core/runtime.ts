@@ -37,12 +37,12 @@ export function getAion(dataDir: string): Aion {
 export async function recoverJobs(a: Aion) { const r = await a.ready; r.recovered = await a.jobs.recover(a.engine); return r; }
 
 /** Gemini through the app's existing free key pool. Registered by the server; never called without a configured client. */
-/** Google counts the free answers of a day for each model on its own (about 20 for a big one), so the earlier big ones stand behind the newest. */
+/** Google counts the free answers of a day for each model on its own (about 20 for a big one), so the earlier big ones stand behind the newest. Names that Google only forwards to another model (3.7, 3.5) bring nothing and are left out. */
 export const primeModels = [
+  ['gemini-helium', 3],
+  ['gemini-4-hydrogen', 3],
   ['gemini-3.8-flash', 3],
-  ['gemini-3.7-flash', 3],
   ['gemini-3.6-flash', 3],
-  ['gemini-3.5-flash', 3],
   ['gemini-3.5-flash-lite', 2],
   ['gemini-3.1-flash-lite', 2],
   ['gemini-flash-latest', 2],
@@ -75,7 +75,7 @@ export function geminiAdapter(getAi: () => any, model: string, tier: 1 | 2 | 3):
       const total = req.maxMs ?? MODEL_WAIT; const contents = req.images?.length ? [{ role: 'user', parts: [{ text: prompt }, ...req.images.map((d) => ({ inlineData: { mimeType: 'image/jpeg', data: d } }))] }] : prompt;
       const config = { temperature: req.temperature ?? 0.2, httpOptions: { timeout: total }, ...(req.system && !open ? { systemInstruction: req.system } : {}), ...(req.schema && !open ? { responseMimeType: 'application/json' } : {}) }; let text = '';
       try {
-        if (total > 60_000 && typeof ai.models.generateContentStream === 'function') text = await longAnswer(ai, model, contents, { ...config, ...(req.think && /^gemini-(?:[3-9]|\d\d)/.test(model) ? { thinkingConfig: { thinkingLevel: req.think.toUpperCase() } } : {}) }, total);
+        if (total > 60_000 && typeof ai.models.generateContentStream === 'function') text = await longAnswer(ai, model, contents, { ...config, ...(req.think && /^gemini-(?:[3-9]|\d\d|helium)/.test(model) ? { thinkingConfig: { thinkingLevel: req.think.toUpperCase() } } : {}) }, total);
         else text = String((await ai.models.generateContent({ model, contents, config }))?.text || '').trim();
       } catch (e: any) { if (e instanceof ModelBusy) throw e; const m = String(e?.message || e); if (e?.status === 429 || /RESOURCE_EXHAUSTED|\b429\b/.test(m)) throw new ModelBusy(m.slice(0, 160), /per.?day/i.test(m) ? 3_600_000 : 45_000); if (e?.status === 503 || /UNAVAILABLE|overloaded|\b503\b/i.test(m)) throw new ModelBusy(m.slice(0, 160), 30_000); throw e; }
       if (!text) throw Error('Empty model response');

@@ -8,14 +8,14 @@ import type { Kv } from './persist.js';
  */
 export type Job = 'plan' | 'write' | 'code' | 'review' | 'improve' | 'quick';
 export const JOBS: Record<Job, string> = { plan: 'Planning', write: 'Writing', code: 'Programming', review: 'Reviewing', improve: 'Improving', quick: 'Quick questions' };
-const BIG = /gemini-[\d.]+-flash$/, LITE = /flash-lite/, GEMMA = /gemma/, OSS = /gpt-oss-1\d\db/, QWEN = /qwen/, GLM = /glm/, PARTICLE = /particle/, ULTRA = /ultra/, VL = /super-vl/, FLINT = /flint/;
+const TOP = /gemini-(?:helium|4-hydrogen)$/, BIG = /gemini-[\d.]+-flash$/, LITE = /flash-lite/, GEMMA = /gemma/, OSS = /gpt-oss-1\d\db/, QWEN = /qwen/, GLM = /glm/, PARTICLE = /particle/, ULTRA = /ultra/, VL = /super-vl/, FLINT = /flint/;
 /** The big Google models have few free answers a day: they write and improve, and the fast ones with many answers plan and review. */
 const FIT: Record<Job, RegExp[]> = {
-  plan: [OSS, QWEN, LITE, GEMMA, BIG, GLM, PARTICLE, ULTRA, VL],
-  write: [BIG, GLM, GEMMA, PARTICLE, ULTRA, OSS, LITE, VL, QWEN],
-  code: [GLM, BIG, PARTICLE, FLINT, OSS, ULTRA, GEMMA, VL, QWEN, LITE],
-  review: [OSS, ULTRA, GEMMA, QWEN, VL, LITE, GLM, BIG, PARTICLE],
-  improve: [BIG, GLM, GEMMA, OSS, PARTICLE, ULTRA, VL, LITE],
+  plan: [OSS, QWEN, LITE, GEMMA, BIG, TOP, GLM, PARTICLE, ULTRA, VL],
+  write: [TOP, BIG, GLM, GEMMA, PARTICLE, ULTRA, OSS, LITE, VL, QWEN],
+  code: [TOP, GLM, BIG, PARTICLE, FLINT, OSS, ULTRA, GEMMA, VL, QWEN, LITE],
+  review: [OSS, ULTRA, GEMMA, QWEN, VL, LITE, GLM, BIG, TOP, PARTICLE],
+  improve: [TOP, BIG, GLM, GEMMA, OSS, PARTICLE, ULTRA, VL, LITE],
   quick: [/gpt-oss-20b/, QWEN, LITE, GEMMA, OSS],
 };
 /** Longest answer time per job. Writing and programming arrive piece by piece, so a slow model may finish. */
@@ -23,7 +23,7 @@ const TIME: Record<Job, number> = { plan: 35_000, write: 200_000, code: 280_000,
 /** When no further model is tried. The one that is working then may finish. */
 const WITHIN: Record<Job, number> = { plan: 60_000, write: 240_000, code: 300_000, review: 100_000, improve: 200_000, quick: 40_000 };
 /** After this long without an answer a second model starts beside the first. */
-const HEDGE: Record<Job, number> = { plan: 12_000, write: 110_000, code: 150_000, review: 25_000, improve: 110_000, quick: 8_000 };
+const HEDGE: Record<Job, number> = { plan: 12_000, write: 60_000, code: 110_000, review: 20_000, improve: 60_000, quick: 8_000 };
 export interface AskOptions { avoid?: string[]; /** Models that must not do this, for example the one that wrote the text. */ not?: string[]; signal?: AbortSignal; patience?: number; /** No further model is asked after this time. */ within?: number; hedge?: number }
 export interface Reply extends RouteResult { maker: string }
 type Marks = Record<string, { n: number; sum: number }>;
@@ -51,7 +51,7 @@ export class ModelTeam {
    * cannot hold up the work. `avoid` names companies whose models should rather not do it (a reviewer should not come from the writer's company).
    */
   async ask(job: Job, req: ModelRequest, o: AskOptions = {}): Promise<Reply> {
-    await this.ready(); const full: ModelRequest = { difficulty: job === 'quick' ? 'easy' : 'hard', maxMs: TIME[job], ...(['write', 'improve'].includes(job) ? { think: 'low' as const } : job === 'code' ? { think: 'medium' as const } : {}), ...req };
+    await this.ready(); const full: ModelRequest = { difficulty: job === 'quick' ? 'easy' : 'hard', maxMs: TIME[job], ...(['write', 'improve'].includes(job) ? { think: 'low' as const } : job === 'code' ? { think: 'medium' as const } : { trim: true }), ...req };
     let left = o.patience ?? 70_000; const errors: string[] = []; const tried = new Map<string, number>(); const began = Date.now(); const within = o.within ?? WITHIN[job]; const slow = o.hedge ?? HEDGE[job]; let started = 0;
     type End = { a: ModelAdapter; r?: RouteResult; e?: any }; const live = new Map<string, Promise<End>>();
     /** The next model to ask, a pause until one is free again, or nothing any more. */
@@ -76,7 +76,7 @@ export class ModelTeam {
   }
   /** A model that was busy for a moment may be asked once more; one that failed or went silent stays out of this piece of work and moves down for a while. */
   private failed(job: Job, a: ModelAdapter, e: any, tried: Map<string, number>, errors: string[]) {
-    const rest = this.router.restLeft(a.id); const key = `${job}|${a.id}`; if (!rest || rest > 60_000) { tried.set(a.id, 2); const was = this.trouble.get(key); this.trouble.set(key, { n: (was && Date.now() - was.at < 30 * 60_000 ? was.n : 0) + 1, at: Date.now() }); }
+    const rest = this.router.restLeft(a.id); const key = `${job}|${a.id}`; if (/request too large/i.test(String(e?.message))) tried.set(a.id, 2); else if (!rest || rest > 60_000) { tried.set(a.id, 2); const was = this.trouble.get(key); this.trouble.set(key, { n: (was && Date.now() - was.at < 30 * 60_000 ? was.n : 0) + 1, at: Date.now() }); }
     errors.push(String(e?.message || e).replace(/^All models failed: /, '').slice(0, 160));
   }
   /** What each model does here, for the owner's models page. */

@@ -1,11 +1,13 @@
 import { RouteHealth } from './routeHealth.js';
-import { validate, type Schema } from './schema.js';
+import { shorten, validate, type Schema } from './schema.js';
 
 /** The free allowance is used up or the key was refused: do not try this model again before `waitMs` has passed. */
 export class ModelBusy extends Error { constructor(message: string, readonly waitMs: number) { super(message); } }
-export interface ModelRequest { /** Longest wait for one model, in ms; after that the next one is asked. */ maxMs?: number; prompt: string; images?: string[]; /* base64 JPEG */ system?: string; needs?: Array<'vision' | 'json' | 'long'>; /** Use only these model ids. */ only?: string[]; difficulty?: 'easy' | 'normal' | 'hard'; schema?: Schema; checkOutput?: (value: unknown) => boolean; maxCostUsd?: number; /** model ids / providers to skip (used for independent cross-checks) */ exclude?: string[]; excludeProviders?: string[]; temperature?: number; /** How long the model may think before it writes. Less thinking leaves more time for long work. */ think?: 'low' | 'medium' }
+/** The request has more words than this model takes at once. `share` is the part of it that would have fitted, when it says so. */
+export class TooLarge extends Error { constructor(message: string, readonly share?: number) { super(message); } }
+export interface ModelRequest { /** Texts and lists of the answer that are too long are shortened instead of refused. */ trim?: boolean; /** Longest wait for one model, in ms; after that the next one is asked. */ maxMs?: number; prompt: string; images?: string[]; /* base64 JPEG */ system?: string; needs?: Array<'vision' | 'json' | 'long'>; /** Use only these model ids. */ only?: string[]; difficulty?: 'easy' | 'normal' | 'hard'; schema?: Schema; checkOutput?: (value: unknown) => boolean; maxCostUsd?: number; /** model ids / providers to skip (used for independent cross-checks) */ exclude?: string[]; excludeProviders?: string[]; temperature?: number; /** How long the model may think before it writes. Less thinking leaves more time for long work. */ think?: 'low' | 'medium' }
 /** Long work: a model that has written nothing by then loses it to the next one. */
-export const FIRST_WORD = 50_000;
+export const FIRST_WORD = 35_000;
 export interface ModelAdapter {
   id: string; provider: string; tier: 1 | 2 | 3; local: boolean; contextTokens: number;
   vision: boolean; json: boolean; costPer1kUsd: number;
@@ -30,7 +32,8 @@ export class ModelRouter {
       req.checkOutput ? 'checked' : req.schema || req.needs?.includes('json') ? 'json' : 'plain'].join(':');
   }
   private adapters: ModelAdapter[] = [];
-  private cooldown = new Map<string, number>();
+  private cooldown = new Map<string, number>(); /** What a model takes at once, learned from its own refusals; asked anew after an hour. */ private room = new Map<string, { tokens: number; until: number }>();
+  private fits(a: ModelAdapter, tok: number) { const r = this.room.get(a.id); return a.contextTokens >= tok + 500 && !(r && r.until > Date.now() && tok > r.tokens); }
   readonly stats = new Map<string, { calls: number; fails: number; ms: number; costUsd: number; /** The newest problem, for the owner. */ last?: string; lastAt?: number }>();
   register(a: ModelAdapter) { if (this.adapters.some((x) => x.id === a.id)) throw new Error('Duplicate model id'); this.adapters.push(a); }
   /** How long this model still rests after "too many requests" (0 = it can be asked now). */
@@ -40,7 +43,7 @@ export class ModelRouter {
   /** Every model that can do this request at all, resting ones included. */
   able(req: ModelRequest): ModelAdapter[] {
     const need = new Set(req.needs || []); if (req.images?.length) need.add('vision'); if (req.schema) need.add('json'); const tok = approxTokens(`${req.system || ''}${req.prompt}${req.schema ? JSON.stringify(req.schema) : ''}`);
-    return this.adapters.filter((a) => a.available?.() !== false && !(req.exclude || []).includes(a.id) && !(req.excludeProviders || []).includes(a.provider) && (!need.has('json') || a.json) && (!need.has('vision') || a.vision) && a.contextTokens >= tok + 500);
+    return this.adapters.filter((a) => a.available?.() !== false && !(req.exclude || []).includes(a.id) && !(req.excludeProviders || []).includes(a.provider) && (!need.has('json') || a.json) && (!need.has('vision') || a.vision) && this.fits(a, tok));
   }
 
   candidates(req: ModelRequest): ModelAdapter[] {
@@ -51,7 +54,7 @@ export class ModelRouter {
     const now = Date.now();
     return this.adapters
       .filter((a) => a.available?.() !== false && (!req.only || req.only.includes(a.id)) && !(req.exclude || []).includes(a.id) && !(req.excludeProviders || []).includes(a.provider))
-      .filter((a) => (!need.has('json') || a.json) && (!need.has('vision') || a.vision) && a.contextTokens >= tok + 500 && (this.cooldown.get(a.id) || 0) <= now)
+      .filter((a) => (!need.has('json') || a.json) && (!need.has('vision') || a.vision) && this.fits(a, tok) && (this.cooldown.get(a.id) || 0) <= now)
       .filter((a) => req.maxCostUsd === undefined || (tok / 1000) * a.costPer1kUsd <= req.maxCostUsd)
       // prefer free/local, then a tier close to the wanted difficulty, then cheaper
       .sort((x, y) => Number(y.local) - Number(x.local) || Math.abs(x.tier - want) - Math.abs(y.tier - want) || x.costPer1kUsd - y.costPer1kUsd || this.health.compare(group, x.id, y.id));
@@ -75,6 +78,7 @@ export class ModelRouter {
         let json: unknown;
         if (req.schema) {
           try { json = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { correction = 'Previous attempt failed parsing. Return complete JSON without Markdown.'; throw new Error('model did not return JSON'); }
+          if (req.trim) json = shorten(req.schema, json);
           const bad = validate(req.schema, json); if (bad.length) {
             // Do not feed arbitrary model-generated keys or rejected content back into instructions.
             correction = 'Recheck required keys, field types and bounds against the constraints.';
@@ -93,6 +97,7 @@ export class ModelRouter {
         this.health.record(group, a.id, false, 0);
         st.ms += Date.now() - t0;
         st.last = String(e?.message || e).slice(0, 160); st.lastAt = Date.now(); st.fails++; attempts.push({ model: a.id, ok: false, error: String(e?.message || e).slice(0, 160), ms: Date.now() - t0 });
+        if (e instanceof TooLarge) { const tok = approxTokens(`${req.system || ''}${req.prompt}${req.schema ? JSON.stringify(req.schema) : ''}`); this.room.set(a.id, { tokens: Math.floor(tok * Math.min(0.95, (e.share ?? 1) * 0.95)), until: Date.now() + 3_600_000 }); continue; } // not ill, only too small for this
         const rest = e instanceof ModelBusy ? e.waitMs : 0;
         if (rest) this.cooldown.set(a.id, Date.now() + rest);
         else if (!correction && /\b404\b|model is no longer available/i.test(String(e?.message))) this.cooldown.set(a.id, Date.now() + 300000);

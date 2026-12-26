@@ -80,7 +80,7 @@ const HOME: Record<string, string> = { code: 'engineer', data: 'engineer', syste
 const PLAIN: [RegExp, string][] = [
   [/\bpine ?script\b|\bpine v\d|tradingview indicator/i, 'coder'], [/^\s*(back)?test\b|\bbacktest\b/i, 'tester'], [/\bis it true\b|\bfact.?check\b|\btrue or false\b|sach hai|kya yeh? sach|کیا یہ سچ/i, 'checker'],
   [/\b(check|review|debug|fix)\b[^.]{0,20}\b(this|my|the)?\s*(code|script|function)\b/i, 'codecheck'], [/\b(how far|how high|how fast|solve|prove that|find x|equation)\b(?=[\s\S]*\d)|\d\s*(m\/s|km\/h|joule|newton|mol)\b/i, 'scientist'], [/\b(translate|tarjuma)\b|ترجمہ/i, 'translator'],
-  [/\b(my|meri|mere|mera) (trades|journal|losses|lose)\b|\bdo i (lose|win)\b/i, 'data'],
+  [/\b(name|give|with|show) (me )?(your |the )?sources\b|\bresearch (report|briefing)\b|^\s*what (did|has) (the )?[A-Z][^?]{2,60} (decide|announce|say|publish)/i, 'researcher'], [/\b(my|meri|mere|mera) (trades|journal|losses|lose)\b|\bdo i (lose|win)\b/i, 'data'],
 ];
 /** Finds the right one for a request by the words of the fields and by the working methods that fit it. No model is asked, so it takes no time. */
 export function chooseAgent(goal: string, allowed?: string[]): AgentDef {
