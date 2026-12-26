@@ -28,11 +28,16 @@ async function loadStrategy(attempt = 1): Promise<void> {
     return loadStrategy(attempt + 1);
   }
 }
-async function loadStrategyOnce() {
+async function workflowToken() {
   const url = process.env.ACTIONS_ID_TOKEN_REQUEST_URL, tok = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
   if (!url || !tok) throw new Error('No GitHub OIDC token available (id-token: write permission missing?)');
   const oidc = await fetch(`${url}&audience=primepipfx-sbt`, { headers: { Authorization: `Bearer ${tok}` }, signal: AbortSignal.timeout(30_000) }).then((r) => r.json());
-  const r = await fetch(`${SITE}/api/sbt/source`, { method: 'POST', headers: { Authorization: `Bearer ${oidc.value}` }, signal: AbortSignal.timeout(90_000) }).then((x) => x.json());
+  if(!oidc.value) throw Error('Missing workflow proof');
+  return oidc.value;
+}
+async function loadStrategyOnce() {
+  const token=await workflowToken();
+  const r = await fetch(`${SITE}/api/sbt/source`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(90_000) }).then((x) => x.json());
   if (!r?.ok || !r.source) throw new Error(`Strategy not available: ${r?.error || 'unknown'}`);
   // The scanner reads its script from the local private-script store when no cloud store is configured.
   strategyVersion = r.strategyVersion || r.source.match(/strategy\s*\(\s*"([^"]+)"/)?.[1];
@@ -45,7 +50,7 @@ async function main(restarted = false): Promise<void> {
   const t0 = Date.now();
   let prev: any = null;
   try {
-    prev = await fetch(`https://github.com/${REPO}/releases/download/${TAG}/levels.json`, {
+    prev = await fetch(`https://github.com/${REPO}/releases/download/${TAG}/levels.json?minute=${Math.floor(Date.now()/60000)}`, {
       redirect: 'follow', signal: AbortSignal.timeout(15_000),
     }).then(r => (r.ok ? r.json() : null));
   } catch { /* first run or the release is unavailable */ }
@@ -56,6 +61,7 @@ async function main(restarted = false): Promise<void> {
     const openPairs = (prev.pairs as PairState[]).filter(pair => pair.market === 'crypto' || fxOpen(t0));
     if (openPairs.length && openPairs.every(pair => pair.ok && !pair.stale && pair.lastCandle === hour - H1)) {
       console.log('The current H1 scan has already published fresh levels for the open markets.');
+      await deliverScan(prev);
       return;
     }
   }
@@ -113,7 +119,23 @@ async function main(restarted = false): Promise<void> {
   console.log(`\n${finalStates.length} pairs · ${fresh.length} new events: ${fresh.map((e) => `${e.kind} ${e.symbol}${e.level ? ` L${e.level}` : ''}`).join(', ') || 'none'} · ${Math.round((Date.now() - t0) / 1000)}s`);
   try { execFileSync('gh', ['release', 'view', TAG, '-R', REPO], { stdio: 'ignore' }); } catch { execFileSync('gh', ['release', 'create', TAG, '-R', REPO, '--title', 'SBT H1 levels (hourly, generated)', '--notes', 'Generated every hour by .github/workflows/sbt-levels.yml. Levels and events only — no strategy code.', '--latest=false'], { stdio: 'inherit' }); }
   execFileSync('gh', ['release', 'upload', TAG, 'levels.json', '--clobber', '-R', REPO], { stdio: 'inherit' });
-  const ping = await fetch(`${SITE}/api/sbt/ingest`, { method: 'POST' }).then((r) => r.text()).catch((e) => String(e));
-  console.log('ingest:', ping.slice(0, 300));
+  await deliverScan(out);
+}
+async function deliverScan(out:{generatedAt:string}) {
+  for (let attempt=0;attempt<6;attempt++) {
+    try {
+      const token=await workflowToken();
+      const response=await fetch(SITE+'/api/sbt/ingest',{method:'POST',
+        headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+        body:JSON.stringify(out),signal:AbortSignal.timeout(30000)});
+      const ack=await response.json();
+      if (response.ok && ack.ok && Date.parse(ack.generatedAt)>=Date.parse(out.generatedAt)) {
+        console.log('Confirmed H1 ingest',ack.generatedAt);
+        return;
+      }
+    } catch { /* retry during deploy */ }
+    await new Promise(r=>setTimeout(r,30000));
+  }
+  throw Error('Release uploaded but live ingestion not confirmed');
 }
 main().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); });
