@@ -140,7 +140,38 @@ function initialize(local:any[]){
     if(!Array.isArray(localLog))throw Error();
     if(!local.length&&fs.existsSync(privatePath('original')))throw Error('Missing local accounts');
     if(local.length&&!fs.existsSync(privatePath('original')))checkpoint('original',local);
+    verifyBackup();
   }catch{storageFault=true}
+}
+let verifiedAt=0
+let verifiedDigest=''
+let backupError=false
+function verifyBackup(){
+  if(!mountedData||storageFault||!dirty.size||SEAL_SECRET.length<16)return
+  try{
+    const value={rows:[...known],changes:[...dirty]}
+    const serialized=JSON.stringify(value)
+    const hash=digest(serialized)
+    if(verifiedDigest===hash)return
+    const at=Date.now()
+    checkpoint('recovery',{at,...value})
+    const checked=unseal(fs.readFileSync(privatePath('recovery'),'utf8'))
+    if(checked.at!==at||JSON.stringify({rows:checked.rows,changes:checked.changes})!==serialized)throw Error()
+    verifiedAt=at
+    verifiedDigest=hash
+    backupError=false
+  }catch{verifiedAt=0;verifiedDigest='';backupError=true}
+}
+
+let recoveryTimer:ReturnType<typeof setInterval>|undefined
+function scheduleRecovery(read:()=>any[],write:(u:any[])=>void){
+  if(!mountedData||recoveryTimer)return
+  recoveryTimer=setInterval(()=>{
+    if(storageFault||!dirty.size||hydrating||writing||Date.now()<pauseUntil)return
+    if(backupError)verifyBackup()
+    void hydrateUsers(read,write,0).catch(()=>{lastError='Account refresh unavailable. Retrying automatically.'})
+  },60000)
+  recoveryTimer.unref()
 }
 function saveJournal(){
   if(storageFault)return;
@@ -152,6 +183,7 @@ function changed(next:Map<string,string>){
   }
   known=next;
   saveJournal();
+  verifyBackup();
 }
 // Require the exact remote pre-image before replacing any field. A timeout
 // after commit is safe: the next read recognizes the saved value.
@@ -187,6 +219,7 @@ function sendChanges(){
           if(known.get(id)===value)dirty.delete(id);else dirty.set(id,digest(value));
         }
         saveJournal();
+        verifyBackup();
       }
     }catch{lastError='Account sync pending. Retrying automatically.';lastHydrate=0}
   })();
@@ -213,7 +246,7 @@ let lastHydrate = 0;
 let hydrating: Promise<void> | null = null;
 const pending = new Set<Promise<unknown>>();
 let lastError = '';
-export const durableStatus = () => ({ enabled: durableEnabled || sealedEnabled, mode: durableEnabled ? 'redis' : sealedEnabled ? 'sealed' : 'temporary', lastError: storageFault?'Local backup needs attention. Remote account writes paused.':conflicts?'Conflicting account changes preserved for review.':pauseUntil>Date.now()?quotaMessage:lastError, lastHydrate, mountedData, pendingAccounts:dirty.size, retryAt:pauseUntil>Date.now()?pauseUntil:0 });
+export const durableStatus = () => ({ enabled: durableEnabled || sealedEnabled, mode: durableEnabled ? 'redis' : sealedEnabled ? 'sealed' : 'temporary', lastError: storageFault?'Local backup needs attention. Remote account writes paused.':conflicts?'Conflicting account changes preserved for review.':pauseUntil>Date.now()?quotaMessage:lastError, lastHydrate, mountedData, verifiedAt:dirty.size&&!storageFault?verifiedAt:0, backupError, pendingAccounts:dirty.size, retryAt:pauseUntil>Date.now()?pauseUntil:0 });
 
 /** Pull every user from Redis and merge into the local store (Redis wins for users it has). */
 export async function hydrateUsers(read: () => any[], write: (u: any[]) => void, maxAgeMs = 4000) {
@@ -240,6 +273,7 @@ export async function hydrateUsers(read: () => any[], write: (u: any[]) => void,
   }
   if (!durableEnabled) return;
   if(!initialized)initialize(read());
+  scheduleRecovery(read,write);
   if(storageFault||pauseUntil>Date.now())return;
   if (lastHydrate && Date.now()-lastHydrate < (mountedData&&maxAgeMs>0?Math.max(60_000,maxAgeMs):maxAgeMs))return;
   if(hydrating)return hydrating;

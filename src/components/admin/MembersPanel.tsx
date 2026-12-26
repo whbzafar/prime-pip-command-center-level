@@ -33,7 +33,7 @@ const device = (ua = '') => {
 export const MembersPanel: React.FC = () => {
   const [members, setMembers] = useState<Member[]>([]);
   const [logins, setLogins] = useState<LoginRow[]>([]);
-  const [storage, setStorage] = useState<{ enabled: boolean; mode?: string; lastError?: string; mountedData?:boolean; pendingAccounts?:number; retryAt?:number; lastHydrate?:number } | null>(null);
+  const [storage, setStorage] = useState<{ enabled: boolean; mode?: string; lastError?: string; mountedData?:boolean; verifiedAt?:number; backupError?:boolean; pendingAccounts?:number; retryAt?:number; lastHydrate?:number } | null>(null);
   const [q, setQ] = useState('');
   const [onlyLogged, setOnlyLogged] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -113,10 +113,13 @@ export const MembersPanel: React.FC = () => {
         <div>
           {storage.mountedData && storage.mode==='redis' && <b className="text-cyan-200">Server volume connected · </b>}
           {storage.lastError || storage.pendingAccounts ? <span className="text-amber-200">
-            {storage.retryAt ? 'Cloud sync paused at the monthly request limit. Next check after '+new Date(storage.retryAt).toLocaleTimeString()+'.' :
+            {storage.verifiedAt && !!storage.pendingAccounts ? <span className="text-emerald-300">Encrypted account backup verified on this server at {new Date(storage.verifiedAt).toLocaleString()}. </span> : null}
+            {storage.backupError && <b>Local backup verification failed. </b>}
+            {storage.lastError?.includes('backup') ? 'Local backup needs attention. Check server storage.' :
+             storage.retryAt ? 'Upstash monthly limit reached. Automatic retry after '+new Date(storage.retryAt).toLocaleTimeString()+'.' :
              storage.lastError?.includes('Conflicting') ? 'Conflicting changes preserved. Account review needed.' :
-             storage.lastError?.includes('backup') ? 'Local backup needs attention. Check server storage.' : 'Cloud sync pending.'}
-            {!!storage.pendingAccounts && ' Pending records: '+storage.pendingAccounts+'.'}
+             'Cloud sync pending.'}
+            {!!storage.pendingAccounts && ' Awaiting cloud sync: '+storage.pendingAccounts+'.'}
           </span> : storage.lastHydrate ? <span className="text-emerald-300">Accounts synced · {new Date(storage.lastHydrate).toLocaleString()}</span> : 'Waiting for first account sync.'}
         </div>
       </div>}

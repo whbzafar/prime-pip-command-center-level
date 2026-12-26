@@ -35,7 +35,19 @@ async function hincr(key: string, field: string, by = 1) {
   if (durableEnabled) { await redisCmd(['HINCRBY', key, field, by]); await redisCmd(['EXPIRE', key, TTL_S]); return; }
   const m = mem.h.get(key) || new Map(); m.set(field, (m.get(field) || 0) + by); mem.h.set(key, m);
 }
-async function hall(key: string): Promise<Record<string, number>> {
+// Closed UTC days are immutable for this server. Bound memory and avoid
+// repeating hundreds of reads whenever the analytics dashboard refreshes.
+const historical=new Map<string,{expires:number;data:Promise<Record<string,number>>}>()
+function hall(key:string){
+  if(!durableEnabled||key.includes(':'+day()+':'))return readHash(key)
+  const cached=historical.get(key)
+  if(cached&&cached.expires>Date.now())return cached.data
+  const data=readHash(key).catch(e=>{historical.delete(key);throw e})
+  if(historical.size>=512)historical.delete(historical.keys().next().value!)
+  historical.set(key,{expires:Date.now()+3600000,data})
+  return data
+}
+async function readHash(key: string): Promise<Record<string, number>> {
   if (durableEnabled) {
     const a: string[] = (await redisCmd(['HGETALL', key])) || []; const o: Record<string, number> = {};
     for (let i = 0; i < a.length; i += 2) o[a[i]] = Number(a[i + 1]); return o;
