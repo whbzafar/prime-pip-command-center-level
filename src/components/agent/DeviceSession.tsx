@@ -74,7 +74,7 @@ export function DeviceSession({owner}:{owner:boolean}){
         if(!until)expire(Date.now()+600000)
         if(web)report(open(pending));else set(null)
       }}>{until?'Open':'Allow'}</button>}
-      {until&&!web&&<form className="flex gap-2" onSubmit={e=>{
+      {until>0&&!web&&<form className="flex gap-2" onSubmit={e=>{
         e.preventDefault()
         if(Date.now()>=until)return stop()
         const a=parseDevice(command)
