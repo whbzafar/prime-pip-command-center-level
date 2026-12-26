@@ -3,6 +3,7 @@ import { walletPractice } from './server/routes/walletPractice.js';
 import { LIVE_CHAT_LIMIT } from './src/utils/liveChatMessages.js';
 // Vercel deployment sync marker: keep Git-connected production on the latest main commit.
 import './server/util/fetchGate.js';
+import './server/util/privateRepo.js';
 import { buildBrief } from './server/trendBrain.js';
 import { registerChartShareRoutes, registerDrawingSyncRoutes } from "./server/chartShare.js";
 import { registerTvFeedRoutes } from "./server/tvFeed.js";

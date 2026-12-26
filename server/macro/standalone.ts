@@ -3,6 +3,7 @@
  * Vercel loads it if the main server bundle fails to start, so this category never depends on
  * unrelated server features (auth stores, AI keys, etc.).
  */
+import '../util/privateRepo.js';
 import express from 'express';
 import { macroRouter } from '../routes/macroRoutes.js';
 import { historyRouter } from '../routes/historyRoutes.js';

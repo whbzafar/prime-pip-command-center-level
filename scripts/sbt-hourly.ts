@@ -7,6 +7,7 @@
  * repository's own sbt-levels workflow on main — no shared secret) and only kept in the runner's memory
  * and temp workspace. Only levels / events (what the app already shows) are published.
  */
+import '../server/util/privateRepo';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { scanSymbol, currentBar, H1 } from '../server/sbt/sbtScanner';
