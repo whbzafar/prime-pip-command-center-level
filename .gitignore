@@ -24,3 +24,9 @@ e2e/out/
 # keys for free AI models (encrypted) and their local secret: never in the repository
 data/model-keys.enc*
 data/.model-keys-secret
+
+# User data must never be committed
+data/users.json
+data/sessions.json
+data/private_messages.json
+data/referrals.json
