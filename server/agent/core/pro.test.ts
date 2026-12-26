@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MethodLibrary, stems } from './methods';
 import { ModelTeam } from './modelTeam';
 import { ModelBusy, ModelRouter, type ModelAdapter, type ModelRequest } from './modelRouter';
-import { dropStrangeLinks, fairMark, plainFaults, withPlain, PRO_CALLS, proNote, ProStudio, type Expert } from './pro';
+import { shorten, validate } from './schema';
+import { dropStrangeLinks, fairMark, plainCites, plainFaults, withPlain, PRO_CALLS, proNote, ProStudio, type Expert } from './pro';
 import { MemKv } from './persist';
 import { joinParts, openAiCompatAdapter, PROVIDERS } from './providers';
 
@@ -93,6 +94,13 @@ describe('Prime Pro', () => {
   it('polishing keeps to the evidence: a version with a new link is thrown away', async () => {
     const t = { userId: 'u', goal: 'Why did gold rise?', expert, known: 'read_url: Gold rose 2% https://a.com/1', answer: body('Gold rose 2%, see https://a.com/1') }; const ok = studio({ improve: () => body('Better: gold rose 2%, see https://a.com/1') }); expect((await ok.pro.polish(t)).text).toMatch(/^Better/); const bad = studio({ improve: () => body('Better, see https://invented.example/9') }); expect((await bad.pro.polish(t)).text).toBe(t.answer);
   });
+  it('brings source numbers into one form, so that none gets lost', () => {
+    expect(plainCites('Free 【3】 and 【2†L4-L6】, both [3, 4]; the list [7, 9]; see [5](https://a.com) and [1, 2](x).', 4)).toBe('Free [3] and [2], both [3][4]; the list [7, 9]; see [5](https://a.com) and [1, 2](x).');
+    expect(plainCites('Run `a = [1, 2]` or\n```js\nconst a = [1, 2];\n```\nas in [1, 2].', 2)).toBe('Run `a = [1, 2]` or\n```js\nconst a = [1, 2];\n```\nas in [1][2].'); expect(plainCites('[1, 2]', 0)).toBe('[1, 2]');
+  });
+  it('says so when nobody was free to look at the improved version', async () => {
+    const { pro } = studio({ review: (q) => { if (/IMPROVED/.test(q.prompt)) throw new Error('busy'); return { best: 'A', works: [{ id: 'A', mark: 6, faults: [{ what: 'x', fix: 'Do this better please.', must: true }] }] }; } }); const r = await pro.work({ userId: 'u', goal: 'Write a letter to my bank', expert }); expect(r.text).toMatch(/^IMPROVED/); expect(proNote(r)).toMatch(/no reviewer was free to mark the new version/);
+  });
   it('does not hand over a refusal as finished work', () => {
     const o = { goal: 'Briefing on the Fed', sources: [], length: 'medium' as const }; const bad = plainFaults('I’m unable to provide a factual briefing because the information does not exist in any verifiable source at this time.', o); expect(bad[0].what).toMatch(/refuses/); expect(withPlain(10, bad)).toBe(2); expect(withPlain(9, [])).toBe(9);
     expect(plainFaults('A short plan.', { ...o, parts: 5 }).map((f) => f.what).join()).toMatch(/Only 3 words/); expect(plainFaults('Dear Sir, thank you.', o)).toEqual([]);
@@ -101,6 +109,11 @@ describe('Prime Pro', () => {
     const { openAiCompatAdapter, PROVIDERS } = await import('./providers'); const groq = PROVIDERS.find((p) => p.id === 'groq')!; let asked = 0; const r = new ModelRouter(); r.register(model('gemini:gemini-helium', 'Google', () => 'long ok'));
     r.register(openAiCompatAdapter(groq, groq.models[0], { GROQ_API_KEY: 'k' }, (async () => { asked++; return new Response('{"error":{"message":"Request too large for model `openai/gpt-oss-120b` on tokens per minute (TPM): Limit 8000, Requested 9400"}}', { status: 413 }); }) as any)); const t = new ModelTeam(r, undefined, async () => undefined); const long = { prompt: 'word '.repeat(5400) };
     expect((await t.ask('review', long)).text).toBe('long ok'); expect((await t.ask('review', long)).text).toBe('long ok'); expect(asked).toBe(1); expect(r.able({ prompt: 'short' }).map((a) => a.id)).toContain('groq:openai/gpt-oss-120b'); expect(r.restLeft('groq:openai/gpt-oss-120b')).toBe(0);
+  });
+  it('a service that is busy every time is asked less and less often', async () => {
+    const r = new ModelRouter(); let busy = true; r.register(model('openrouter:x:free', 'X', () => { if (busy) throw new ModelBusy('too many requests', 60_000); return 'ok'; })); const now = Date.now(); const clock = vi.spyOn(Date, 'now'); let t = now; clock.mockImplementation(() => t); try {
+      const rests: number[] = []; for (let i = 0; i < 7; i++) { await r.route({ prompt: 'x' }).catch(() => undefined); rests.push(r.restLeft('openrouter:x:free') / 60_000); t += r.restLeft('openrouter:x:free') + 1; } expect(rests).toEqual([1, 2, 4, 8, 16, 30, 30]); busy = false; expect((await r.route({ prompt: 'x' })).text).toBe('ok'); busy = true; await r.route({ prompt: 'x' }).catch(() => undefined); expect(r.restLeft('openrouter:x:free')).toBe(60_000);
+    } finally { clock.mockRestore(); }
   });
   it('a remark that is too long is shortened, and a failed JSON switch is tried once without it', async () => {
     const { openAiCompatAdapter, PROVIDERS } = await import('./providers'); const groq = PROVIDERS.find((p) => p.id === 'groq')!; const bodies: any[] = []; const r = new ModelRouter(); const schema = { type: 'object', required: ['a'], properties: { a: { type: 'string', maxLength: 10 }, l: { type: 'array', maxItems: 1, items: { type: 'number' } } } } as const;
@@ -133,5 +146,18 @@ describe('Gemini and long work', () => {
   it('a refused thinking setting is left out; an overloaded service lets the next one work', async () => {
     const { geminiAdapter } = await import('./runtime'); let n = 0; const ai = { models: { generateContentStream: async (q: any) => { n++; if (q.config.thinkingConfig) throw Object.assign(new Error('thinking level is not supported'), { status: 400 }); return chunks([c('ok', 'STOP')]); } } }; expect(await geminiAdapter(() => ai, 'gemini-3.5-flash', 3).complete({ prompt: 'q', maxMs: 200_000, think: 'low' })).toBe('ok'); expect(n).toBe(2);
     const busy = { models: { generateContentStream: async () => { throw Object.assign(new Error('The model is overloaded'), { status: 503 }); } } }; await expect(geminiAdapter(() => busy, 'gemini-3.8-flash', 3).complete({ prompt: 'q', maxMs: 200_000 })).rejects.toBeInstanceOf(ModelBusy);
+  });
+  it('a model that is still thinking counts as working, and its thoughts stay out of the text', async () => {
+    const { geminiAdapter } = await import('./runtime'); let c: any; const ai = { models: { generateContentStream: async (q: any) => { c = q.config; return (async function* () { yield { candidates: [{ content: { parts: [{ text: 'hm', thought: true }] } }] }; yield { text: 'the code', candidates: [{ content: { parts: [{ text: 'the code' }] }, finishReason: 'STOP' }] }; })(); } } };
+    expect(await geminiAdapter(() => ai, 'gemini-helium', 3).complete({ prompt: 'q', think: 'medium', maxMs: 200_000 })).toBe('the code'); expect(c.thinkingConfig).toEqual({ thinkingLevel: 'MEDIUM', includeThoughts: true });
+  });
+  it('one incomplete entry of a list does not cost the whole answer', () => {
+    const schema = { type: 'array', maxItems: 2, items: { type: 'object', required: ['a'], properties: { a: { type: 'string', maxLength: 4 } } } } as any; expect(shorten(schema, [{ a: 'x' }, { b: 1 }, { a: 'longer' }, { a: 'z' }])).toEqual([{ a: 'x' }, { a: 'lon…' }]); expect(validate(schema, shorten(schema, [{ b: 1 }]))).toHaveLength(1);
+  });
+  it('a short step thinks shortly too, goes on without that setting when it is refused, and an empty answer says why', async () => {
+    const { geminiAdapter } = await import('./runtime'); const sent: any[] = []; const ai = (answer: (c: any) => any) => ({ models: { generateContent: async (q: any) => { sent.push(q.config.thinkingConfig?.thinkingLevel ?? null); return answer(q.config); } } });
+    expect(await geminiAdapter(() => ai(() => ({ text: 'ok' })), 'gemini-helium', 3).complete({ prompt: 'q', think: 'low', maxMs: 40_000 })).toBe('ok'); expect(sent).toEqual(['LOW']);
+    expect(await geminiAdapter(() => ai((c) => { if (c.thinkingConfig) throw Object.assign(new Error('Thinking level is not supported'), { status: 400 }); return { text: 'plain' }; }), 'gemini-3.6-flash', 3).complete({ prompt: 'q', think: 'low', maxMs: 40_000 })).toBe('plain'); expect(sent).toEqual(['LOW', 'LOW', null]);
+    await expect(geminiAdapter(() => ai(() => ({ text: '', candidates: [{ finishReason: 'MAX_TOKENS' }] })), 'gemini-helium', 3).complete({ prompt: 'q', maxMs: 40_000 })).rejects.toThrow(/MAX_TOKENS/);
   });
 });

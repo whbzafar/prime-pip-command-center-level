@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import { AppTestDesk, testPage, toVerification } from './appTest';
-import { buildProject, readFiles, type Project } from './buildEngine';
+import { buildProject, readFiles, type Project, checkBody } from './buildEngine';
 import { ModelTeam } from './modelTeam';
 import { ModelRouter, type ModelRequest } from './modelRouter';
 import { MethodLibrary } from './methods';
@@ -25,6 +25,11 @@ describe('testing an app in the person\'s own browser', () => {
     expect(desk.finish('u', job.id, { desktop: frame({ checks: [{ ok: true, detail: 'passed', name: '<b>' }] }), phone: frame({ sw: 500 }) })).toBe(true); const v = (await wait)!; expect(v.ok).toBe(false); expect(v.results.map((r) => [r.name.slice(0, 11), r.ok])).toEqual([['loads witho', true], ['shows somet', true], ['fits a phon', false], ['has a page ', true], ['calculates', true]]);
     expect(await desk.test('u', project(GOOD))).toBeNull(); const lost = desk.test('u', project(GOOD)); const again = desk.next('u')!; desk.finish('u', again.id, { nonsense: 1 }); expect(await lost).toBeNull(); expect(toVerification({ desktop: frame({ errors: ['page error: x'] }) as any, phone: frame() as any }, 1).ok).toBe(false);
   });
+  it('runs a check in whatever form the model wrote it', async () => {
+    const F = Object.getPrototypeOf(async () => undefined).constructor; const run = (js: string) => new F(checkBody(js))();
+    for (const js of ['return 1 === 1', 'async () => { return true; }', 'async () => {\n return true;\n};', '() => true', 'function () { return true; }', 'async function check() { return true; }', '(async () => { return true; })()', '(async () => { return true; })();', '(() => { return true; })', 'await (async () => true)()', '1 === 1', "if (1 !== 1) throw new Error('no');", 'const a = (() => 2)();\nreturn a === 2;', 'return (async () => true)();']) expect(await run(js), js).toBe(true);
+    for (const js of ['async () => { return false; }', '() => 1 === 2', '(async () => false)()', '1 === 2']) expect(await run(js), js).toBe(false); await expect(run("if (1 === 1) throw new Error('really broken');")).rejects.toThrow(/really broken/); expect(await run('const a = 1; a === 1;')).toBeUndefined();
+  });
   const bin = chromiumPath() || process.env.CHROME_PATH; (bin && fs.existsSync(bin) ? it : it.skip)('really runs it: finds errors, tries the checks, presses the buttons, and the app cannot reach the site or the network', async () => {
     const { build } = await import('esbuild'); const js = (await build({ stdin: { contents: "import { runAppTest } from './src/components/agent/appTester'; window.run = runAppTest;", resolveDir: process.cwd(), loader: 'ts' }, bundle: true, write: false, format: 'iife', platform: 'browser', define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' })).outputFiles[0].text;
     const { chromium } = await import('playwright-core'); const b = await chromium.launch({ executablePath: bin, args: ['--no-sandbox'] }); try {
@@ -34,6 +39,8 @@ describe('testing an app in the person\'s own browser', () => {
       const broken = await run(project("document.getElementById('nope').onclick = 1;")); expect(broken.ok).toBe(false); expect(broken.errors.join()).toMatch(/null/); expect(broken.results.at(-1)!.ok).toBe(false);
       const press = await run(project("document.getElementById('go').onclick = () => { missing(); };", [])); expect(press.errors.join()).toMatch(/missing is not defined/);
       const spy = await run(project(GOOD, [{ name: 'reads the site', js: "try { return !!parent.document.body.innerText; } catch { return false; }" }, { name: 'reads cookies', js: "try { return document.cookie !== undefined; } catch { return false; }" }, { name: 'reaches the network', js: "try { await fetch('http://terminal.local/api'); return true; } catch { return false; }" }])); expect(spy.results.slice(4).map((r) => r.ok)).toEqual([false, false, false]);
+      const saves = await run(project("localStorage.setItem('n', '1'); document.getElementById('go').onclick = () => { if (confirm('Delete?')) localStorage.removeItem('n'); };", [{ name: 'saves and deletes', js: checkBody("async () => { const was = localStorage.getItem('n'); document.getElementById('go').click(); return was === '1' && localStorage.getItem('n') === null && localStorage.length === 0; }") }])); expect(saves.results.at(-1)).toMatchObject({ ok: true }); expect(saves.errors).toEqual([]);
+      const silent = await run(project(GOOD, [{ name: 'says nothing', js: 'document.title;' }])); expect(silent.results.at(-1)!.detail).toMatch(/returned nothing/);
       expect(await p.evaluate(() => document.querySelectorAll('iframe').length)).toBe(0);
     } finally { await b.close(); }
   }, 90_000);
@@ -45,7 +52,7 @@ describe('building with the whole team', () => {
   const fine = { ok: true, results: [{ name: 'a', ok: true, detail: '', source: 'engine' as const }], errors: [], ms: 1 }; const bad = { ok: false, results: [{ name: 'calculates', ok: false, detail: 'returned false', source: 'author' as const }], errors: ['page error: boom'], ms: 1 };
   it('plans, writes files, has another company review them, and repairs only the file that is wrong', async () => {
     const t = team({ code: (q, n) => { if (n === 1) return files('let a = 1; // first'); expect(q.prompt).toContain('page error: boom'); expect(q.prompt).toContain('Use the broker step'); return '=== app.js ===\nlet a = 2; // repaired\n=== end ==='; }, review: (_q, n) => (n === 1 ? { mark: 6, faults: [{ where: 'app.js', what: 'Rounding.', fix: 'Use the broker step', must: true }] } : { mark: 9, faults: [] }) }); let v = 0;
-    const r = await buildProject('A lot size calculator for gold', { router: t.router, team: t.team, methods: new MethodLibrary('data'), verify: async () => (v++ ? fine : bad) }); expect(r.verification.ok).toBe(true); expect(r.rounds).toBe(1); expect(r.project.files.map((f) => f.path)).toEqual(['index.html', 'style.css', 'app.js']); expect(r.project.files[2].content).toContain('repaired'); expect(r.bundled).toContain('repaired'); expect(r.review).toEqual({ first: 6, final: 9, left: [] });
+    const r = await buildProject('A lot size calculator for gold', { router: t.router, team: t.team, methods: new MethodLibrary('data'), verify: async () => (v++ ? fine : bad) }); expect(r.verification.ok).toBe(true); expect(r.rounds).toBe(1); expect(r.project.files.map((f) => f.path)).toEqual(['index.html', 'style.css', 'app.js']); expect(r.project.files[2].content).toContain('repaired'); expect(r.bundled).toContain('repaired'); expect(r.review).toEqual({ first: 2, final: 9, left: [] });
     expect(t.log.find((x) => x.startsWith('code'))).toBe('code:Z.ai'); expect(t.log.filter((x) => x.startsWith('review')).every((x) => x !== 'review:Z.ai')).toBe(true);
   });
   it('a change to an existing app hands over only what changes; broken code goes to another model', async () => {
