@@ -232,14 +232,17 @@ function speakEvents(list: LevelEvent[]) {
 let latestSnapshot = 0;
 let hasLiveFeed = false;
 function applyLevels(j: any) {
-    if (!j?.ok) { set({ status: 'waiting', pairs: [], updatedAt: Date.now() }); return; }
+    if (!j?.ok || !Array.isArray(j.pairs)) {
+      if (!state.updatedAt || Date.now()-state.updatedAt>90000) set({status:'waiting',pairs:[],alerts:[]});
+      return;
+    }
     const generated = Date.parse(j.generatedAt || '') || Date.now();
     if (generated < latestSnapshot) return;
     latestSnapshot = generated;
     hasLiveFeed = j.source === 'live-h1';
     const pairs: PairScan[] = (j.pairs || []).map(toPairFromHourly);
     const events: LevelEvent[] = Array.isArray(j.events) ? j.events : [];
-    const seenRaw = localStorage.getItem(K_EVSEEN);
+    let seenRaw=null; try { seenRaw=localStorage.getItem(K_EVSEEN); } catch { /* private browsing */ }
     const seen = new Set(read<string[]>(K_EVSEEN, []));
     const first = seenRaw === null;
     const nowT = Date.now();
@@ -265,9 +268,9 @@ async function cycle() {
   busy = true;
   try {
     if (state.status === 'idle') set({ status: 'loading' });
-    const r = await fetch('/api/sbt/levels', { cache: 'no-store' });
+    const r = await fetch('/api/sbt/levels', { cache: 'no-store', signal:AbortSignal.timeout(12000) });
     applyLevels(await r.json().catch(() => null));
-  } catch { /* offline: keep what we have and retry */ }
+  } catch { applyLevels(null); }
   finally { busy = false; }
 }
 
@@ -372,7 +375,7 @@ export function startLevelAlerts() {
     };
   }
   setTimeout(() => { cycle().then(schedule); }, 300);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - state.updatedAt > 90_000) cycle(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - state.updatedAt > 15_000) cycle(); });
   setInterval(() => { if (document.visibilityState !== 'hidden') void headsUpCycle(); }, 10_000);
 }
 

@@ -38,6 +38,7 @@ export function ShareChartButton({symbol, interval, engine, capture, compact, cl
       const token=getStoredToken();
       const r=await fetch('/api/charts/share',{method:'POST',credentials:'include',
         headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
+        signal:AbortSignal.timeout(30000),
         body:JSON.stringify({...draft,engine,version:4})});
       const j=await r.json().catch(()=>({}));
       if(!r.ok || !j.id) throw Error(j.error || 'Unable to save this chart.');
@@ -62,7 +63,7 @@ export function ShareChartButton({symbol, interval, engine, capture, compact, cl
       </div>
       {draft?.image && <img src={draft.image} alt="Chart preview with markings" className="w-full max-h-[58dvh] object-contain"/>}
       {status && <p role="status" className="my-3">{status}</p>}
-      {link ? <input aria-label="Chart link" readOnly value={link} onFocus={e=>e.target.select()} className="w-full bg-slate-800 p-3 rounded-lg"/> :
+      {link ? <><input aria-label="Chart link" readOnly value={link} onFocus={e=>e.target.select()} className="w-full bg-slate-800 p-3 rounded-lg"/><button type="button" className="mt-2 rounded-lg bg-cyan-300 text-slate-950 px-4 py-2" onClick={async()=>{try{await navigator.clipboard.writeText(link);setStatus("Link copied")}catch{setStatus("Select and copy the link above.")}}}>Copy link</button></> :
         draft && <><p className="my-3">Anyone with the link can see this image, including visible indicators and notes. Check the preview before sharing.</p>
         <button type="button" className="rounded-xl bg-cyan-300 text-slate-950 px-4 py-2 font-bold" disabled={working} onClick={publish}>{working?'Saving…':'Create & copy link'}</button></>}
     </dialog>

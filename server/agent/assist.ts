@@ -33,7 +33,7 @@ export function aiPool(): any[] {
   pool = [...new Set(keys)].map((apiKey) => new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } })); // same client settings as the rest of the app
   return pool;
 }
-const chatHealth = new RouteHealth();
+const chatHealth = new RouteHealth('chat');
 let rr = 0;
 export const pickAi = (): any => { const p = aiPool(); if (p.length) return p[rr++ % p.length]; return deps?.getAi() || null; };
 
