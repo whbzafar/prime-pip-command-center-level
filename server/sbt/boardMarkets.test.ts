@@ -10,13 +10,16 @@ it('shares board reads only, invalidates on edits and expires during outages',as
     expect(redis).toHaveBeenCalledTimes(1);
     redis.mockResolvedValueOnce(null).mockResolvedValueOnce(1);
     const updated=await saveDelivery([],{revision:'initial',target:'market',symbol:'EURUSD',channel:'announce',enabled:false});
-    redis.mockResolvedValueOnce(JSON.stringify(updated));
+    expect(updated.markets?.EURUSD?.announce).toBe(false);
     expect((await readBoardMarkets()).markets?.EURUSD?.announce).toBe(false);
+    redis.mockResolvedValue(JSON.stringify(updated));
+    await vi.advanceTimersByTimeAsync(40001);
+    expect(redis).toHaveBeenCalledTimes(5);
     redis.mockRejectedValue(Error('offline'));
-    vi.advanceTimersByTime(20000);
+    await vi.advanceTimersByTimeAsync(20000);
     expect((await readBoardMarkets()).markets?.EURUSD?.announce).toBe(false);
     await expect(readDelivery()).rejects.toThrow('offline');
-    vi.advanceTimersByTime(41000);
+    await vi.advanceTimersByTimeAsync(41000);
     await expect(readBoardMarkets()).rejects.toThrow('offline');
   }finally{vi.useRealTimers()}
 });

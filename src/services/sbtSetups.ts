@@ -263,15 +263,30 @@ function applyLevels(j: any) {
     set({ status: 'ready', pairs, alerts, events, marketOpen: j.marketOpen !== false, updatedAt: Date.now(), unseen: state.unseen + fresh.filter((e) => e.kind === 'ACTIVATED').length });
 }
 
+let retry: ReturnType<typeof setTimeout> | undefined;
+let retryDelay=5000;
 async function cycle() {
   if (busy) return;
   busy = true;
   try {
     if (state.status === 'idle') set({ status: 'loading' });
     const r = await fetch('/api/sbt/levels', { cache: 'no-store', signal:AbortSignal.timeout(12000) });
-    applyLevels(await r.json().catch(() => null));
-  } catch { applyLevels(null); }
-  finally { busy = false; }
+    const body=await r.json();
+    if(!r.ok || !body?.ok || !Array.isArray(body.pairs))throw Error('Feed unavailable');
+    applyLevels(body);
+    if(retry)clearTimeout(retry);
+    retry=undefined;
+    retryDelay=5000;
+  } catch {
+    applyLevels(null);
+    if(!retry){
+      retry=setTimeout(()=>{
+        retry=undefined;
+        if(document.visibilityState!=='hidden')void cycle();
+      },retryDelay);
+      retryDelay=Math.min(30000,retryDelay*2);
+    }
+  } finally { busy = false; }
 }
 
 function schedule() {
