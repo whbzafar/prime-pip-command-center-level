@@ -1,0 +1,83 @@
+{
+  "checkedAt": "2026-12-26T14:37:21.867Z",
+  "base": "https://primepipfx.site",
+  "workflowSha": "fd280012db662df4ee5411b2751db6aa0449fe63",
+  "version": {
+    "live": "local-1798294774353",
+    "published": "local-1798294774353",
+    "newest": true
+  },
+  "pages": {
+    "/": {
+      "status": 200,
+      "ms": 198
+    },
+    "/api/health": {
+      "status": 200,
+      "ms": 196,
+      "type": "application/json; charset=utf-8",
+      "sample": "{\"status\":\"ok\",\"timestamp\":\"2026-12-26T14:37:22.305Z\"}"
+    },
+    "/companion/prime-companion.mjs": {
+      "status": 200,
+      "ms": 646,
+      "type": "text/javascript; charset=utf-8",
+      "sample": "#!/usr/bin/env node /* * PRIME COMPANION — lets Prime Agent work on THIS computer, only where you allow it. * * First run (pair): node prime-companion.mjs --ser"
+    },
+    "/fonts/pdf/SHA256SUMS.txt": {
+      "status": 200,
+      "ms": 198,
+      "type": "text/plain; charset=UTF-8",
+      "sample": "9cc2d2e90f7b51904468558b4ed529de8a8206497c8edb5e33122bd077e0158c noto-naskh-arabic-arabic-400-normal.woff2 d2d8e6b155248d6706e2e9c6019e88d435873801efe3d5a3ed6f0"
+    }
+  },
+  "api": {
+    "/api/agent/core/route": {
+      "status": 401,
+      "exists": true
+    },
+    "/api/agent/core/build": {
+      "status": 401,
+      "exists": true
+    },
+    "/api/agent/core/media/image": {
+      "status": 401,
+      "exists": true
+    },
+    "/api/agent/core/media/music": {
+      "status": 401,
+      "exists": true
+    },
+    "/api/agent/core/math": {
+      "status": 401,
+      "exists": true
+    },
+    "/api/agent/core/companion/pair": {
+      "status": 403,
+      "exists": true
+    },
+    "/api/agent/core/media/model": {
+      "status": 401,
+      "exists": true
+    },
+    "/api/agent/core/council": {
+      "status": 401,
+      "exists": true
+    },
+    "/api/agent/core/mission/start": {
+      "status": 403,
+      "exists": true
+    },
+    "/api/agent/core/drive/start": {
+      "status": 403,
+      "exists": true
+    }
+  },
+  "bundle": {
+    "scripts": 0,
+    "bytes": 0
+  },
+  "live": [],
+  "notLive": [],
+  "summary": "the newest published version is live"
+}
