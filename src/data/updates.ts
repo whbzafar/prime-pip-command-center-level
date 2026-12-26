@@ -11,6 +11,16 @@ export type UpdateKind = 'new' | 'improved' | 'fixed';
 export interface UpdateEntry { id: string; date: string; kind: UpdateKind; title: string; detail: string; tab?: string; audience?: 'owner' }
 
 export const UPDATES: UpdateEntry[] = [
+  { id: 'build-status', date: '2026-12-26', kind: 'new', title: 'Check your terminal version',
+    detail: 'Open the gift icon beside Announcements to check for updates. Save any unfinished work before choosing Update now.' },
+  { id: 'broker-share-links', date: '2026-12-26', kind: 'fixed', title: 'Share the chart you marked up', tab: 'PRO_TRADING',
+    detail: 'Choose Share, check the image, broker and timeframe, then select Create & copy link. Anyone with the link can see the image and its visible notes.' },
+  { id: 'replay-revisit', date: '2026-12-26', kind: 'improved', title: 'Reopen recent replay charts faster', tab: 'BACKTESTING',
+    detail: 'Backtesting reuses closed candles for the same broker, pair and intraday timeframe until the next candle closes.' },
+  { id: 'trade-feed-recovery', date: '2026-12-26', kind: 'fixed', title: 'Find hourly setups in Announcements',
+    detail: 'Open Trade to see Upcoming and Ready setups. The Log keeps earlier events separate while the feed checks for fresh candles.' },
+  { id: 'prime-routing', date: '2026-12-26', kind: 'improved', title: 'Ask Prime learns which models respond reliably',
+    detail: 'Prime uses recent response times and failures to choose among available models for similar tasks. These measurements exclude chat text.' },
   { id: 'prime-pro-team', date: '2026-12-26', kind: 'new', title: 'Prime Pro: an expert for every field', tab: 'PRIME_AGENT', audience: 'owner',
     detail: 'Write what you need in Prime’s Team and Prime chooses one of 27 experts: writer, script writer, teacher, translator, software engineer, designer, marketing, business, numbers, contracts and more. Two versions are written by different models, two others review them, and the best one is improved. You see every stage, and you can save the result as PDF, Word, PowerPoint or Excel.' },
   { id: 'prime-builder-team', date: '2026-12-26', kind: 'improved', title: 'Prime Builder plans, reviews and tests your app', tab: 'PRIME_AGENT', audience: 'owner',
