@@ -1,3 +1,6 @@
+import { mkdir, statfs, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { getDataDir } from './dataPath.js';
 import { randomBytes } from "node:crypto";
 import type { Express, RequestHandler } from "express";
 import { privateGet, privateSet, privateListGet, privateListUpdate, durableEnabled } from "./durableStore.js";
@@ -5,22 +8,38 @@ import { privateGet, privateSet, privateListGet, privateListUpdate, durableEnabl
 /**
  * Chart share links (like TradingView "share layout"): a member publishes a snapshot of their chart
  * (symbol, timeframe, drawings/indicators document) and gets a short link anyone can open read-only.
- * Stored one key per chart in the durable private store (in-memory fallback when Redis is not connected).
+ * Each link uses a separate file on the persistent volume with private-store fallback.
  */
 const MAX_BYTES = 2_500_000;
 const mem = new Map<string, string>();
 const ID = /^[A-Za-z0-9_-]{6,24}$/;
 const SAFE = /^[a-f0-9]{8,24}$/; // new ids are hex so they map 1:1 onto a storage key
 
-/** Survives restarts: Redis when connected, otherwise the encrypted shared bucket; memory only as a last resort. */
+// Immutable snapshots live on Oracle's persistent volume. Legacy links still
+// resolve through the original store. Publish only after a successful write.
+const folder = () => join(getDataDir(), 'shared-charts');
 async function save(id: string, json: string) {
+  try {
+    const dir = folder();
+    await mkdir(dir, {recursive:true, mode:0o700});
+    const {bavail,bsize}=await statfs(dir);
+    if (bavail*bsize < 512*1024*1024 + MAX_BYTES) throw Error('Volume reserve reached');
+    const file = join(dir,id+'.json');
+    await writeFile(file+'.tmp',json,{flag:'wx',mode:0o600});
+    try { await rename(file+'.tmp',file); }
+    catch (error) { await unlink(file+'.tmp').catch(()=>{}); throw error; }
+  } catch {
+    if (durableEnabled) await privateSet('chart_'+id,json);
+    else await privateListUpdate('chart'+id, () => [JSON.parse(json)]);
+  }
   if (mem.size >= 16) mem.delete(mem.keys().next().value!);
-  mem.set(id, json);
-  try { await privateListUpdate(`chart${id}`, () => [JSON.parse(json)]); return; } catch { /* storage not available: memory copy only */ }
-  if (durableEnabled) await privateSet(`chart_${id}`, json);
+  mem.set(id,json);
 }
 async function load(id: string): Promise<string | null> {
+  const hit=mem.get(id);
+  if(hit) return hit;
   if (SAFE.test(id)) {
+    try { return await readFile(join(folder(),id+'.json'),'utf8'); } catch { /* legacy storage */ }
     try { const l = await privateListGet(`chart${id}`); if (l && l[0]) return JSON.stringify(l[0]); } catch { /* fall through */ }
   }
   if (durableEnabled) { try { const r = await privateGet(`chart_${id}`); if (r) return r; } catch { /* fall through */ } }
@@ -38,10 +57,11 @@ export function registerChartShareRoutes(app: Express, requireMember: RequestHan
       const image = typeof b.image === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(b.image) && b.image.length < 1_800_000 ? b.image : null;
       if ((b.version === 4 || b.image) && !image)
         return res.status(400).json({error:"Chart image missing or too large. Please capture it again."});
-      const feed = engine === 'pro' && typeof b.feed === 'string' && /^[A-Z0-9_.!&-]+:[A-Z0-9_.!&-]+$/i.test(b.feed) && b.feed.length <= 64 ? b.feed : null;
+      const feed = typeof b.feed === 'string' && /^[A-Z0-9_.!&-]+:[A-Z0-9_.!&-]+$/i.test(b.feed) && b.feed.length <= 64 ? b.feed : null;
       const doc = { v: image ? 4 : 3, engine, symbol, interval, feed, state: !image && engine === "pro" ? (b.state ?? null) : null, drawings: engine === "pro" ? (b.drawings ?? null) : null, image, title: String(b.title || "").slice(0, 80), at: Date.now() };
-      const json = JSON.stringify(doc);
-      if (json.length > MAX_BYTES) return res.status(413).json({ error: "This chart is too large to share" });
+      let json = JSON.stringify(doc);
+      if (image && Buffer.byteLength(json)>MAX_BYTES) json=JSON.stringify({...doc,drawings:null});
+      if (Buffer.byteLength(json) > MAX_BYTES) return res.status(413).json({ error: "This chart is too large to share" });
       const id = randomBytes(8).toString("hex");
       await save(id, json);
       res.json({ id });

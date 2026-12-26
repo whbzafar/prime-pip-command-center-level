@@ -1,4 +1,4 @@
-// Import code only. Actual page and data access still go through navigation guards.
+// Warm modules and authenticated chart data on intent. Navigation guards still apply.
 const loaders: Record<string, () => Promise<unknown>> = {
   DASHBOARD: () => import('./MainDashboard'),
   JOURNAL: () => import('./TradeJournal'),
@@ -18,7 +18,7 @@ const loaders: Record<string, () => Promise<unknown>> = {
   BOOK_SESSION: () => import('./BookSessionView'),
   PRO_LEARNING: () => import('./learning/LearningHub'),
   PRO_TRADING: () => Promise.all([import('./ProTradingView'), import('./pine/PineMainChart')]),
-  BACKTEST_REPLAY: () => import('./backtest/BacktestingReplayPro'),
+  BACKTEST_REPLAY: () => Promise.all([import('./backtest/BacktestingSuite'),import('./pine/PineMainChart')]),
   BACKTESTING: () => Promise.all([import('./backtest/BacktestingSuite'), import('./pine/PineMainChart')]),
   CHART_ANALYSIS: () => import('./chartAnalysis/UnlimitedChartAnalysis'),
   META5_PREMIUM: () => import('./meta5/MetaTrader5Terminal'),
@@ -36,7 +36,8 @@ export function categoryIntent(id: string) {
   };
   const press = () => {
     warm();
-    if (id === 'BACKTESTING') {
+    if (id === 'BACKTESTING' || id === 'BACKTEST_REPLAY') {
+      void import('./chartAnalysis/brokerBars').then(m=>m.brokerBars('FOREXCOM:XAUUSD','15')).catch(()=>{});
       void import('./pine/pineLibrary').then(lib => lib.loadLibrary()).catch(() => {});
     }
   };

@@ -4102,7 +4102,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
                 </button>
               )}
 
-              {widgetOnChart && <ShareChartButton symbol={tradingViewSymbol} interval={selectedInterval} engine="tv" capture={async () => ({ image: await screenCropImage(document.getElementById(containerId)) })} />}
+              {widgetOnChart && <ShareChartButton symbol={tradingViewSymbol} interval={selectedInterval} engine="tv" capture={async () => ({ feed: tradingViewSymbol, image: await screenCropImage(document.getElementById(containerId)) })} />}
               {/* CHART FEED — Pro chart (indicators, alerts, auto-save) or the raw TradingView feed */}
               <div className={`flex items-center rounded-xl border p-0.5 text-[11px] font-bold bg-slate-950 ${chartEngine === 'tv' ? 'border-emerald-400/60 shadow-[0_0_12px_rgba(52,211,153,0.25)]' : 'border-slate-700'}`} role="group" aria-label="Chart feed">
                 <button type="button" onClick={() => setChartEngine('pro')} title="Pro chart: indicators & strategies on the chart, price alerts, countdown under the price, auto-saved drawings"

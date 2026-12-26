@@ -71,6 +71,12 @@ async function main(restarted = false): Promise<void> {
   const queue = [...universe].sort((a,b)=>fxOpen(t0)?0:Number(b.market==='crypto')-Number(a.market==='crypto'));
   await Promise.all(Array.from({ length: 3 }, async () => {
     for (let m = queue.shift(); m; m = queue.shift()) {
+      // Do not hold up Binance waiting for 37 closed FOREXCOM feeds.
+      const previous = prevMap[m.symbol];
+      if (!fxOpen(t0) && m.market !== 'crypto' && previous) {
+        states.push({...previous, score:m.score, side:m.side, stale:true});
+        continue;
+      }
       const t = Date.now();
       let scan: any;
       try { scan = await scanSymbol(m.symbol, bar); } catch { scan = { ok: false, code: 'run_failed' }; }
