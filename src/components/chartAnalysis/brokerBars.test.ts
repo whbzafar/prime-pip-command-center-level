@@ -1,5 +1,5 @@
 import {it,expect,vi} from 'vitest';
-import {brokerBars} from './brokerBars';
+import {brokerBars,replayBars} from './brokerBars';
 vi.mock('../pine/pineLibrary',()=>({authInit:(v:unknown)=>v}));
 vi.mock('../../utils/authClient',()=>({getStoredUser:()=>({id:'test'})}));
 it('shares compact rows only within one broker, timeframe and minute',async()=>{
@@ -18,4 +18,20 @@ it('shares compact rows only within one broker, timeframe and minute',async()=>{
     await brokerBars('FOREXCOM:XAUUSD','15');
     expect(request).toHaveBeenCalledTimes(4);
   } finally {vi.useRealTimers();vi.unstubAllGlobals()}
+});
+
+it('reuses closed replay bars across minutes only up to the next candle', async()=>{
+  vi.useFakeTimers();
+  const request=vi.fn(async()=>({ok:true,json:async()=>({ok:true,bars:[[0,1,2,1,2,0],[900000,2,3,2,3,0]]})}));
+  vi.stubGlobal('fetch',request);
+  try {
+    vi.setSystemTime(960000);
+    expect(await replayBars('FOREXCOM:USDJPY','15')).toHaveLength(1);
+    vi.setSystemTime(1100000);
+    expect(await replayBars('FOREXCOM:USDJPY','15')).toHaveLength(1);
+    expect(request).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(1800000);
+    expect(await replayBars('FOREXCOM:USDJPY','15')).toHaveLength(2);
+    expect(request).toHaveBeenCalledTimes(2);
+  }finally{vi.useRealTimers();vi.unstubAllGlobals()}
 });
