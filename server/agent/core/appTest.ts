@@ -1,10 +1,10 @@
 import crypto from 'node:crypto';
-import { bundle, type CheckResult, type Project, type Verification } from './buildEngine.js';
+import { bundle, checkBody, type CheckResult, type Project, type Verification } from './buildEngine.js';
 
 /**
  * APP TESTS IN THE PERSON'S OWN BROWSER. A finished app has to be opened and used once before it is handed over. On the live 1 GB server a browser for
  * that held up every visitor for over a minute; the person who asked for the app has a browser open anyway. The page gets the app in a closed frame
- * (no access to the site, no network, no storage), loads it at desktop and phone size, runs the checks and sends the result back.
+ * (no access to the site, no network; what the app saves is only kept in memory), loads it at desktop and phone size, runs the checks and sends the result back.
  * When no page answers within a few seconds, the caller falls back to the server's own browser.
  */
 export interface FrameReport { errors: string[]; title: string; sw: number; iw: number; text: number; drawn: number; checks?: { name: string; ok: boolean; detail: string }[]; pressed?: number }
@@ -14,10 +14,11 @@ const NET = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https:
 /** Runs inside the closed frame: writes down every error, and on request measures the page, runs the checks and presses the buttons. */
 const PROBE = `(function(){var errs=[],add=function(k,m){m=String(m);if(errs.length<20&&!/ResizeObserver loop/.test(m))errs.push(k+': '+m.slice(0,200))};
 addEventListener('error',function(e){add('page error',e.message||('could not load '+((e.target&&(e.target.src||e.target.href))||'a file')))},true);addEventListener('unhandledrejection',function(e){add('page error',(e.reason&&e.reason.message)||e.reason)});
-var ce=console.error;console.error=function(){add('console error',Array.prototype.join.call(arguments,' '));ce.apply(console,arguments)};addEventListener('submit',function(e){setTimeout(function(){},0);e.preventDefault()});window.alert=window.confirm=window.prompt=function(){return null};
+var ce=console.error;console.error=function(){add('console error',Array.prototype.join.call(arguments,' '));ce.apply(console,arguments)};addEventListener('submit',function(e){setTimeout(function(){},0);e.preventDefault()});window.alert=window.prompt=function(){return null};window.confirm=function(){return true};
+['localStorage','sessionStorage'].forEach(function(n){var m={},s={getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(m,k)?m[k]:null},setItem:function(k,v){m[String(k)]=String(v)},removeItem:function(k){delete m[String(k)]},clear:function(){m={}},key:function(i){return Object.keys(m)[i]||null}};Object.defineProperty(s,'length',{get:function(){return Object.keys(m).length}});try{Object.defineProperty(window,n,{value:s,configurable:true})}catch(e){}});
 var late=function(ms){return new Promise(function(r){setTimeout(r,ms)})};
 addEventListener('message',async function(ev){var d=ev.data;if(ev.source!==parent||!d||d.prime!=='test')return;var b=document.body||document.documentElement,out={prime:'report',key:d.key,title:document.title||'',sw:document.documentElement.scrollWidth,iw:innerWidth,text:(b.innerText||'').trim().length,drawn:document.querySelectorAll('canvas,svg,img,video').length,checks:[],pressed:0};
-var F=Object.getPrototypeOf(async function(){}).constructor;for(var i=0;i<(d.checks||[]).length;i++){var c=d.checks[i];try{var v=await Promise.race([new F(c.js)(),late(6000).then(function(){throw new Error('check timed out after 6 s')})]);out.checks.push({name:c.name,ok:!!v,detail:v?'passed':'returned '+String(JSON.stringify(v)).slice(0,60)})}catch(e){out.checks.push({name:c.name,ok:false,detail:String((e&&e.message)||e).slice(0,200)})}}
+var F=Object.getPrototypeOf(async function(){}).constructor;for(var i=0;i<(d.checks||[]).length;i++){var c=d.checks[i];try{var v=await Promise.race([new F(c.js)(),late(6000).then(function(){throw new Error('check timed out after 6 s')})]);out.checks.push({name:c.name,ok:!!v,detail:v?'passed':v===undefined?'the check returned nothing: its last statement has to be "return" with true or false':'returned '+String(JSON.stringify(v)).slice(0,60)})}catch(e){out.checks.push({name:c.name,ok:false,detail:String((e&&e.message)||e).slice(0,200)})}}
 if(d.press){var bs=[].slice.call(document.querySelectorAll('button,[role=button],input[type=button]')).slice(0,18);for(var k=0;k<bs.length;k++){try{if(bs[k].isConnected&&!bs[k].disabled&&bs[k].offsetParent!==null){bs[k].click();out.pressed++;await late(40)}}catch(e){add('page error','pressing "'+(bs[k].innerText||'').slice(0,30)+'": '+e.message)}}await late(250)}
 out.errors=errs;parent.postMessage(out,'*')});})();`;
 export function testPage(p: Project): string {
@@ -46,7 +47,7 @@ export class AppTestDesk {
   /** Null when no page of this person took the job or finished it. */
   async test(user: string, p: Project): Promise<Verification | null> {
     if (this.jobs.has(user)) return null; const t = Date.now(); const id = crypto.randomUUID();
-    const r = await new Promise<TestReport | null>((res) => { const end = (x: TestReport | null) => { clearTimeout(a); clearTimeout(b); res(x); }; const a = setTimeout(() => { if (!this.jobs.get(user)?.claimed) end(null); }, this.claimMs); const b = setTimeout(() => end(null), this.runMs); this.jobs.set(user, { id, html: testPage(p), checks: p.checks.slice(0, 12), at: t, claimed: false, done: end }); });
+    const r = await new Promise<TestReport | null>((res) => { const end = (x: TestReport | null) => { clearTimeout(a); clearTimeout(b); res(x); }; const a = setTimeout(() => { if (!this.jobs.get(user)?.claimed) end(null); }, this.claimMs); const b = setTimeout(() => end(null), this.runMs); this.jobs.set(user, { id, html: testPage(p), checks: p.checks.slice(0, 12).map((c) => ({ name: c.name, js: checkBody(c.js) })), at: t, claimed: false, done: end }); });
     this.jobs.delete(user); return r && toVerification(r, Date.now() - t);
   }
 }

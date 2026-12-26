@@ -23,7 +23,7 @@ const TIME: Record<Job, number> = { plan: 35_000, write: 200_000, code: 280_000,
 /** When no further model is tried. The one that is working then may finish. */
 const WITHIN: Record<Job, number> = { plan: 60_000, write: 240_000, code: 300_000, review: 100_000, improve: 200_000, quick: 40_000 };
 /** After this long without an answer a second model starts beside the first. */
-const HEDGE: Record<Job, number> = { plan: 12_000, write: 60_000, code: 110_000, review: 20_000, improve: 60_000, quick: 8_000 };
+const HEDGE: Record<Job, number> = { plan: 12_000, write: 40_000, code: 60_000, review: 20_000, improve: 40_000, quick: 8_000 };
 export interface AskOptions { avoid?: string[]; /** Models that must not do this, for example the one that wrote the text. */ not?: string[]; signal?: AbortSignal; patience?: number; /** No further model is asked after this time. */ within?: number; hedge?: number }
 export interface Reply extends RouteResult { maker: string }
 type Marks = Record<string, { n: number; sum: number }>;

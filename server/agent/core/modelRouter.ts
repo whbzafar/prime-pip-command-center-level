@@ -6,8 +6,8 @@ export class ModelBusy extends Error { constructor(message: string, readonly wai
 /** The request has more words than this model takes at once. `share` is the part of it that would have fitted, when it says so. */
 export class TooLarge extends Error { constructor(message: string, readonly share?: number) { super(message); } }
 export interface ModelRequest { /** Texts and lists of the answer that are too long are shortened instead of refused. */ trim?: boolean; /** Longest wait for one model, in ms; after that the next one is asked. */ maxMs?: number; prompt: string; images?: string[]; /* base64 JPEG */ system?: string; needs?: Array<'vision' | 'json' | 'long'>; /** Use only these model ids. */ only?: string[]; difficulty?: 'easy' | 'normal' | 'hard'; schema?: Schema; checkOutput?: (value: unknown) => boolean; maxCostUsd?: number; /** model ids / providers to skip (used for independent cross-checks) */ exclude?: string[]; excludeProviders?: string[]; temperature?: number; /** How long the model may think before it writes. Less thinking leaves more time for long work. */ think?: 'low' | 'medium' }
-/** Long work: a model that has written nothing by then loses it to the next one. */
-export const FIRST_WORD = 35_000;
+/** Long work: a model that has given no sign of life by then, not even a thought, loses it. Long before that a second one has started beside it. */
+export const FIRST_WORD = 75_000;
 export interface ModelAdapter {
   id: string; provider: string; tier: 1 | 2 | 3; local: boolean; contextTokens: number;
   vision: boolean; json: boolean; costPer1kUsd: number;
@@ -34,7 +34,7 @@ export class ModelRouter {
   private adapters: ModelAdapter[] = [];
   private cooldown = new Map<string, number>(); /** What a model takes at once, learned from its own refusals; asked anew after an hour. */ private room = new Map<string, { tokens: number; until: number }>();
   private fits(a: ModelAdapter, tok: number) { const r = this.room.get(a.id); return a.contextTokens >= tok + 500 && !(r && r.until > Date.now() && tok > r.tokens); }
-  readonly stats = new Map<string, { calls: number; fails: number; ms: number; costUsd: number; /** The newest problem, for the owner. */ last?: string; lastAt?: number }>();
+  readonly stats = new Map<string, { calls: number; fails: number; ms: number; costUsd: number; /** The newest problem, for the owner. */ last?: string; lastAt?: number; /** How often in a row it was busy. */ busy?: number }>();
   register(a: ModelAdapter) { if (this.adapters.some((x) => x.id === a.id)) throw new Error('Duplicate model id'); this.adapters.push(a); }
   /** How long this model still rests after "too many requests" (0 = it can be asked now). */
   restLeft(id: string) { return Math.max(0, (this.cooldown.get(id) || 0) - Date.now()); }
@@ -90,7 +90,7 @@ export class ModelRouter {
           }
         }
         this.health.record(group, a.id, true, ms);
-        st.ms += ms;
+        st.ms += ms; st.busy = 0;
         attempts.push({ model: a.id, ok: true, ms });
         return { text, json, model: a.id, provider: a.provider, attempts, costUsd: cost };
       } catch (e: any) {
@@ -98,7 +98,8 @@ export class ModelRouter {
         st.ms += Date.now() - t0;
         st.last = String(e?.message || e).slice(0, 160); st.lastAt = Date.now(); st.fails++; attempts.push({ model: a.id, ok: false, error: String(e?.message || e).slice(0, 160), ms: Date.now() - t0 });
         if (e instanceof TooLarge) { const tok = approxTokens(`${req.system || ''}${req.prompt}${req.schema ? JSON.stringify(req.schema) : ''}`); this.room.set(a.id, { tokens: Math.floor(tok * Math.min(0.95, (e.share ?? 1) * 0.95)), until: Date.now() + 3_600_000 }); continue; } // not ill, only too small for this
-        const rest = e instanceof ModelBusy ? e.waitMs : 0;
+        // one that is busy every time is asked less and less often; a momentary overload is forgotten sooner
+        if (e instanceof ModelBusy) st.busy = (st.busy ?? 0) + 1; const rest = e instanceof ModelBusy ? Math.max(e.waitMs, Math.min(e.waitMs * 2 ** ((st.busy ?? 1) - 1), e.waitMs <= 30_000 ? 120_000 : 30 * 60_000)) : 0;
         if (rest) this.cooldown.set(a.id, Date.now() + rest);
         else if (!correction && /\b404\b|model is no longer available/i.test(String(e?.message))) this.cooldown.set(a.id, Date.now() + 300000);
         else if (!correction && st.fails >= 3 && st.fails / st.calls > 0.5) this.cooldown.set(a.id, Date.now() + 60_000);

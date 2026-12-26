@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 
 /**
- * Tries out an app that Prime has just written: it is loaded in a closed frame (no access to this site, no network, no storage), once at desktop and
+ * Tries out an app that Prime has just written: it is loaded in a closed frame (no access to this site, no network), once at desktop and
  * once at phone size, used through its checks, and the result goes back to the server. That spares the small server its own browser.
  */
 interface Job { id: string; html: string; checks: { name: string; js: string }[] }

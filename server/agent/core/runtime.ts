@@ -58,7 +58,7 @@ async function longAnswer(ai: any, model: string, contents: any, config: any, to
     const stopped = new Promise<never>((_, no) => ac.signal.addEventListener('abort', () => no(new ModelBusy(`${model} ${why}`, 5 * 60_000)), { once: true })); stopped.catch(() => undefined);
     try {
       const stream: any = await Promise.race([ai.models.generateContentStream({ model, contents: turns, config: { ...config, abortSignal: ac.signal } }), stopped]); const it = stream[Symbol.asyncIterator]();
-      for (;;) { const x: any = await Promise.race([it.next(), stopped]); if (x.done) break; const t = String(x.value?.text ?? ''); reason = x.value?.candidates?.[0]?.finishReason || reason; if (t) { text += t; clearTimeout(alarm); alarm = setTimeout(() => { why = 'stopped writing'; ac.abort(); }, 45_000); } }
+      for (;;) { const x: any = await Promise.race([it.next(), stopped]); if (x.done) break; const t = String(x.value?.text ?? ''); reason = x.value?.candidates?.[0]?.finishReason || reason; text += t; if (t || x.value?.candidates?.[0]?.content?.parts?.length) { /* a model that is thinking is at work too */ clearTimeout(alarm); alarm = setTimeout(() => { why = 'stopped writing'; ac.abort(); }, 60_000); } }
     } catch (e: any) { if (round === 0 && config.thinkingConfig && (e?.status === 400 || /thinking/i.test(String(e?.message)))) { const { thinkingConfig: _t, ...plain } = config; config = plain; round = -1; continue; } if (all) break; throw e; } finally { clearTimeout(alarm); clearTimeout(end); }
     all = all ? joinParts(all, text) : text.trim(); if (reason !== 'MAX_TOKENS' || config.responseMimeType || !text) break;
     turns = [...(Array.isArray(contents) ? contents : [{ role: 'user', parts: [{ text: contents }] }]), { role: 'model', parts: [{ text: all }] }, { role: 'user', parts: [{ text: 'Go on exactly where you stopped. Do not repeat anything and do not comment.' }] }];
@@ -73,10 +73,14 @@ export function geminiAdapter(getAi: () => any, model: string, tier: 1 | 2 | 3):
       const ai = getAi(); if (!ai) throw new Error('Gemini is not configured');
       const prompt = open && req.system ? `${req.system}\n\n${req.prompt}` : req.prompt;
       const total = req.maxMs ?? MODEL_WAIT; const contents = req.images?.length ? [{ role: 'user', parts: [{ text: prompt }, ...req.images.map((d) => ({ inlineData: { mimeType: 'image/jpeg', data: d } }))] }] : prompt;
+      const think: { thinkingConfig?: { thinkingLevel: string } } = req.think && /^gemini-(?:[3-9]|\d\d|helium)/.test(model) ? { thinkingConfig: { thinkingLevel: req.think.toUpperCase() } } : {};
       const config = { temperature: req.temperature ?? 0.2, httpOptions: { timeout: total }, ...(req.system && !open ? { systemInstruction: req.system } : {}), ...(req.schema && !open ? { responseMimeType: 'application/json' } : {}) }; let text = '';
       try {
-        if (total > 60_000 && typeof ai.models.generateContentStream === 'function') text = await longAnswer(ai, model, contents, { ...config, ...(req.think && /^gemini-(?:[3-9]|\d\d|helium)/.test(model) ? { thinkingConfig: { thinkingLevel: req.think.toUpperCase() } } : {}) }, total);
-        else text = String((await ai.models.generateContent({ model, contents, config }))?.text || '').trim();
+        if (total > 60_000 && typeof ai.models.generateContentStream === 'function') text = await longAnswer(ai, model, contents, { ...config, ...(think.thinkingConfig ? { thinkingConfig: { ...think.thinkingConfig, includeThoughts: true } } : {}) }, total);
+        else {
+          const once = (c: object) => ai.models.generateContent({ model, contents, config: c }); const plain = (e: any) => { if (req.think && (e?.status === 400 || /thinking/i.test(String(e?.message)))) return once(config); throw e; };
+          const got: any = await once({ ...config, ...think }).catch(plain); text = String(got?.text || '').trim(); if (!text) throw Error(`Empty model response${got?.candidates?.[0]?.finishReason ? ` (${got.candidates[0].finishReason})` : ''}`);
+        }
       } catch (e: any) { if (e instanceof ModelBusy) throw e; const m = String(e?.message || e); if (e?.status === 429 || /RESOURCE_EXHAUSTED|\b429\b/.test(m)) throw new ModelBusy(m.slice(0, 160), /per.?day/i.test(m) ? 3_600_000 : 45_000); if (e?.status === 503 || /UNAVAILABLE|overloaded|\b503\b/i.test(m)) throw new ModelBusy(m.slice(0, 160), 30_000); throw e; }
       if (!text) throw Error('Empty model response');
       return text;

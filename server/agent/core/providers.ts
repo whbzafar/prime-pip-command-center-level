@@ -98,7 +98,8 @@ export function openAiCompatAdapter(p: ProviderDef, m: FreeModel, env: EnvSource
           let text = '', cut = false, rest = ''; const read = new TextDecoder();
           for await (const part of r.body as any) {
             clearTimeout(alarm); alarm = setTimeout(() => quiet.abort(), QUIET); rest += read.decode(part, { stream: true }); const lines = rest.split('\n'); rest = lines.pop() ?? '';
-            for (const l of lines) { if (!l.startsWith('data:')) continue; const d = l.slice(5).trim(); if (!d || d === '[DONE]') continue; let j: any; try { j = JSON.parse(d); } catch { continue; } if (j.error) throw new ModelBusy(`${p.label}: ${String(j.error.message || 'stopped').slice(0, 120)}`, 45_000); const c = j.choices?.[0]; if (typeof c?.delta?.content === 'string' && c.delta.content) { text += c.delta.content; begun = true; } if (c?.finish_reason === 'length') cut = true; }
+            for (const l of lines) { if (!l.startsWith('data:')) continue; const d = l.slice(5).trim(); if (!d || d === '[DONE]') continue; let j: any; try { j = JSON.parse(d); } catch { continue; } if (j.error) throw new ModelBusy(`${p.label}: ${String(j.error.message || 'stopped').slice(0, 120)}`, 45_000); const c = j.choices?.[0]; if (typeof c?.delta?.content === 'string' && c.delta.content) { text += c.delta.content; begun = true; } else if (c?.delta?.reasoning || c?.delta?.reasoning_content) begun = true; // thinking is work too
+              if (c?.finish_reason === 'length') cut = true; }
           }
           return { text, cut };
         } catch (e) { if (silent) throw new ModelBusy(`${p.label} had written nothing after ${Math.round(FIRST_WORD / 1000)} s`, 5 * 60_000); throw e; } finally { clearTimeout(alarm); clearTimeout(start); }
