@@ -27,13 +27,13 @@ const K_LEVELS = 'ppfx:sbt:levels:v2', K_SUBS = 'ppfx:push:subs', K_SENT = 'ppfx
 // ───────── levels
 let mem: { at: number; body: any } | null = null;
 export async function publicAlerts(b:any){
-  const prefs=await readDelivery().catch(()=>null)
+  const prefs=await readDelivery().catch(()=>readDelivery()).catch(()=>null)
   const allowed=(symbol:string)=>!!prefs&&marketEnabled(prefs,symbol)
   const events=(b.events||[]).filter((e:LevelEvent)=>allowed(e.symbol)&&(e.kind!=='ACTIVATED'||confirmed(e)))
   const pairs=(b.pairs||[]).filter((p:any)=>allowed(p.symbol)).map((p:any)=>({...p,
     hit:p.hit&&events.some((e:LevelEvent)=>e.kind==='ACTIVATED'&&e.frame==='H1'&&e.symbol===p.symbol&&e.liveBar?.time===p.hit.time)?p.hit:null,
     level1:p.level1?.pd&&!p.suppressLong?p.level1:null,level2:p.level2?.pd?p.level2:null}))
-  return {...b,events,pairs}
+  return {...b,events,pairs,...(!prefs?{ok:false,error:'Market preferences temporarily unavailable'}:{})}
 }
 export async function loadLevels(force = false): Promise<any | null> {
   return getLiveLevels() ?? loadPublishedLevels(force);
@@ -44,7 +44,7 @@ export async function loadPublishedLevels(force = false): Promise<any | null> {
   let body: any = mem?.body ?? null;
   if (!force) { const r = await redisCmd(['GET', K_LEVELS]).catch(() => null); if (r) body = JSON.parse(r); }
   if (!body || force || Date.now() - Date.parse(body.generatedAt) > 75 * 60_000) {
-    const fresh = await fetch(LEVELS_URL, { redirect: 'follow', signal: AbortSignal.timeout(10_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const fresh = await fetch(LEVELS_URL+'?minute='+Math.floor(Date.now()/60000), { redirect: 'follow', signal: AbortSignal.timeout(10_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (fresh && (!body || Date.parse(fresh.generatedAt) > Date.parse(body.generatedAt))) { body = fresh; await redisCmd(['SET', K_LEVELS, JSON.stringify(fresh), 'EX', 7 * 86400]).catch(() => null); }
   }
   if (body && !matchesStrategy(body)) return null;
@@ -55,12 +55,16 @@ levelPushRouter.get('/sbt/levels', async (_req: Request, res: Response) => {
   const b = await loadLevels();
   if (!b) return res.status(503).json({ ok: false, error: 'The hourly level scan has not published a result yet.' });
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ ok: true, ...await publicAlerts(b), ageMin: Math.round((Date.now() - Date.parse(b.generatedAt)) / 60_000) });
+  res.json({ ok: true, ...await sharedView(b), ageMin: Math.round((Date.now() - Date.parse(b.generatedAt)) / 60_000) });
 });
 
 const views=new WeakMap<object,Promise<any>>()
 function sharedView(value:object){
-  if(!views.has(value))views.set(value,publicAlerts(value))
+  if(!views.has(value)){
+    const pending=publicAlerts(value)
+    views.set(value,pending)
+    setTimeout(()=>{if(views.get(value)===pending)views.delete(value)},5000).unref()
+  }
   return views.get(value)!
 }
 levelPushRouter.get('/sbt/levels/live', (_req, res) => {
@@ -146,8 +150,22 @@ export function deliverLiveLevelEvents(events: LevelEvent[]) {
   void pushEvents(events).catch(error => console.warn('[SBT] push delivery:', (error as Error).message));
 }
 
-levelPushRouter.post('/sbt/ingest', async (_req: Request, res: Response) => {
+levelPushRouter.post('/sbt/ingest', async (req: Request, res: Response) => {
   try {
+    // Only the same signed main-branch job allowed to read the strategy
+    // can submit a batch. Empty legacy requests still pull from GitHub.
+    if (req.body && Object.keys(req.body).length) {
+      const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+      const proof = await verifyGithubOidc(token, { audience:'primepipfx-sbt',repository:REPO,workflowFile:'sbt-levels.yml',ref:'refs/heads/main' });
+      if (!proof.ok) return res.status(401).json({ok:false});
+      const data=req.body;
+      const at=Date.parse(data.generatedAt);
+      if (!Number.isFinite(at) || at>Date.now()+60000 || at<Date.now()-3600000 ||
+          !Array.isArray(data.pairs) || !data.pairs.length || !Array.isArray(data.events) || !Array.isArray(data.fresh))
+        return res.status(400).json({ok:false});
+      if (!acceptPublishedLevels(data)) return res.status(409).json({ok:false});
+      return res.json({ok:true,generatedAt:data.generatedAt,pairs:data.pairs.length});
+    }
     const b = await loadPublishedLevels(true);
     if (!b) return res.status(503).json({ ok: false, error: 'No published result found.' });
     if (acceptPublishedLevels(b)) return res.json({ ok: true, generatedAt: b.generatedAt, pairs: b.pairs.length });
