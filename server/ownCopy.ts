@@ -14,6 +14,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 type Arg = string | number;
 /** s = text, h = fields (also used for sets), u = visitors of a day (counted in the cloud with a HyperLogLog). */
@@ -45,11 +46,15 @@ const MOMENT = /^ppfx:wa:(?:owner|want|log)$|:pending$/;
 const LOCAL = /^ppfx:(?:wa:sent:|push:sent$|shock:|quantedge:|sbt:levels|motivation_cache)/;
 /**
  * Records that can be put together later without losing anything. While the cloud's part is unknown, what happens here is kept
- * and joined with it as soon as it can be read: access given to students one by one, and when each member last signed in.
+ * and joined with it as soon as it can be read: access given to students one by one, and when, and from where, each member signed in.
  */
-const JOIN: Record<string, (cloud: any, here: any) => any> = {
-  'ppfx:sbt_indicator_grants': (c, h) => ({ ...c, ids: [...new Set([...(c?.ids ?? []), ...(h?.ids ?? [])])] }),
-  'ppfx:last_logins': (c, h) => { const all: Record<string, any> = { ...c }; for (const [id, x] of Object.entries<any>(h ?? {})) { const o = c?.[id]; all[id] = { ...o, ...x, ...(o ? { count: (Number(o.count) || 0) + (Number(x?.count) || 0) } : {}) }; } return all; },
+const parsed = (f: (cloud: any, here: any) => any) => (c: string, h: string) => JSON.stringify(f(JSON.parse(c), JSON.parse(h)));
+const rows = (v: string): any[] => { const l = JSON.parse(zlib.gunzipSync(Buffer.from(v, 'base64')).toString('utf8')); if (!Array.isArray(l)) throw new Error('Not a list'); return l; };
+const JOIN: Record<string, (cloud: string, here: string) => string> = {
+  'ppfx:sbt_indicator_grants': parsed((c, h) => ({ ...c, ids: [...new Set([...(c?.ids ?? []), ...(h?.ids ?? [])])] })),
+  'ppfx:last_logins': parsed((c, h) => { const all: Record<string, any> = { ...c }; for (const [id, x] of Object.entries<any>(h ?? {})) { const o = c?.[id]; all[id] = { ...o, ...x, ...(o ? { count: (Number(o.count) || 0) + (Number(x?.count) || 0) } : {}) }; } return all; }),
+  // Where each sign-in came from (Login Security): every sign-in once, the newest first.
+  'ppfx:private:list_login_geo': (c, h) => zlib.gzipSync(Buffer.from(JSON.stringify([...new Map([...rows(c), ...rows(h)].map((e) => [e.id, e])).values()].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 3000)), 'utf8')).toString('base64'),
 };
 const COUNTERS = /^ppfx:an:d:(\d{8}):/;
 const DAY = 86_400_000, MEMORY = 12_000_000;
@@ -108,7 +113,7 @@ export function ownCopy(d: OwnCopyDeps) {
     let raw: any; try { raw = await d.cloud(t === 's' ? ['GET', k] : t === 'h' ? ['HGETALL', k] : ['SMEMBERS', k]); } catch (e) { if (d.paused()) return null; throw e; } const e = have ?? blank(k, t); const more = !!have && (have.s !== null || !!Object.keys(have.ch).length || !!Object.keys(have.inc).length);
     if (t === 's') {
       const c = raw === null || raw === undefined ? null : String(raw);
-      if (e.s === null || !JOIN[k]) e.s = c; else if (c !== null) e.s = JSON.stringify(JOIN[k](JSON.parse(c), JSON.parse(e.s)));
+      if (e.s === null || !JOIN[k]) e.s = c; else if (c !== null) e.s = JOIN[k](c, e.s);
     } else {
       const h: Record<string, string> = {}; if (t === 'S') for (const m of raw || []) h[String(m)] = '1'; else if (Array.isArray(raw)) for (let i = 0; i + 1 < raw.length; i += 2) h[String(raw[i])] = String(raw[i + 1]); else if (raw && typeof raw === 'object') for (const [f, v] of Object.entries(raw)) h[f] = String(v);
       for (const [f, x] of Object.entries(e.ch)) if (x) h[f] = e.h[f]; else delete h[f];
@@ -209,5 +214,7 @@ export function ownCopy(d: OwnCopyDeps) {
   }
   /** Removes marks and results nobody needs any more. */
   function tidy(): void { try { for (const f of fs.readdirSync(folder())) { const p = path.join(folder(), f); if ((f.startsWith('x-') && now() - fs.statSync(p).mtimeMs > 15 * DAY) || (/\.tmp$/.test(f) && now() - fs.statSync(p).mtimeMs > DAY)) fs.unlinkSync(p); } } catch { /* next time */ } }
-  return { run, mirror, tidy, waiting: () => own().waiting.size };
+  /** False while the cloud's part of this record has never been read: what is here is then only what happened since. */
+  const complete = (k: string) => !!load(k)?.full || newHere(k);
+  return { run, mirror, tidy, complete, waiting: () => own().waiting.size };
 }

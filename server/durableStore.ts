@@ -116,6 +116,11 @@ function restore(name:string,fallback:any){
   try{return unseal(fs.readFileSync(privatePath(name),'utf8'))}
   catch(e:any){if(e.code!=='ENOENT')storageFault=true;return fallback}
 }
+/** A small encrypted file of this server alone. It never goes to the cloud, and one that cannot be read never holds up the accounts. */
+export const ownFile=(name:string)=>({
+  read():unknown{if(!mountedData)return null;try{return unseal(fs.readFileSync(privatePath(name),'utf8'))}catch{return null}},
+  write(value:unknown){try{checkpoint(name,value)}catch{/* tried again with the next entry */}},
+});
 let initialized=false;
 let localLog:any[]=[];
 let known=new Map<string,string>();
@@ -396,12 +401,21 @@ export function logLogin(entry: Record<string, unknown>) {
   p.finally(() => pending.delete(p));
 }
 
+const readMark=ownFile('logins-read');
+let loginsRead:boolean|undefined;
+/** False while this server has never been able to read the earlier logins from the cloud. */
+export const loginHistoryRead=()=>!durableEnabled||(loginsRead??=readMark.read()===true);
 export async function recentLogins(limit = 300): Promise<any[]> {
   if (!durableEnabled) return [];
   try {
-    const rows: string[] = (await cmd(['LRANGE', LOGINS_KEY, 0, limit - 1])) || [];
-    const all=[...localLog,...rows.map(r=>{try{return JSON.parse(r)}catch{return null}}).filter(Boolean)];
-    return [...new Map(all.map(v=>[v.userId+':'+v.at,v])).values()].sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,limit);
+    const first=mountedData&&!loginHistoryRead();
+    const rows: string[] = (await cmd(['LRANGE', LOGINS_KEY, 0, (first ? 2000 : limit) - 1])) || [];
+    const all=[...localLog,...rows.map(r=>{try{return JSON.parse(r)}catch{return null}}).filter(v=>v?.userId&&v.at)];
+    const list=[...new Map(all.map(v=>[v.userId+':'+v.at,v])).values()].sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+    // Kept here as well, so the list does not go empty again when the cloud cannot be read.
+    if(mountedData&&initialized&&!storageFault&&list.length>localLog.length){localLog=list.slice(0,2000);try{checkpoint('logins',localLog)}catch{lastError='Login history backup unavailable.'}}
+    if(first&&initialized&&!storageFault){loginsRead=true;readMark.write(true)}
+    return list.slice(0,limit);
   } catch { return localLog.slice(0,limit); }
 }
 
@@ -467,8 +481,10 @@ export async function privateListGet(name: string): Promise<any[] | null> {
     if (durableEnabled) { const raw = await privateGet(`list_${key}`); return raw ? JSON.parse(zlib.gunzipSync(Buffer.from(raw, 'base64')).toString('utf8')) : []; }
     if (!SEAL_SECRET || SEAL_SECRET.length < 16) return null;
     return await sealedRead(`ppfx_sealed_${key}`);
-  } catch { return null; }
+  } catch (e: any) { return key === 'login_geo' && e?.code === 'CLOUD_PAUSED' ? [] : null; } // new sign-ins are kept here and joined with the earlier ones later
 }
+/** False while the cloud's part of this record has never been read on this server. */
+export const recordComplete = (key: string) => !copy || copy.complete(`ppfx:${key}`);
 let listQueue: Promise<unknown> = Promise.resolve();
 /** Read-modify-write, one at a time on this server. */
 export function privateListUpdate(name: string, fn: (list: any[]) => any[]): Promise<any[]> {

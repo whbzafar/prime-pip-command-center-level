@@ -7,8 +7,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, Database, LogIn, RefreshCw, Search, Trash2, UserPlus, Users } from 'lucide-react';
 import { getStoredToken, handleDeadAdminSession } from '../../utils/authClient';
 
-interface Member { id: string; name: string; username: string; email: string; role: string; subscriptionStatus: string; expiryDate?: string; isLifetime?: boolean; signupSource: string; createdAt: string; lastLoginAt: string | null; loginCount: number; lastLoginIp: string; lastLoginDevice: string; sbtIndicator?: boolean; country?: string; province?: string; city?: string; whatsapp?: string; locationUpdatedAt?: string | null }
-interface LoginRow { at: string; userId: string; username: string; name?: string; kind: 'login' | 'signup'; ip?: string; device?: string }
+interface Member { id: string; name: string; username: string; email: string; role: string; subscriptionStatus: string; expiryDate?: string; isLifetime?: boolean; signupSource: string; createdAt: string; lastLoginAt: string | null; lastSeenAt?: string | null; online?: boolean; loginCount: number; lastLoginIp: string; lastLoginDevice: string; sbtIndicator?: boolean; country?: string; province?: string; city?: string; whatsapp?: string; locationUpdatedAt?: string | null }
+interface LoginRow { at: string; userId: string; username: string; name?: string; kind: 'login' | 'signup' | 'open'; ip?: string; device?: string }
 
 const fmt = (d?: string | null) => (d ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(d)) : '—');
 const ago = (d?: string | null) => { if (!d) return 'never'; const m = Math.round((Date.now() - Date.parse(d)) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`; };
@@ -34,6 +34,7 @@ export const MembersPanel: React.FC = () => {
   const [members, setMembers] = useState<Member[]>([]);
   const [logins, setLogins] = useState<LoginRow[]>([]);
   const [storage, setStorage] = useState<{ enabled: boolean; mode?: string; lastError?: string; mountedData?:boolean; verifiedAt?:number; backupError?:boolean; pendingAccounts?:number; retryAt?:number; lastHydrate?:number } | null>(null);
+  const [history, setHistory] = useState({ logins: true, sbt: true }); // false: the earlier part is still in the cloud copy
   const [q, setQ] = useState('');
   const [onlyLogged, setOnlyLogged] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -49,7 +50,7 @@ export const MembersPanel: React.FC = () => {
       if (r.status === 401) { void handleDeadAdminSession(); throw new Error('Session expired — taking you to the login screen…'); }
       const j = await r.json();
       if (!j.ok) throw new Error(j.error || `HTTP ${r.status}`);
-      setMembers(j.members || []); setLogins(j.logins || []); setStorage(j.storage || null);
+      setMembers(j.members || []); setLogins(j.logins || []); setStorage(j.storage || null); setHistory({ logins: j.historyRead !== false, sbt: j.sbtListRead !== false });
     } catch (e: any) { setErr(String(e?.message || e)); }
     setLoading(false);
   }, [headers]);
@@ -96,8 +97,10 @@ export const MembersPanel: React.FC = () => {
     } finally { setBusy(false); window.setTimeout(load, 1500); }
   };
 
-  const list = members.filter((m) => (!q || `${m.username} ${m.name} ${m.email} ${m.city || ''} ${m.province || ''} ${m.country || ''} ${m.whatsapp || ''}`.toLowerCase().includes(q.toLowerCase())) && (!onlyLogged || m.lastLoginAt));
-  const today = members.filter((m) => m.lastLoginAt && Date.now() - Date.parse(m.lastLoginAt) < 86400_000).length;
+  const list = members.filter((m) => (!q || `${m.username} ${m.name} ${m.email} ${m.city || ''} ${m.province || ''} ${m.country || ''} ${m.whatsapp || ''}`.toLowerCase().includes(q.toLowerCase())) && (!onlyLogged || m.lastLoginAt || m.lastSeenAt));
+  const seen = (m: Member) => m.lastSeenAt || m.lastLoginAt;
+  const today = members.filter((m) => seen(m) && Date.now() - Date.parse(seen(m)!) < 86400_000).length;
+  const onlineNow = members.filter((m) => m.online).length;
   const newToday = members.filter((m) => Date.now() - Date.parse(m.createdAt) < 86400_000).length;
 
   return (
@@ -127,7 +130,7 @@ export const MembersPanel: React.FC = () => {
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
         {[['Members', members.length, Users], ['Active subscriptions', members.filter((m) => status(m)[0].startsWith('Active') || status(m)[0] === 'Lifetime').length, Users], ['Logged in last 24h', today, LogIn], ['Signed up today', newToday, UserPlus]].map(([k, v, I]: any) => (
-          <div key={k} className="rounded-xl border border-slate-800 bg-slate-950/70 p-3"><div className="flex items-center gap-1.5 text-[10.5px] uppercase tracking-wider text-slate-500"><I className="w-3.5 h-3.5" />{k}</div><div className="text-2xl font-black text-slate-100 mt-1">{v}</div></div>
+          <div key={k} className="rounded-xl border border-slate-800 bg-slate-950/70 p-3"><div className="flex items-center gap-1.5 text-[10.5px] uppercase tracking-wider text-slate-500"><I className="w-3.5 h-3.5" />{k}</div><div className="text-2xl font-black text-slate-100 mt-1">{v}{k === 'Logged in last 24h' && onlineNow > 0 && <span className="ml-2 align-middle text-[11px] font-bold text-emerald-300">● {onlineNow} online now</span>}</div></div>
         ))}
       </div>
 
@@ -145,6 +148,7 @@ export const MembersPanel: React.FC = () => {
         </div>
       )}
 
+      {!history.sbt && <p role="note" className="text-[12px] text-slate-300"><b>SBT Indicator:</b> the list of students you have already given it to is in the cloud copy and cannot be read right now, so they show as “Activate” below. Nothing was removed. The list comes back by itself.</p>}
       <div className="overflow-x-auto rounded-xl border border-slate-800">
         <table className="w-full min-w-[1200px] text-[12.5px]">
           <thead className="bg-slate-900/80 text-[10.5px] uppercase tracking-wider text-slate-400"><tr>
@@ -157,7 +161,7 @@ export const MembersPanel: React.FC = () => {
             {list.map((m) => (
               <tr key={m.id} className={`border-t border-slate-800/80 hover:bg-slate-900/40 ${selected.has(m.id) ? 'bg-rose-500/5' : ''}`}>
                 <td className="px-3 py-2">{!isOwner(m) && <input type="checkbox" aria-label={`Select ${m.username}`} checked={selected.has(m.id)} onChange={() => toggle(m.id)} className="accent-rose-400 w-4 h-4 cursor-pointer" />}</td>
-                <td className="px-3 py-2"><div className="font-semibold text-slate-100">{m.username}</div>{m.name && m.name !== m.username && <div className="text-[11px] text-slate-500">{m.name}</div>}</td>
+                <td className="px-3 py-2"><div className="font-semibold text-slate-100">{m.username}{m.online && <span className="ml-1.5 text-[10px] font-bold text-emerald-300" title="Has the terminal open now">● online</span>}</div>{m.name && m.name !== m.username && <div className="text-[11px] text-slate-500">{m.name}</div>}</td>
                 <td className="px-3 py-2"><span className={`px-1.5 py-0.5 rounded text-[10.5px] font-bold whitespace-nowrap ${status(m)[1]}`}>{status(m)[0]}</span>{paid(m) && <div className="mt-0.5 text-[10.5px] text-emerald-300/90">{m.lastLoginAt ? '✓ purchased · logged in' : '✓ purchased · not logged in yet'}</div>}</td>
                 <td className="px-3 py-2">{isOwner(m) ? <span className="text-[11px] text-slate-500">always</span> : (
                   <button type="button" data-testid={`sbt-toggle-${m.username}`} onClick={() => void toggleSbt(m)} aria-pressed={!!m.sbtIndicator}
@@ -166,7 +170,7 @@ export const MembersPanel: React.FC = () => {
                     <Activity className="w-3 h-3" />{m.sbtIndicator ? 'Active · click to deactivate' : 'Activate SBT Indicator'}
                   </button>)}</td>
                 <td className="px-3 py-2 text-slate-300">{fmt(m.createdAt)}</td>
-                <td className="px-3 py-2"><span className="text-slate-200">{ago(m.lastLoginAt)}</span><div className="text-[10.5px] text-slate-500">{fmt(m.lastLoginAt)}</div></td>
+                <td className="px-3 py-2"><span className="text-slate-200">{ago(m.lastLoginAt)}</span><div className="text-[10.5px] text-slate-500">{fmt(m.lastLoginAt)}</div>{m.lastSeenAt && (!m.lastLoginAt || Date.parse(m.lastSeenAt) - Date.parse(m.lastLoginAt) > 60_000) && <div className="text-[10.5px] text-cyan-300/90 whitespace-nowrap" title={`Used the terminal while still signed in · ${fmt(m.lastSeenAt)}`}>last here {ago(m.lastSeenAt)}</div>}</td>
                 <td className="px-3 py-2 text-right font-mono text-slate-200">{m.loginCount}</td>
                 <td className="px-3 py-2" data-testid={`loc-${m.username}`}>{m.city || m.province ? <><div className="text-slate-100">{[m.city, m.province].filter(Boolean).join(', ')}</div><div className="text-[10.5px] text-slate-500">{m.country || ''}</div></> : <span className="text-[11px] text-amber-300/80">not given yet</span>}</td>
                 <td className="px-3 py-2 font-mono text-[12px] text-slate-200">{m.whatsapp ? <a href={`https://wa.me/${m.whatsapp.replace(/\D/g, '')}`} target="_blank" rel="noopener noreferrer" className="text-emerald-300 hover:underline">{m.whatsapp}</a> : <span className="text-slate-600">—</span>}</td>
@@ -181,17 +185,18 @@ export const MembersPanel: React.FC = () => {
       </div>
 
       <div>
-        <div className="text-[11px] uppercase tracking-[0.16em] text-slate-500 mb-1.5">Recent sign-ups and logins</div>
+        <div className="text-[11px] uppercase tracking-[0.16em] text-slate-500 mb-1.5">Recent sign-ups, logins and visits</div>
+        <p className="text-[11px] text-slate-500 mb-1.5"><b className="text-emerald-200">LOGIN</b>: typed the password. <b className="text-cyan-200">OPENED</b>: was still signed in and opened the terminal.{!history.logins && ' Earlier logins are in the cloud copy and come back by themselves when its free monthly limit starts again.'}</p>
         <div className="max-h-[360px] overflow-y-auto rounded-xl border border-slate-800 divide-y divide-slate-800/80">
           {logins.slice(0, 200).map((l, i) => (
             <div key={i} className="flex items-center gap-3 px-3 py-1.5 text-[12px]">
-              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${l.kind === 'signup' ? 'bg-amber-400/15 text-amber-200' : 'bg-emerald-500/15 text-emerald-200'}`}>{l.kind === 'signup' ? 'SIGN-UP' : 'LOGIN'}</span>
+              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${l.kind === 'signup' ? 'bg-amber-400/15 text-amber-200' : l.kind === 'open' ? 'bg-cyan-500/15 text-cyan-200' : 'bg-emerald-500/15 text-emerald-200'}`}>{l.kind === 'signup' ? 'SIGN-UP' : l.kind === 'open' ? 'OPENED' : 'LOGIN'}</span>
               <b className="text-slate-100">{l.username}</b>
               <span className="text-slate-500">{device(l.device)}</span>
               <span className="ml-auto text-slate-400">{fmt(l.at)}</span>
             </div>
           ))}
-          {!logins.length && <div className="px-3 py-4 text-center text-slate-500 text-[12px]">No activity recorded yet.</div>}
+          {!logins.length && <div className="px-3 py-4 text-center text-slate-500 text-[12px]">Nobody has signed in or opened the terminal since this list began.</div>}
         </div>
       </div>
       <p className="text-[11px] text-slate-500">Passwords are stored encrypted (one-way), so nobody — including the admin — can read them. To help a member who forgot theirs, reset it in the Customers tab.</p>
