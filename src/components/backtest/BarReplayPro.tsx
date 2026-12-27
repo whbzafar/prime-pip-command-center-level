@@ -1,6 +1,6 @@
 import {importBars} from './importBars';
 import {availableStudies,priceStudy,extraStudies,addStudy} from './replayStudies';
-import {brokerBars} from '../chartAnalysis/brokerBars';
+import {replayBars} from '../chartAnalysis/brokerBars';
 import {challenge,replayTf,venueFor} from './replayVenue';
 import {authInit} from '../pine/pineLibrary';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -310,7 +310,7 @@ export const BarReplayPro: React.FC = () => {
         all=local.rows;
         setSource('Imported CSV · '+local.name);
       }else if(strict){
-        const feed=await brokerBars(venue,replayTf(periodText));
+        const feed=await replayBars(venue,replayTf(periodText));
         if(stale())return;
         all=feed.map(b=>({...b})).filter((b:KLineData)=>b.timestamp+PERIOD_MS[periodText]<=Date.now());
         if(!all.length)throw Error('No closed bars for this timeframe.');

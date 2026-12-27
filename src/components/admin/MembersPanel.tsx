@@ -33,7 +33,7 @@ const device = (ua = '') => {
 export const MembersPanel: React.FC = () => {
   const [members, setMembers] = useState<Member[]>([]);
   const [logins, setLogins] = useState<LoginRow[]>([]);
-  const [storage, setStorage] = useState<{ enabled: boolean; mode?: string; lastError?: string } | null>(null);
+  const [storage, setStorage] = useState<{ enabled: boolean; mode?: string; lastError?: string; mountedData?:boolean; verifiedAt?:number; backupError?:boolean; pendingAccounts?:number; retryAt?:number; lastHydrate?:number } | null>(null);
   const [q, setQ] = useState('');
   const [onlyLogged, setOnlyLogged] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -108,7 +108,22 @@ export const MembersPanel: React.FC = () => {
           <div><b>Accounts are not yet saved permanently.</b> The hosting wipes its files on every restart, so new sign-ups can disappear. Connect the free database once: Vercel → your project → <b>Storage</b> → <b>Create Database</b> → <b>Upstash for Redis</b> (free) → <b>Connect</b> to this project, then redeploy. Nothing else to configure.</div>
         </div>
       )}
-      {storage?.enabled && <div className="text-[11px] text-emerald-300 flex items-center gap-1.5"><Database className="w-3.5 h-3.5" />{storage.mode === 'sealed' ? 'Accounts are saved permanently (encrypted backup store).' : 'Accounts are saved permanently in the database.'}{storage.lastError ? <span className="text-rose-300"> Last sync error: {storage.lastError}</span> : null}</div>}
+      {storage?.enabled && <div role="status" className="flex items-center gap-2 text-xs text-slate-300">
+        <Database className="w-4 h-4 shrink-0 text-cyan-300"/>
+        <div>
+          {storage.mountedData && storage.mode==='redis' && <b className="text-cyan-200">Server volume connected · </b>}
+          {(() => {
+            const waiting = storage.pendingAccounts || 0, safe = storage.mountedData && !storage.backupError && !/backup/i.test(storage.lastError || '');
+            if (storage.backupError || /backup/i.test(storage.lastError || '')) return <span className="text-amber-200"><b>The backup on this server needs attention.</b> Check the server's storage.</span>;
+            if (/Conflicting/.test(storage.lastError || '')) return <span className="text-amber-200">Conflicting changes preserved. Account review needed.</span>;
+            // Nothing is wrong here: the accounts live on this server, only the free cloud plan is used up for this month.
+            if (safe && storage.retryAt) return <><span className="text-emerald-300">All accounts are saved on your server{storage.verifiedAt ? ` · backup checked ${new Date(storage.verifiedAt).toLocaleString()}` : ''}.</span>
+              <span className="block text-slate-400">The extra copy in the cloud continues by itself when its free monthly limit starts again{waiting ? ` (${waiting} ${waiting === 1 ? 'change' : 'changes'} waiting)` : ''}. Nothing to do.</span></>;
+            if (storage.lastError || waiting) return <span className="text-amber-200">{storage.retryAt ? 'The cloud store has reached its monthly limit. Automatic retry after ' + new Date(storage.retryAt).toLocaleTimeString() + '.' : 'Cloud sync pending.'}{!!waiting && ` Awaiting cloud sync: ${waiting}.`}</span>;
+            return storage.lastHydrate ? <span className="text-emerald-300">Accounts synced · {new Date(storage.lastHydrate).toLocaleString()}</span> : 'Waiting for first account sync.';
+          })()}
+        </div>
+      </div>}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
         {[['Members', members.length, Users], ['Active subscriptions', members.filter((m) => status(m)[0].startsWith('Active') || status(m)[0] === 'Lifetime').length, Users], ['Logged in last 24h', today, LogIn], ['Signed up today', newToday, UserPlus]].map(([k, v, I]: any) => (

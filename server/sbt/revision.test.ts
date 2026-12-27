@@ -1,6 +1,6 @@
 import {it,expect} from 'vitest';
 import {instrument, scannerInputs} from './sbtScanner';
-import {ensureRevision,matchesStrategy,selectStrategy} from './liveLevels';
+import {reconcileRevision,ensureRevision,matchesStrategy,selectStrategy} from './liveLevels';
 import {courseInput} from '../agent/courseBench';
 
 it('recognizes the count callback with an inline revision comment',()=>{
@@ -38,4 +38,16 @@ it('enables the setup simulation without mutating chart settings',()=>{
  expect(inputs.trOn).toBe(true);
  inputs.trOn=false;
  expect(scannerInputs().trOn).toBe(true);
+});
+
+it('recovers the private library revision after cold start and keeps concurrent admin edits',async()=>{
+  selectStrategy('startup');
+  try {
+    await reconcileRevision(async()=>({version:'fallback',source:'bundled'}));
+    expect(matchesStrategy({strategyVersion:'startup'})).toBe(true);
+    await reconcileRevision(async()=>({version:'active',source:'library'}));
+    expect(matchesStrategy({strategyVersion:'active'})).toBe(true);
+    await reconcileRevision(async()=>{selectStrategy('admin');return {version:'late',source:'library'}});
+    expect(matchesStrategy({strategyVersion:'admin'})).toBe(true);
+  } finally {selectStrategy('')}
 });

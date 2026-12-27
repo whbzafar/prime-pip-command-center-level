@@ -26,7 +26,7 @@ const approxTokens = (s: string) => Math.ceil(s.length / 4);
 export const MODEL_WAIT = 100_000; const ROUTE_WAIT = 170_000;
 const inTime = <T,>(p: Promise<T>, ms: number): Promise<T> => new Promise<T>((ok, no) => { const t = setTimeout(() => no(new ModelBusy(`no answer within ${Math.round(ms / 1000)} s`, 120_000)), ms); p.then((v) => { clearTimeout(t); ok(v); }, (e) => { clearTimeout(t); no(e); }); });
 export class ModelRouter {
-  private health = new RouteHealth();
+  private health = new RouteHealth('tools');
   private group(req: ModelRequest) {
     return [req.difficulty || 'normal', req.images?.length || req.needs?.includes('vision') ? 'vision' : 'text',
       req.checkOutput ? 'checked' : req.schema || req.needs?.includes('json') ? 'json' : 'plain'].join(':');

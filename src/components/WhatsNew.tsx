@@ -3,6 +3,39 @@ import { ArrowRight, Gift, X } from 'lucide-react';
 import type { UpdateEntry, UpdateKind } from '../data/updates';
 import { byDay, dayLabel, markSeen, takeNotice, unseenNow, updatesFor } from '../utils/updateFeed';
 
+declare const __PPFX_BUILD__: string;
+const build = typeof __PPFX_BUILD__ === 'string' ? __PPFX_BUILD__ : '';
+function VersionCheck() {
+  const [state, setState] = useState<'checking'|'current'|'available'|'error'>('checking');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    const timer = window.setTimeout(() => controller.abort(), 10000);
+    fetch('/version.json', { cache:'no-store', signal:controller.signal })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (active) setState(typeof data?.build !== 'string' || !data.build || !build
+          ? 'error' : data.build === build ? 'current' : 'available');
+      }).catch(() => { if (active) setState('error'); })
+      .finally(() => window.clearTimeout(timer));
+    return () => { active = false; controller.abort(); window.clearTimeout(timer); };
+  }, [attempt]);
+  return <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-cyan-400/5 px-4 py-3">
+    <div>
+      <div role="status" className={'text-xs font-semibold '+(state==='current'?'text-emerald-300':state==='error'?'text-amber-200':'text-cyan-200')}>
+        {{checking:'Checking for updates…', current:'Up to date', available:'Update available', error:'Could not check for updates'}[state]}
+      </div>
+      <div className="mt-1 font-mono text-[11px] text-slate-400">Build {build.replace(/^local-/, '') || 'development'}</div>
+    </div>
+    <button type="button" className="rounded-lg border border-cyan-300/30 bg-cyan-400/10 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-400/20 disabled:opacity-60"
+      disabled={state==='checking'} onClick={()=>{
+        if(state==='available') window.location.reload();
+        else {setState('checking');setAttempt(n=>n+1);}
+      }}>{state==='available'?'Update now':state==='error'?'Try again':'Check for updates'}</button>
+  </div>;
+}
+
 const KIND: Record<UpdateKind, { label: string; cls: string }> = {
   new: { label: 'New', cls: 'bg-emerald-400/15 text-emerald-200' },
   improved: { label: 'Improved', cls: 'bg-cyan-400/15 text-cyan-200' },
@@ -51,6 +84,7 @@ export const WhatsNew: React.FC<{ owner?: boolean }> = ({ owner = false }) => {
         <Gift className="h-4 w-4 text-emerald-300" /><h2 className="text-[14px] font-bold text-slate-50">What’s new</h2>
         <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="ml-auto p-1 text-slate-400 hover:text-white cursor-pointer"><X className="h-4 w-4" /></button>
       </div>
+      <VersionCheck />
       <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
         {byDay(list).map(g => <section key={g.date} className="pt-4">
           <h3 className="pb-1 text-[12px] font-semibold text-slate-400">{dayLabel(g.date)}</h3>

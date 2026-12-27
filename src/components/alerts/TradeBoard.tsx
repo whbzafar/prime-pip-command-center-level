@@ -8,7 +8,7 @@
  */
 import React, { useMemo, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, BellOff, BellRing, Clock, Crosshair, XCircle } from 'lucide-react';
-import { useLevelAlerts, getLevelSettings, setLevelSettings, fmtPrice, levelTime, type PairScan, type LevelEvent, type LevelAlert } from '../../services/sbtSetups';
+import { refreshLevelAlerts, useLevelAlerts, getLevelSettings, setLevelSettings, fmtPrice, levelTime, type PairScan, type LevelEvent, type LevelAlert } from '../../services/sbtSetups';
 import { LevelAlertsPanel } from '../sbt/LevelAlerts';
 
 type Sub = 'UPCOMING' | 'READY' | 'DEACTIVATED' | 'LOCKED' | 'LOG';
@@ -59,6 +59,7 @@ const UpcomingRow: React.FC<{ p: PairScan; onOpen: (s: string,tf?:'5'|'60') => v
 
 export const TradeBoard: React.FC<{ onOpen: (s: string,tf?:'5'|'60') => void }> = ({ onOpen }) => {
   const st = useLevelAlerts();
+  React.useEffect(()=>{void refreshLevelAlerts()},[]);
   const [sub, setSub] = useState<Sub>('UPCOMING');
   const muted = !getLevelSettings().sound;
   const upcoming = useMemo(() => st.pairs.filter((p) => p.state === 'ok' && p.watching && !p.hit && (p.level1 || p.level2) && !p.inTrade).sort((a, b) => {
@@ -115,11 +116,16 @@ export const TradeBoard: React.FC<{ onOpen: (s: string,tf?:'5'|'60') => void }> 
         ))}
       </div>
       {st.marketOpen === false && <div className="text-[11px] text-slate-300 rounded-lg border border-slate-700 bg-slate-900/70 px-2.5 py-1.5">Forex and metals are closed for the weekend — levels resume when the market opens.</div>}
+      {(!st.pairs.some(p=>p.state==='ok') || st.status==='waiting') && <div className="rounded-xl border border-amber-400/30 p-3 text-xs text-amber-100">
+        {st.status==='loading'||st.status==='idle'?'Checking H1 markets…':'Waiting for fresh H1 candles. Older setups are kept in the log.'}
+        <button className="ml-2 underline" onClick={()=>void refreshLevelAlerts()}>Refresh</button>
+        {!!events.length && <button className="ml-2 underline" onClick={()=>setSub('LOG')}>View last events ({events.length})</button>}
+      </div>}
       {sub === 'UPCOMING' && (<>
         <div className="text-[10.5px] text-slate-400 flex items-center gap-1"><Clock className="w-3 h-3" />Active zones awaiting H1 confirmation.</div>
         {upcomingEvents.slice(0, 8).map(e => <EventRow key={e.id} e={e} onOpen={onOpen} />)}
         {upcoming.map((p) => <UpcomingRow key={p.symbol} p={p} onOpen={onOpen} />)}
-        {!upcoming.length && <div className="text-[12px] text-slate-500 py-4 text-center">{st.status === 'ready' ? 'No upcoming setup right now.' : 'Checking the top pairs…'}</div>}
+        {!upcoming.length && st.pairs.some(p=>p.state==='ok') && <div className="text-[12px] text-slate-500 py-4 text-center">{st.status === 'ready' ? 'No upcoming setup right now.' : 'Checking the top pairs…'}</div>}
       </>)}
       {sub === 'READY' && (<>
         <div className="text-[10.5px] text-slate-500">Confirmed H1 or M5 setup. Entry is the confirmation close.</div>

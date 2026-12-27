@@ -6,6 +6,7 @@ import { followTvH1, type TvBar } from '../tvFeed.js';
 import { sbtFeed } from '../../src/utils/sbtMarket';
 import { diffEvents, fxOpen, liveLevelEvent, toState, type LevelEvent, type PairState } from './levelEvents.js';
 import { currentBar, H1, sbtStatus } from './sbtScanner.js';
+import { pineStoreBackend } from '../pine/pineStore.js';
 import { scanOnOracle } from './oracleHourly.js';
 
 export const BROKER_H1_SOURCE = 'forexcom-binance-h1';
@@ -18,6 +19,14 @@ export async function ensureRevision(read:()=>Promise<{version:string|null}>=sbt
     if (!revision && version) selectStrategy(version);
   }
   return Boolean(revision);
+}
+// Trust only the configured library, never an incoming public feed or a
+// temporary fallback. A concurrent admin upload wins over an in-flight read.
+export async function reconcileRevision(read:()=>Promise<{version:string|null;source:string|null}>=sbtStatus){
+  const before=revision;
+  const current=await read();
+  if(before===revision && current.source==='library' && current.version && !pineStoreBackend().startsWith('temporary'))
+    selectStrategy(current.version);
 }
 let invalidate: (()=>void) | undefined;
 export function selectStrategy(version:string) {
@@ -209,6 +218,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
   const refresh = async () => {
     try {
       if (!await ensureRevision()) return;
+      await reconcileRevision();
       const batch = await loadPublished();
       if (batch) acceptPublishedLevels(batch);
     } catch (error) {
@@ -234,7 +244,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
       if (oracleScanStatus !== value) { oracleScanStatus = value; publish(); }
     };
     const startedWith=revision;
-    const pending = scanOnOracle(pair.symbol, hour);
+    const pending = scanOnOracle(pair.symbol, hour, startedWith);
     if (typeof pending === 'string') { status(pending); return; }
     inFlight = true;
     attempted.set(pair.symbol, now);

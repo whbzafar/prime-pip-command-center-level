@@ -6,6 +6,7 @@ const groups:[RegExp,string][]=[
   [/draw|sketch|pencil|move|resize|edit|layer|here|canvas/i,'live_edit look_closely draw_freehand edit_pro_chart'],
   [/course|teach|lesson|screen|learn|remember/i,'look_closely search_memory save_lesson remember open_studio'],
   [/website|app\b|code|build|game|video|music|studio/i,'build_app write_code open_studio play_music'],
+  [/facebook|instagram|tiktok|pinterest|github|open |google|youtube|maps|share text|search for/i,'request_device_action'],
   [/my (computer|laptop|pc|screen|desktop)|mouse|keyboard|click|notepad|excel|file explorer/i,'use_my_computer'],
   [/slow|frozen|freez|stuck|loading|health|server|system|down|error|not working|wrong with/i,'see_terminal'],
   [/agent|team|manager|expert|write|plan|script|letter|lesson|course|translate|contract|budget|code|research|report|fact.?check|is it true|analy[sz]|both sides|journal|my trades|website|find out|investigate/i,'ask_agent'],
@@ -63,6 +64,7 @@ export function toolSession(tools:Tool[],task:string,preview:boolean,user=''){
   discover(task)
   const seen=new Set<string>()
   return {
+    observe:(name:string,result:unknown)=>{if(allowed.has(name))learn(name,result)},
     list:()=>[search,...Array.from(active).sort((a,b)=>weight(b)-weight(a)).flatMap(n=>allowed.has(n)?[allowed.get(n)!]:[])],
     async run(call:Call,execute:(name:string,args:any)=>Promise<any>){
       const {name,args={}}=call

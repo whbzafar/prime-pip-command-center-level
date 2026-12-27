@@ -748,8 +748,14 @@ export const PineMainChart: React.FC<{
           const chart = ws.current?.chart;
           if (!chart || currentFeedFailure || normTf(chart.market.timeframe) !== tf || tickerRef.current !== entry?.ticker)
             throw Error('The chart is changing. Wait for the candles and try again.');
-          const drawings = chart.drawings.toJSON();
-          return { drawings, feed: brokerSymbol, image: await proChartImage(chart) };
+          const image = await proChartImage(chart);
+          if (chart !== ws.current?.chart || tickerRef.current !== entry.ticker || normTf(chart.market.timeframe)!==tf)
+            throw Error('The chart changed. Please share the current view again.');
+          // Keep editable geometry for the optional live view. The captured
+          // image remains shareable even if drawing serialization fails.
+          let drawings;
+          try { drawings=chart.drawings.toJSON(); } catch { /* image only */ }
+          return { drawings, feed: brokerSymbol, image };
         }} /></div>
       )}
       {ready && viewOnly && <div className="pointer-events-none absolute bottom-1.5 right-20 z-20 rounded px-1.5 py-0.5 text-[10px] font-semibold text-cyan-300">Shared chart · view only</div>}

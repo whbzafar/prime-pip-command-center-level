@@ -73,6 +73,15 @@ describe('Prime Drive: the planner', () => {
     return { d, sent, prompts, holdStart: (p: Promise<any>) => { hold = p; } };
   };
   const end = async (d: PrimeDrive, id: string) => { await vi.waitFor(() => expect(['asking', 'working']).not.toContain(d.get('u', id).state)); await new Promise((r) => setTimeout(r, 5)); return d.get('u', id); };
+  it('requires a process receipt for desktop launch and skips vision',async()=>{
+    for(const launched of [true,false]){
+      const {d,sent,prompts}=make([],()=>({launched,approved:true}),['drive','launch-v1'])
+      const r=await end(d,(await d.start('u',{goal:'Open Google Chrome'})).id)
+      expect(r.state).toBe(launched?'done':'failed')
+      expect(sent[0]).toEqual(['drive_start',{goal:'Open Google Chrome',launch:true,runId:r.id}])
+      expect(prompts).toHaveLength(0)
+    }
+  })
   it('looks, acts, looks again, finishes and closes the session', async () => {
     const { d, sent, prompts } = make([{ say: 'Opening', steps: [click('Notepad')], finished: false }, { say: 'It is open.', steps: [], finished: true }]); const r = await end(d, (await d.start('u', { goal: 'open notepad' })).id);
     expect(r).toMatchObject({ state: 'done', answer: 'It is open.' }); expect(sent.map((x) => x[0])).toEqual(['drive_start', 'drive_look', 'drive_act', 'drive_look', 'drive_stop']); expect(prompts[0].images).toEqual(['cGlj']); expect(JSON.stringify(r)).not.toContain('cGlj');

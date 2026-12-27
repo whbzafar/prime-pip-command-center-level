@@ -176,7 +176,7 @@ export const AnnouncementsCenter: React.FC = () => {
   const toggle = () => {
     const next = !open;
     setOpen(next);
-    if (next) { markLevelAlertsSeen(); if (levels.unseen) setTab('TRADE'); const now = Date.now(); write(K_SEEN, now); window.setTimeout(() => setSeenAt(now), 1500); }
+    if (next) { markLevelAlertsSeen(); setTab('TRADE'); const now = Date.now(); write(K_SEEN, now); window.setTimeout(() => setSeenAt(now), 1500); }
   };
   const enableNotifications = async () => {
     if (typeof Notification === 'undefined') return;
@@ -204,9 +204,9 @@ export const AnnouncementsCenter: React.FC = () => {
             <span className="text-[13px] font-bold text-slate-50">Announcements</span>
             <button type="button" onClick={() => setOpen(false)} className="ml-auto p-1 text-slate-400 hover:text-white cursor-pointer" aria-label="Close"><X className="w-4 h-4" /></button>
           </div>
-          <div className="flex gap-1 px-3 pt-2">
+          <div className="flex gap-1 px-3 pt-2 overflow-x-auto shrink-0">
             {([['TRADE', `Trade${levelHits ? ` · ${levelHits}` : ''}`], ['FUNDAMENTALS', 'Long-term'], ['PICKS', 'Stock Indices'], ['ANNOUNCEMENTS', `News / Important${visibleAnns.length + highlights.length ? ` (${visibleAnns.length + highlights.length})` : ''}`]] as const).map(([k, l]) => (
-              <button key={k} type="button" onClick={() => setTab(k)} className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${tab === k ? 'bg-violet-500/20 border border-violet-400/50 text-violet-100' : 'text-slate-400 hover:text-white border border-transparent'}`}>{l}</button>
+              <button key={k} type="button" onClick={() => setTab(k)} className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${tab === k ? 'bg-violet-500/20 border border-violet-400/50 text-violet-100' : 'text-slate-400 hover:text-white border border-transparent'}`}>{l}</button>
             ))}
 
             <button type="button" data-testid="ann-settings" onClick={() => setTab('ALERTS')} title="Alert settings: sounds, interval, notifications" aria-label="Alert settings" className={`ml-auto px-2 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${tab === 'ALERTS' ? 'bg-violet-500/20 border border-violet-400/50 text-violet-100' : 'text-slate-400 hover:text-white border border-transparent'}`}>⚙ Settings{alerts.length ? ` (${alerts.length})` : ''}</button>          </div>

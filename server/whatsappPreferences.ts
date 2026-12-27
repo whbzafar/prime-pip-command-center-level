@@ -87,6 +87,46 @@ function localRead() {
 export async function readDelivery() {
   return decode(durableEnabled ? await redisCmd(['GET', key]) : localRead());
 }
+// For the in-app board only. Never use cached rules to authorize sending.
+let generation=0;
+let board: {at:number; preferences:Preferences} | undefined;
+let loading: Promise<Preferences> | undefined;
+function fetchMarkets():Promise<Preferences>{
+  if(board && Date.now()-board.at<15000)return Promise.resolve(board.preferences);
+  if(loading)return loading;
+  const start=generation;
+  loading=readDelivery().catch(()=>readDelivery()).then(value=>{
+    if(start!==generation)return readBoardMarkets();
+    const preferences={revision:value.revision,students:false,overrides:{},markets:value.markets};
+    board={at:Date.now(),preferences};
+    return preferences;
+  }).catch(error=>{
+    if(start!==generation)return readBoardMarkets();
+    if(board && Date.now()-board.at<60000)return board.preferences;
+    // Never read since the cloud store reached its limit: show every market, as before any setting was made.
+    // This is only the board on the screen. Sending still needs the real settings.
+    if(!board && error?.code==='CLOUD_PAUSED')return {revision:'unknown',students:false,overrides:{}};
+    throw error;
+  }).finally(()=>{if(start===generation)loading=undefined});
+  return loading;
+}
+// The board usually polls just once per minute. Refresh its filters before
+// expiry while people are using it, even when no new H1 candle is published.
+let lastView = 0;
+let refresh: ReturnType<typeof setTimeout> | undefined;
+function scheduleRefresh() {
+  if(refresh || Date.now()-lastView >= 90000)return;
+  refresh=setTimeout(()=>{
+    refresh=undefined;
+    if(Date.now()-lastView < 90000) void fetchMarkets().catch(()=>{}).finally(scheduleRefresh);
+  },20000);
+  refresh.unref?.();
+}
+export function readBoardMarkets(){
+  lastView=Date.now();
+  scheduleRefresh();
+  return fetchMarkets();
+}
 export async function saveDelivery(people: Target[], body: unknown) {
   const old = durableEnabled ? await redisCmd(['GET', key]) : localRead();
   const next = update(decode(old), people, body);
@@ -107,5 +147,6 @@ export async function saveDelivery(people: Target[], body: unknown) {
     fs.writeFileSync(temp, serialized, { flag: 'wx', mode: 0o600 });
     fs.renameSync(temp, dst);
   }
+  generation++; board={at:Date.now(),preferences:{revision:next.revision,markets:next.markets,students:false,overrides:{}}}; loading=undefined;
   return next;
 }

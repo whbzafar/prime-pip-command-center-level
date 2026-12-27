@@ -3,7 +3,7 @@
  * No IP addresses are stored: geography comes from the host's edge headers (Vercel / Cloudflare) and a visitor is a random id.
  * Counters live in Redis when connected (shared by every server instance, survives restarts); otherwise in this server's memory.
  */
-import { durableEnabled, redisCmd } from './durableStore.js';
+import { durableEnabled, mountedData, redisCmd } from './durableStore.js';
 
 const PK_REGIONS: Record<string, string> = { PB: 'Punjab', SD: 'Sindh', KP: 'Khyber Pakhtunkhwa', BA: 'Balochistan', IS: 'Islamabad', GB: 'Gilgit-Baltistan', JK: 'Azad Kashmir', TA: 'FATA' };
 const LIVE_MS = 75_000;
@@ -35,7 +35,19 @@ async function hincr(key: string, field: string, by = 1) {
   if (durableEnabled) { await redisCmd(['HINCRBY', key, field, by]); await redisCmd(['EXPIRE', key, TTL_S]); return; }
   const m = mem.h.get(key) || new Map(); m.set(field, (m.get(field) || 0) + by); mem.h.set(key, m);
 }
-async function hall(key: string): Promise<Record<string, number>> {
+// Closed UTC days are immutable for this server. Bound memory and avoid
+// repeating hundreds of reads whenever the analytics dashboard refreshes.
+const historical=new Map<string,{expires:number;data:Promise<Record<string,number>>}>()
+function hall(key:string){
+  if(!durableEnabled||key.includes(':'+day()+':'))return readHash(key)
+  const cached=historical.get(key)
+  if(cached&&cached.expires>Date.now())return cached.data
+  const data=readHash(key).catch(e=>{historical.delete(key);throw e})
+  if(historical.size>=512)historical.delete(historical.keys().next().value!)
+  historical.set(key,{expires:Date.now()+3600000,data})
+  return data
+}
+async function readHash(key: string): Promise<Record<string, number>> {
   if (durableEnabled) {
     const a: string[] = (await redisCmd(['HGETALL', key])) || []; const o: Record<string, number> = {};
     for (let i = 0; i < a.length; i += 2) o[a[i]] = Number(a[i + 1]); return o;
@@ -56,7 +68,7 @@ export async function recordPing(p: Ping, geo: Geo) {
   const sid = clean(p.sid, 40), vid = clean(p.vid, 40);
   if (!sid || !vid) return;
   const live: Live = { ...geo, vid, sid, tab: clean(p.tab, 40) || 'UNKNOWN', cls: p.cls, user: clean(p.user, 40), device: p.device, since: now, last: now, active: p.active !== false };
-  if (durableEnabled) {
+  if (durableEnabled && !mountedData) {
     const prev = await redisCmd(['HGET', 'ppfx:an:live', sid]).catch(() => null);
     if (prev) { try { live.since = JSON.parse(prev).since || now; } catch { /* new */ } }
     await redisCmd(['HSET', 'ppfx:an:live', sid, JSON.stringify(live)]);
@@ -73,7 +85,7 @@ export async function recordPing(p: Ping, geo: Geo) {
 
 export async function liveNow(): Promise<Live[]> {
   const now = Date.now(); let all: Live[] = [];
-  if (durableEnabled) {
+  if (durableEnabled && !mountedData) {
     const a: string[] = (await redisCmd(['HGETALL', 'ppfx:an:live'])) || [];
     const stale: string[] = [];
     for (let i = 0; i < a.length; i += 2) { try { const v = JSON.parse(a[i + 1]) as Live; if (now - v.last > LIVE_KEEP_MS) stale.push(a[i]); else all.push(v); } catch { stale.push(a[i]); } }
@@ -85,7 +97,7 @@ export async function liveNow(): Promise<Live[]> {
 /** Presence per signed-in username: 'active' = page open, in the foreground and used in the last 2 minutes (seen in the last 90 s); 'idle' = signed in but not engaged (background tab or no input); gone after 10 minutes without a signal. */
 export async function presenceByUser(): Promise<Record<string, { state: 'active' | 'idle'; last: number }>> {
   const now = Date.now(); let all: Live[] = [];
-  if (durableEnabled) {
+  if (durableEnabled && !mountedData) {
     const a: string[] = (await redisCmd(['HGETALL', 'ppfx:an:live'])) || [];
     for (let i = 0; i < a.length; i += 2) { try { all.push(JSON.parse(a[i + 1]) as Live); } catch { /* skip */ } }
   } else all = [...mem.live.values()];

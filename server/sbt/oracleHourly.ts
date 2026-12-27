@@ -19,14 +19,18 @@ type DeferredScan = 'disabled' | 'worker-unavailable' | 'waiting-for-media' | 'w
 type FinishedScan = { result: SbtScan | SbtFail } | { stopped: 'worker-unavailable' | 'paused-for-memory' | 'paused-for-media' | 'timed-out' | 'worker-failed' };
 
 /** A short, low-priority process for one missing candle. Never queues work in the chart engine. */
-export function scanOnOracle(symbol: string, bar: number): Promise<FinishedScan> | DeferredScan {
+export function scanOnOracle(symbol: string, bar: number, version:string): Promise<FinishedScan> | DeferredScan {
   if (process.platform !== 'linux' || process.env.RENDER === 'true' || process.env.PPFX_ORACLE_H1 === '0') return 'disabled';
   if (!existsSync(worker())) return 'worker-unavailable';
   if (isMediaActive()) return 'waiting-for-media';
-  if (freeMiB() < 250) return 'waiting-for-memory';
+  const available = freeMiB();
+  if (available < 250) return 'waiting-for-memory';
 
   return new Promise(resolve => {
-    const child = fork(worker(), { execArgv: ['--max-old-space-size=132'], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+    // Allow the private script and higher-timeframe runs to share a larger
+    // heap only when the container and host both have headroom.
+    const heap = Math.min(256, Math.max(132, Math.floor(available - 175)));
+    const child = fork(worker(), { execArgv: ['--max-old-space-size='+heap], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
     let outcome: FinishedScan = { stopped: 'worker-failed' };
     const stop = (stopped: Extract<FinishedScan, { stopped: string }>['stopped']) => {
       outcome = { stopped };
@@ -43,7 +47,11 @@ export function scanOnOracle(symbol: string, bar: number): Promise<FinishedScan>
       resolve(outcome);
     };
     child.on('error', finish);
-    child.once('close', finish);
+    child.once('close', (code,signal) => {
+      if ('stopped' in outcome && outcome.stopped==='worker-failed')
+        console.warn('[SBT] Hourly worker exited without a result', {symbol,code,signal,heap});
+      finish();
+    });
     child.once('message', (result: SbtScan | SbtFail) => { outcome = { result }; });
     if (child.pid === undefined) return;
     try {
@@ -52,6 +60,6 @@ export function scanOnOracle(symbol: string, bar: number): Promise<FinishedScan>
       stop('worker-unavailable');
       return;
     }
-    child.send({ symbol, bar }, error => { if (error) stop('worker-failed'); });
+    child.send({ symbol, bar, version }, error => { if (error) stop('worker-failed'); });
   });
 }

@@ -63,3 +63,16 @@ it('filters unsupported JSON and recovers from malformed responses without forwa
   expect(out.attempts.map(a=>a.model)).toEqual(['broken','ok']);
   expect(out.json).toEqual({count:3});
 });
+
+it('retains aggregate model preferences across restarts only for matching tasks',()=>{
+  const h=new RouteHealth();
+  const request=(text:string,health:RouteHealth)=>chatOrder(['alpha','beta'],[{parts:[{text}]}],health,false);
+  const {group}=request('build a trading indicator',h);
+  for(let i=0;i<5;i++){h.record(group,'alpha',false,0);h.record(group,'beta',true,1400)}
+  const saved=h.snapshot();
+  expect(JSON.stringify(saved)).not.toContain('build a trading indicator');
+  const restored=new RouteHealth();
+  restored.restore(saved);
+  expect(request('build a trading indicator',restored).order[0]).toBe('beta');
+  expect(request('build a website',restored).order[0]).toBe('alpha');
+});

@@ -103,14 +103,16 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && process.env
 
 }
 
-// New deployment detection: compare this tab's build with /version.json every 2 minutes and on focus.
+// New deployment detection: compare this tab's build with /version.json every minute and on focus.
 if (typeof window !== 'undefined' && process.env.NODE_ENV === 'production') {
   const mine = typeof __PPFX_BUILD__ === 'string' ? __PPFX_BUILD__ : '';
-  let shown = false;
+  let shown = false, checking = false, lastCheck = 0;
   const check = async () => {
-    if (shown || !navigator.onLine) return;
+    if (shown || checking || document.hidden || !navigator.onLine || Date.now()-lastCheck<5000) return;
+    checking=true;
+    lastCheck=Date.now();
     try {
-      const j = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null));
+      const j = await fetch('/version.json', { cache: 'no-store', signal:AbortSignal.timeout(10000) }).then((r) => (r.ok ? r.json() : null));
       if (j?.build && mine && j.build !== mine) {
         shown = true;
         const bar = document.createElement('div');
@@ -120,16 +122,22 @@ if (typeof window !== 'undefined' && process.env.NODE_ENV === 'production') {
         const btn = document.createElement('button');
         btn.textContent = 'Update now';
         btn.style.cssText = 'cursor:pointer;border:0;border-radius:10px;padding:7px 12px;background:#22d3ee;color:#04111d;font:700 12.5px system-ui,sans-serif';
-        btn.onclick = async () => {
-          try { const regs = await navigator.serviceWorker?.getRegistrations(); await Promise.all((regs || []).map((r) => r.update())); } catch { /* ignore */ }
+        btn.onclick = () => {
+          // Navigation is network-first. Registration already checks on load.
+          // Waiting for all worker installs here can hang on slow connections.
+          btn.disabled=true;
+          btn.textContent='Updating…';
           window.location.reload();
         };
         bar.appendChild(btn);
         document.body.appendChild(bar);
       }
-    } catch { /* offline */ }
+    } catch { /* offline */ } finally { checking=false; }
   };
-  setTimeout(check, 15_000);
-  setInterval(check, 10 * 60_000);
+  setTimeout(check, 3000);
+  setInterval(check, 60_000);
+  window.addEventListener('focus',check);
+  window.addEventListener('online',check);
+  window.addEventListener('pageshow',check);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
 }

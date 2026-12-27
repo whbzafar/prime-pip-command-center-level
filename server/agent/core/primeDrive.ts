@@ -60,18 +60,28 @@ export class PrimeDrive {
     if (!dev) throw new Error('No computer is paired yet. Pair it in My Computer first.');
     if (!dev.online) throw new Error(`${dev.name} is offline. Start Prime Companion on it.`);
     if (!dev.capabilities.includes('drive')) throw new Error(`${dev.name} has an older Prime Companion or is not a Windows computer. Download the three files again into one folder.`);
-    if (!quick && !this.d.router()) throw new Error('No AI model that can see pictures is available on this server. Instant commands such as "scroll down" still work.');
+    const launch = /^(?:open (?:google chrome|chrome|notepad|calculator|paint))$/i.test(goal) && dev.capabilities.includes('launch-v1');
+    if (!launch && !quick && !this.d.router()) throw new Error('No AI model that can see pictures is available on this server. Instant commands such as "scroll down" still work.');
     for (const [k, v] of this.runs) { if (v.run.userId === userId && ['asking', 'working'].includes(v.run.state)) throw new Error('Prime is already working on your computer. Stop that first.'); if (this.now() - v.run.startedAt > 3_600_000) this.runs.delete(k); }
     const run: Run = { id: crypto.randomUUID(), userId, deviceId: dev.id, goal, mode, state: 'asking', steps: [], answer: '', startedAt: this.now(), turns: 0 };
-    const stop = new AbortController(); this.runs.set(run.id, { run, stop }); void this.work(run, stop.signal, quick); return run;
+    const stop = new AbortController(); this.runs.set(run.id, { run, stop }); void this.work(run, stop.signal, quick, launch); return run;
   }
   stop(userId: string, id: string) { const run = this.get(userId, id); this.runs.get(id)!.stop.abort(); if (['asking', 'working'].includes(run.state)) { run.state = 'stopped'; run.answer = 'Stopped by you.'; } return run; }
 
-  private async work(run: Run, signal: AbortSignal, quick: DriveCommand[] | null) {
+  private async work(run: Run, signal: AbortSignal, quick: DriveCommand[] | null, launch=false) {
     const say = (kind: Step['kind'], text: string) => { if (run.steps.length < 200) run.steps.push({ t: this.now(), kind, text: clip(text, 400) }); };
     const send = (a: string, args: Record<string, unknown> = {}) => this.d.send(run.userId, run.deviceId, a, args, signal); let asked = false;
     const finish = (state: Run['state'], answer: string) => { if (run.state !== 'stopped') { run.state = state; run.answer = clip(answer, 400); } };
     try {
+      if(launch){
+        if(run.mode==='show'){say('plan',run.goal);return finish('done','Preview only. No application was launched.')}
+        const approval=await send('drive_start',{goal:run.goal,launch:true,runId:run.id});
+        if(!approval?.approved||signal.aborted)return finish('stopped','Launch canceled.');
+        const result=await send('drive_act',{commands:[{do:'launch'}],launch:true,runId:run.id});
+        if(!result?.launched)return finish('failed','No launch receipt. Update Prime Windows and retry.');
+        say('act','Windows started the application process.');
+        return finish('done','Launch confirmed by Windows. Check the PC for the window.');
+      }
       asked = true; const s = await send('drive_start', { goal: run.goal, minutes: 10 }); if (s?.declined) return finish('stopped', 'You said no on the computer.'); if (signal.aborted) return; run.state = 'working';
       if (quick) {
         if (run.mode === 'show') { say('plan', quick.map(describe).join(', ')); return finish('done', 'This is what Prime would do. Nothing was done.'); }

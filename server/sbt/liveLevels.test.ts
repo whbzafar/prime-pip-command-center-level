@@ -69,7 +69,7 @@ describe('live H1 updates', () => {
       const batch = { strategyVersion:'fixture', generatedAt: new Date().toISOString(), bar, brokerInputs: live.BROKER_H1_SOURCE, pairs: [pair], fresh: [], events: [] };
       live.acceptPublishedLevels(batch);
       await vi.advanceTimersByTimeAsync(43_000);
-      expect(feeds.scan).toHaveBeenLastCalledWith('ETHUSDT', bar);
+      expect(feeds.scan).toHaveBeenLastCalledWith('ETHUSDT', bar, 'fixture');
       expect(live.getLiveLevels()).toMatchObject({ oracleScanStatus: 'waiting-for-memory', oracleFreshMarkets: 0 });
       await vi.advanceTimersByTimeAsync(42_000);
       expect(live.getLiveLevels()).toMatchObject({ oracleScanStatus: 'refreshed', oracleFreshMarkets: 1, pairs: [{ stale: false, lastCandle: bar - h }] });
@@ -111,8 +111,8 @@ it('moves to a different stale market after a timeout, with one worker at a time
     await vi.advanceTimersByTimeAsync(5000);
     expect(feeds.scan).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(32000);
-    expect(feeds.scan).toHaveBeenNthCalledWith(1, 'ETHUSDT', bar);
-    expect(feeds.scan).toHaveBeenNthCalledWith(2, 'BTCUSDT', bar);
+    expect(feeds.scan).toHaveBeenNthCalledWith(1, 'ETHUSDT', bar, 'fixture');
+    expect(feeds.scan).toHaveBeenNthCalledWith(2, 'BTCUSDT', bar, 'fixture');
   } finally {
     feeds.scan.mockReset();
     vi.useRealTimers();

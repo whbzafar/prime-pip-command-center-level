@@ -42,11 +42,11 @@ describe('companion hub (server side)', () => {
 });
 
 describe('companion program (runs on the user computer)', () => {
-  const mk = () => { const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pc-root-')); const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pc-out-')); fs.writeFileSync(path.join(root, 'a.txt'), 'hello'); fs.writeFileSync(path.join(out, 'secret.txt'), 'nope'); return { root, out, cfg: { roots: [root], allowShell: false } }; };
+  const mk = () => { const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'pc-root-')); const out = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'pc-out-')); fs.writeFileSync(path.join(root, 'a.txt'), 'hello'); fs.writeFileSync(path.join(out, 'secret.txt'), 'nope'); return { root, out, cfg: { roots: [root], allowShell: false } }; };
   it('refuses paths outside the allowed folders, including .. and symlinks', () => {
     const { root, out } = mk(); expect(inside([root], path.join(root, 'a.txt'))).toBe(fs.realpathSync(path.join(root, 'a.txt')));
     expect(() => inside([root], path.join(root, '..', path.basename(out), 'secret.txt'))).toThrow(/outside/); expect(() => inside([root], '/etc/passwd')).toThrow(/outside/);
-    fs.symlinkSync(out, path.join(root, 'link')); expect(() => inside([root], path.join(root, 'link', 'secret.txt'))).toThrow(/outside/);
+    fs.symlinkSync(out, path.join(root, 'link'), process.platform === 'win32' ? 'junction' : 'dir'); expect(() => inside([root], path.join(root, 'link', 'secret.txt'))).toThrow(/outside/);
     expect(inside([root], path.join(root, 'new', 'file.txt'))).toContain('file.txt');
   });
   it('reads and lists without asking, but asks before any change', async () => {

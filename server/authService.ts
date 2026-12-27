@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { safeReadJsonFile, safeWriteJsonFile } from './dataPath.js';
-import { durableEnabled, getShared, hydrateUsers, logLogin, persistUsers, setShared, updateShared } from './durableStore.js';
+import { beforeAccountWrite, mountedData, durableEnabled, getShared, hydrateUsers, logLogin, persistUsers, setShared, updateShared } from './durableStore.js';
 const durableEnabledFlag = () => durableEnabled;
 
 export type UserRole = 'ADMIN' | 'CUSTOMER' | 'DEVELOPER';
@@ -148,7 +148,7 @@ export function refreshRemovedMembers() {
   return removalCheck ??= readRemovals().finally(() => { removalCheck = undefined; });
 }
 async function readRemovals() {
-  const r = await getShared<Removed>('removed_members', { ids: [], usernames: [] });
+  const r = await getShared<Removed>('removed_members', { ids: [], usernames: [] }, mountedData?60000:8000);
   for (const id of r.ids || []) removedIds.add(String(id));
   for (const n of r.usernames || []) { const k = String(n).toLowerCase(); if (!reinstatedNames.has(k)) removedNames.add(k); }
 }
@@ -164,6 +164,7 @@ export function readUsers(): StoredUser[] {
 }
 
 export function writeUsers(users: StoredUser[]) {
+  if(durableEnabled)beforeAccountWrite(readUsers());
   safeWriteJsonFile('users.json', users);
   persistUsers(users);
 }

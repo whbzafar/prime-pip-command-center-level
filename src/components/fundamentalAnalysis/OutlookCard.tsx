@@ -17,13 +17,15 @@ const Block: React.FC<{ title: string; lines: Line[]; ur: boolean }> = ({ title,
   </div>
 );
 
-export const OutlookCard: React.FC<{ symbol: string }> = ({ symbol }) => {
+export const OutlookCard: React.FC<{ symbol: string; languageUr?:boolean }> = ({ symbol,languageUr }) => {
   const URL_ = `/api/macro/outlook/${encodeURIComponent(fundamentalSymbol(symbol))}`;
   const [d, setD] = useState<Outlook | null>(() => peekJson<{ data: Outlook }>(URL_)?.data ?? null);
   useEffect(() => { setD(peekJson<{ data: Outlook }>(URL_)?.data ?? null); setErr(null); }, [URL_]);
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<HB['horizon']>('daily');
-  const [ur, setUr] = useState(false);
+  const [ur, setUr] = useState(languageUr??false);
+  useEffect(()=>{setOpen('daily')},[URL_]);
+  useEffect(()=>{if(languageUr!==undefined)setUr(languageUr)},[languageUr]);
   useEffect(() => {
     let dead = false;
     let loading = false;
@@ -54,6 +56,9 @@ export const OutlookCard: React.FC<{ symbol: string }> = ({ symbol }) => {
   }, [URL_]);
   if (!d || d.symbol!==fundamentalSymbol(symbol)) return <div className="rounded-2xl border border-amber-500/30 bg-slate-950/60 p-4 text-[12px] text-slate-400">{err || 'Loading outlook…'}</div>;
   const cur = d.horizons.find((h) => h.horizon === open) || d.horizons[0];
+  if(!cur)return <p>Outlook unavailable.</p>
+  const lead=cur.score===null?undefined:cur.drivers.find(l=>l.tone===(cur.score!>=10?'bull':cur.score!<=-10?'bear':'neutral'))
+  const next=cur.events.find(l=>l.at&&l.at>Date.now())
   return (
     <div className="rounded-2xl border border-amber-500/40 bg-gradient-to-b from-amber-500/[0.06] to-slate-950/60 p-4 space-y-3" dir={ur ? 'rtl' : 'ltr'}>
       {(err||Date.now()-Date.parse(d.generatedAt)>180000)&&<p role="status" className="text-xs text-amber-300">{ur?"پرانا ڈیٹا، دوبارہ کوشش جاری ہے":"Last saved outlook · refresh delayed. Retrying automatically."}</p>}
@@ -64,7 +69,8 @@ export const OutlookCard: React.FC<{ symbol: string }> = ({ symbol }) => {
         </div>
         <button type="button" onClick={() => setUr((v) => !v)} className="px-2.5 py-1 rounded-lg border border-slate-700 text-[11px] text-slate-300 hover:text-white cursor-pointer">{ur ? 'English' : 'اردو'}</button>
       </div>
-      <div className="grid grid-cols-3 gap-2">
+      <p className="text-xs text-slate-300">{ur?"مدت چنیں۔ اسکور قیمت کی ضمانت نہیں۔":"Select a horizon. Scores measure directional pressure from −100 to +100. They are not price targets or chances of a move."}</p>
+      <div className="grid sm:grid-cols-3 gap-2">
         {d.horizons.map((h) => (
           <button key={h.horizon} type="button" onClick={() => setOpen(h.horizon)} aria-pressed={open === h.horizon}
             className={`rounded-xl border p-2.5 text-start cursor-pointer transition ${open === h.horizon ? 'border-amber-400 bg-amber-500/10' : 'border-slate-800 bg-slate-900/60 hover:border-slate-600'}`}>
@@ -74,6 +80,17 @@ export const OutlookCard: React.FC<{ symbol: string }> = ({ symbol }) => {
             <div className={`text-[10px] uppercase tracking-wider ${CONV_CLS[h.conviction]}`}>{h.conviction}</div>
           </button>
         ))}
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2 text-sm">
+        <div className="rounded-xl bg-cyan-950/40 border border-cyan-500/20 p-3">
+          <b className="text-cyan-200">{ur?'اہم وجہ':'Why this view?'}</b>
+          <p className="mt-1">{ur?lead?.ur||cur.headline.ur:lead?.en||cur.headline.en}</p>
+        </div>
+        <div className="rounded-xl bg-slate-900 border border-slate-700 p-3">
+          <b className="text-amber-200">{ur?'اگلا اشارہ':'What could change it?'}</b>
+          <p className="mt-1">{ur?next?.ur||cur.risks[0]?.ur||cur.method.ur:next?.en||cur.risks[0]?.en||cur.method.en}</p>
+          {!ur&&cur.score!==null&&<p className="mt-2 text-xs text-slate-300">{d.symbol==='XAUUSD'?'Watch real yields and the US dollar. A rise in both can pressure gold. A fall can ease that pressure.':d.display.includes('/')&&cur.drivers.some(l=>l.en.startsWith(d.display.split('/')[1]+' ·'))?'Stronger data for '+d.display.split('/')[0]+' relative to '+d.display.split('/')[1]+' supports the pair. The reverse weighs on it.':'Check the next release against expectations and reassess the drivers below.'}</p>}
+        </div>
       </div>
       <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 space-y-3">
         <div className="text-[13.5px] font-semibold text-white">{ur ? cur.headline.ur : cur.headline.en}</div>
