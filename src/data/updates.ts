@@ -11,6 +11,12 @@ export type UpdateKind = 'new' | 'improved' | 'fixed';
 export interface UpdateEntry { id: string; date: string; kind: UpdateKind; title: string; detail: string; tab?: string; audience?: 'owner' }
 
 export const UPDATES: UpdateEntry[] = [
+  { id: 'accounts-safe-on-server', date: '2026-12-27', kind: 'fixed', title: 'Members panel: all accounts are saved on your server', tab: 'ADMIN', audience: 'owner',
+    detail: 'The panel no longer shows an error when the free cloud storage has used up its month. Accounts and logins are not affected, and the second copy in the cloud continues by itself. All markets show in the SBT levels again.' },
+  { id: 'prime-research-live', date: '2026-12-26', kind: 'fixed', title: 'Ask Prime finds current facts again',
+    detail: 'Ask for research and Prime reads live pages, such as official statements and market reports, and names them with links. Before, he could open pages that had nothing to do with your question.' },
+  { id: 'prime-builder-fair-test', date: '2026-12-26', kind: 'improved', title: 'Prime Builder: bigger apps, tested fairly', tab: 'PRIME_AGENT', audience: 'owner',
+    detail: 'The strongest free models may finish their work now, and every app is tried out with its forms, buttons and saved data, even while you look at another tab. Your server no longer opens its own browser for this.' },
   { id: 'fed-rates-and-history', date: '2026-12-26', kind: 'improved', title: 'Market outlooks and Prime history', detail: 'Open Brief to compare three horizons. Scenario Lab now shows published Fed rates and links to CME FedWatch. Prime saves chats on the server volume during cloud outages.' },
   { id: 'allow-device', date: '2026-12-26', kind: 'new', title: 'Device controls in Ask Prime', detail: 'Choose Device or type Open Google. Approve a ten-minute browser session for Facebook, Instagram, Google, YouTube and more. Stop ends the session.' },
   { id: 'build-status', date: '2026-12-26', kind: 'new', title: 'Check your terminal version',

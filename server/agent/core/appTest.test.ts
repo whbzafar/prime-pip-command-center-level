@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import { AppTestDesk, testPage, toVerification, notTried, smallServer } from './appTest';
-import { buildProject, readFiles, type Project, checkBody } from './buildEngine';
+import { buildProject, readFiles, type Project, checkBody, keepHidden } from './buildEngine';
 import { ModelTeam } from './modelTeam';
 import { ModelRouter, type ModelRequest } from './modelRouter';
 import { MethodLibrary } from './methods';
@@ -30,6 +30,11 @@ describe('testing an app in the person\'s own browser', () => {
     expect(await desk.test('u', project(''))).toBeNull(); // nobody took it
   });
   it('a small server hands the app over untried instead of holding everybody up', () => { expect(smallServer(1024 ** 3)).toBe(true); expect(smallServer(8 * 1024 ** 3)).toBe(false); expect(notTried()).toMatchObject({ untested: true, errors: [] }); });
+  it('what is marked hidden stays hidden', () => {
+    const p = project('const t = 1;'); const one = (html: string, css: string): Project => ({ ...p, files: [{ path: 'index.html', content: html }, { path: 'style.css', content: css }] }); const css = (x: Project) => x.files.find((f) => f.path === 'style.css')!.content;
+    expect(css(keepHidden(one('<html><head></head><div class="toast" hidden>Trade deleted</div>', '.toast { display: flex }')))).toMatch(/\.toast \{ display: flex \}\s+\[hidden\] \{ display: none !important; \}/); expect(css(keepHidden(one('<p>nothing</p>', 'p{}')))).toBe('p{}'); const has = one('<p hidden></p>', '[hidden]{display:none!important}'); expect(keepHidden(has)).toBe(has);
+    expect(keepHidden({ ...p, files: [{ path: 'index.html', content: '<html><head><title>x</title></head><p hidden></p></html>' }] }).files[0].content).toContain('<style>[hidden] { display: none !important; }</style>');
+  });
   it('runs a check in whatever form the model wrote it', async () => {
     const F = Object.getPrototypeOf(async () => undefined).constructor; const run = (js: string) => new F(checkBody(js))();
     for (const js of ['return 1 === 1', 'async () => { return true; }', 'async () => {\n return true;\n};', '() => true', 'function () { return true; }', 'async function check() { return true; }', '(async () => { return true; })()', '(async () => { return true; })();', '(() => { return true; })', 'await (async () => true)()', '1 === 1', "if (1 !== 1) throw new Error('no');", 'const a = (() => 2)();\nreturn a === 2;', 'return (async () => true)();']) expect(await run(js), js).toBe(true);
