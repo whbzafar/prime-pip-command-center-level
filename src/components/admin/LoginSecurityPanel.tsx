@@ -5,7 +5,7 @@ import { getStoredToken } from '../../utils/authClient';
 
 interface UserRow { live?: { lat:number; lon:number; accuracy:number; at:number; expires:number }; userId: string; username: string; name: string; lastAt: string; lastPlace: string; lastIp: string; logins7d: number; countries7d: number; networks7d: number; places: { place: string; lat: number | null; lon: number | null; n: number; last: string }[]; flags: string[]; risk: number; warnings: number; lastWarnedAt: string | null; lastLat: number | null; lastLon: number | null; lastIsp: string; lastCountry: string; lastHosting: boolean; lastPrecise?: boolean; presence: 'active' | 'idle' | 'offline'; seenAt: number | null }
 interface Ev { id: string; at: string; username: string; place: string; ip: string; device: string; isp: string; lat: number | null; lon: number | null; flags: string[]; risk: number; countryCode: string }
-interface Data { users: UserRow[]; events: Ev[]; flagText: Record<string, string>; stored: boolean }
+interface Data { users: UserRow[]; events: Ev[]; flagText: Record<string, string>; stored: boolean; historyRead?: boolean }
 
 const flag = (cc: string) => (/^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map((c) => 0x1f1a5 + c.charCodeAt(0))) : '🌐');
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Karachi', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' PKT';
@@ -162,7 +162,8 @@ export const LoginSecurityPanel: React.FC = () => {
       </div>
       {err && <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-300">{err}</div>}
       {msg && <div className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 p-3 text-xs text-cyan-200">{msg}</div>}
-      {d && !d.stored && <div className="rounded-lg border border-slate-700 bg-slate-800/50 p-3 text-xs text-slate-300">No sign-ins recorded yet. Each new login from now on appears here with its city and country. (Needs Redis or SEAL_SECRET on the server for private storage.)</div>}
+      {d?.historyRead === false && <div role="note" className="rounded-lg border border-slate-700 bg-slate-800/50 p-3 text-xs text-slate-300">New sign-ins appear here at once. Earlier ones are in the cloud copy and come back by themselves when its free monthly limit starts again.</div>}
+      {d && !d.stored && d.historyRead !== false && <div className="rounded-lg border border-slate-700 bg-slate-800/50 p-3 text-xs text-slate-300">No sign-ins recorded yet. Each new login from now on appears here with its city and country. (Needs Redis or SEAL_SECRET on the server for private storage.)</div>}
       {chosen && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-700/40 bg-slate-900 p-3 text-xs text-slate-200">
         <strong>{chosen.username} · {live ? 'Device estimate ±' + Math.ceil(live.accuracy) + ' m · ' + Math.max(0,Math.floor((Date.now()-live.at)/1000)) + 's ago' : 'No live location · ' + chosen.lastPlace}</strong>
         {live && <a className="rounded-lg bg-cyan-300 px-3 py-2 font-semibold text-slate-950" target="_blank" rel="noopener noreferrer"

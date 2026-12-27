@@ -82,7 +82,8 @@ import {
   bootstrapAdminPassword,
 } from "./server/authService.js";
 import { geoFromHeaders, recordPing, presenceByUser, summary as analyticsSummary } from "./server/analytics.js";
-import { durableStatus, flushDurable, getShared, hasPendingWrites, onCloudBack, recentLogins, redisCmd } from "./server/durableStore.js";
+import { durableStatus, flushDurable, getShared, hasPendingWrites, loginHistoryRead, onCloudBack, recentLogins, recordComplete, redisCmd } from "./server/durableStore.js";
+import { visits } from "./server/memberVisits.js";
 import { waitUntil as vercelWaitUntil } from "@vercel/functions";
 import { getCustomerData, saveCustomerData } from "./server/customerDataService.js";
 import { startFundamentalAutoRefresh, getLiveFeedStatus } from './server/fundamentalLiveFeed.js';
@@ -3801,7 +3802,7 @@ app.post(['/api/auth/login', '/api/session/enter'], async (req, res) => {
     void syncLegacyStudentsToServer().catch(() => undefined);
   }
   if (localResult?.user) {
-    try { recordLogin(localResult.user.id, { ip: String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim(), device: describeDevice(req.headers as any).slice(0, 160), kind: 'login' }); } catch { /* tracking is best-effort */ }
+    try { recordLogin(localResult.user.id, { ip: String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim(), device: describeDevice(req.headers as any).slice(0, 160), kind: 'login' }); visits.signedIn(localResult.user.id); } catch { /* tracking is best-effort */ }
   }
   const logSignIn = (user: { id: string; username: string; name?: string }, token: string) => {
     const shareId = req.body?.shareLocation === true ? shares.start(token) : undefined;
@@ -3979,7 +3980,7 @@ app.post('/api/auth/register', async (req, res) => {
   hits.push(now); signupHits.set(ip, hits);
   const login = loginUser(r.user.username, String(password), true);
   if (!login) return res.status(500).json({ ok: false, error: 'Account created — please sign in.' });
-  try { recordLogin(r.user.id, { ip, device: describeDevice(req.headers as any).slice(0, 160), kind: 'signup' }); } catch { /* best-effort */ }
+  try { recordLogin(r.user.id, { ip, device: describeDevice(req.headers as any).slice(0, 160), kind: 'signup' }); visits.signedIn(r.user.id); } catch { /* best-effort */ }
   void trackLogin({ id: r.user.id, username: r.user.username, name: r.user.name || r.user.username }, ip, describeDevice(req.headers as any), 'signup').catch(() => undefined);
   res.cookie('primepipfx_session', login.token, { httpOnly: true, secure: process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL), sameSite: 'lax', maxAge: 30 * 24 * 60 * 60 * 1000, path: '/' });
   return res.json({ ok: true, user: sanitizeUser(login.user), token: login.token });
@@ -4172,7 +4173,7 @@ app.get('/api/admin/login-security', requireDeveloper, async (_req, res) => {
   const events = records.map(e => e.precise ? { ...e, lat: null, lon: null } : e);
   const presence = await presenceByUser().catch(() => ({} as Record<string, { state: 'active' | 'idle'; last: number }>));
   const users = summariseUsers(events, warnings).map((u) => ({ ...u, live: shares.current(u.lastId), presence: presence[u.username.toLowerCase()]?.state || 'offline', seenAt: presence[u.username.toLowerCase()]?.last || null }));
-  res.json({ ok: true, users, now: Date.now(), events: events.slice(0, 200).map((e) => ({ ...e, place: placeOf(e), ipMasked: e.ip })), warnings: warnings.slice(0, 100), flagText: FLAG_TEXT, stored: events.length > 0 || warnings.length > 0 });
+  res.json({ ok: true, users, now: Date.now(), events: events.slice(0, 200).map((e) => ({ ...e, place: placeOf(e), ipMasked: e.ip })), warnings: warnings.slice(0, 100), flagText: FLAG_TEXT, stored: events.length > 0 || warnings.length > 0, historyRead: recordComplete('private:list_login_geo') });
 });
 app.post('/api/admin/login-security/warn', requireDeveloper, async (req, res) => {
   const { userId, note } = req.body || {};
@@ -4206,16 +4207,19 @@ app.post('/api/security/ack', async (req, res) => {
 app.get('/api/admin/members', requireDeveloper, async (_req, res) => {
   const last = await getShared<Record<string, any>>('last_logins', {}, 0);
   const sbtIds = new Set(await sbtGrants.list().catch(() => [] as string[]));
+  const online = await presenceByUser().catch(() => ({} as Record<string, { state: 'active' | 'idle'; last: number }>));
   const users = getAllCustomers().map((u) => {
     const s: any = sanitizeUser(u);
     const l = last?.[u.id] || {};
     const at = [l.at, (u as any).lastLoginAt].filter(Boolean).sort().pop() || null;
-    return { id: s.id, name: s.name, username: s.username, email: s.email || '', role: s.role, subscriptionStatus: s.subscriptionStatus, expiryDate: u.expiryDate, isLifetime: u.isLifetime, sbtIndicator: sbtIds.has(u.id), signupSource: (u as any).signupSource || 'admin', createdAt: u.createdAt, lastLoginAt: at, loginCount: Math.max(l.count || 0, (u as any).loginCount || 0), lastLoginIp: l.ip || (u as any).lastLoginIp || '', lastLoginDevice: l.device || (u as any).lastLoginDevice || '', country: (u as any).country || '', province: (u as any).province || '', city: (u as any).city || '', whatsapp: (u as any).whatsapp || u.phone || '', locationUpdatedAt: (u as any).locationUpdatedAt || null };
-  }).sort((a, b) => String(b.lastLoginAt || '').localeCompare(String(a.lastLoginAt || '')) || String(b.createdAt).localeCompare(String(a.createdAt)));
+    const here = online[String(s.username || '').toLowerCase()]; const seen = Math.max(visits.lastSeen(u.id), here?.last || 0, at ? Date.parse(at) || 0 : 0);
+    return { id: s.id, name: s.name, username: s.username, email: s.email || '', role: s.role, subscriptionStatus: s.subscriptionStatus, expiryDate: u.expiryDate, isLifetime: u.isLifetime, sbtIndicator: sbtIds.has(u.id), signupSource: (u as any).signupSource || 'admin', createdAt: u.createdAt, lastLoginAt: at, lastSeenAt: seen ? new Date(seen).toISOString() : null, online: !!here && Date.now() - here.last <= 90_000, loginCount: Math.max(l.count || 0, (u as any).loginCount || 0), lastLoginIp: l.ip || (u as any).lastLoginIp || '', lastLoginDevice: l.device || (u as any).lastLoginDevice || '', country: (u as any).country || '', province: (u as any).province || '', city: (u as any).city || '', whatsapp: (u as any).whatsapp || u.phone || '', locationUpdatedAt: (u as any).locationUpdatedAt || null };
+  }).sort((a, b) => String(b.lastSeenAt || '').localeCompare(String(a.lastSeenAt || '')) || String(b.createdAt).localeCompare(String(a.createdAt)));
   let logins: any[] = await recentLogins(300);
   if (!logins.length) logins = await getShared<any[]>('login_log', [], 0);
   if (!Array.isArray(logins) || !logins.length) logins = localLoginLog();
-  return res.json({ ok: true, members: users, logins, storage: durableStatus() });
+  const recent = [...logins, ...visits.list(300)].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 300);
+  return res.json({ ok: true, members: users, logins: recent, historyRead: loginHistoryRead(), sbtListRead: recordComplete('sbt_indicator_grants'), storage: durableStatus() });
 });
 
 // Route: Get current user
@@ -4234,6 +4238,8 @@ app.get('/api/auth/me', async (req, res) => {
   if (!user) {
     return res.status(401).json({ ok: false, error: 'Invalid or expired session' });
   }
+  // For the admin's list: most members stay signed in and never type the password again. Kept apart from their account.
+  if (!user.isDeveloper && user.role !== 'ADMIN' && user.role !== 'DEVELOPER') try { visits.opened(user, clientIp(req as any), describeDevice(req.headers as any)); } catch { /* tracking is best-effort */ }
 
   return res.json({
     ok: true,

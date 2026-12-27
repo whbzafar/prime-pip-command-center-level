@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import zlib from 'node:zlib';
 import { NotKnownYet, ownCopy } from '../ownCopy';
 
 /** A small stand-in for the cloud store that counts every request and can reach its limit. */
@@ -43,6 +43,12 @@ describe('the server keeps its own copy', () => {
     await a.run(['SET', 'ppfx:sbt_indicator_grants', '{"ids":["c"]}']); expect(await a.run(['GET', 'ppfx:sbt_indicator_grants'])).toBe('{"ids":["c"]}'); await a.run(['SET', 'ppfx:last_logins', '{"m1":{"at":"2026-12-27","count":1},"m3":{"at":"2026-12-27","count":1}}']); await a.run(['HSET', 'ppfx:push:subs', 's2', 'two']);
     c.limit(false); const b = start(); await b.mirror(); expect(Object.fromEntries(c.db.get('ppfx:an:d:20261227:tabs'))).toEqual({ HOME: '43', OLD: '2' }); expect(JSON.parse(c.db.get('ppfx:sbt_indicator_grants')).ids).toEqual(['a', 'b', 'c']); expect(JSON.parse(c.db.get('ppfx:last_logins'))).toEqual({ m1: { at: '2026-12-27', count: 6 }, m2: { at: '2026-12-02', count: 1 }, m3: { at: '2026-12-27', count: 1 } }); expect(Object.fromEntries(c.db.get('ppfx:push:subs'))).toEqual({ s1: 'one', s2: 'two' });
     expect(await b.run(['HGETALL', 'ppfx:push:subs'])).toEqual(['s1', 'one', 's2', 'two']);
+  });
+  it('keeps where new sign-ins came from, and joins the earlier ones later', async () => {
+    const pack = (l: unknown) => zlib.gzipSync(Buffer.from(JSON.stringify(l), 'utf8')).toString('base64'), open = (v: string) => JSON.parse(zlib.gunzipSync(Buffer.from(v, 'base64')).toString('utf8')); const k = 'ppfx:private:list_login_geo';
+    c.db.set(k, pack([{ id: '2', at: '2026-12-24' }, { id: '1', at: '2026-12-01' }])); c.limit(true); const a = start(); await expect(a.run(['GET', k])).rejects.toBeInstanceOf(NotKnownYet); expect(a.complete(k)).toBe(false);
+    await a.run(['SET', k, pack([{ id: '3', at: '2026-12-27' }])]); expect(open(await a.run(['GET', k])).map((e: any) => e.id)).toEqual(['3']); expect(a.complete(k)).toBe(false);
+    c.limit(false); const b = start(); expect(open(await b.run(['GET', k])).map((e: any) => e.id)).toEqual(['3', '2', '1']); expect(b.complete(k)).toBe(true); await b.mirror(); expect(open(c.db.get(k)).map((e: any) => e.id)).toEqual(['3', '2', '1']);
   });
   it('leaves the member accounts and the login history alone', async () => {
     const a = start(); await a.run(['HGETALL', 'ppfx:users']); await a.run(['LPUSH', 'ppfx:logins', 'x']); expect(await a.run(['EVAL', 'account script', 1, 'ppfx:users', 'id', '', 'v'])).toBe('cloud:EVAL'); expect(c.log).toEqual(['HGETALL ppfx:users', 'LPUSH ppfx:logins', 'EVAL account script']); expect(fs.existsSync(path.join(dir, 'own-copy'))).toBe(false);
