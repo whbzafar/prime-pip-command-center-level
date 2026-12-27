@@ -87,6 +87,7 @@ const LOGINS_KEY = 'ppfx:logins';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getDataDir } from './dataPath.js';
+import { ownCopy } from './ownCopy.js';
 
 // The Docker deployment mounts a separate data volume. Never assume a
 // temporary/serverless filesystem will survive a restart.
@@ -197,6 +198,23 @@ for i=1,#ARGV,3 do
   else redis.call('HSET',KEYS[1],ARGV[i],ARGV[i+2]) end
 end
 return 1`;
+/**
+ * True when this server's record is certainly the later one of the two: the members sign in and change their passwords here, and the
+ * cloud's copy is older in every respect. Changes from before the journal existed would otherwise wait for a review for ever.
+ * Anything unclear (no times, or the cloud is later in any point) stays a conflict and is left alone.
+ */
+export function isLater(here:string|undefined,cloud:string|undefined):boolean{
+  if(!mountedData||here===undefined)return false;
+  if(cloud===undefined)return true;
+  try{
+    const a=JSON.parse(here),b=JSON.parse(cloud);
+    const at=(x:any,k:string)=>x[k]?Date.parse(x[k]):0;
+    const changed=[at(a,'updatedAt'),at(b,'updatedAt')],login=[at(a,'lastLoginAt'),at(b,'lastLoginAt')];
+    if(a.id!==b.id||!changed[0]||!changed[1]||[...changed,...login].some(t=>!Number.isFinite(t)))return false;
+    if(changed[0]<changed[1]||login[0]<login[1]||(Number(a.loginCount)||0)<(Number(b.loginCount)||0))return false;
+    return changed[0]>changed[1]||(a.passwordHash===b.passwordHash&&a.salt===b.salt);
+  }catch{return false}
+}
 function sendChanges(){
   if(writing||!lastHydrate||storageFault||pauseUntil>Date.now()||!dirty.size)return;
   const task=(async()=>{
@@ -204,15 +222,21 @@ function sendChanges(){
       while(dirty.size){
         const batch=new Map<string,string|undefined>();
         const args:string[]=[];
+        const older:string[]=[];
         conflicts=0;
         for(const [id,base] of dirty){
           const old=snapshot.get(id), value=known.get(id);
           if(old===value){dirty.delete(id);continue}
-          if(digest(old)!==base){conflicts++;continue}
+          if(digest(old)!==base){
+            if(!isLater(value,old)){conflicts++;continue}
+            if(old)older.push(old);
+          }
           batch.set(id,value);
           args.push(id,old||'',value||'');
         }
         if(!batch.size){saveJournal();break}
+        // What is replaced in the cloud is kept here, encrypted, before it goes.
+        if(older.length)checkpoint('replaced',[...restore('replaced',[]),...older.map(row=>({at:Date.now(),row}))].slice(-300));
         if(await cmd(['EVAL',compareWrite,1,USERS_KEY,...args])!==1)throw Error('Account changed during sync');
         for(const [id,value] of batch){
           if(value===undefined)snapshot.delete(id);else snapshot.set(id,value);
@@ -238,7 +262,21 @@ async function cmd(args: (string | number)[]): Promise<any> {
   const j: any = await r.json().catch(() => ({}));
   if (/max requests limit exceeded/i.test(String(j?.error))){pauseUntil=Date.now()+15*60_000;throw Error(quotaMessage)}
   if (!r.ok || j.error || !Object.hasOwn(j,'result')) throw new Error(`redis ${args[0]}: ${j.error || r.status}`);
+  if(pauseUntil){pauseUntil=0;for(const f of backAgain)try{f()}catch{/* the others still run */}}
   return j.result;
+}
+const backAgain=new Set<()=>void>();
+/** Calls `f` when the cloud store answers again after it had reached its limit. */
+export const onCloudBack=(f:()=>void)=>{backAgain.add(f)};
+
+// Everything except the member accounts and the login history: answered from this server's own disk when it
+// has a permanent one, with the cloud as second copy (see ownCopy.ts). Other hosts ask the cloud as before.
+const copy = durableEnabled && mountedData ? ownCopy({ cloud: cmd, paused: () => pauseUntil > Date.now(), dir: getDataDir, seal, unseal }) : null;
+let copyTimer: ReturnType<typeof setInterval> | undefined; let copyRound = 0;
+function store(args: (string | number)[]): Promise<any> {
+  if (!copy) return cmd(args);
+  copyTimer ??= (copy.tidy(), setInterval(() => { copyRound++; void copy.mirror(copyRound % 6 === 0); if (copyRound % 288 === 0) copy.tidy(); }, 5 * 60_000)); copyTimer.unref?.();
+  return copy.run(args);
 }
 
 let snapshot = new Map<string, string>(); // id -> json last known to be in Redis
@@ -381,7 +419,7 @@ export async function getShared<T>(key: string, fallback: T, maxAgeMs = 8000): P
   if (hit && Date.now() - hit.at < maxAgeMs) return hit.v as T;
   try {
     let raw: string | null = null;
-    if (durableEnabled) raw = await cmd(['GET', `ppfx:${key}`]);
+    if (durableEnabled) raw = await store(['GET', `ppfx:${key}`]);
     else {
       const r = await fetch(`${KVDB}/ppfx_${key}`, { cache: 'no-store', signal: AbortSignal.timeout(4000) });
       raw = r.ok ? await r.text() : null;
@@ -398,7 +436,7 @@ export function setShared(key: string, value: unknown) {
   cache.set(key, { at: Date.now(), v: value });
   const body = JSON.stringify(value);
   const p = (durableEnabled
-    ? cmd(['SET', `ppfx:${key}`, body])
+    ? store(['SET', `ppfx:${key}`, body])
     : fetch(`${KVDB}/ppfx_${key}`, { method: 'PUT', body, signal: AbortSignal.timeout(5000) })
   ).catch((e: any) => { lastError = String(e?.message || e); });
   pending.add(p);
@@ -415,8 +453,8 @@ export async function updateShared<T>(key: string, fallback: T, fn: (v: T) => T)
 }
 
 /** Private blob (Redis only — never the public fallback bucket). Returns null when Redis is not connected. */
-export async function privateGet(key: string): Promise<string | null> { if (!durableEnabled) return null; return (await cmd(['GET', `ppfx:private:${key}`])) ?? ''; }
-export async function privateSet(key: string, value: string): Promise<void> { if (!durableEnabled) throw new Error('Redis is not connected'); await cmd(['SET', `ppfx:private:${key}`, value]); }
+export async function privateGet(key: string): Promise<string | null> { if (!durableEnabled) return null; return (await store(['GET', `ppfx:private:${key}`])) ?? ''; }
+export async function privateSet(key: string, value: string): Promise<void> { if (!durableEnabled) throw new Error('Redis is not connected'); await store(['SET', `ppfx:private:${key}`, value]); }
 
 /**
  * Small private records (bot reservations, feedback, error reports): Redis when connected, otherwise
@@ -450,4 +488,4 @@ export function privateListUpdate(name: string, fn: (list: any[]) => any[]): Pro
 }
 
 /** Raw Redis command (null when Redis is not connected). Used by the visitor analytics. */
-export const redisCmd = (args: (string | number)[]): Promise<any> => (durableEnabled ? cmd(args) : Promise.resolve(null));
+export const redisCmd = (args: (string | number)[]): Promise<any> => (durableEnabled ? store(args) : Promise.resolve(null));

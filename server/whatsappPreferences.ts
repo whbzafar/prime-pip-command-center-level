@@ -103,6 +103,9 @@ function fetchMarkets():Promise<Preferences>{
   }).catch(error=>{
     if(start!==generation)return readBoardMarkets();
     if(board && Date.now()-board.at<60000)return board.preferences;
+    // Never read since the cloud store reached its limit: show every market, as before any setting was made.
+    // This is only the board on the screen. Sending still needs the real settings.
+    if(!board && error?.code==='CLOUD_PAUSED')return {revision:'unknown',students:false,overrides:{}};
     throw error;
   }).finally(()=>{if(start===generation)loading=undefined});
   return loading;

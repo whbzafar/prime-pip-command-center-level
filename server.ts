@@ -82,7 +82,7 @@ import {
   bootstrapAdminPassword,
 } from "./server/authService.js";
 import { geoFromHeaders, recordPing, presenceByUser, summary as analyticsSummary } from "./server/analytics.js";
-import { durableStatus, flushDurable, getShared, hasPendingWrites, recentLogins, redisCmd } from "./server/durableStore.js";
+import { durableStatus, flushDurable, getShared, hasPendingWrites, onCloudBack, recentLogins, redisCmd } from "./server/durableStore.js";
 import { waitUntil as vercelWaitUntil } from "@vercel/functions";
 import { getCustomerData, saveCustomerData } from "./server/customerDataService.js";
 import { startFundamentalAutoRefresh, getLiveFeedStatus } from './server/fundamentalLiveFeed.js';
@@ -263,7 +263,7 @@ import { sbtRouter, uploadStrategy } from "./server/routes/sbtRoutes.js";
 import { publicAlerts,deliverLiveLevelEvents, levelPushRouter, loadLevels, loadPublishedLevels } from "./server/routes/levelPushRoutes.js";
 import { getLiveLevels, onLiveLevels, startLiveLevels } from "./server/sbt/liveLevels.js";
 import { liveChatTradeKind } from "./src/components/alerts/TradeChatCard.js";
-import { registerWhatsAppRoutes, startWhatsAppWatcher } from "./server/whatsapp.js";
+import { initWhatsApp, registerWhatsAppRoutes, startWhatsAppWatcher } from "./server/whatsapp.js";
 import { createHubRouter } from "./server/routes/hubRoutes.js";
 import { breakingNewsRouter } from "./server/routes/breakingNewsRoutes.js";
 import { startMacroScheduler } from "./server/macro/macroService.js";
@@ -4131,6 +4131,7 @@ app.post('/api/admin/social-brain/tts/test', requireDeveloper, async (_req, res)
 registerPublishRoutes(app, requireDeveloper);
 registerWhatsAppRoutes(app, requireDeveloper, async () => { const b = await loadLevels(false); return b ? { events: b.events || [], pairs: b.pairs || [] } : null; });
 startWhatsAppWatcher();
+onCloudBack(() => { void initWhatsApp(); }); // its login is readable again
 registerChartShareRoutes(app, requireActiveMember);
 registerDrawingSyncRoutes(app, requireActiveMember);
 registerTvFeedRoutes(app, requireActiveMember);

@@ -112,15 +112,16 @@ export const MembersPanel: React.FC = () => {
         <Database className="w-4 h-4 shrink-0 text-cyan-300"/>
         <div>
           {storage.mountedData && storage.mode==='redis' && <b className="text-cyan-200">Server volume connected · </b>}
-          {storage.lastError || storage.pendingAccounts ? <span className="text-amber-200">
-            {storage.verifiedAt && !!storage.pendingAccounts ? <span className="text-emerald-300">Encrypted account backup verified on this server at {new Date(storage.verifiedAt).toLocaleString()}. </span> : null}
-            {storage.backupError && <b>Local backup verification failed. </b>}
-            {storage.lastError?.includes('backup') ? 'Local backup needs attention. Check server storage.' :
-             storage.retryAt ? 'Upstash monthly limit reached. Automatic retry after '+new Date(storage.retryAt).toLocaleTimeString()+'.' :
-             storage.lastError?.includes('Conflicting') ? 'Conflicting changes preserved. Account review needed.' :
-             'Cloud sync pending.'}
-            {!!storage.pendingAccounts && ' Awaiting cloud sync: '+storage.pendingAccounts+'.'}
-          </span> : storage.lastHydrate ? <span className="text-emerald-300">Accounts synced · {new Date(storage.lastHydrate).toLocaleString()}</span> : 'Waiting for first account sync.'}
+          {(() => {
+            const waiting = storage.pendingAccounts || 0, safe = storage.mountedData && !storage.backupError && !/backup/i.test(storage.lastError || '');
+            if (storage.backupError || /backup/i.test(storage.lastError || '')) return <span className="text-amber-200"><b>The backup on this server needs attention.</b> Check the server's storage.</span>;
+            if (/Conflicting/.test(storage.lastError || '')) return <span className="text-amber-200">Conflicting changes preserved. Account review needed.</span>;
+            // Nothing is wrong here: the accounts live on this server, only the free cloud plan is used up for this month.
+            if (safe && storage.retryAt) return <><span className="text-emerald-300">All accounts are saved on your server{storage.verifiedAt ? ` · backup checked ${new Date(storage.verifiedAt).toLocaleString()}` : ''}.</span>
+              <span className="block text-slate-400">The extra copy in the cloud continues by itself when its free monthly limit starts again{waiting ? ` (${waiting} ${waiting === 1 ? 'change' : 'changes'} waiting)` : ''}. Nothing to do.</span></>;
+            if (storage.lastError || waiting) return <span className="text-amber-200">{storage.retryAt ? 'The cloud store has reached its monthly limit. Automatic retry after ' + new Date(storage.retryAt).toLocaleTimeString() + '.' : 'Cloud sync pending.'}{!!waiting && ` Awaiting cloud sync: ${waiting}.`}</span>;
+            return storage.lastHydrate ? <span className="text-emerald-300">Accounts synced · {new Date(storage.lastHydrate).toLocaleString()}</span> : 'Waiting for first account sync.';
+          })()}
         </div>
       </div>}
 
