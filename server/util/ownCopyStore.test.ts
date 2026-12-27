@@ -42,12 +42,12 @@ describe('the cloud store at its monthly limit', () => {
     for (const f of fs.readdirSync(env.dir, { recursive: true }) as string[]) if (fs.statSync(path.join(env.dir, f)).isFile()) expect(fs.readFileSync(path.join(env.dir, f), 'utf8')).not.toContain('fixture-hash');
   });
   it('a list that cannot be read is not replaced by an empty one', async () => {
-    limited = true; const { store } = await boot(); const removed = await store.updateShared<any>('removed_members', { ids: [], usernames: [] }, (r) => r); expect(removed.ids).toEqual([]); await expect(store.privateListUpdate('bot_reservations', (l) => [...l, 1])).rejects.toThrow(/unavailable/);
-    limited = false; vi.setSystemTime(Date.now() + 16 * 60_000); expect(await store.getShared('removed_members', { ids: [] }, 0)).toEqual({ ids: ['gone'], usernames: [] }); expect(text.get('ppfx:removed_members')).toContain('gone'); expect(await store.privateListUpdate('bot_reservations', (l) => [...l, 1])).toEqual([1]);
+    limited = true; const { store } = await boot(); const removed = await store.updateShared<any>('removed_members', { ids: [], usernames: [] }, (r) => r); expect(removed.ids).toEqual([]); await expect(store.privateListUpdate('partner_program_sales', (l) => [...l, 1])).rejects.toThrow(/unavailable/);
+    limited = false; vi.setSystemTime(Date.now() + 16 * 60_000); expect(await store.getShared('removed_members', { ids: [] }, 0)).toEqual({ ids: ['gone'], usernames: [] }); expect(text.get('ppfx:removed_members')).toContain('gone'); expect(await store.privateListUpdate('partner_program_sales', (l) => [...l, 1])).toEqual([1]);
   });
   it('settings once read keep working through an outage and a restart, without requests', async () => {
-    const a = await boot(); expect(await a.store.getShared('removed_members', null, 0)).toMatchObject({ ids: ['gone'] }); expect(await a.store.privateListUpdate('feedback', (l) => [...l, 'x'])).toEqual(['x']); const n = log.length; limited = true; const b = await boot();
-    for (let i = 0; i < 200; i++) expect(await b.store.getShared('removed_members', null, 0)).toMatchObject({ ids: ['gone'] }); expect(await b.store.privateListUpdate('feedback', (l) => [...l, 'y'])).toEqual(['x', 'y']); expect(log).toHaveLength(n);
+    const a = await boot(); expect(await a.store.getShared('removed_members', null, 0)).toMatchObject({ ids: ['gone'] }); expect(await a.store.privateListUpdate('security_warnings', (l) => [...l, 'x'])).toEqual(['x']); const n = log.length; limited = true; const b = await boot();
+    for (let i = 0; i < 200; i++) expect(await b.store.getShared('removed_members', null, 0)).toMatchObject({ ids: ['gone'] }); expect(await b.store.privateListUpdate('security_warnings', (l) => [...l, 'y'])).toEqual(['x', 'y']); expect(log).toHaveLength(n);
   });
   it('the levels are shown again, but nothing is sent with unknown settings; the real ones count as soon as they can be read', async () => {
     limited = true; const { store } = await boot(); const p = await import('../whatsappPreferences.js'); const shown = await p.readBoardMarkets(); expect(p.marketEnabled(shown, 'EURUSD')).toBe(true); expect(shown.students).toBe(false); await expect(p.readDelivery()).rejects.toThrow(); await expect(p.saveDelivery([], { revision: 'unknown', target: 'students', enabled: true })).rejects.toThrow();
@@ -63,8 +63,8 @@ describe('the login list', () => {
     limited = true; b = await boot(); await b.refresh(); expect(names(await b.store.recentLogins())).toBe('ann,bob,ann'); expect(b.store.loginHistoryRead()).toBe(true); expect(users).toEqual([ann]);
   });
   it('where a sign-in came from is kept at the limit too', async () => {
-    limited = true; const { store, refresh } = await boot(); await refresh(); expect(await store.privateListGet('login_geo')).toEqual([]); expect(await store.privateListGet('feedback')).toBeNull(); expect(store.recordComplete('private:list_login_geo')).toBe(false);
-    await store.privateListUpdate('login_geo', (l) => [{ id: '1', at: at('27') }, ...l]); expect(await store.privateListGet('login_geo')).toHaveLength(1); await expect(store.privateListUpdate('feedback', (l) => l)).rejects.toThrow(/unavailable/);
+    limited = true; const { store, refresh } = await boot(); await refresh(); expect(await store.privateListGet('login_geo')).toEqual([]); expect(await store.privateListGet('security_warnings')).toBeNull(); expect(store.recordComplete('private:list_login_geo')).toBe(false);
+    await store.privateListUpdate('login_geo', (l) => [{ id: '1', at: at('27') }, ...l]); expect(await store.privateListGet('login_geo')).toHaveLength(1); await expect(store.privateListUpdate('security_warnings', (l) => l)).rejects.toThrow(/unavailable/);
   });
   it('a file of its own never disturbs the accounts', async () => {
     const { store, refresh } = await boot(); await refresh(); const f = store.ownFile('visits'); expect(f.read()).toBeNull(); f.write([{ username: 'ann' }]); const file = path.join(env.dir, '.account-sync-visits'); expect(f.read()).toEqual([{ username: 'ann' }]); expect(fs.readFileSync(file, 'utf8')).not.toContain('ann');

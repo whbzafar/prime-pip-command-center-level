@@ -19,6 +19,8 @@ export const HubInsightsPanel: React.FC = () => {
     return Object.entries(tot).sort((a, b) => b[1] - a[1]).slice(0, 15);
   }, [d]);
   const max = usage[0]?.[1] || 1;
+  const waiting = d?.historyRead === false; // the earlier entries are still in the cloud copy
+  const none = (text: string) => (waiting ? 'Nothing new yet. Earlier entries come back by themselves.' : text);
   const fee = (id: string) => (id === 'indicator' ? { name: 'SBT Indicator', fee: INDICATOR_FEE } : BOT_TIERS.find((t) => t.id === id));
   const card = 'rounded-2xl border border-slate-800 bg-slate-950/70 p-4';
   return (
@@ -28,6 +30,7 @@ export const HubInsightsPanel: React.FC = () => {
         <button type="button" onClick={load} className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-700 text-xs text-slate-300 hover:text-white cursor-pointer"><RefreshCw className="w-3.5 h-3.5" />Refresh</button>
       </div>
       {err && <div className="text-xs text-rose-300">{err}</div>}
+      {d?.available && waiting && <div role="note" className="rounded-lg border border-slate-700 bg-slate-800/50 p-3 text-xs text-slate-300"><b className="text-emerald-300">New reservations, reviews and reports are saved on your server and appear here at once.</b> Earlier ones are in the cloud copy. They are not deleted and come back by themselves when its free monthly limit starts again.</div>}
       {d && !d.available && <div className="text-xs text-amber-300">Some lists could not be read right now (storage busy). Refresh in a minute.</div>}
       <section className={card}>
         <div className="flex items-center gap-2 mb-2"><Bot className="w-4 h-4 text-emerald-300" /><b className="text-emerald-200">SBT bot reservations ({d?.reservations?.length ?? 0})</b>
@@ -47,7 +50,7 @@ export const HubInsightsPanel: React.FC = () => {
                   <td className="pr-3">{r.country}</td><td className="pr-3">{r.capital}</td><td className="text-slate-400 max-w-[260px]">{r.note}</td>
                 </tr>
               ))}
-              {!d?.reservations?.length && <tr><td colSpan={8} className="py-2 text-slate-500">No reservations yet.</td></tr>}
+              {!d?.reservations?.length && <tr><td colSpan={8} className="py-2 text-slate-500">{none('No reservations yet.')}</td></tr>}
             </tbody>
           </table>
         </div>
@@ -63,7 +66,7 @@ export const HubInsightsPanel: React.FC = () => {
                 {f.text ? <div className="text-[12.5px] text-slate-200 whitespace-pre-wrap">{f.text}</div> : null}
               </div>
             ))}
-            {!d?.feedback?.length && <div className="text-[12px] text-slate-500">Nothing yet.</div>}
+            {!d?.feedback?.length && <div className="text-[12px] text-slate-500">{none('Nothing yet.')}</div>}
           </div>
         </section>
         <section className={card}>
@@ -72,7 +75,7 @@ export const HubInsightsPanel: React.FC = () => {
             {usage.map(([k, n]) => (
               <div key={k} className="flex items-center gap-2 text-[12px]"><span className="w-40 truncate text-slate-300">{k}</span><div className="flex-1 h-2 rounded-full bg-slate-800 overflow-hidden"><div className="h-full bg-cyan-400" style={{ width: `${(n / max) * 100}%` }} /></div><span className="w-12 text-right tabular-nums text-slate-400">{n}</span></div>
             ))}
-            {!usage.length && <div className="text-[12px] text-slate-500">No data yet.</div>}
+            {!usage.length && <div className="text-[12px] text-slate-500">{none('No data yet.')}</div>}
           </div>
         </section>
       </div>
@@ -86,7 +89,7 @@ export const HubInsightsPanel: React.FC = () => {
               {e.stack && <pre className="mt-1 text-[10.5px] text-slate-500 whitespace-pre-wrap">{e.stack}</pre>}
             </details>
           ))}
-          {!d?.errors?.length && <div className="text-[12px] text-slate-500">No errors reported.</div>}
+          {!d?.errors?.length && <div className="text-[12px] text-slate-500">{none('No errors reported.')}</div>}
         </div>
       </section>
     </div>

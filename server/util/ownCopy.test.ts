@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import zlib from 'node:zlib';
-import { NotKnownYet, ownCopy } from '../ownCopy';
+import { NotKnownYet, ownCopy, takesNew } from '../ownCopy';
 
 /** A small stand-in for the cloud store that counts every request and can reach its limit. */
 function cloud() {
@@ -30,9 +30,9 @@ describe('the server keeps its own copy', () => {
     c.limit(false); const d = start(); expect(d.waiting()).toBe(1); expect(await d.mirror()).toBe(1); expect(c.db.get('ppfx:wa:delivery:v1')).toBe('changed'); expect(d.waiting()).toBe(0); expect(await d.mirror()).toBe(0);
   });
   it('never puts an empty or half record over one that it could not read', async () => {
-    c.db.set('ppfx:private:list_bot_reservations', '[1,2,3]'); c.db.set('ppfx:removed_members', '{"ids":["x"]}'); c.db.set('ppfx:sbt:trial:7', '100'); c.limit(true); const a = start();
-    for (const cmd of [['GET', 'ppfx:private:list_bot_reservations'], ['SET', 'ppfx:private:list_bot_reservations', '[9]'], ['SET', 'ppfx:removed_members', '{"ids":[]}'], ['SET', 'ppfx:sbt:trial:7', '999', 'NX'], ['HGETALL', 'ppfx:push:subs'], ['HGET', 'ppfx:wa:auth', 'creds']]) await expect(a.run(cmd), cmd.join(' ')).rejects.toBeInstanceOf(NotKnownYet);
-    c.limit(false); await a.mirror(); expect(c.db.get('ppfx:private:list_bot_reservations')).toBe('[1,2,3]'); expect(c.db.get('ppfx:removed_members')).toBe('{"ids":["x"]}'); expect(await a.run(['SET', 'ppfx:sbt:trial:7', '999', 'NX'])).toBeNull(); expect(await a.run(['GET', 'ppfx:sbt:trial:7'])).toBe('100');
+    c.db.set('ppfx:private:list_partner_program_sales', '[1,2,3]'); c.db.set('ppfx:removed_members', '{"ids":["x"]}'); c.db.set('ppfx:sbt:trial:7', '100'); c.limit(true); const a = start();
+    for (const cmd of [['GET', 'ppfx:private:list_partner_program_sales'], ['SET', 'ppfx:private:list_partner_program_sales', '[9]'], ['SET', 'ppfx:removed_members', '{"ids":[]}'], ['SET', 'ppfx:sbt:trial:7', '999', 'NX'], ['HGETALL', 'ppfx:push:subs'], ['HGET', 'ppfx:wa:auth', 'creds']]) await expect(a.run(cmd), cmd.join(' ')).rejects.toBeInstanceOf(NotKnownYet);
+    c.limit(false); await a.mirror(); expect(c.db.get('ppfx:private:list_partner_program_sales')).toBe('[1,2,3]'); expect(c.db.get('ppfx:removed_members')).toBe('{"ids":["x"]}'); expect(await a.run(['SET', 'ppfx:sbt:trial:7', '999', 'NX'])).toBeNull(); expect(await a.run(['GET', 'ppfx:sbt:trial:7'])).toBe('100');
   });
   it('refuses the first change of a record nobody has looked at, then takes it', async () => {
     c.db.set('ppfx:cc_state', '{"ideas":[1]}'); const a = start(); await expect(a.run(['SET', 'ppfx:cc_state', '{"ideas":[]}'])).rejects.toThrow(/save again/); expect(await a.run(['GET', 'ppfx:cc_state'])).toBe('{"ideas":[1]}'); expect(await a.run(['SET', 'ppfx:cc_state', '{"ideas":[1,2]}'])).toBe('OK'); expect(await a.run(['SET', 'ppfx:private:chart_new', 'x'])).toBe('OK');
@@ -49,6 +49,27 @@ describe('the server keeps its own copy', () => {
     c.db.set(k, pack([{ id: '2', at: '2026-12-24' }, { id: '1', at: '2026-12-01' }])); c.limit(true); const a = start(); await expect(a.run(['GET', k])).rejects.toBeInstanceOf(NotKnownYet); expect(a.complete(k)).toBe(false);
     await a.run(['SET', k, pack([{ id: '3', at: '2026-12-27' }])]); expect(open(await a.run(['GET', k])).map((e: any) => e.id)).toEqual(['3']); expect(a.complete(k)).toBe(false);
     c.limit(false); const b = start(); expect(open(await b.run(['GET', k])).map((e: any) => e.id)).toEqual(['3', '2', '1']); expect(b.complete(k)).toBe(true); await b.mirror(); expect(open(c.db.get(k)).map((e: any) => e.id)).toEqual(['3', '2', '1']);
+  });
+  it('takes what customers send at the limit, and puts it together with the earlier entries once', async () => {
+    const pack = (l: unknown) => zlib.gzipSync(Buffer.from(JSON.stringify(l), 'utf8')).toString('base64'), open = (v: string) => JSON.parse(zlib.gunzipSync(Buffer.from(v, 'base64')).toString('utf8')); const L = 'ppfx:private:list_';
+    c.db.set(`${L}bot_reservations`, pack([{ id: 'R-1', createdAt: '2026-12-01T00:00:00Z', name: 'old' }])); c.db.set(`${L}payment_interest`, pack([{ id: 'p1', at: 5 }, { id: 'p0', at: 1 }]));
+    c.db.set(`${L}hub_errors`, pack([{ key: 'x', count: 4, firstAt: '2026-12-01', lastAt: '2026-12-20' }, { key: 'y', count: 1, lastAt: '2026-12-26' }])); c.db.set(`${L}hub_usage`, pack([{ day: '2026-12-27', sections: { HOME: 5 } }, { day: '2026-12-26', sections: { HOME: 1 } }]));
+    c.limit(true); const a = start(); await a.run(['SET', `${L}bot_reservations`, pack([{ id: 'R-2', createdAt: '2026-12-27T01:00:00Z', name: 'new' }])]); await a.run(['SET', `${L}payment_interest`, pack([{ id: 'p2', at: 9 }])]);
+    await a.run(['SET', `${L}hub_errors`, pack([{ key: 'x', count: 2, firstAt: '2026-12-27', lastAt: '2026-12-27' }])]); await a.run(['SET', `${L}hub_usage`, pack([{ day: '2026-12-27', sections: { HOME: 2, NEWS: 1 } }])]); await expect(a.run(['SET', `${L}partner_program_sales`, 'x'])).rejects.toBeInstanceOf(NotKnownYet);
+    for (const n of ['bot_reservations', 'hub_feedback', 'hub_errors', 'hub_usage', 'help_inbox', 'payment_interest', 'login_geo']) expect(takesNew(n)).toBe(true); for (const n of ['partner_program_sales', 'social_publish_cfg', 'security_warnings']) expect(takesNew(n)).toBe(false);
+    c.limit(false); for (let i = 0; i < 2; i++) { const b = start(); await b.mirror(); const v = async (n: string) => open(await b.run(['GET', L + n])); // the second start must not count anything twice
+      expect((await v('bot_reservations')).map((e: any) => e.name)).toEqual(['new', 'old']); expect((await v('payment_interest')).map((e: any) => e.id)).toEqual(['p2', 'p1', 'p0']); expect(await v('hub_errors')).toEqual([{ key: 'x', count: 6, firstAt: '2026-12-01', lastAt: '2026-12-27' }, { key: 'y', count: 1, lastAt: '2026-12-26' }]);
+      expect(await v('hub_usage')).toEqual([{ day: '2026-12-27', sections: { HOME: 7, NEWS: 1 } }, { day: '2026-12-26', sections: { HOME: 1 } }]); expect(open(c.db.get(`${L}bot_reservations`))).toHaveLength(2); }
+  });
+  it('leaves a list alone that it cannot understand', async () => {
+    const k = 'ppfx:private:list_help_inbox', one = zlib.gzipSync(Buffer.from('[{"id":"1","at":1}]')).toString('base64'); c.db.set(k, 'damaged'); c.limit(true); const a = start(); await a.run(['SET', k, one]); c.limit(false); const b = start(); await b.mirror(); await expect(b.run(['SET', k, one])).rejects.toThrow(); expect(c.db.get(k)).toBe('damaged'); expect(b.complete(k)).toBe(false);
+  });
+  it('fetches the small records once, so that the next closing is not noticed', async () => {
+    c.db.set('ppfx:cc_state', '{"a":1}'); c.db.set('ppfx:wa:auth', new Map([['creds', 'c']])); const a = start(); expect(await a.fetchAll(['ppfx:cc_state', 'ppfx:none'], ['ppfx:wa:auth'])).toBe(3); expect(await a.fetchAll(['ppfx:cc_state', 'ppfx:none'], ['ppfx:wa:auth'])).toBe(0); expect(c.log).toHaveLength(3);
+    c.limit(true); const b = start(); expect(await b.run(['GET', 'ppfx:cc_state'])).toBe('{"a":1}'); expect(await b.run(['HGET', 'ppfx:wa:auth', 'creds'])).toBe('c'); expect(await b.fetchAll(['ppfx:other'])).toBe(0); expect(b.complete('ppfx:none')).toBe(true); expect(await b.run(['GET', 'ppfx:none'])).toBeNull();
+  });
+  it('gives out what it counted itself while the rest is unknown', async () => {
+    const k = 'ppfx:an:d:20261227:tabs'; c.db.set(k, new Map([['HOME', '40']])); c.limit(true); const a = start(); await a.run(['HINCRBY', k, 'HOME', 2]); await a.run(['HINCRBY', k, 'HOME', 1]); expect(a.part(k)).toEqual({ HOME: '3' }); expect(a.part('ppfx:an:d:20261201:tabs')).toEqual({}); c.limit(false); await start().mirror(); expect(c.db.get(k).get('HOME')).toBe('43');
   });
   it('leaves the member accounts and the login history alone', async () => {
     const a = start(); await a.run(['HGETALL', 'ppfx:users']); await a.run(['LPUSH', 'ppfx:logins', 'x']); expect(await a.run(['EVAL', 'account script', 1, 'ppfx:users', 'id', '', 'v'])).toBe('cloud:EVAL'); expect(c.log).toEqual(['HGETALL ppfx:users', 'LPUSH ppfx:logins', 'EVAL account script']); expect(fs.existsSync(path.join(dir, 'own-copy'))).toBe(false);

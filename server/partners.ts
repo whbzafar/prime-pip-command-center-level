@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Express, Request, RequestHandler } from "express";
-import { privateListGet, privateListUpdate } from "./durableStore.js";
+import { privateListGet, privateListUpdate, recordComplete } from "./durableStore.js";
 
 /**
  * Partner program + Help inbox.
@@ -105,7 +105,7 @@ export function registerPartnerRoutes(app: Express, requireAdmin: RequestHandler
   // ── admin
   app.get("/api/admin/partners", requireAdmin, async (_req, res) => {
     const partners = ((await privateListGet(PARTNERS)) || []) as Partner[]; const sales = ((await privateListGet(SALES)) || []) as Sale[];
-    res.json({ program: PROGRAM, partners: partners.map(({ keyHash, ip: _i, ...p }) => ({ ...p, sales: sales.filter((s) => s.code === p.code).length, due: sales.filter((s) => s.code === p.code && s.payout === "due").length * PROGRAM.partnerShare, paid: sales.filter((s) => s.code === p.code && s.payout === "paid").length * PROGRAM.partnerShare })), sales: sales.sort((a, b) => b.at - a.at) });
+    res.json({ historyRead: [PARTNERS, SALES].every((k) => recordComplete(`private:list_${k}`)), program: PROGRAM, partners: partners.map(({ keyHash, ip: _i, ...p }) => ({ ...p, sales: sales.filter((s) => s.code === p.code).length, due: sales.filter((s) => s.code === p.code && s.payout === "due").length * PROGRAM.partnerShare, paid: sales.filter((s) => s.code === p.code && s.payout === "paid").length * PROGRAM.partnerShare })), sales: sales.sort((a, b) => b.at - a.at) });
   });
   const saleAction = (what: "received" | "rejected" | "paid"): RequestHandler => async (req, res) => {
     const id = clean(req.params.id, 60); const ref = clean(req.body?.ref, 80); let result = "notfound";
@@ -127,7 +127,7 @@ export function registerPartnerRoutes(app: Express, requireAdmin: RequestHandler
     const code = clean(req.params.code, 12).toUpperCase(); const st = req.body?.status === "blocked" ? "blocked" : "active";
     await privateListUpdate(PARTNERS, (l) => l.map((p: Partner) => (p.code === code ? { ...p, status: st } : p))); res.json({ ok: true });
   });
-  app.get("/api/admin/help", requireAdmin, async (_req, res) => res.json({ items: (await privateListGet(HELP)) || [] }));
+  app.get("/api/admin/help", requireAdmin, async (_req, res) => res.json({ items: (await privateListGet(HELP)) || [], historyRead: recordComplete(`private:list_${HELP}`) }));
   app.post("/api/admin/help/:id/done", requireAdmin, async (req, res) => {
     const id = clean(req.params.id, 60); const st = req.body?.status === "open" ? "open" : "done";
     await privateListUpdate(HELP, (l) => l.map((h: Help) => (h.id === id ? { ...h, status: st } : h))); res.json({ ok: true });

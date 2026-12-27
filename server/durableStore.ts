@@ -87,7 +87,7 @@ const LOGINS_KEY = 'ppfx:logins';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getDataDir } from './dataPath.js';
-import { ownCopy } from './ownCopy.js';
+import { ownCopy, takesNew } from './ownCopy.js';
 
 // The Docker deployment mounts a separate data volume. Never assume a
 // temporary/serverless filesystem will survive a restart.
@@ -481,8 +481,13 @@ export async function privateListGet(name: string): Promise<any[] | null> {
     if (durableEnabled) { const raw = await privateGet(`list_${key}`); return raw ? JSON.parse(zlib.gunzipSync(Buffer.from(raw, 'base64')).toString('utf8')) : []; }
     if (!SEAL_SECRET || SEAL_SECRET.length < 16) return null;
     return await sealedRead(`ppfx_sealed_${key}`);
-  } catch (e: any) { return key === 'login_geo' && e?.code === 'CLOUD_PAUSED' ? [] : null; } // new sign-ins are kept here and joined with the earlier ones later
+  } catch (e: any) { return takesNew(key) && e?.code === 'CLOUD_PAUSED' ? [] : null; } // new entries are kept here and joined with the earlier ones later
 }
+// The small records of the site, fetched once as soon as the cloud can be read, so that its next closing is not noticed here.
+const SMALL = ['sbt_indicator_grants', 'last_logins', 'removed_members', 'cc_state', 'wa:delivery:v1', 'push:vapid', 'private:pine_scripts', ...['login_geo', 'security_warnings', 'bot_reservations', 'hub_feedback', 'hub_errors', 'hub_usage', 'payment_interest', 'help_inbox', 'partner_program_partners', 'partner_program_sales', 'social_publish_cfg', 'social_post_history', 'social_channels_cfg'].map((n) => `private:list_${n}`)].map((k) => `ppfx:${k}`);
+export const fetchSmallRecords = () => copy?.fetchAll(SMALL, ['ppfx:wa:auth', 'ppfx:push:subs']) ?? Promise.resolve(0);
+/** What this server has counted by itself, for statistics whose earlier part cannot be read at the moment. */
+export const ownPart = (key: string): Record<string, string> => copy?.part(key) ?? {};
 /** False while the cloud's part of this record has never been read on this server. */
 export const recordComplete = (key: string) => !copy || copy.complete(`ppfx:${key}`);
 let listQueue: Promise<unknown> = Promise.resolve();

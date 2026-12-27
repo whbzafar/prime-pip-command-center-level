@@ -3,7 +3,7 @@
  * No IP addresses are stored: geography comes from the host's edge headers (Vercel / Cloudflare) and a visitor is a random id.
  * Counters live in Redis when connected (shared by every server instance, survives restarts); otherwise in this server's memory.
  */
-import { durableEnabled, mountedData, redisCmd } from './durableStore.js';
+import { durableEnabled, mountedData, ownPart, redisCmd } from './durableStore.js';
 
 const PK_REGIONS: Record<string, string> = { PB: 'Punjab', SD: 'Sindh', KP: 'Khyber Pakhtunkhwa', BA: 'Balochistan', IS: 'Islamabad', GB: 'Gilgit-Baltistan', JK: 'Azad Kashmir', TA: 'FATA' };
 const LIVE_MS = 75_000;
@@ -115,16 +115,19 @@ const top = (o: Record<string, number>, n = 15) => Object.entries(o).sort((a, b)
 
 export async function summary(days: number) {
   const ds = Array.from({ length: days }, (_, i) => day(Date.now() - i * 86400000));
-  const get = (s: string) => Promise.all(ds.map((d) => hall(`ppfx:an:d:${d}:${s}`))).then(sum);
+  // While the cloud store is closed its earlier numbers are unknown: show what this server counted itself, and say so.
+  let partial = false; const closed = (e: any) => { if (e?.code !== 'CLOUD_PAUSED') throw e; partial = true; };
+  const table = (k: string) => hall(k).catch((e) => { closed(e); return Object.fromEntries(Object.entries(ownPart(k)).map(([f, n]) => [f, Number(n) || 0])); });
+  const get = (s: string) => Promise.all(ds.map((d) => table(`ppfx:an:d:${d}:${s}`))).then(sum); const uvKeys = ds.map((d) => `ppfx:an:d:${d}:uv`);
   const [counts, cls, country, region, city, tabs, dev, live, uv, perDay] = await Promise.all([
     get('c'), get('cls'), get('country'), get('region'), get('city'), get('tabs'), get('dev'), liveNow(),
-    uvCount(ds.map((d) => `ppfx:an:d:${d}:uv`)),
-    Promise.all(ds.map(async (d) => ({ day: d, sessions: (await hall(`ppfx:an:d:${d}:c`)).sessions || 0 }))),
+    uvCount(uvKeys).catch((e) => { closed(e); return new Set(uvKeys.flatMap((k) => Object.keys(ownPart(k)))).size; }),
+    Promise.all(ds.map(async (d) => ({ day: d, sessions: (await table(`ppfx:an:d:${d}:c`)).sessions || 0 }))),
   ]);
   const byTab: Record<string, number> = {}; live.forEach((v) => { byTab[v.tab] = (byTab[v.tab] || 0) + 1; });
   const liveCountry: Record<string, number> = {}; live.forEach((v) => { liveCountry[v.country] = (liveCountry[v.country] || 0) + 1; });
   return {
-    storage: durableEnabled ? 'redis' : 'memory', days, generatedAt: Date.now(),
+    storage: durableEnabled ? 'redis' : 'memory', partial, days, generatedAt: Date.now(),
     live: { count: live.length, byTab: top(byTab, 30), byCountry: top(liveCountry, 30), visitors: live.slice(0, 200).map((v) => ({ tab: v.tab, cls: v.cls, user: v.user, device: v.device, country: v.country, region: v.region, city: v.city, since: v.since, last: v.last })) },
     sessions: counts.sessions || 0, uniqueVisitors: uv, classes: top(cls), devices: top(dev),
     topTabs: top(tabs, 40), countries: top(country, 40),

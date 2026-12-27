@@ -11,7 +11,7 @@
 import { primeSight } from '../agent/core/primeSight.js';
 import { Router, type Request, type Response, type RequestHandler } from 'express';
 import crypto from 'crypto';
-import { privateListGet, privateListUpdate } from '../durableStore.js';
+import { privateListGet, privateListUpdate, recordComplete } from '../durableStore.js';
 
 const clip = (v: unknown, n: number) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
 const hits = new Map<string, number[]>();
@@ -110,9 +110,10 @@ export function createHubRouter(requireDeveloper: RequestHandler) {
   });
 
   r.get('/admin/hub', requireDeveloper, async (_req: Request, res: Response) => {
-    const [reservations, feedback, errors, usage] = await Promise.all(['bot_reservations', 'hub_feedback', 'hub_errors', 'hub_usage'].map((k) => privateListGet(k)));
+    const lists = ['bot_reservations', 'hub_feedback', 'hub_errors', 'hub_usage'];
+    const [reservations, feedback, errors, usage] = await Promise.all(lists.map((k) => privateListGet(k)));
     res.setHeader('Cache-Control', 'no-store');
-    return res.json({ ok: true, reservations: reservations || [], feedback: feedback || [], errors: errors || [], usage: usage || [], available: [reservations, feedback, errors, usage].every((x) => x !== null) });
+    return res.json({ ok: true, reservations: reservations || [], feedback: feedback || [], errors: errors || [], usage: usage || [], available: [reservations, feedback, errors, usage].every((x) => x !== null), historyRead: lists.every((k) => recordComplete(`private:list_${k}`)) });
   });
 
   return r;
