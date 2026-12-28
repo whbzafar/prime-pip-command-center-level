@@ -1,0 +1,57 @@
+.bh-room{--ice:#b4d9ff;--gold:#ffcf98;--edge:#9bbaff36;background:linear-gradient(126deg,#121a31,#050916 55%,#161323);border:1px solid var(--edge);border-radius:22px;color:#f2f5ff;padding:clamp(10px,2vw,25px);font:14px/1.55 system-ui,sans-serif;isolation:isolate}
+.bh-room.bh-full{position:fixed;inset:0;z-index:2147483000;overflow:auto;overscroll-behavior:contain;border-radius:0}
+.bh-room header,.bh-room nav,.bh-room .bh-row,.bh-room button,.bh-room a,.bh-controls,.bh-planet{display:flex;align-items:center;gap:8px}
+.bh-room header,.bh-controls{justify-content:space-between}
+.bh-room small,.bh-room nav span{color:var(--gold);font:600 10px/1.6 ui-monospace,monospace;letter-spacing:.17em;text-transform:uppercase}
+.bh-room h1,.bh-room h2{margin:3px 0 10px;font:normal clamp(29px,4vw,48px)/1.1 Georgia,serif;color:#f6f7ff;letter-spacing:-.03em}
+.bh-room h2{font-size:27px;margin:6px 0 15px}
+.bh-room p,.bh-room li{font-size:13px;line-height:1.62;color:#c0cce3;margin:10px 0}
+.bh-room button,.bh-room input:not([type=range]){background:#0b1429da;border:1px solid var(--edge);padding:9px 13px;border-radius:11px;font:500 13px system-ui;color:#d6e6ff;min-height:39px;justify-content:center}
+.bh-room button,.bh-room summary{cursor:pointer}
+.bh-room button:hover,.bh-room button[aria-pressed=true]{border-color:#a9ccff96;background:#21375a;color:#fff;box-shadow:inset 0 1px #d9eeff24}
+.bh-room :focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.bh-room nav{margin:11px 0 15px;display:grid;grid-template-columns:repeat(4,1fr)}
+.bh-room nav button{padding:13px 5px;font-weight:600}
+.bh-room nav button[aria-pressed=true]{box-shadow:inset 0 -2px var(--gold);background:linear-gradient(110deg,#354465,#241d30)}
+.bh-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(305px,32%);gap:14px}
+.bh-room aside,.bh-stage,.bh-library{border-radius:16px;border:1px solid var(--edge);background:#080e1f;padding:20px;min-width:0}
+.bh-stage{position:relative;min-height:480px;overflow:hidden;background:#01030b url('../horizon.svg') center/cover}
+.bh-canvas,.bh-canvas canvas{position:absolute;inset:0;width:100%;height:100%}
+.bh-canvas canvas{background:radial-gradient(ellipse at 50% 60%,#101737,#020411 68%)}
+.bh-caption,.bh-controls{position:absolute;left:0;right:0;padding:18px;background:linear-gradient(#020412d4,transparent);pointer-events:none}
+.bh-caption{top:0;display:grid;color:#c4d4ee;font-size:12px}
+.bh-controls{bottom:0;flex-wrap:wrap;background:linear-gradient(transparent,#030819)}
+.bh-controls button{pointer-events:auto}
+.bh-room .bh-row{flex-wrap:wrap;gap:5px}
+.bh-room aside{max-height:clamp(520px,68vh,810px);overflow:auto}
+.bh-full aside{max-height:calc(100dvh - 180px);min-height:470px}
+.bh-room a{display:inline-flex;color:var(--ice);margin:5px 12px 5px 0;font-weight:600;font-size:13px}
+.bh-room a:hover{text-decoration:underline}
+.bh-room video{width:100%;aspect-ratio:4/3;margin:15px 0;background:black;border-radius:9px}
+.bh-stat{font:normal 36px/1.5 ui-monospace,monospace;color:var(--ice)}
+.bh-stat em{font:14px system-ui}
+.bh-room summary,.bh-room strong{color:var(--gold);font-size:13px}
+.bh-room details{border-top:1px solid var(--edge);margin-top:15px;padding-top:15px}
+.bh-room input[type=range]{width:100%;accent-color:var(--gold);margin:12px 0}
+.bh-planet{padding:6px 0;border-bottom:1px solid var(--edge)}
+.bh-planet i{width:10px;height:10px;border-radius:50%}
+.bh-planet b{margin-left:auto;font-family:monospace}
+.bh-library{margin-top:15px}
+.bh-library input{flex:1;min-width:100px}
+.bh-library form{margin-bottom:10px}
+.bh-images{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr));gap:14px}
+.bh-images a{display:block;margin:0;overflow-wrap:anywhere}
+.bh-images img{width:100%;aspect-ratio:1.4;object-fit:cover;border-radius:9px;margin-bottom:7px}
+@media(max-width:850px){
+.bh-grid{grid-template-columns:1fr}
+.bh-room aside{max-height:none;min-height:0}
+.bh-stage{min-height:clamp(350px,57vh,510px)}
+.bh-controls,.bh-caption{padding:12px}
+.bh-controls{justify-content:center}
+.bh-room button{padding:7px 9px;font-size:12px}
+.bh-room nav{gap:3px}
+.bh-room nav button{font-size:12px;padding:12px 2px}
+.bh-room nav span{display:none}
+.bh-room small{font-size:9px}
+.bh-room aside,.bh-library{padding:15px}
+}

@@ -39,6 +39,7 @@ export type CategoryLogoType =
   | 'PERFORMANCE'
   | 'DAILY_DEV'
   | 'CALMING_TOOLS'
+  | 'BLACK_HOLE'
   | 'RESEARCH'
   | 'FREEHAND_WORKSPACE'
   | 'COMMUNITY'
@@ -185,6 +186,10 @@ const LOGO_CONFIGS: Record<
     ringColor: 'border-teal-400/40',
     name: 'CALMING SUITE',
     sub: 'RESET & REGULATION',
+  },
+  BLACK_HOLE: {
+    icon: Compass, gradient: 'from-amber-200 via-indigo-300 to-blue-500', borderGlow: 'shadow-indigo-400/30',
+    accentColor: 'text-indigo-200', ringColor: 'border-indigo-400/40', name: 'BLACK HOLE', sub: 'OBSERVATORY',
   },
   RESEARCH: {
     icon: Compass,

@@ -1,5 +1,6 @@
 /** Category ids and the names people use for them. */
 export const CATEGORIES: Record<string, string> = {
+  BLACK_HOLE: 'Black Hole',
   DASHBOARD: 'Dashboard', JOURNAL: 'Trade Journal', SBT_MODELS: 'Pro SBT Course', LOT_SIZE: 'Lot Size Calculator', RISK: 'Risk Management', PRE_TRADE_PLAN: 'Pre-Trade Plan',
   FUNDAMENTAL_CALENDAR: 'Live News Calendar', FUNDAMENTAL_INDICATORS: 'Fundamental Indicators', PRO_TRADING: 'Premium TradingView', BACKTESTING: 'Backtesting',
   CHART_ANALYSIS: 'Unlimited Chart Analysis', META5_PREMIUM: 'MT5', COMPOUNDING: 'Compounding Tools', DAILY_DEV: 'Daily Development',
