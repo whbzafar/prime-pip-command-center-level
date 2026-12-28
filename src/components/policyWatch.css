@@ -1,0 +1,28 @@
+.pw{background:radial-gradient(ellipse at 10% 0,#10384877,transparent 52%),#070f20;color:#eff7ff;border:1px solid #28405b;border-radius:22px;padding:clamp(12px,2vw,24px);font:14px/1.55 system-ui;container-type:inline-size}
+.pw h3{margin:3px 0;font-size:clamp(21px,3vw,29px);font-weight:650;letter-spacing:-.03em}
+.pw h4{font-size:16px;font-weight:650;margin:5px 0}
+.pw p,.pw summary{color:#bfd0e4;font-size:13px;margin:8px 0}
+.pw small{color:#a9bbd3;font-size:12px}
+.pw a,.pw strong,.pw summary{color:#79e8de;cursor:pointer}
+.pw p[role]{color:#ffcc89}
+.pw-line{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.pw-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:18px 0}
+.pw button{border:1px solid #304761;background:#0d1a2e;color:white;border-radius:11px;padding:7px 12px;cursor:pointer}
+.pw button:hover,.pw button[aria-pressed=true]{border-color:#4be6d4;background:#10343e}
+.pw-grid button{display:grid;text-align:left;padding:clamp(8px,1.5cqw,16px);gap:3px}
+.pw-grid b{font-size:clamp(15px,2.3cqw,24px);font-variant-numeric:tabular-nums;letter-spacing:-.035em}
+.pw-grid span{font-size:12px;color:#d4e1fc}
+.pw-detail{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,5fr);gap:22px;border-block:1px solid #263752;padding:20px 0;margin-bottom:12px}
+.pw-note{padding:14px;background:#15233c;border-radius:14px;margin:16px 0}
+.pw-bars{display:flex;height:7px;overflow:hidden;border-radius:6px;margin:12px 0 5px}
+.pw-bars i{background:#89a7fc}
+.pw-bars i:first-child{background:#46dec8}
+.pw-bars i:last-child{background:#f9b669}
+.pw-scroll{max-height:240px;overflow:auto;margin:12px 0}
+.pw table{color:#e1edf9;width:100%;font-size:13px;font-variant-numeric:tabular-nums;text-align:right;border-collapse:collapse}
+.pw th,.pw td{padding:8px 4px;border-bottom:1px solid #223147}
+.pw th:first-child,.pw td:first-child{text-align:left}
+.pw th{position:sticky;top:0;background:#11213b;color:#b4cced}
+.pw-history button{font-size:12px;margin-left:4px;padding:5px 10px}
+.pw svg{width:100%;margin-top:10px}
+@container(max-width:690px){.pw-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pw-detail{grid-template-columns:minmax(0,1fr)}}

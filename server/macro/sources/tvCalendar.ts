@@ -310,3 +310,5 @@ export function __setEventsForTest(events: TvEvent[]): void {
   store.clear();
   merge(events);
 }
+
+export const calendarLastFetch=()=>Math.max(lastLiveLoad,lastSnapshotLoad)
