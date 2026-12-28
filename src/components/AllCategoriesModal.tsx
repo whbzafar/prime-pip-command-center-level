@@ -273,6 +273,11 @@ export const ALL_CATEGORIES_DATA: CategoryItem[] = [
     highlight: true,
   },
   {
+    id: 'BLACK_HOLE', num: '28', label: 'Black Hole', name: 'Black Hole Observatory',
+    desc: 'Explore time, Apollo footage, solar wind and orbital projections.',
+    section: 'Tools & Systems', icon: Compass, highlight: true,
+  },
+  {
     id: 'SETTINGS',
     num: '25',
     label: 'Data Export & Backup',

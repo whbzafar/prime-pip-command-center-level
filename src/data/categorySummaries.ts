@@ -26,6 +26,7 @@ export const ALLOWED_DEMO_CATEGORIES: string[] = [
   'DAILY_DEV',
   'EVOLUTION',
   'ACCOUNTS',
+  'BLACK_HOLE',
   'RESEARCH',
   'FREEHAND_WORKSPACE',
   'PRO_LEARNING',
@@ -247,6 +248,11 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
       'Post-loss emotional reset timer (5-minute cool-down protocol)',
       'Focus-enhancing audio and ambient frequency generators',
     ],
+  },
+  BLACK_HOLE: {
+    id: 'BLACK_HOLE', name: '28. Black Hole', shortDesc: 'Explore space and time.',
+    overview: 'A private timeline, Apollo archive, solar wind observations and orbital projections.',
+    keyFeatures: ['NASA footage', 'NOAA measurements', 'Orbital simulator', 'Quranic reflection'],
   },
   RESEARCH: {
     id: 'RESEARCH',

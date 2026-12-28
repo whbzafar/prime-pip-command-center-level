@@ -95,6 +95,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       { id: 'CALMING_TOOLS' as MainNavTab, label: '22. Trading Tool Suite', desc: 'Diaphragmatic breathing & focus tools', icon: Wind, highlight: true, section: 'Mindset & Health' },
       { id: 'PRO_LEARNING' as MainNavTab, label: '23. Pro Trading Learning', desc: 'Learn trading from zero · institutional trading · SBT bot', icon: GraduationCap, highlight: true, section: 'Research & Tools' },
       { id: 'BOOK_SESSION' as MainNavTab, label: '24. Book a Session', desc: '1-on-1 mentorship consultation', icon: MessageSquare, highlight: true, section: 'Community' },
+      { id: 'BLACK_HOLE' as MainNavTab, label: '28. Black Hole', desc: 'Space and time observatory', icon: Compass, highlight: true, section: 'Research & Tools' },
       { id: 'SETTINGS' as MainNavTab, label: '25. Data Export & Backup', desc: 'Export journal & restore state', icon: Settings2, section: 'Operations' },
       ...((currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') ? [{ id: 'PRIME_AGENT' as MainNavTab, label: '26. Prime Agent (Beta)', desc: 'Teach a setup, test it on real gold history', icon: Brain, highlight: true, section: 'Administration' }] : []),
       { id: 'ADMIN' as MainNavTab, label: '27. Admin Panel (Owner)', desc: 'User access & customer controls', icon: ShieldCheck, highlight: true, section: 'Administration' },

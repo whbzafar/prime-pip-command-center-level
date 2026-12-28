@@ -1,0 +1,152 @@
+import * as T from 'three'
+import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js'
+import {worlds,angle,type View} from './science'
+
+// Stylised lensing, not a general relativity solver. Trace a warped luminous
+// disk behind the shadow, then add its near side in front of the silhouette.
+const lens=`
+uniform float clock;
+varying vec2 xy;
+void main(){
+ vec2 p=xy*2.6;
+ float r=length(p);
+ float a=atan(p.y,p.x);
+ float shade=smoothstep(.723,.747,r);
+ float arc=abs(length(p*vec2(1.,1.06))-.825);
+ float hot=exp(-abs(r-.748)*120.);
+ float haze=exp(-abs(r-.84)*3.);
+ float bend=.82*exp(-pow(abs(p.x)*1.05,3.))*(p.y>0.?1.:-.73);
+ float d=abs(p.y-bend);
+ float thin=abs(p.y+.11*cos(p.x*1.65));
+ float radius=length(vec2(p.x,(p.y+.09)*6.));
+ float wave=sin(radius*109.+cos(a*17.+clock*.4)*2.-clock*1.7);
+ float dust=.75+.11*wave+.13*sin(87.*d+3.*sin(a*15.-clock*.6));
+ vec3 blue=vec3(.22,.4,1.);
+ vec3 gold=vec3(1.,.39,.13);
+ vec3 tint=mix(blue,gold,smoothstep(-.95,.95,p.x));
+ float beams=(.84*exp(-d*18.)+.15*exp(-d*4.))*dust;
+ vec3 c=shade*(haze*tint*.52+vec3(1.3,1.03,.75)*hot+beams*(tint+vec3(.45,.31,.2))+.12*exp(-arc*40.));
+ c+=exp(-thin*26.)*dust*(vec3(1.,.68,.38)+tint)*(.75+.3*sin(32.*thin));
+ c+=vec3(1.,.94,.83)*exp(-thin*190.)*1.5;
+ c+=tint*.57*exp(-abs(p.y)*8.-abs(p.x-1.)*2.);
+ float fade=1.-smoothstep(1.4,2.59,r);
+ gl_FragColor=vec4(c,fade*(1.-shade+shade*min(1.,length(c)*1.9)));
+}`
+
+export function mount(host:HTMLDivElement,initial:View,motion:boolean,days:number){
+ const renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power'})
+ renderer.setPixelRatio(Math.min(1.6,window.devicePixelRatio))
+ host.appendChild(renderer.domElement)
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(52,1,.1,180)
+ const orbit=new OrbitControls(camera,renderer.domElement)
+ orbit.enablePan=false;orbit.minDistance=3;orbit.maxDistance=23
+ const groups={Shadow:new T.Group(),Galaxy:new T.Group(),Orbits:new T.Group(),'Time cube':new T.Group()}
+ scene.add(...Object.values(groups))
+ let seed=1919
+ const rand=()=>((seed=seed*16807%2147483647)/2147483647)
+ function stars(spiral:boolean){
+   const g=new T.BufferGeometry(),pos:number[]=[],colors:number[]=[]
+   const n=spiral?21000:4400
+   for(let i=0;i<n;i++){
+     const r=spiral?6.1*rand()**1.4:29+58*rand()
+     const a=spiral?(i%4)*Math.PI/2+r*1.31+Math.pow(rand(),2)*1.65:rand()*Math.PI*2
+     const z=2*rand()-1,b=spiral?r:r*Math.sqrt(1-z*z)
+     const scatter=()=>spiral?(rand()-.5)*(.34+r*.14):0
+     pos.push(b*Math.cos(a)+scatter(),spiral?scatter()*.43:z*r,b*Math.sin(a)+scatter())
+     const c=new T.Color(spiral&&r<1.15?0xffc78f:rand()>.72?0xffdfcf:0x8cbaff).multiplyScalar(.22+rand()*.97)
+     colors.push(c.r,c.g,c.b)
+   }
+   g.setAttribute('position',new T.Float32BufferAttribute(pos,3))
+   g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+   return new T.Points(g,new T.PointsMaterial({vertexColors:true,transparent:true,size:spiral?.026:.119,blending:T.AdditiveBlending,depthWrite:false}))
+ }
+ const sky=stars(false),galaxy=stars(true)
+ scene.add(sky);groups.Galaxy.add(galaxy)
+ const shader=new T.ShaderMaterial({uniforms:{clock:{value:0}},transparent:true,depthWrite:false,
+   vertexShader:'varying vec2 xy; void main(){xy=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:lens})
+ const hole=new T.Mesh(new T.PlaneGeometry(11,11),shader)
+ groups.Shadow.add(hole)
+ const box=new T.BoxGeometry(1,1,1),edges=new T.EdgesGeometry(box)
+ box.dispose()
+ function frame(parent:T.Group,x:number,y:number,z:number,w:number,h:number,d:number,color:number,opacity:number){
+   const lines=new T.LineSegments(edges,new T.LineBasicMaterial({color,opacity,transparent:true}))
+   lines.position.set(x,y,z);lines.scale.set(w,h,d);parent.add(lines)
+ }
+ for(let i=0;i<28;i++){
+   const z=9-i*2
+   for(const x of [-5,5])for(const y of [-3,0,3]){
+     frame(groups['Time cube'],x,y,z,3,3,2,i%4?0x819cff:0xffba74,.6)
+     frame(groups['Time cube'],x,y,z,2.8,2.74,1.8,0xbed8ff,.18)
+   }
+   frame(groups['Time cube'],0,0,z,7,9,2,0x819cff,.19)
+   if(i%3===0)frame(groups.Shadow,0,0,z-12,14,10,5,0x89a7f9,.16)
+ }
+ for(let i=0;i<13;i++){
+   const s=6.9-i*.5
+   frame(groups['Time cube'],0,0,-14-i*.7,s,s,.24,0xffd8a5,.83)
+ }
+ const sun=new T.Mesh(new T.SphereGeometry(.46,32,24),new T.MeshBasicMaterial({color:0xffdfa1}))
+ const light=new T.PointLight(0xffebce,32)
+ groups.Orbits.add(sun,light,new T.AmbientLight(0xdfeaff,.65))
+ const planets=worlds.map(([name,,color],i)=>{
+   const r=.88+i*.614
+   const path=new T.Mesh(new T.RingGeometry(r-.008,r+.008,144),new T.MeshBasicMaterial({side:T.DoubleSide,color:0x536488}))
+   path.rotation.x=-Math.PI/2
+   const planet=new T.Mesh(new T.SphereGeometry([.08,.11,.13,.1,.28,.24,.17,.17][i],32,20),new T.MeshStandardMaterial({color}))
+   if(name==='Saturn'){
+     const ring=new T.Mesh(new T.RingGeometry(.28,.42,72),new T.MeshBasicMaterial({color,side:T.DoubleSide,transparent:true,opacity:.65}))
+     ring.rotation.x=1.23;planet.add(ring)
+   }
+   groups.Orbits.add(path,planet)
+   return planet
+ })
+ let current=initial,moving=motion,elapsed=0,last=0,visible=true,raf=0,dirty=true
+ const reset=()=>{
+   const v=current
+   for(const [name,group] of Object.entries(groups))group.visible=name===v
+   camera.position.set(0,v==='Orbits'?9:v==='Galaxy'?5:0,v==='Time cube'?7:v==='Orbits'?10:11)
+   orbit.target.set(0,0,0);orbit.update();dirty=true
+ }
+ function setDay(d:number){
+   planets.forEach((planet,i)=>{
+     const phi=i*2.39+angle(d,worlds[i][1])*Math.PI/180,r=.88+i*.614
+     planet.position.set(Math.cos(phi)*r,0,-Math.sin(phi)*r)
+   })
+   dirty=true
+ }
+ function draw(now:number){
+   if(!visible||document.hidden)return
+   raf=requestAnimationFrame(draw)
+   if(!dirty&&(!moving||now-last<33))return
+   const dt=Math.min(.06,(now-last)/1000);last=now;dirty=false
+   if(moving)elapsed+=dt
+   sky.rotation.y=elapsed*.006;galaxy.rotation.y=elapsed*.035
+   groups['Time cube'].position.z=Math.sin(elapsed*.23)*2.8
+   shader.uniforms.clock.value=elapsed
+   hole.quaternion.copy(camera.quaternion)
+   hole.rotateZ(-.21+.04*Math.sin(elapsed*.23))
+   renderer.render(scene,camera)
+ }
+ const wake=()=>{cancelAnimationFrame(raf);dirty=true;draw(performance.now())}
+ const resize=new ResizeObserver(()=>{
+   const {clientWidth:w,clientHeight:h}=host
+   if(!w||!h)return
+   camera.aspect=w/h;camera.fov=w<h?70:52;camera.updateProjectionMatrix()
+   renderer.setSize(w,h);dirty=true
+ })
+ const observer=new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;wake()})
+ resize.observe(host);observer.observe(host)
+ orbit.addEventListener('change',()=>{dirty=true})
+ document.addEventListener('visibilitychange',wake)
+ setDay(days);reset();wake()
+ return {
+   reset, setDay, change(v:View){current=v;reset()},motion(v:boolean){moving=v},
+   zoom(f:number){camera.position.setLength(T.MathUtils.clamp(camera.position.length()*f,3,23));orbit.update();dirty=true},
+   destroy(){
+     cancelAnimationFrame(raf);observer.disconnect();resize.disconnect();orbit.dispose()
+     document.removeEventListener('visibilitychange',wake)
+     scene.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.LineSegments||o instanceof T.Points){o.geometry.dispose();o.material.dispose()}})
+     renderer.dispose();renderer.domElement.remove()
+   }
+ }
+}

@@ -115,6 +115,7 @@ const FundamentalIndicators = React.lazy(() => import('./components/FundamentalI
 const FreehandWorkspace = React.lazy(() => import('./components/FreehandWorkspace').then((m) => ({ default: m.FreehandWorkspace })));
 const CommunityChat = React.lazy(() => import('./components/CommunityChat').then((m) => ({ default: m.CommunityChat })));
 const BookSessionView = React.lazy(() => import('./components/BookSessionView').then((m) => ({ default: m.BookSessionView })));
+const BlackHole = React.lazy(() => import('./components/observatory/BlackHole'));
 const TradingResearchCenter = React.lazy(() => import('./components/TradingResearchCenter').then((m) => ({ default: m.TradingResearchCenter })));
 
 const CalmingSuiteMaster = React.lazy(() => import('./components/calming/CalmingSuiteMaster').then((m) => ({ default: m.CalmingSuiteMaster })));
@@ -298,6 +299,16 @@ export default function App() {
     return ()=>clearTimeout(timer);
   },[currentUser?.id]);
   // Predict the most frequent next screens for this account, once the current view is idle.
+  // Memory only. Never send a student's navigation trail to other clients.
+  const skyTrail=React.useRef<{owner?:string;steps:{name:string;at:number}[]}>({steps:[]})
+  useEffect(()=>{
+    const owner=currentUser?.id
+    if(skyTrail.current.owner!==owner)skyTrail.current={owner,steps:[]}
+    if(!owner||['ADMIN','PRIME_AGENT','BLACK_HOLE'].includes(activeTab))return
+    const name=CATEGORY_SUMMARIES[activeTab]?.name
+    const steps=skyTrail.current.steps
+    if(name&&steps[0]?.name!==name)skyTrail.current.steps=[{name,at:Date.now()},...steps.slice(0,29)]
+  },[currentUser?.id,activeTab])
   const precedingTab=React.useRef('')
   useEffect(()=>{
     if(!currentUser?.id){precedingTab.current='';return}
@@ -1534,6 +1545,7 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'BLACK_HOLE' && <BlackHole key={currentUser?.id} owner={currentUser?.id} trades={trades} steps={skyTrail.current.owner===currentUser?.id?skyTrail.current.steps:[]} />}
         {activeTab === 'RESEARCH' && (
           <TradingResearchCenter />
         )}
