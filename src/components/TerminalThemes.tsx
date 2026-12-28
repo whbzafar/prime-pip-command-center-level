@@ -84,9 +84,9 @@ export function TerminalThemes() {
                       aria-pressed={id === t.id}
                       data-testid={'theme-' + t.id}
                       onClick={() => pick(t.id)}
-                      className="pp-theme-card"
+                      className="pp-theme-card" data-look={t.id}
                     >
-                      <span className="pp-theme-preview" aria-hidden>
+                      {t.id !== 'event-horizon' && <span className="pp-theme-preview" aria-hidden>
                         <svg viewBox="0 0 200 66" width="100%" role="presentation">
                           <rect width="200" height="66" rx="6" fill={t.surface} />
                           {[17,33,49].map(y=><path key={y} d={'M8 '+y+'h184'} stroke={t.overlay} strokeWidth=".6"/>)}
@@ -99,7 +99,7 @@ export function TerminalThemes() {
                         <span className="dots">
                           {[t.red, t.orange, t.yellow, t.green, t.blue, t.purple].map((c,i) => <i key={i} style={{ background: c }} />)}
                         </span>
-                      </span>
+                      </span>}
                       <span className="pp-theme-name">
                         <span>{t.name}</span>
                         {id === t.id && <Check size={14} style={{ color: t.accent }} />}

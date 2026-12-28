@@ -4,9 +4,9 @@ import { TERMINAL_THEMES, buildThemeVars, contrast, applyTerminalTheme, mix } fr
 const HEX = /^#[0-9a-f]{6}$/i;
 
 describe('terminal themes', () => {
-  it('ships ten themes with unique ids and valid colours', () => {
-    expect(TERMINAL_THEMES).toHaveLength(10);
-    expect(new Set(TERMINAL_THEMES.map((t) => t.id)).size).toBe(10);
+  it('ships eleven themes with unique ids and valid colours', () => {
+    expect(TERMINAL_THEMES).toHaveLength(11);
+    expect(new Set(TERMINAL_THEMES.map((t) => t.id)).size).toBe(11);
     for (const t of TERMINAL_THEMES) {
       for (const [k, v] of Object.entries(t)) if (typeof v === 'string' && v.startsWith('#')) expect(v, `${t.id}.${k}`).toMatch(HEX);
     }

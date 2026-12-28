@@ -24,6 +24,12 @@ export interface TerminalTheme {
 
 export const TERMINAL_THEMES: TerminalTheme[] = [
   {
+    id: 'event-horizon', name: 'Event Horizon', tagline: 'Starlight · copper · infinite depth', finish: 'glass',
+    crust: '#040715', base: '#0d1427', surface: '#1b2844', overlay: '#39496b', muted: '#a4b4cf', text: '#edf4ff',
+    accent: '#a8d8ff', red: '#ff8291', orange: '#ffab78', yellow: '#ffda9f', green: '#56e5b3', teal: '#65dbce',
+    cyan: '#98dcff', sky: '#80beff', blue: '#729fff', indigo: '#939ff8', purple: '#b59efc', pink: '#f1a5d3',
+  },
+  {
     id: 'catppuccin-mocha', name: 'Iris Glass', tagline: 'Violet haze · soft glass', finish: 'glass',
     crust: '#0c0b16', base: '#17162a', surface: '#2b2a3c', overlay: '#434252', muted: '#9998a1', text: '#ececee',
     accent: '#c4a6ff', red: '#f38ba8', orange: '#fab387', yellow: '#f9e2af', green: '#a6e3a1', teal: '#94e2d5',
