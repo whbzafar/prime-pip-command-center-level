@@ -41,8 +41,8 @@ export function Viewer({item,close,mute,next}:{key?:number;item:Exhibit;close:()
 }
 export function Gallery({mute}:{mute:()=>void}){
  const [index,open]=useState(-1)
- return <><div className="bh-portals">{collection.map((c,i)=><button key={c.title} onClick={()=>open(i)}>
+ return <section className="bh-library"><small>Archive / 06 exhibits</small><h2>Recordings & photographs</h2><div className="bh-archive">{collection.map((c,i)=><button key={c.title} onClick={()=>open(i)}>
  <span style={c.image?{backgroundImage:'linear-gradient(transparent 30%,#030619ed),url('+c.image+')'}:{}}><small>{c.date}</small>{c.title}</span>
  </button>)}</div>
- {index>=0&&<Viewer key={index} item={collection[index]} mute={mute} close={()=>open(-1)} next={s=>open((index+s+collection.length)%collection.length)}/>}</>
+ {index>=0&&<Viewer key={index} item={collection[index]} mute={mute} close={()=>open(-1)} next={s=>open((index+s+collection.length)%collection.length)}/>}</section>
 }

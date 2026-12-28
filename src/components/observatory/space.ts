@@ -21,14 +21,15 @@ void main(){
  float radius=length(vec2(p.x,(p.y+.09)*6.));
  float wave=sin(radius*109.+cos(a*17.+clock*.4)*2.-clock*1.7);
  float dust=.75+.11*wave+.13*sin(87.*d+3.*sin(a*15.-clock*.6));
- vec3 blue=vec3(.22,.4,1.);
- vec3 gold=vec3(1.,.39,.13);
+ vec3 blue=vec3(.04,.74,1.);
+ vec3 gold=vec3(1.,.32,.045);
  vec3 tint=mix(blue,gold,smoothstep(-.95,.95,p.x));
  float beams=(.84*exp(-d*18.)+.15*exp(-d*4.))*dust;
  vec3 c=shade*(haze*tint*.52+vec3(1.3,1.03,.75)*hot+beams*(tint+vec3(.45,.31,.2))+.12*exp(-arc*40.));
  c+=exp(-thin*26.)*dust*(vec3(1.,.68,.38)+tint)*(.75+.3*sin(32.*thin));
  c+=vec3(1.,.94,.83)*exp(-thin*190.)*1.5;
  c+=tint*.57*exp(-abs(p.y)*8.-abs(p.x-1.)*2.);
+ c+=shade*vec3(.45,.07,.78)*haze*(.4+.16*sin(clock*1.2+a*3.));
  float fade=1.-smoothstep(1.4,2.59,r);
  gl_FragColor=vec4(c,fade*(1.-shade+shade*min(1.,length(c)*1.9)));
 }`
@@ -66,24 +67,40 @@ export function mount(host:HTMLDivElement,initial:View,motion:boolean,days:numbe
    vertexShader:'varying vec2 xy; void main(){xy=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:lens})
  const hole=new T.Mesh(new T.PlaneGeometry(11,11),shader)
  groups.Shadow.add(hole)
- const box=new T.BoxGeometry(1,1,1),edges=new T.EdgesGeometry(box)
- box.dispose()
- function frame(parent:T.Group,x:number,y:number,z:number,w:number,h:number,d:number,color:number,opacity:number){
-   const lines=new T.LineSegments(edges,new T.LineBasicMaterial({color,opacity,transparent:true}))
-   lines.position.set(x,y,z);lines.scale.set(w,h,d);parent.add(lines)
- }
- for(let i=0;i<28;i++){
-   const z=9-i*2
-   for(const x of [-5,5])for(const y of [-3,0,3]){
-     frame(groups['Time cube'],x,y,z,3,3,2,i%4?0x819cff:0xffba74,.6)
-     frame(groups['Time cube'],x,y,z,2.8,2.74,1.8,0xbed8ff,.18)
+ // Project a rotating 4-cube from w=3.2. Vertices joined by one
+ // changed bit form its 32 edges. Reuse the buffers on every frame.
+ const cube=groups['Time cube']
+ const vertices=Array.from({length:16},(_,i)=>[1,2,4,8].map(mask=>i&mask?1:-1))
+ const links:number[]=[],rgb:number[]=[]
+ vertices.forEach((_,i)=>{
+   for(const mask of [1,2,4,8])if(!(i&mask)){
+     links.push(i,i|mask)
+     const color=new T.Color(mask===8?0xd490ff:i<8?0x4cfaff:0xffa548)
+     rgb.push(color.r,color.g,color.b,color.r,color.g,color.b)
    }
-   frame(groups['Time cube'],0,0,z,7,9,2,0x819cff,.19)
-   if(i%3===0)frame(groups.Shadow,0,0,z-12,14,10,5,0x89a7f9,.16)
- }
- for(let i=0;i<13;i++){
-   const s=6.9-i*.5
-   frame(groups['Time cube'],0,0,-14-i*.7,s,s,.24,0xffd8a5,.83)
+ })
+ const xyz=new T.BufferAttribute(new Float32Array(48),3).setUsage(T.DynamicDrawUsage)
+ const lines=new T.BufferAttribute(new Float32Array(links.length*3),3).setUsage(T.DynamicDrawUsage)
+ const geometry=new T.BufferGeometry()
+ geometry.setAttribute('position',lines)
+ geometry.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
+ const wire=new T.LineSegments(geometry,new T.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.95,blending:T.AdditiveBlending}))
+ const nodes=new T.Points(new T.BufferGeometry().setAttribute('position',xyz),new T.ShaderMaterial({
+   transparent:true,blending:T.AdditiveBlending,depthWrite:false,
+   vertexShader:'void main(){vec4 v=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*v;gl_PointSize=clamp(280./max(1.,-v.z),12.,85.);}',
+   fragmentShader:'void main(){float r=length(gl_PointCoord-.5);gl_FragColor=vec4(.64,.91,1.,exp(-10.*r)+exp(-55.*r)*2.);}'
+ }))
+ wire.frustumCulled=nodes.frustumCulled=false
+ cube.add(wire,nodes)
+ function project(t:number){
+   const c=Math.cos(.22*t+.35),s=Math.sin(.22*t+.35)
+   vertices.forEach(([x,y,z,w],i)=>{
+     const scale=3.12/(3.2-x*s-w*c)
+     xyz.setXYZ(i,(x*c-w*s)*scale,y*scale,z*scale)
+   })
+   links.forEach((v,i)=>lines.setXYZ(i,xyz.getX(v),xyz.getY(v),xyz.getZ(v)))
+   xyz.needsUpdate=lines.needsUpdate=true
+   cube.rotation.set(.28+.15*Math.sin(t*.2),.53+t*.09,-.19)
  }
  const sun=new T.Mesh(new T.SphereGeometry(.46,32,24),new T.MeshBasicMaterial({color:0xffdfa1}))
  const light=new T.PointLight(0xffebce,32)
@@ -146,7 +163,7 @@ export function mount(host:HTMLDivElement,initial:View,motion:boolean,days:numbe
    const dt=Math.min(.06,(now-last)/1000);last=now;dirty=false
    if(moving)elapsed+=dt
    sky.rotation.y=elapsed*.006;galaxy.rotation.y=elapsed*.035
-   groups['Time cube'].position.z=Math.sin(elapsed*.23)*2.8
+   if(current==='Time cube')project(elapsed)
    shader.uniforms.clock.value=elapsed
    hole.quaternion.copy(camera.quaternion)
    hole.rotateZ(-.21+.04*Math.sin(elapsed*.23))
@@ -156,7 +173,7 @@ export function mount(host:HTMLDivElement,initial:View,motion:boolean,days:numbe
  const resize=new ResizeObserver(()=>{
    const {clientWidth:w,clientHeight:h}=host
    if(!w||!h)return
-   camera.aspect=w/h;camera.fov=w<h?70:52;camera.updateProjectionMatrix()
+   camera.aspect=w/h;camera.fov=w<h?Math.min(105,70*h/w):52;camera.updateProjectionMatrix()
    renderer.setSize(w,h);wake()
  })
  const observer=new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;wake()})
