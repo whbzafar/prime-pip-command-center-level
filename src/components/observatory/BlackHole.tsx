@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {ArrowUpRight,Maximize2,Minimize2,Music2,Pause,Play,RotateCcw,Minus,Plus} from 'lucide-react'
+import {Maximize2,Minimize2,Music2,Pause,Play,RotateCcw,Minus,Plus} from 'lucide-react'
 import type {Trade} from '../../types'
 import {angle,myJournal,observations,places,worlds,type Sample,type View} from './science'
 import './space.css'
@@ -7,24 +7,15 @@ import './space.css'
 const channels=['Past','Present','Future','Reflection'] as const
 type Channel=typeof channels[number]
 const destinations:Record<Channel,View>={Past:'Time cube',Present:'Shadow',Future:'Orbits',Reflection:'Galaxy'}
-const archive=['KSC-19690716-MH-NAS01-0001-Apollo_11_Launch_President_Johnson_Jack_King_Narration_Press_Site-B_1372','KSC-20090716-MH-NAS01-0001-Apollo_11_Restored_Moonwalk-HM_795']
-function Link({url,children}:{url:string;children:React.ReactNode}){
- return <a href={url} target="_blank" rel="noopener noreferrer">{children} <ArrowUpRight size={14}/></a>
-}
+import {Gallery,Viewer,type Exhibit} from './Gallery'
+const Transit=React.lazy(()=>import('./Transit'))
+const Physics=React.lazy(()=>import('./Physics'))
 type RoomProps={owner?:string;trades:Trade[];steps:{name:string;at:number}[]}
-function Past({owner,trades,mute,steps}:RoomProps&{mute:()=>void}){
- const [index,pick]=useState(1)
- const id=archive[index]
- const [error,fail]=useState(false)
+function Past({owner,trades,steps}:RoomProps){
  const rows=myJournal(owner,trades)
  return <>
- <small>NASA archive · Apollo 11</small>
- <h2>{index?'The first steps':'Departure from Earth'}</h2>
- <div className="bh-row">{['16 Jul 1969 · Launch','21 Jul UTC · Moonwalk'].map((s,i)=><button key={s} aria-pressed={index===i} onClick={()=>{pick(i);fail(false)}}>{s}</button>)}</div>
- <video aria-label="Historical NASA archive footage" key={id} controls playsInline preload="metadata" onPlay={mute} onError={()=>fail(true)} src={'https://images-assets.nasa.gov/video/'+id+'/'+id+'~medium.mp4'}/>
- {error&&<p>Video could not load here. Try NASA’s archive below.</p>}
- <p>{index?'Neil Armstrong stepped onto the Moon, followed by Buzz Aldrin. Michael Collins remained in lunar orbit.':'Saturn V lifted off from Kennedy Space Center carrying Armstrong, Aldrin and Collins.'} Recorded footage, shown in replay.</p>
- <Link url={'https://images.nasa.gov/details/'+id}>NASA film record</Link> <Link url="https://www.nasa.gov/wp-content/uploads/static/history/alsj/a11/video11.html">Mission journal</Link>
+ <small>Archive / Six time cubes</small><h2>Walk through time</h2>
+ <p>Open a cube to play a recording or magnify an observation. Start with the Crab Nebula. Slide across the same filaments a quarter-century apart.</p>
  <details><summary>My journey · {steps.length} recent visits</summary>
  <p>Private to this session. The most recent visit appears first. Reloading clears this list.</p>
  <ol>{steps.map(v=><li key={v.at}>{new Date(v.at).toLocaleTimeString()} · {v.name}</li>)}</ol>
@@ -70,15 +61,16 @@ function Present(){
  </>}
  {!s&&<p role="status">{failed?'No verified sample available. Retrying automatically.':'Checking the latest measurement…'}</p>}
  <p>Charged particles flow away from the Sun. This reading measures their speed near Earth. The graph shows up to 60 valid samples. Checked every two minutes.</p>
- <Link url="https://www.swpc.noaa.gov/products/real-time-solar-wind">NOAA</Link> <Link url="https://www.nasa.gov/live/">NASA live broadcasts</Link>
+  
  <details><summary>Why can’t we see a distant galaxy live?</summary>
  <p>Light travels at a finite speed. Andromeda is about 2.5 million light-years away, so the light arriving today left it about 2.5 million years ago. The room is a visual model. The glowing disk illustrates light bending around a dark shadow.</p>
- <Link url="https://science.nasa.gov/universe/black-holes/anatomy/">Black hole anatomy</Link></details>
+ </details>
  </>
 }
 function Library(){
+ const [item,open]=useState<Exhibit|null>(null)
  const [q,type]=useState('Andromeda')
- const [result,set]=useState<{url:string;title:string;id:string}[]>([])
+ const [result,set]=useState<{url:string;title:string;id:string;note:string}[]>([])
  const [status,say]=useState('')
  const controller=useRef<AbortController|null>(null)
  useEffect(()=>()=>controller.current?.abort(),[])
@@ -91,15 +83,15 @@ function Library(){
      const r=await fetch('https://images-api.nasa.gov/search?media_type=image&q='+encodeURIComponent(term.trim()),{signal:AbortSignal.any([ctl.signal,AbortSignal.timeout(12000)])})
      if(!r.ok)throw Error()
      const json=await r.json()
-     const images=json.collection.items.slice(0,12).map((item:any)=>({url:item.links?.[0]?.href?.replace(/^http:/,'https:'),title:item.data?.[0]?.title,id:item.data?.[0]?.nasa_id})).filter((x:any)=>x.id&&/^https:\/\/images-assets\.nasa\.gov\//.test(x.url))
+     const images=json.collection.items.slice(0,12).map((item:any)=>({url:item.links?.[0]?.href?.replace(/^http:/,'https:'),note:[item.data?.[0]?.photographer,item.data?.[0]?.center,item.data?.[0]?.description].filter(Boolean).join(" · "),title:item.data?.[0]?.title,id:item.data?.[0]?.nasa_id})).filter((x:any)=>x.id&&/^https:\/\/images-assets\.nasa\.gov\//.test(x.url))
      if(!ctl.signal.aborted){set(images);say(images.length?'Archive imagery and illustrations · open for credits and details.':'No matching image. Try another name.')}
    }catch{if(!ctl.signal.aborted)say('Archive unavailable. Please try again later.')}
  }
  return <section className="bh-library"><small>NASA image library · archived</small><h2>Explore the sky</h2>
  <form className="bh-row" onSubmit={e=>{e.preventDefault();void search(q)}}><input value={q} aria-label="Star, planet or galaxy" maxLength={90} onChange={e=>type(e.target.value)}/><button>Search NASA</button></form>
- <div className="bh-row">{['Andromeda','Orion Nebula','Sirius','Saturn','M87'].map(name=><button key={name} onClick={()=>search(name)}>{name}</button>)}<Link url="https://eyes.nasa.gov/">NASA Eyes 3D</Link></div>
+ <div className="bh-row">{['Andromeda','Orion Nebula','Sirius','Saturn','M87'].map(name=><button key={name} onClick={()=>search(name)}>{name}</button>)}</div>
  <p role="status">{status}</p>
- <div className="bh-images">{result.map(x=><a key={x.id} href={'https://images.nasa.gov/details/'+encodeURIComponent(x.id)} target="_blank" rel="noreferrer"><img loading="lazy" alt="" src={x.url}/>{x.title}</a>)}</div></section>
+ <div className="bh-images">{result.map(x=><button key={x.id} onClick={()=>open({image:x.url,title:x.title,date:'NASA · '+x.id,note:x.note})}><img loading="lazy" alt="" src={x.url}/>{x.title}</button>)}</div>{item&&<Viewer item={item} close={()=>open(null)} mute={()=>{}}/>}</section>
 }
 function Reflection(){
  return <><small>Islamic perspectives · reflection</small><h2>Looking upward</h2>
@@ -108,31 +100,33 @@ function Reflection(){
  ['3:190–191','ali-imran/190-191','The creation of the heavens and Earth and the alternation of night and day invite remembrance and reflection. What changes in the sky over one night?'],
  ['6:97','al-anam/97','The stars offer guidance through darkness on land and sea. How might a traveller find direction before modern instruments?'],
  ['67:3–4','al-mulk/3-4','The passage invites the observer to look again at the order of the heavens. What do you notice on a second look?']
- ].map(([ref,path,note])=><div key={ref}><Link url={'https://quran.com/'+path}>Qur’an {ref}</Link><p>{note}</p></div>)}</>
+ ].map(([ref,path,note])=><div key={ref}><strong>Qur’an {ref}</strong><p>{note}</p></div>)}</>
 }
 
 export default function BlackHole({owner,trades,steps}:RoomProps){
  const host=useRef<HTMLDivElement>(null),room=useRef<HTMLDivElement>(null),player=useRef<HTMLAudioElement>(null)
  const engine=useRef<ReturnType<typeof import('./space').mount>|null>(null)
- const [tab,select]=useState<Channel>('Present'),[view,choose]=useState<View>('Shadow')
+ const [tab,select]=useState<Channel>('Past'),[view,choose]=useState<View>('Time cube')
+ const [lab,tool]=useState('Observatory'),[grade,tint]=useState('Ember')
+ const [focus,inspect]=useState('')
  const [days,seek]=useState(0),[moving,move]=useState(()=>!matchMedia('(prefers-reduced-motion: reduce)').matches)
  const [sound,play]=useState(false),[notice,warn]=useState(''),[full,expand]=useState(false),[fallback,flat]=useState(false)
- const latest=useRef({view,moving,days});latest.current={view,moving,days}
+ const latest=useRef({view,moving,days});latest.current={view,moving:moving&&lab==='Observatory',days}
  useEffect(()=>{
    let stopped=false
    import('./space').then(({mount})=>{
      if(stopped||!host.current)return
      const state=latest.current
-     engine.current=mount(host.current,state.view,state.moving,state.days)
+     engine.current=mount(host.current,state.view,state.moving,state.days,inspect)
    }).catch(()=>{if(!stopped)flat(true)})
-   function escape(e:KeyboardEvent){if(e.key==='Escape')expand(false)}
+   function escape(e:KeyboardEvent){if(e.key==='Escape'&&!room.current?.querySelector('dialog[open]'))expand(false)}
    document.addEventListener('keydown',escape)
    return ()=>{stopped=true;engine.current?.destroy();engine.current=null;document.removeEventListener('keydown',escape)}
  },[])
- useEffect(()=>engine.current?.change(view),[view])
- useEffect(()=>engine.current?.motion(moving),[moving])
+ useEffect(()=>{engine.current?.change(view)},[view])
+ useEffect(()=>engine.current?.motion(moving&&lab==='Observatory'),[moving,lab])
  useEffect(()=>engine.current?.setDay(days),[days])
- function enter(c:Channel){select(c);choose(destinations[c])}
+ function enter(c:Channel){tool("Observatory");inspect("");select(c);choose(destinations[c])}
  return <div ref={room} className={'bh-room'+(full?' bh-full':'')}>
  <header><div><small>Prime Pip / Observatory</small><h1>Black Hole</h1></div>
  <div className="bh-row">
@@ -140,15 +134,17 @@ export default function BlackHole({owner,trades,steps}:RoomProps){
  <button aria-pressed={sound} onClick={()=>{warn('');if(sound)player.current?.pause();else if(player.current){player.current.volume=.34;void player.current.play().catch(()=>warn('Audio unavailable.'))}}}><Music2 size={15}/>{sound?'Mute':'Sound'}</button>
  <button aria-label={full?'Exit full screen':'Full screen'} onClick={()=>expand(!full)}>{full?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button></div></header>
  {notice&&<p>{notice}</p>}
- <nav aria-label="Time gallery">{channels.map((c,i)=><button key={c} aria-pressed={c===tab} onClick={()=>enter(c)}><span>0{i+1}</span>{c}</button>)}</nav>
- <div className="bh-grid">
- <div className="bh-stage">
+ <div className="bh-row bh-tools">{['Observatory','Find a planet','Physics','NASA library'].map(t=><button key={t} aria-pressed={lab===t} onClick={()=>tool(t)}>{t}</button>)}</div>
+ {lab==='Observatory'&&<nav aria-label="Time gallery">{channels.map((c,i)=><button key={c} aria-pressed={c===tab} onClick={()=>enter(c)}><span>0{i+1}</span>{c}</button>)}</nav>}
+ <div className="bh-grid" style={lab==="Observatory"?undefined:{display:"none"}}>
+ <div className="bh-stage" data-grade={grade}>
  <div className="bh-canvas" aria-hidden ref={host}/>
- {fallback&&tab==='Future'&&<svg viewBox="-100 -100 200 200" style={{position:'absolute',inset:0,width:'100%',height:'100%',background:'#040714'}} aria-label="Orbital projection"><circle r="5" fill="#ffca77"/>{worlds.map(([name,period,color],i)=><g key={name}><circle r={10+9*i} stroke="#414966" strokeWidth=".45" fill="none"/><circle cx={10+9*i} r="2.7" fill={'#'+color.toString(16)} transform={'rotate('+(-angle(days,period)-137*i)+')'}/></g>)}</svg>}
+ {view==='Time cube'&&<Gallery mute={()=>player.current?.pause()}/>}
+ {fallback&&view==='Orbits'&&tab==='Future'&&<svg viewBox="-100 -100 200 200" style={{position:'absolute',inset:0,width:'100%',height:'100%',background:'#040714'}} aria-label="Orbital projection"><circle r="5" fill="#ffca77"/>{worlds.map(([name,period,color],i)=><g key={name}><circle r={10+9*i} stroke="#414966" strokeWidth=".45" fill="none"/><circle cx={10+9*i} r="2.7" fill={'#'+color.toString(16)} transform={'rotate('+(-angle(days,period)-137*i)+')'}/></g>)}</svg>}
  <div className="bh-caption"><small>{fallback?'Static artwork':'3D illustration'} / {view}</small>
- <span>{fallback?'WebGL unavailable':view==='Orbits'?'Adjust the day slider to advance the planets':'Drag to orbit · Pinch or scroll to zoom'}</span></div>
+ <span>{view==='Time cube'?'Choose an exhibit · Inspect, play or compare':fallback?'WebGL unavailable':view==='Orbits'?'Adjust the day slider to advance the planets':'Drag to orbit · Pinch or scroll to zoom'}</span></div>
  {!fallback&&<div className="bh-controls">
- <div className="bh-row">{places.map(v=><button key={v} aria-pressed={view===v} onClick={()=>choose(v)}>{v}</button>)}</div>
+ <div className="bh-row">{places.map(v=><button key={v} aria-pressed={view===v} onClick={()=>{inspect("");if(v==="Time cube")enter("Past");else if(v==="Orbits")enter("Future");else if(v==="Galaxy")enter("Reflection");else enter("Present")}}>{v}</button>)}</div>
  <div className="bh-row">
  <button aria-label={moving?'Pause motion':'Start motion'} onClick={()=>move(!moving)}>{moving?<Pause size={14}/>:<Play size={14}/>}</button>
  <button aria-label="Zoom in" onClick={()=>engine.current?.zoom(.78)}><Plus size={14}/></button>
@@ -156,16 +152,19 @@ export default function BlackHole({owner,trades,steps}:RoomProps){
  <button aria-label="Reset camera" onClick={()=>engine.current?.reset()}><RotateCcw size={14}/></button></div></div>}
  </div>
  <aside key={tab}>
- {tab==='Past'?<Past steps={steps} owner={owner} trades={trades} mute={()=>player.current?.pause()}/>:tab==='Present'?<Present/>:tab==='Reflection'?<Reflection/>:<>
+ {focus&&<div className="bh-focus"><small>Selected · {focus}</small><p>{worlds.find(w=>w[0]===focus)?.[1]||''}{view==='Orbits'?' Earth days per orbit':view==='Shadow'?'The bright arc illustrates light bent around the shadow. Zoom in to trace it.':'The spiral arms show a model of stellar density. Drag to see the disk edge-on.'}</p><button onClick={()=>{engine.current?.reset();inspect('')}}>Release focus</button></div>}
+ {tab==='Past'?<Past steps={steps} owner={owner} trades={trades}/>:tab==='Present'?(lab==='Observatory'?<Present/>:null):tab==='Reflection'?<Reflection/>:<>
  <small>Future · circular orbit model</small><h2>Advance time</h2>
  <div className="bh-stat">+{days} <em>Earth days</em></div>
  <input aria-label="Earth days forward" type="range" min="0" max="3650" value={days} onChange={e=>{seek(Number(e.target.value));choose('Orbits')}}/>
  <div className="bh-row">{[0,30,365,3650].map(d=><button key={d} onClick={()=>{seek(d);choose('Orbits')}}>{d===0?'Reset':'+'+d+' d'}</button>)}</div>
  <p>Angle travelled since day zero, modulo one orbit. Inner planets complete a revolution faster.</p>
- {worlds.map(([name,period,color])=><div className="bh-planet" key={name}><i style={{background:'#'+color.toString(16)}}/>{name}<b>{angle(days,period).toFixed(1)}°</b></div>)}
+ {worlds.map(([name,period,color])=><button className="bh-planet" key={name} onClick={()=>engine.current?.focus(name)}><i style={{background:'#'+color.toString(16)}}/>{name}<b>{angle(days,period).toFixed(1)}°</b></button>)}
  <p>Approximate periods with uniform motion, illustrative starting positions and compressed distances. These are relative changes only.</p>
- <Link url="https://science.nasa.gov/resource/orbits-and-keplers-laws/">Kepler’s laws</Link></>}
+ </>}
  </aside></div>
- <Library/>
+ {lab==='Observatory'&&<div className="bh-row"><small>Colour grade</small>{['Ember','Aurora','Indigo'].map(g=><button key={g} aria-pressed={g===grade} onClick={()=>tint(g)}>{g}</button>)}</div>}
+ {lab==='NASA library'&&<Library/>}
+ <React.Suspense fallback={<p>Preparing experiment…</p>}>{lab==='Find a planet'?<Transit/>:lab==='Physics'?<Physics/>:null}</React.Suspense>
  </div>
 }

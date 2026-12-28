@@ -33,7 +33,7 @@ void main(){
  gl_FragColor=vec4(c,fade*(1.-shade+shade*min(1.,length(c)*1.9)));
 }`
 
-export function mount(host:HTMLDivElement,initial:View,motion:boolean,days:number){
+export function mount(host:HTMLDivElement,initial:View,motion:boolean,days:number,pick:(s:string)=>void){
  const renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power'})
  renderer.setPixelRatio(Math.min(1.6,window.devicePixelRatio))
  host.appendChild(renderer.domElement)
@@ -101,22 +101,47 @@ export function mount(host:HTMLDivElement,initial:View,motion:boolean,days:numbe
    return planet
  })
  let current=initial,moving=motion,elapsed=0,last=0,visible=true,raf=0,dirty=true
+ let focused=-1
+ const el=renderer.domElement,ray=new T.Raycaster()
+ let start=[0,0]
+ function down(e:PointerEvent){start=[e.clientX,e.clientY]}
+ function up(e:PointerEvent){
+   if(Math.hypot(e.clientX-start[0],e.clientY-start[1])>5||current==='Time cube')return
+   const r=el.getBoundingClientRect()
+   ray.setFromCamera(new T.Vector2(2*(e.clientX-r.left)/r.width-1,1-2*(e.clientY-r.top)/r.height),camera)
+   if(current==='Orbits'){
+     const hit=ray.intersectObjects(planets,false)[0]
+     if(hit)focus(worlds[planets.findIndex(p=>p===hit.object)][0])
+   }else if(current==='Galaxy'||ray.intersectObject(hole).length){
+     camera.position.setLength(Math.max(3,camera.position.length()*.72));orbit.update();pick(current);wake()
+   }
+ }
+ function focus(name:string){
+   focused=worlds.findIndex(w=>w[0]===name)
+   if(focused<0)return
+   const p=planets[focused]
+   orbit.minDistance=.58
+   orbit.target.copy(p.position);camera.position.copy(p.position).add(new T.Vector3(.1,.55,1.25))
+   orbit.update();pick(name);wake()
+ }
+ el.addEventListener('pointerdown',down);el.addEventListener('pointerup',up)
  const reset=()=>{
+   focused=-1;orbit.minDistance=3;pick('')
    const v=current
    for(const [name,group] of Object.entries(groups))group.visible=name===v
    camera.position.set(0,v==='Orbits'?9:v==='Galaxy'?5:0,v==='Time cube'?7:v==='Orbits'?10:11)
-   orbit.target.set(0,0,0);orbit.update();dirty=true
+   orbit.target.set(0,0,0);orbit.update();wake()
  }
  function setDay(d:number){
    planets.forEach((planet,i)=>{
      const phi=i*2.39+angle(d,worlds[i][1])*Math.PI/180,r=.88+i*.614
      planet.position.set(Math.cos(phi)*r,0,-Math.sin(phi)*r)
    })
-   dirty=true
+   if(focused>=0)focus(worlds[focused][0]);else wake()
  }
  function draw(now:number){
    if(!visible||document.hidden)return
-   raf=requestAnimationFrame(draw)
+   if(moving)raf=requestAnimationFrame(draw)
    if(!dirty&&(!moving||now-last<33))return
    const dt=Math.min(.06,(now-last)/1000);last=now;dirty=false
    if(moving)elapsed+=dt
@@ -132,18 +157,18 @@ export function mount(host:HTMLDivElement,initial:View,motion:boolean,days:numbe
    const {clientWidth:w,clientHeight:h}=host
    if(!w||!h)return
    camera.aspect=w/h;camera.fov=w<h?70:52;camera.updateProjectionMatrix()
-   renderer.setSize(w,h);dirty=true
+   renderer.setSize(w,h);wake()
  })
  const observer=new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;wake()})
  resize.observe(host);observer.observe(host)
- orbit.addEventListener('change',()=>{dirty=true})
+ orbit.addEventListener('change',()=>{dirty=true;if(!moving)wake()})
  document.addEventListener('visibilitychange',wake)
  setDay(days);reset();wake()
  return {
-   reset, setDay, change(v:View){current=v;reset()},motion(v:boolean){moving=v},
-   zoom(f:number){camera.position.setLength(T.MathUtils.clamp(camera.position.length()*f,3,23));orbit.update();dirty=true},
+   focus, reset, setDay, change(v:View){current=v;reset()},motion(v:boolean){moving=v;wake()},
+   zoom(f:number){camera.position.sub(orbit.target);camera.position.setLength(T.MathUtils.clamp(camera.position.length()*f,orbit.minDistance,23)).add(orbit.target);orbit.update();wake()},
    destroy(){
-     cancelAnimationFrame(raf);observer.disconnect();resize.disconnect();orbit.dispose()
+     cancelAnimationFrame(raf);el.removeEventListener('pointerup',up);el.removeEventListener('pointerdown',down);observer.disconnect();resize.disconnect();orbit.dispose()
      document.removeEventListener('visibilitychange',wake)
      scene.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.LineSegments||o instanceof T.Points){o.geometry.dispose();o.material.dispose()}})
      renderer.dispose();renderer.domElement.remove()
