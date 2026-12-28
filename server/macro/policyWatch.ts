@@ -1,3 +1,4 @@
+import {dates,records} from './decisionSeed.js'
 import type {TvEvent} from './sources/tvCalendar.js'
 
 const banks=[
@@ -75,14 +76,19 @@ export function policyBoard(events:TvEvent[],archive:Archive|undefined,now:numbe
      counts:pattern(rows),pce:code==='USD'?factor('pce price index yoy'):null,core:factor('core inflation rate yoy'),cpi:factor('inflation rate yoy'),jobs:factor('unemployment rate')}
  })
 }
-let saved:Archive|undefined,pending:Promise<void>|undefined,retry=0,failed=false
+function initial():Archive|undefined{
+ if(Date.parse(dates.asOf)>Date.now())return
+ const csv=records.split('\n').map(row=>{const [id,date,value]=row.split(' ');return [id,'',date+'T00:00:00Z',date,value,''].join(',')})
+ return parseArchive('bank,bank_name,time_utc,date,rate,change_bp\n'+csv.join('\n'),dates,Date.now())
+}
+let saved:Archive|undefined=initial(),pending:Promise<void>|undefined,retry=0,failed=false
 const root='https://raw.githubusercontent.com/Interest-Rate-Decision/central-bank-interest-rates/main/data/'
 let cache:{at:number;source?:Archive;banks:ReturnType<typeof policyBoard>}|undefined
 export async function loadPolicy(events:()=>TvEvent[]){
  if(Date.now()>=retry){
    pending??=(async()=>{
      try{
-       const signal=AbortSignal.timeout(9000)
+       const signal=AbortSignal.timeout(45000)
        const [a,b]=await Promise.all(['decisions.csv','rates.json'].map(n=>fetch(root+n,{signal})))
        if(!a.ok||!b.ok)throw Error()
        const fresh=parseArchive(await a.text(),await b.json(),Date.now())
@@ -90,7 +96,7 @@ export async function loadPolicy(events:()=>TvEvent[]){
        saved=fresh;failed=false;retry=Date.now()+1800000
      }catch{failed=true;retry=Date.now()+60000}
    })().finally(()=>{pending=undefined})
-   if(!saved)await Promise.race([pending,new Promise<void>(resolve=>setTimeout(resolve,3500))])
+   if(!saved)await Promise.race([pending,new Promise<void>(resolve=>setTimeout(resolve,500))])
  }
  const checked=Date.now()
  if(!cache||cache.source!==saved||checked-cache.at>30000)cache={at:checked,source:saved,banks:policyBoard(events(),saved,checked)}
