@@ -14,8 +14,9 @@ type RoomProps={owner?:string;trades:Trade[];steps:{name:string;at:number}[]}
 function Past({owner,trades,steps}:RoomProps){
  const rows=myJournal(owner,trades)
  return <>
- <small>Archive / Six time cubes</small><h2>Walk through time</h2>
- <p>Open a cube to play a recording or magnify an observation. Start with the Crab Nebula. Slide across the same filaments a quarter-century apart.</p>
+ <small>04 dimensions / 16 vertices</small><h2>The tesseract</h2>
+ <p>Follow one gold edge as the inner cube passes through the outer one. This is a rotating four-dimensional cube projected into three dimensions. Its edges stay equal in four dimensions.</p>
+ <p>Drag to change your viewpoint. Pause to trace the 32 edges. Films and photographs are in Archive.</p>
  <details><summary>My journey · {steps.length} recent visits</summary>
  <p>Private to this session. The most recent visit appears first. Reloading clears this list.</p>
  <ol>{steps.map(v=><li key={v.at}>{new Date(v.at).toLocaleTimeString()} · {v.name}</li>)}</ol>
@@ -127,22 +128,22 @@ export default function BlackHole({owner,trades,steps}:RoomProps){
  useEffect(()=>engine.current?.motion(moving&&lab==='Observatory'),[moving,lab])
  useEffect(()=>engine.current?.setDay(days),[days])
  function enter(c:Channel){tool("Observatory");inspect("");select(c);choose(destinations[c])}
- return <div ref={room} className={'bh-room'+(full?' bh-full':'')}>
+ return <div ref={room} data-grade={grade} className={'bh-room'+(full?' bh-full':'')}>
  <header><div><small>Prime Pip / Observatory</small><h1>Black Hole</h1></div>
  <div className="bh-row">
  <audio ref={player} preload="none" loop src="/observatory-score.mp3" onPlay={()=>play(true)} onPause={()=>play(false)}/>
  <button aria-pressed={sound} onClick={()=>{warn('');if(sound)player.current?.pause();else if(player.current){player.current.volume=.34;void player.current.play().catch(()=>warn('Audio unavailable.'))}}}><Music2 size={15}/>{sound?'Mute':'Sound'}</button>
  <button aria-label={full?'Exit full screen':'Full screen'} onClick={()=>expand(!full)}>{full?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button></div></header>
  {notice&&<p>{notice}</p>}
- <div className="bh-row bh-tools">{['Observatory','Find a planet','Physics','NASA library'].map(t=><button key={t} aria-pressed={lab===t} onClick={()=>tool(t)}>{t}</button>)}</div>
+ <div className="bh-row bh-tools">{['Observatory','Archive','Find a planet','Physics','NASA library'].map(t=><button key={t} aria-pressed={lab===t} onClick={()=>tool(t)}>{t}</button>)}</div>
  {lab==='Observatory'&&<nav aria-label="Time gallery">{channels.map((c,i)=><button key={c} aria-pressed={c===tab} onClick={()=>enter(c)}><span>0{i+1}</span>{c}</button>)}</nav>}
  <div className="bh-grid" style={lab==="Observatory"?undefined:{display:"none"}}>
- <div className="bh-stage" data-grade={grade}>
+ <div className="bh-stage">
  <div className="bh-canvas" aria-hidden ref={host}/>
- {view==='Time cube'&&<Gallery mute={()=>player.current?.pause()}/>}
+
  {fallback&&view==='Orbits'&&tab==='Future'&&<svg viewBox="-100 -100 200 200" style={{position:'absolute',inset:0,width:'100%',height:'100%',background:'#040714'}} aria-label="Orbital projection"><circle r="5" fill="#ffca77"/>{worlds.map(([name,period,color],i)=><g key={name}><circle r={10+9*i} stroke="#414966" strokeWidth=".45" fill="none"/><circle cx={10+9*i} r="2.7" fill={'#'+color.toString(16)} transform={'rotate('+(-angle(days,period)-137*i)+')'}/></g>)}</svg>}
  <div className="bh-caption"><small>{fallback?'Static artwork':'3D illustration'} / {view}</small>
- <span>{view==='Time cube'?'Choose an exhibit · Inspect, play or compare':fallback?'WebGL unavailable':view==='Orbits'?'Adjust the day slider to advance the planets':'Drag to orbit · Pinch or scroll to zoom'}</span></div>
+ <span>{fallback?'WebGL unavailable':view==='Orbits'?'Adjust the day slider to advance the planets':'Drag to orbit · Pinch or scroll to zoom'}</span></div>
  {!fallback&&<div className="bh-controls">
  <div className="bh-row">{places.map(v=><button key={v} aria-pressed={view===v} onClick={()=>{inspect("");if(v==="Time cube")enter("Past");else if(v==="Orbits")enter("Future");else if(v==="Galaxy")enter("Reflection");else enter("Present")}}>{v}</button>)}</div>
  <div className="bh-row">
@@ -164,6 +165,7 @@ export default function BlackHole({owner,trades,steps}:RoomProps){
  </>}
  </aside></div>
  {lab==='Observatory'&&<div className="bh-row"><small>Colour grade</small>{['Ember','Aurora','Indigo'].map(g=><button key={g} aria-pressed={g===grade} onClick={()=>tint(g)}>{g}</button>)}</div>}
+ {lab==='Archive'&&<Gallery mute={()=>player.current?.pause()}/>}
  {lab==='NASA library'&&<Library/>}
  <React.Suspense fallback={<p>Preparing experiment…</p>}>{lab==='Find a planet'?<Transit/>:lab==='Physics'?<Physics/>:null}</React.Suspense>
  </div>

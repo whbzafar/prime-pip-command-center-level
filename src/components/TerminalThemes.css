@@ -163,20 +163,20 @@ html[data-pp-theme="event-horizon"] .prime-command-shell {
 }
 html[data-pp-theme="event-horizon"] .prime-command-shell::before {
   inset:0;
-  background:linear-gradient(90deg,#04071520,#0407159c 22%,#040715bb 64%,#04071530),
+  background:linear-gradient(90deg,#080b2312,#07082178 28%,#09081b90 68%,#04071515),
     url('./horizon.svg') center / 100% 100% no-repeat;
-  filter:none;
+  filter:saturate(1.36) contrast(1.07);
   animation:none;
   opacity:1;
 }
 html[data-pp-theme="event-horizon"] .prime-command-shell::after {
-  background:radial-gradient(ellipse at 9% 55%,#ff985233,transparent 23%),
-    radial-gradient(ellipse at 92% 54%,#719dff47,transparent 27%);
+  background:radial-gradient(ellipse at 9% 55%,#ff6b284d,transparent 34%), radial-gradient(ellipse at 66% 0%,#8726ed42,transparent 47%),
+    radial-gradient(ellipse at 92% 54%,#08bdff5c,transparent 38%);
   opacity:.64;
   animation:none;
 }
 html[data-pp-theme="event-horizon"] .prime-command-shell :is(.prime-card,.prime-card-elevated,.prime-premium-card,.prime-glass-card,.prime-glass-surface) {
-  background:linear-gradient(125deg,#233453dc,#0c1326ed 40%,#10152be8 86%,#2b2232e6);
+  background:linear-gradient(125deg,#133c52e8,#0c1225f5 39%,#151332ec 79%,#422136ef);
   border-color:#9bb6ed40;
   box-shadow:inset 0 1px #c9e8ff1a,0 10px 32px #01030b54;
 }
@@ -196,7 +196,7 @@ html[data-pp-theme="event-horizon"] .prime-command-shell button[aria-selected="t
     animation:pp-horizon-light 15s ease-in-out alternate infinite;
   }
 }
-@keyframes pp-horizon-light { from {opacity:.25} to {opacity:.95} }
+@keyframes pp-horizon-light { from {opacity:.55;transform:scale(1.03) translate(-1%,1%)} to {opacity:1;transform:scale(1.13) translate(3%,-2%)} }
 @media(max-width:999px) {
   html[data-pp-theme="event-horizon"] .prime-command-shell::before {
     background:linear-gradient(#04071566,#040715a6),url('./horizon.svg') center / 100% auto repeat-y;
