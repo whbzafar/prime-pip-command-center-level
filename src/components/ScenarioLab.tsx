@@ -1,4 +1,4 @@
-import {FedPanel} from './FedPanel';
+import {PolicyWatch} from './PolicyWatch';
 import React, { useEffect, useMemo, useState } from 'react';
 import { FlaskConical, Play, Plus, X, ArrowRight, TrendingUp, TrendingDown, Info } from 'lucide-react';
 
@@ -56,7 +56,7 @@ export const ScenarioLab: React.FC = () => {
 
   return (
     <div className="space-y-4" data-testid="scenario-lab">
-      <FedPanel/>
+      <PolicyWatch/>
       <div className="aurora-tilt relative rounded-3xl border border-fuchsia-400/30 bg-gradient-to-br from-fuchsia-500/10 via-slate-950 to-slate-950 p-5">
         <div className="flex items-center gap-3"><span className="grid place-items-center w-11 h-11 rounded-2xl bg-fuchsia-500 text-slate-950"><FlaskConical className="w-5 h-5" /></span>
           <div><div className="font-military font-bold text-lg text-white tracking-wide">Scenario Lab · What if?</div><div className="text-[12px] text-slate-400">Choose an event below. Compare the original score with the simulated score. A flip means the model changed direction. These scenarios are hypothetical and do not change live data.</div></div></div>

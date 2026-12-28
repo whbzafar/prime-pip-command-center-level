@@ -1,3 +1,5 @@
+import {loadPolicy} from '../macro/policyWatch.js';
+import {calendarLastFetch,getAllEvents} from '../macro/sources/tvCalendar.js';
 import {meetingOdds} from '../macro/meetingOdds.js';
 import {fedRates} from '../macro/fedRates.js';
 import { latestCurve } from '../macro/sources/fred.js';
@@ -108,6 +110,17 @@ macroRouter.get('/meeting-odds', async (_req:Request,res:Response)=>{
   const data=await meetingOdds()
   res.setHeader('Cache-Control','public, max-age=60')
   res.status(data?200:503).json({ok:!!data,data})
+});
+
+macroRouter.get('/policy-watch',async (_req:Request,res:Response)=>{
+  try{
+    void getSnapshot().catch(()=>{})
+    const data=await loadPolicy(getAllEvents)
+    const calendarAt=calendarLastFetch()
+    if(!calendarAt||Date.now()-calendarAt>1800000)for(const bank of data.banks)bank.forecast=null
+    res.setHeader('Cache-Control','private, max-age=30')
+    res.json({ok:true,data:{...data,calendarAt}})
+  }catch{res.status(503).json({ok:false,error:'Rates temporarily unavailable'})}
 });
 
 macroRouter.get('/fed-rates', async (_req:Request,res:Response)=>{
