@@ -1,3 +1,4 @@
+import {fetchMonths,validPoints} from '../server/macro/bondHistory.js';
 /**
  * Collects the yields that the small production host cannot fetch itself and writes one JSON file:
  *   AUD 2Y/10Y  Reserve Bank of Australia table F2 (blocks the production host)
@@ -8,7 +9,7 @@
  */
 import fs from 'fs';
 import {collectSeries,monitored} from '../server/macro/sources/seriesBackup.js';
-import { parseRba } from '../server/macro/sources/yields.js';
+import { parseEcb,parseRba } from '../server/macro/sources/yields.js';
 import { tvDailyBars } from './tvHistory.js';
 
 const out = process.argv[2] || 'yields.json';
@@ -62,5 +63,37 @@ const fred=Object.fromEntries(await Promise.all(monitored.map(async id=>{
   console.log(id,rows.length,rows.at(-1)?.date||'unavailable');
   return [id,rows] as const;
 })));
+// Additional Scenario Lab fallback. Keep macro exports intact if any provider fails.
+const monthly:Record<string,unknown>={},daily:Record<string,unknown>={}
+const codes=['USD','EUR','GBP','JPY','CAD','AUD','NZD','CHF']
+await Promise.all(codes.map(async code=>{
+  try{
+    const rows=await fetchMonths(code,Date.now())
+    if(rows.length)monthly[code]=rows.slice(-24)
+  }catch{console.warn(code,'monthly yield unavailable')}
+}))
+try{
+  const ecb=async (tenor:string)=>{
+    const url='https://data-api.ecb.europa.eu/service/data/YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_'+tenor+'?format=csvdata'
+    const r=await fetch(url,{signal:AbortSignal.timeout(30000)})
+    if(!r.ok)throw Error()
+    return validPoints([...parseEcb(await r.text())].map(([date,value])=>({date,value})),Date.now()).at(-1)
+  }
+  const [two,ten]=await Promise.all([ecb('2Y'),ecb('10Y')])
+  if(two&&ten&&two.date===ten.date&&Date.now()-Date.parse(ten.date)<8*DAY)daily.EUR={two,ten,source:'ECB euro-area AAA government yield curve'}
+}catch{console.warn('ECB daily curve unavailable')}
+await Promise.all(['US','GB','JP','CA','AU','NZ','CH'].map(async country=>{
+  const code=codes.find(c=>c.startsWith(country))!
+  try{
+    const read=async (t:string)=>{
+      const existing=series[code+'_'+t]
+      const pts=existing?existing.map(([date,value])=>({date,value})):(await tvDailyBars('TVC:'+country+t.padStart(3,'0'),40,18000)).map(b=>({date:b.date,value:b.close}))
+      return validPoints(pts,Date.now()).at(-1)
+    }
+    const two=await read('2Y'),ten=await read('10Y')
+    if(two&&ten&&two.date===ten.date&&Date.now()-Date.parse(ten.date)<8*DAY)
+      daily[code]={two,ten,source:sources[code]||'TradingView daily government bond closes'}
+  }catch{console.warn(code,'daily curve unavailable')}
+}))
 fs.mkdirSync(out.split('/').slice(0, -1).join('/') || '.', { recursive: true });
-fs.writeFileSync(out, JSON.stringify({ generatedAt: new Date().toISOString(), source: 'RBA table F2 + TradingView', sources, series, fred }));
+fs.writeFileSync(out, JSON.stringify({ generatedAt: new Date().toISOString(), source: 'RBA table F2 + TradingView', sources, series, fred, daily, monthly }));
