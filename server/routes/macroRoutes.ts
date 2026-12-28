@@ -1,3 +1,4 @@
+import {bondHistory} from '../macro/bondHistory.js';
 import {loadPolicy} from '../macro/policyWatch.js';
 import {calendarLastFetch,getAllEvents} from '../macro/sources/tvCalendar.js';
 import {meetingOdds} from '../macro/meetingOdds.js';
@@ -111,6 +112,13 @@ macroRouter.get('/meeting-odds', async (_req:Request,res:Response)=>{
   res.setHeader('Cache-Control','public, max-age=60')
   res.status(data?200:503).json({ok:!!data,data})
 });
+
+macroRouter.get('/policy-yields/:currency',(req:Request,res:Response)=>{
+  const data=bondHistory(String(req.params.currency))
+  if(!data)return res.status(400).json({ok:false,error:'Unknown currency'})
+  res.setHeader('Cache-Control','private, max-age='+(data.pending?2:60))
+  return res.json({ok:true,data})
+})
 
 macroRouter.get('/policy-watch',async (_req:Request,res:Response)=>{
   try{
