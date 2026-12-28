@@ -5,6 +5,7 @@ import './policyWatch.css'
 
 type Board=Awaited<ReturnType<typeof loadPolicy>>&{calendarAt:number}
 type Bank=Board['banks'][number]
+const BondHistory=React.lazy(()=>import('./BondHistory'))
 const names=['Cut','Hold','Hike']
 const pct=(v:number)=>v.toFixed(2)+'%'
 const direction=(v:number)=>names[1+Math.sign(v)]
@@ -37,6 +38,24 @@ function History({bank}:{bank:Bank}){
  <small>{rows.length} records · Change vs previous listed rate. Some meetings may be missing. {bank.code==='USD'?'History uses the upper bound.':''}</small>
  </div>
 }
+function Drivers({b}:{b:Bank}){
+ const c=b.code
+ const metric=c==='USD'?b.pce:b.cpi
+ const unit=c==='USD'?'PCE':c==='EUR'?'HICP':'CPI'
+ const [lo,hi]=c==='CHF'?[0,2]:c==='AUD'?[2,3]:c==='CAD'||c==='NZD'?[1,3]:[2,2]
+ const goal=c==='CHF'?'Price stability · 0% to below 2%':lo===hi?'Target · 2%':'Target band · '+lo+'–'+hi+'% (midpoint '+(lo+hi)/2+'%)'
+ const above=metric&&(metric.value>hi||c==='CHF'&&metric.value===2)
+ const below=metric&&metric.value<lo
+ return <section className="pw-note">
+ <h4>What moves the policy rate?</h4>
+ <strong>{unit} inflation · {goal}</strong>
+ {metric?<p>Latest YoY · {pct(metric.value)} on {when(metric.date)}. {above?'Above the benchmark. Persistent price pressure can delay cuts or favour a hike.':below?'Below the benchmark. If demand is weak, easing becomes more plausible.':'At the target or inside its range. Look for persistence and labour-market changes.'}</p>:<p>Recent {unit} release unavailable. No target comparison.</p>}
+ {b.core&&<p>Core inflation · {pct(b.core.value)} YoY on {when(b.core.date)}. Persistent underlying inflation can keep rates elevated.</p>}
+ <p><b>Upward pressure</b> · Faster wage growth, resilient demand or rising import costs can push prices higher.</p>
+ <p><b>Downward pressure</b> · Rising unemployment, weaker spending or tighter credit can reduce demand.</p>
+ <small>Medium-term benchmarks, not automatic triggers. A single release cannot determine the next decision. Dates refer to releases.</small>
+ </section>
+}
 function Details({b}:{b:Bank;key?:string}){
  const [last,prev]=b.rows,total=b.counts.reduce((a,x)=>a+x,0)
  return <div className="pw-detail"><div>
@@ -49,7 +68,7 @@ function Details({b}:{b:Bank;key?:string}){
  {!b.stale&&total>0&&b.forecast===null&&<><div className="pw-bars">{b.counts.map((n,i)=><i key={i} style={{flex:n}}/>)}</div>
  <div className="pw-line">{b.counts.map((n,i)=><span key={i}>{names[i]} {n}</span>)}</div><small>Historical counts only. These are not market odds.</small></>}
  </div>
- <h4>What could change the outlook?</h4>
+ <Drivers b={b}/><h4>Recent changes</h4>
  {[b.cpi,b.jobs].map((x,i)=><p key={i}>{i?'Unemployment':'Inflation YoY'} · {x?<><b>{pct(x.value)}</b>{x.previous!==null?' vs '+pct(x.previous):''} <small>· {when(x.date)}</small><br/>
  {x.previous!==null&&x.value!==x.previous?(i?x.value>x.previous?'Rising unemployment can support a cut.':'A tighter labour market can reduce pressure to cut.':x.value>x.previous?'Rising inflation can favour higher rates.':'Cooling inflation can give room to ease.'):''}</>:'Recent data unavailable'}</p>)}
  <p>Also watch · {b.watch}.</p>
@@ -57,6 +76,7 @@ function Details({b}:{b:Bank;key?:string}){
 }
 export function PolicyWatch(){
  const [board,set]=useState<Board>(),[error,fail]=useState(false),[code,select]=useState('USD'),[loading,busy]=useState(false)
+ const [yields,show]=useState(false)
  const [version,reload]=useState(0)
  useEffect(()=>{
    const controller=new AbortController()
@@ -78,11 +98,14 @@ export function PolicyWatch(){
  },[version])
  const selected=board?.banks.find(b=>b.code===code)
  return <><section className="pw">
- <div className="pw-line"><div><small>Scenario Lab / Monetary policy</small><h3>Central bank rates</h3></div><button disabled={loading} onClick={()=>reload(v=>v+1)}>{loading?'Checking…':'Refresh'}</button></div>
- <p>Latest announced rates · Select a currency to see its history and next meeting. Changes may take effect later.</p>
- {board&&<small>Checked {new Date(board.checked).toLocaleString()} · Checks every minute while visible</small>}
- {error&&<p role="alert">Refresh failed. {board?'Showing the previous snapshot.':'Retry shortly.'}</p>}
- {board&&(board.delayed||!board.calendarAt||board.checked-board.calendarAt>1800000)&&<p role="status">Partial update · {board.delayed?'Archive pending or delayed. ':''}{!board.calendarAt||board.checked-board.calendarAt>1800000?'Calendar refresh unconfirmed.':''}</p>}
+ <div className="pw-line"><div><small>Scenario Lab / Monetary policy</small><h3>{yields?'Government bond yields':'Central bank rates'}</h3></div><button disabled={loading} onClick={()=>reload(v=>v+1)}>{loading?'Checking…':'Refresh'}</button></div>
+ <div className="pw-line" style={{justifyContent:'flex-start'}}><button aria-pressed={!yields} onClick={()=>show(false)}>Policy rates</button><button aria-pressed={yields} onClick={()=>show(true)}>Yields</button></div>
+ <p>{yields?'Choose a currency to inspect its yield curve and historical trend.':'Latest announced rates · Select a currency for its history and next meeting. Changes may take effect later.'}</p>
+ {board&&!yields&&<small>Checked {new Date(board.checked).toLocaleString()} · Checks every minute while visible</small>}
+ {error&&!yields&&<p role="alert">Refresh failed. {board?'Showing the previous snapshot.':'Retry shortly.'}</p>}
+ {board&&!yields&&(board.delayed||!board.calendarAt||board.checked-board.calendarAt>1800000)&&<p role="status">Partial update · {board.delayed?'Archive pending or delayed. ':''}{!board.calendarAt||board.checked-board.calendarAt>1800000?'Calendar refresh unconfirmed.':''}</p>}
+ {yields?<><div className="pw-currencies" style={{margin:'16px 0'}}>{['USD','EUR','GBP','JPY','CAD','AUD','NZD','CHF'].map(c=><button key={c} aria-pressed={code===c} onClick={()=>select(c)}>{c}</button>)}</div>
+ <React.Suspense fallback={<p>Opening yields…</p>}><BondHistory key={code} code={code} version={version}/></React.Suspense></>:<>
  <div className="pw-grid">{board?.banks.map(b=><button key={b.code} aria-pressed={code===b.code} onClick={()=>select(b.code)}>
  <strong>{b.code}</strong><b>{rate(b)}</b><span>{outlook(b)}</span><small>{b.next?when(b.next):'Date pending'}</small></button>)}</div>
  {selected&&<Details key={selected.code} b={selected}/>}
@@ -91,5 +114,5 @@ export function PolicyWatch(){
  <p>Announcement dates in UTC. Schedules can change. 100 basis points (bp) = 1 percentage point. The USD tab shows futures pricing separately and uses a separate source.</p>
  </details>
  <p>Sources · <a href="https://interestratedecision.com/" target="_blank" rel="noreferrer">InterestRateDecision.com</a> · decisions and dates {board?.archiveAsOf?'as of '+new Date(board.archiveAsOf).toISOString().slice(0,10):''} · <a href="https://www.tradingview.com/economic-calendar/" target="_blank" rel="noreferrer">TradingView calendar</a> · latest releases and estimates.</p>
- </section>{code==='USD'&&<FedPanel/>}</>
+ </>}</section>{!yields&&code==='USD'&&<FedPanel/>}</>
 }

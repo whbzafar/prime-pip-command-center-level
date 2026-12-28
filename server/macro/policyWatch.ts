@@ -72,7 +72,7 @@ export function policyBoard(events:TvEvent[],archive:Archive|undefined,now:numbe
    }
    return {code,name,label,url,watch,rows,next,forecast,stale,conflict,waiting,
      low:meta&&meta.rate===current?.rate&&!stale?meta.low:null,
-     counts:pattern(rows),cpi:factor('inflation rate yoy'),jobs:factor('unemployment rate')}
+     counts:pattern(rows),pce:code==='USD'?factor('pce price index yoy'):null,core:factor('core inflation rate yoy'),cpi:factor('inflation rate yoy'),jobs:factor('unemployment rate')}
  })
 }
 let saved:Archive|undefined,pending:Promise<void>|undefined,retry=0,failed=false
