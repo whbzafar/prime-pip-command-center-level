@@ -1,0 +1,582 @@
+{
+  "generatedAt": "2026-12-28T13:19:13.375Z",
+  "started": "2026-12-28T13:18:52.797Z",
+  "runner": {
+    "node": "v22.24.0",
+    "platform": "linux/x64",
+    "host": "github-actions",
+    "credentialsPresent": {
+      "GITHUB_TOKEN": true,
+      "OPENALEX_MAILTO": false,
+      "S2_API_KEY": false,
+      "LIBRARIES_IO_API_KEY": false
+    }
+  },
+  "summary": {
+    "live_verified": 10,
+    "live_failed": 2,
+    "unreachable_from_this_host": 0,
+    "needs_credentials": 1
+  },
+  "sources": [
+    {
+      "source": "github",
+      "endpoint": "https://api.github.com/search/repositories?q=speech%20synthesis&sort=stars&per_page=8",
+      "httpStatus": 200,
+      "status": "live_verified",
+      "validation": "8/8 results have a name, an http(s) URL and provenance",
+      "latencyMs": 467,
+      "testedAt": "2026-12-28T13:18:53.265Z",
+      "resultCount": 8,
+      "authRequirement": "optional: GITHUB_TOKEN raises 60/h to 5000/h",
+      "remainingRestrictions": "none observed from this host",
+      "diagnosis": {
+        "kind": "ok",
+        "stage": "http",
+        "detail": "8 well-formed results",
+        "resolution": "Nothing to fix.",
+        "retryable": false,
+        "httpStatus": 200
+      },
+      "stageProbe": {
+        "stages": [
+          {
+            "stage": "dns",
+            "ok": true,
+            "ms": 0,
+            "detail": "140.82.114.5"
+          },
+          {
+            "stage": "tls",
+            "ok": true,
+            "ms": 8,
+            "detail": "TLSv1.3"
+          }
+        ],
+        "diagnosis": {
+          "kind": "ok",
+          "stage": "tls",
+          "detail": "TCP and TLSv1.3 handshake succeeded",
+          "resolution": "Nothing to fix.",
+          "retryable": false
+        }
+      }
+    },
+    {
+      "source": "agent-skills",
+      "endpoint": "https://api.github.com/search/repositories?q=skills%20topic%3Aagent-skills&sort=stars&per_page=8",
+      "httpStatus": 200,
+      "status": "live_verified",
+      "validation": "8/8 results have a name, an http(s) URL and provenance",
+      "latencyMs": 2112,
+      "testedAt": "2026-12-28T13:18:55.377Z",
+      "resultCount": 8,
+      "authRequirement": "optional: GITHUB_TOKEN raises 60/h to 5000/h",
+      "remainingRestrictions": "none observed from this host",
+      "diagnosis": {
+        "kind": "ok",
+        "stage": "http",
+        "detail": "8 well-formed results",
+        "resolution": "Nothing to fix.",
+        "retryable": false,
+        "httpStatus": 200
+      },
+      "stageProbe": {
+        "stages": [
+          {
+            "stage": "dns",
+            "ok": true,
+            "ms": 0,
+            "detail": "140.82.114.5"
+          },
+          {
+            "stage": "tls",
+            "ok": true,
+            "ms": 8,
+            "detail": "TLSv1.3"
+          }
+        ],
+        "diagnosis": {
+          "kind": "ok",
+          "stage": "tls",
+          "detail": "TCP and TLSv1.3 handshake succeeded",
+          "resolution": "Nothing to fix.",
+          "retryable": false
+        }
+      }
+    },
+    {
+      "source": "huggingface",
+      "endpoint": "https://huggingface.co/api/models?search=whisper&sort=downloads&limit=8",
+      "httpStatus": 200,
+      "status": "live_verified",
+      "validation": "8/8 results have a name, an http(s) URL and provenance",
+      "latencyMs": 38,
+      "testedAt": "2026-12-28T13:18:55.415Z",
+      "resultCount": 8,
+      "authRequirement": "none for public model search (HF token raises limits)",
+      "remainingRestrictions": "none observed from this host",
+      "diagnosis": {
+        "kind": "ok",
+        "stage": "http",
+        "detail": "8 well-formed results",
+        "resolution": "Nothing to fix.",
+        "retryable": false,
+        "httpStatus": 200
+      },
+      "stageProbe": {
+        "stages": [
+          {
+            "stage": "dns",
+            "ok": true,
+            "ms": 4,
+            "detail": "3.167.112.25"
+          },
+          {
+            "stage": "tls",
+            "ok": true,
+            "ms": 6,
+            "detail": "TLSv1.3"
+          }
+        ],
+        "diagnosis": {
+          "kind": "ok",
+          "stage": "tls",
+          "detail": "TCP and TLSv1.3 handshake succeeded",
+          "resolution": "Nothing to fix.",
+          "retryable": false
+        }
+      }
+    },
+    {
+      "source": "arxiv",
+      "endpoint": "https://export.arxiv.org/api/query?search_query=all:singing%20voice%20synthesis&max_results=6&sortBy=relevance",
+      "httpStatus": 200,
+      "status": "live_verified",
+      "validation": "6/6 results have a name, an http(s) URL and provenance",
+      "latencyMs": 674,
+      "testedAt": "2026-12-28T13:18:56.089Z",
+      "resultCount": 6,
+      "authRequirement": "none (max 1 request per 3 s)",
+      "remainingRestrictions": "none observed from this host",
+      "diagnosis": {
+        "kind": "ok",
+        "stage": "http",
+        "detail": "6 well-formed results",
+        "resolution": "Nothing to fix.",
+        "retryable": false,
+        "httpStatus": 200
+      },
+      "stageProbe": {
+        "stages": [
+          {
+            "stage": "dns",
+            "ok": true,
+            "ms": 1,
+            "detail": "140.248.151.42"
+          },
+          {
+            "stage": "tls",
+            "ok": true,
+            "ms": 6,
+            "detail": "TLSv1.3"
+          }
+        ],
+        "diagnosis": {
+          "kind": "ok",
+          "stage": "tls",
+          "detail": "TCP and TLSv1.3 handshake succeeded",
+          "resolution": "Nothing to fix.",
+          "retryable": false
+        }
+      }
+    },
+    {
+      "source": "openalex",
+      "endpoint": "https://api.openalex.org/works?search=speech%20synthesis&per-page=6",
+      "httpStatus": 429,
+      "status": "live_failed",
+      "validation": "not reached",
+      "latencyMs": 75,
+      "testedAt": "2026-12-28T13:18:56.164Z",
+      "resultCount": 0,
+      "authRequirement": "optional: OPENALEX_MAILTO (polite pool)",
+      "remainingRestrictions": "The service rate-limited this server (HTTP 429/limit exhausted). The gateway backs off automatically; add an API key for a higher quota.",
+      "diagnosis": {
+        "kind": "rate_limited",
+        "stage": "http",
+        "detail": "HTTP 429 rate limit, retry in 69544s",
+        "resolution": "The service rate-limited this server (HTTP 429/limit exhausted). The gateway backs off automatically; add an API key for a higher quota.",
+        "retryable": true,
+        "httpStatus": 429,
+        "retryAfterSec": 69544
+      },
+      "stageProbe": {
+        "stages": [
+          {
+            "stage": "dns",
+            "ok": true,
+            "ms": 0,
+            "detail": "104.20.26.229"
+          },
+          {
+            "stage": "tls",
+            "ok": true,
+            "ms": 9,
+            "detail": "TLSv1.3"
+          }
+        ],
+        "diagnosis": {
+          "kind": "ok",
+          "stage": "tls",
+          "detail": "TCP and TLSv1.3 handshake succeeded",
+          "resolution": "Nothing to fix.",
+          "retryable": false
+        }
+      }
+    },
+    {
+      "source": "semanticscholar",
+      "endpoint": "https://api.semanticscholar.org/graph/v1/paper/search?query=diffusion%20models&limit=6&fields=title,url,abstract,year,venue,citationCount",
+      "httpStatus": 429,
+      "status": "live_failed",
+      "validation": "not reached",
+      "latencyMs": 2305,
+      "testedAt": "2026-12-28T13:18:58.469Z",
+      "resultCount": 0,
+      "authRequirement": "optional: S2_API_KEY (shared pool is rate-limited)",
+      "remainingRestrictions": "The service rate-limited this server (HTTP 429/limit exhausted). The gateway backs off automatically; add an API key for a higher quota.",
+      "diagnosis": {
+        "kind": "rate_limited",
+        "stage": "http",
+        "detail": "HTTP 429 rate limit",
+        "resolution": "The service rate-limited this server (HTTP 429/limit exhausted). The gateway backs off automatically; add an API key for a higher quota.",
+        "retryable": true,
+        "httpStatus": 429
+      },
+      "stageProbe": {
+        "stages": [
+          {
+            "stage": "dns",
+            "ok": true,
+            "ms": 1,
+            "detail": "18.165.98.92"
+          },
+          {
+            "stage": "tls",
+            "ok": true,
+            "ms": 5,
+            "detail": "TLSv1.3"
+          }
+        ],
+        "diagnosis": {
+          "kind": "ok",
+          "stage": "tls",
+          "detail": "TCP and TLSv1.3 handshake succeeded",
+          "resolution": "Nothing to fix.",
+          "retryable": false
+        }
+      }
+    },
+    {
+      "source": "crossref",
+      "endpoint": "https://api.crossref.org/works?query=speech%20synthesis&rows=6",
+      "httpStatus": 200,
+      "status": "live_verified",
+      "validation": "6/6 results have a name, an http(s) URL and provenance",
+      "latencyMs": 1623,
+      "testedAt": "2026-12-28T13:19:00.092Z",
+      "resultCount": 6,
+      "authRequirement": "optional: OPENALEX_MAILTO (polite pool)",
+      "remainingRestrictions": "none observed from this host",
+      "diagnosis": {
+        "kind": "ok",
+        "stage": "http",
+        "detail": "6 well-formed results",
+        "resolution": "Nothing to fix.",
+        "retryable": false,
+        "httpStatus": 200
+      },
+      "stageProbe": {
+        "stages": [
+          {
+            "stage": "dns",
+            "ok": true,
+            "ms": 1,
+            "detail": "54.166.243.151"
+          },
+          {
+            "stage": "tls",
+            "ok": true,
+            "ms": 4,
+            "detail": "TLSv1.3"
+          }
+        ],
+        "diagnosis": {
+          "kind": "ok",
+          "stage": "tls",
+          "detail": "TCP and TLSv1.3 handshake succeeded",
+          "resolution": "Nothing to fix.",
+          "retryable": false
+        }
+      }
+    },
+    {
+      "source": "openreview",
+      "endpoint": "https://api2.openreview.net/notes/search?term=diffusion&content=all&source=all&limit=6",
+      "httpStatus": 200,
+      "status": "live_verified",
+      "validation": "1/1 results have a name, an http(s) URL and provenance",
+      "latencyMs": 175,
+      "testedAt": "2026-12-28T13:19:00.267Z",
+      "resultCount": 1,
+      "authRequirement": "none for public notes",
+      "remainingRestrictions": "none observed from this host",
+      "diagnosis": {
+        "kind": "ok",
+        "stage": "http",
+        "detail": "1 well-formed results",
+        "resolution": "Nothing to fix.",
+        "retryable": false,
+        "httpStatus": 200
+      },
+      "stageProbe": {
+        "stages": [
+          {
+            "stage": "dns",
+            "ok": true,
+            "ms": 1,
+            "detail": "34.120.73.14"
+          },
+          {
+            "stage": "tls",
+            "ok": true,
+            "ms": 11,
+            "detail": "TLSv1.3"
+          }
+        ],
+        "diagnosis": {
+          "kind": "ok",
+          "stage": "tls",
+          "detail": "TCP and TLSv1.3 handshake succeeded",
+          "resolution": "Nothing to fix.",
+          "retryable": false
+        }
+      }
+    },
+    {
+      "source": "zenodo",
+      "endpoint": "https://zenodo.org/api/records?q=speech%20dataset&size=6&sort=bestmatch",
+      "httpStatus": 200,
+      "status": "live_verified",
+      "validation": "6/6 results have a name, an http(s) URL and provenance",
+      "latencyMs": 9515,
+      "testedAt": "2026-12-28T13:19:09.782Z",
+      "resultCount": 6,
+      "authRequirement": "none for public records (token raises limits)",
+      "remainingRestrictions": "none observed from this host",
+      "diagnosis": {
+        "kind": "ok",
+        "stage": "http",
+        "detail": "6 well-formed results",
+        "resolution": "Nothing to fix.",
+        "retryable": false,
+        "httpStatus": 200
+      },
+      "stageProbe": {
+        "stages": [
+          {
+            "stage": "dns",
+            "ok": true,
+            "ms": 0,
+            "detail": "188.185.40.132"
+          },
+          {
+            "stage": "tls",
+            "ok": true,
+            "ms": 263,
+            "detail": "TLSv1.3"
+          }
+        ],
+        "diagnosis": {
+          "kind": "ok",
+          "stage": "tls",
+          "detail": "TCP and TLSv1.3 handshake succeeded",
+          "resolution": "Nothing to fix.",
+          "retryable": false
+        }
+      }
+    },
+    {
+      "source": "mcp-registry",
+      "endpoint": "https://registry.modelcontextprotocol.io/v0/servers?search=github&limit=8",
+      "httpStatus": 200,
+      "status": "live_verified",
+      "validation": "8/8 results have a name, an http(s) URL and provenance",
+      "latencyMs": 191,
+      "testedAt": "2026-12-28T13:19:09.974Z",
+      "resultCount": 8,
+      "authRequirement": "none",
+      "remainingRestrictions": "none observed from this host",
+      "diagnosis": {
+        "kind": "ok",
+        "stage": "http",
+        "detail": "8 well-formed results",
+        "resolution": "Nothing to fix.",
+        "retryable": false,
+        "httpStatus": 200
+      },
+      "stageProbe": {
+        "stages": [
+          {
+            "stage": "dns",
+            "ok": true,
+            "ms": 1,
+            "detail": "34.61.200.254"
+          },
+          {
+            "stage": "tls",
+            "ok": true,
+            "ms": 63,
+            "detail": "TLSv1.3"
+          }
+        ],
+        "diagnosis": {
+          "kind": "ok",
+          "stage": "tls",
+          "detail": "TCP and TLSv1.3 handshake succeeded",
+          "resolution": "Nothing to fix.",
+          "retryable": false
+        }
+      }
+    },
+    {
+      "source": "modelscope",
+      "endpoint": "https://www.modelscope.cn/api/v1/dolphin/models",
+      "httpStatus": 200,
+      "status": "live_verified",
+      "validation": "8/8 results have a name, an http(s) URL and provenance",
+      "latencyMs": 1795,
+      "testedAt": "2026-12-28T13:19:11.769Z",
+      "resultCount": 8,
+      "authRequirement": "none for public listing",
+      "remainingRestrictions": "none observed from this host",
+      "diagnosis": {
+        "kind": "ok",
+        "stage": "http",
+        "detail": "8 well-formed results",
+        "resolution": "Nothing to fix.",
+        "retryable": false,
+        "httpStatus": 200
+      },
+      "stageProbe": {
+        "stages": [
+          {
+            "stage": "dns",
+            "ok": true,
+            "ms": 0,
+            "detail": "47.251.62.57"
+          },
+          {
+            "stage": "tls",
+            "ok": true,
+            "ms": 228,
+            "detail": "TLSv1.3"
+          }
+        ],
+        "diagnosis": {
+          "kind": "ok",
+          "stage": "tls",
+          "detail": "TCP and TLSv1.3 handshake succeeded",
+          "resolution": "Nothing to fix.",
+          "retryable": false
+        }
+      }
+    },
+    {
+      "source": "librariesio",
+      "endpoint": "https://www.modelscope.cn/api/v1/dolphin/models",
+      "httpStatus": 200,
+      "status": "needs_credentials",
+      "validation": "not reached",
+      "latencyMs": 0,
+      "testedAt": "2026-12-28T13:19:11.769Z",
+      "resultCount": 0,
+      "authRequirement": "REQUIRED: LIBRARIES_IO_API_KEY (free key)",
+      "remainingRestrictions": "This source needs an API key that is not configured.",
+      "diagnosis": {
+        "kind": "needs_credentials",
+        "stage": "config",
+        "detail": "Libraries.io needs an API key",
+        "resolution": "This source needs an API key that is not configured.",
+        "retryable": false
+      },
+      "stageProbe": {
+        "stages": [
+          {
+            "stage": "dns",
+            "ok": true,
+            "ms": 51,
+            "detail": "35.244.128.241"
+          },
+          {
+            "stage": "tls",
+            "ok": true,
+            "ms": 11,
+            "detail": "TLSv1.3"
+          }
+        ],
+        "diagnosis": {
+          "kind": "ok",
+          "stage": "tls",
+          "detail": "TCP and TLSv1.3 handshake succeeded",
+          "resolution": "Nothing to fix.",
+          "retryable": false
+        }
+      }
+    },
+    {
+      "source": "softwareheritage",
+      "endpoint": "https://archive.softwareheritage.org/api/1/origin/search/piper/?limit=8",
+      "httpStatus": 200,
+      "status": "live_verified",
+      "validation": "8/8 results have a name, an http(s) URL and provenance",
+      "latencyMs": 740,
+      "testedAt": "2026-12-28T13:19:12.510Z",
+      "resultCount": 8,
+      "authRequirement": "none (anonymous rate limit applies)",
+      "remainingRestrictions": "none observed from this host",
+      "diagnosis": {
+        "kind": "ok",
+        "stage": "http",
+        "detail": "8 well-formed results",
+        "resolution": "Nothing to fix.",
+        "retryable": false,
+        "httpStatus": 200
+      },
+      "stageProbe": {
+        "stages": [
+          {
+            "stage": "dns",
+            "ok": true,
+            "ms": 1,
+            "detail": "128.93.166.15"
+          },
+          {
+            "stage": "tls",
+            "ok": true,
+            "ms": 181,
+            "detail": "TLSv1.3"
+          }
+        ],
+        "diagnosis": {
+          "kind": "ok",
+          "stage": "tls",
+          "detail": "TCP and TLSv1.3 handshake succeeded",
+          "resolution": "Nothing to fix.",
+          "retryable": false
+        }
+      }
+    }
+  ]
+}
