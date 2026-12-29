@@ -82,7 +82,7 @@ import {
   bootstrapAdminPassword,
 } from "./server/authService.js";
 import { geoFromHeaders, recordPing, presenceByUser, summary as analyticsSummary } from "./server/analytics.js";
-import { durableStatus, flushDurable, getShared, hasPendingWrites, loginHistoryRead, onCloudBack, recentLogins, recordComplete, redisCmd } from "./server/durableStore.js";
+import { durableStatus, fetchSmallRecords, flushDurable, getShared, hasPendingWrites, loginHistoryRead, onCloudBack, recentLogins, recordComplete, redisCmd } from "./server/durableStore.js";
 import { visits } from "./server/memberVisits.js";
 import { waitUntil as vercelWaitUntil } from "@vercel/functions";
 import { getCustomerData, saveCustomerData } from "./server/customerDataService.js";
@@ -4011,7 +4011,8 @@ app.get('/api/admin/connection', requireDeveloper, (_req,res)=>res.set('Cache-Co
 app.get('/api/admin/analytics', requireDeveloper, async (req, res) => {
   const days = Math.min(30, Math.max(1, Number(req.query.days) || 1));
   res.set('Cache-Control', 'no-store');
-  res.json({ ok: true, ...(await analyticsSummary(days)) });
+  try { res.json({ ok: true, ...(await analyticsSummary(days)) }); }
+  catch { res.status(503).json({ ok: false, error: 'The visitor statistics cannot be read right now. They are tried again automatically.' }); }
 });
 
 // ---- Motivation feed (public, read-only, safe-filtered) ----
@@ -4132,7 +4133,8 @@ app.post('/api/admin/social-brain/tts/test', requireDeveloper, async (_req, res)
 registerPublishRoutes(app, requireDeveloper);
 registerWhatsAppRoutes(app, requireDeveloper, async () => { const b = await loadLevels(false); return b ? { events: b.events || [], pairs: b.pairs || [] } : null; });
 startWhatsAppWatcher();
-onCloudBack(() => { void initWhatsApp(); }); // its login is readable again
+onCloudBack(() => { void initWhatsApp(); setTimeout(() => void fetchSmallRecords(), 2000); }); // its login is readable again
+setTimeout(() => void fetchSmallRecords(), 90_000).unref(); // what is not on this server yet, so that a closed cloud store is not noticed next time
 registerChartShareRoutes(app, requireActiveMember);
 registerDrawingSyncRoutes(app, requireActiveMember);
 registerTvFeedRoutes(app, requireActiveMember);

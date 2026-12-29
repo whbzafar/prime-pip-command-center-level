@@ -50,12 +50,24 @@ const LOCAL = /^ppfx:(?:wa:sent:|push:sent$|shock:|quantedge:|sbt:levels|motivat
  */
 const parsed = (f: (cloud: any, here: any) => any) => (c: string, h: string) => JSON.stringify(f(JSON.parse(c), JSON.parse(h)));
 const rows = (v: string): any[] => { const l = JSON.parse(zlib.gunzipSync(Buffer.from(v, 'base64')).toString('utf8')); if (!Array.isArray(l)) throw new Error('Not a list'); return l; };
+const packed = (f: (cloud: any[], here: any[]) => any[], keep: number) => (c: string, h: string) => zlib.gzipSync(Buffer.from(JSON.stringify(f(rows(c), rows(h)).slice(0, keep)), 'utf8')).toString('base64');
+const when = (e: any): number => { const t = e?.at ?? e?.createdAt ?? e?.lastAt ?? e?.day; return typeof t === 'number' ? t : Date.parse(t) || 0; };
+/** Every entry once, the one from here where both have it, the newest first. */
+const entries = (keep: number) => packed((c, h) => [...new Map([...c, ...h].map((e) => [e.id, e])).values()].sort((a, b) => when(b) - when(a)), keep);
+/** Entries that count: the same key in both is one entry with both counts. */
+const tallies = (key: string, add: (c: any, h: any) => any, keep: number) => packed((c, h) => { const all = new Map(c.map((e) => [e[key], e])); for (const e of h) all.set(e[key], all.has(e[key]) ? add(all.get(e[key]), e) : e); return [...all.values()].sort((a, b) => when(b) - when(a)); }, keep);
+const sums = (a: Record<string, number> = {}, b: Record<string, number> = {}) => { const o = { ...a }; for (const [k, n] of Object.entries(b)) o[k] = (Number(o[k]) || 0) + (Number(n) || 0); return o; };
+const LIST = 'ppfx:private:list_';
 const JOIN: Record<string, (cloud: string, here: string) => string> = {
   'ppfx:sbt_indicator_grants': parsed((c, h) => ({ ...c, ids: [...new Set([...(c?.ids ?? []), ...(h?.ids ?? [])])] })),
   'ppfx:last_logins': parsed((c, h) => { const all: Record<string, any> = { ...c }; for (const [id, x] of Object.entries<any>(h ?? {})) { const o = c?.[id]; all[id] = { ...o, ...x, ...(o ? { count: (Number(o.count) || 0) + (Number(x?.count) || 0) } : {}) }; } return all; }),
-  // Where each sign-in came from (Login Security): every sign-in once, the newest first.
-  'ppfx:private:list_login_geo': (c, h) => zlib.gzipSync(Buffer.from(JSON.stringify([...new Map([...rows(c), ...rows(h)].map((e) => [e.id, e])).values()].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 3000)), 'utf8')).toString('base64'),
+  [`${LIST}login_geo`]: entries(3000), // where each sign-in came from (Login Security)
+  [`${LIST}bot_reservations`]: entries(2000), [`${LIST}hub_feedback`]: entries(1000), [`${LIST}help_inbox`]: entries(500), [`${LIST}payment_interest`]: entries(400), // what customers send
+  [`${LIST}hub_errors`]: tallies('key', (c, h) => ({ ...c, ...h, count: (Number(c.count) || 1) + (Number(h.count) || 1), firstAt: c.firstAt || h.firstAt }), 300),
+  [`${LIST}hub_usage`]: tallies('day', (c, h) => ({ ...c, sections: sums(c.sections, h.sections) }), 60),
 };
+/** New entries of this list are taken even while the earlier ones cannot be read. */
+export const takesNew = (list: string) => `${LIST}${list}` in JOIN;
 const COUNTERS = /^ppfx:an:d:(\d{8}):/;
 const DAY = 86_400_000, MEMORY = 12_000_000;
 const size = (e: Entry) => 200 + (e.s?.length ?? 0) + (e.t === 's' ? 0 : Object.keys(e.h).length * 60);
@@ -214,7 +226,13 @@ export function ownCopy(d: OwnCopyDeps) {
   }
   /** Removes marks and results nobody needs any more. */
   function tidy(): void { try { for (const f of fs.readdirSync(folder())) { const p = path.join(folder(), f); if ((f.startsWith('x-') && now() - fs.statSync(p).mtimeMs > 15 * DAY) || (/\.tmp$/.test(f) && now() - fs.statSync(p).mtimeMs > DAY)) fs.unlinkSync(p); } } catch { /* next time */ } }
+  /** Reads records once so that they are here before anybody needs them, above all before the cloud closes again. */
+  async function fetchAll(texts: string[], tables: string[] = []): Promise<number> {
+    let n = 0; for (const [k, t] of [...texts.map((k) => [k, 's'] as const), ...tables.map((k) => [k, 'h'] as const)]) { if (d.paused()) break; if (load(k)?.full) continue; try { if (await line(k, async () => { const r = await known(k, t); if (r?.e.s === null && t === 's') await keep(r.e); return r; })) n++; } catch { /* read when it is needed */ } } return n; // that there is none is worth knowing too
+  }
+  /** What this server alone has counted for a record, also while the rest of it is unknown. */
+  const part = (k: string): Record<string, string> => { const e = load(k); const o: Record<string, string> = { ...e?.h }; for (const [f, n] of Object.entries(e?.inc ?? {})) o[f] = String((Number(o[f]) || 0) + n); return o; };
   /** False while the cloud's part of this record has never been read: what is here is then only what happened since. */
   const complete = (k: string) => !!load(k)?.full || newHere(k);
-  return { run, mirror, tidy, complete, waiting: () => own().waiting.size };
+  return { run, mirror, tidy, complete, fetchAll, part, waiting: () => own().waiting.size };
 }

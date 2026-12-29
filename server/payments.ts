@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Express, Request, RequestHandler } from "express";
-import { privateListGet, privateListUpdate } from "./durableStore.js";
+import { privateListGet, privateListUpdate, recordComplete } from "./durableStore.js";
 
 /**
  * Payment Method = talk to the admin on WhatsApp. No bank or wallet numbers are published anywhere in the app,
@@ -25,5 +25,5 @@ export function registerPaymentRoutes(app: Express, requireAdmin: RequestHandler
       res.json({ ok: true });
     } catch { res.json({ ok: false }); }
   });
-  app.get("/api/admin/payments", requireAdmin, async (_req, res) => res.json({ pay: PAY, interests: (await privateListGet(INTERESTS)) || [] }));
+  app.get("/api/admin/payments", requireAdmin, async (_req, res) => res.json({ pay: PAY, interests: (await privateListGet(INTERESTS)) || [], historyRead: recordComplete(`private:list_${INTERESTS}`) }));
 }

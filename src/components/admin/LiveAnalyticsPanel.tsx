@@ -3,7 +3,7 @@ import { Activity, Globe2, MapPin, Monitor, RefreshCw, Smartphone, Tablet, Users
 import { getStoredToken, handleDeadAdminSession } from '../../utils/authClient';
 
 interface Data {
-  storage: 'redis' | 'memory'; days: number; generatedAt: number;
+  storage: 'redis' | 'memory'; partial?: boolean; days: number; generatedAt: number;
   live: { count: number; byTab: [string, number][]; byCountry: [string, number][]; visitors: { tab: string; cls: string; user: string; device: string; country: string; region: string; city: string; since: number; last: number }[] };
   sessions: number; uniqueVisitors: number; classes: [string, number][]; devices: [string, number][];
   topTabs: [string, number][]; countries: [string, number][];
@@ -75,6 +75,7 @@ export const LiveAnalyticsPanel: React.FC = () => {
         </div>
       </div>
       {err && <div className="rounded-xl border border-rose-400/40 bg-rose-400/10 px-3 py-2 text-xs text-rose-200">Could not load analytics: {err}</div>}
+      {data?.partial && <div role="note" className="rounded-xl border border-slate-700 bg-slate-800/50 px-3 py-2 text-[11px] text-slate-300">“Online now” is exact. The totals only include what your server has counted itself. Earlier numbers are in the cloud copy and come back by themselves when its free monthly limit starts again.</div>}
       {data?.storage === 'memory' && (
         <div className="rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-[11px] text-amber-200">
           Analytics is running in temporary memory (Redis is not connected). The "online now" list is only partly accurate and totals reset when the server restarts. Connect Upstash Redis in Vercel → Storage to make this permanent and complete.
