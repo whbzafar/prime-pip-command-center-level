@@ -1,3 +1,4 @@
+import {releaseCache} from './usReleaseCache.js'
 // CC BY 4.0. Keep source credit with the data in FedPanel.
 const feed='https://predictionmarketspicks.com/api/public/fed-divergence'
 const dayMs=86400000
@@ -26,18 +27,19 @@ export function parseMeeting(raw:any,now=Date.now()){
  if(prices.length!==3||Math.abs(cut+hold+hike-1)>0.015)throw Error('Inconsistent odds')
  return {date,day,asOf,cut,hold,hike}
 }
-let saved:ReturnType<typeof parseMeeting>|undefined
+const cache=releaseCache('futures',parseMeeting)
+let saved=cache.read()?.value
 let next=0,failed=false,pending:Promise<void>|undefined
 export async function meetingOdds(){
  if(Date.now()>=next){
-   pending??=fetch(feed,{headers:{'User-Agent':'PrimePipFX/1.0 (+https://primepipfx.site)'},signal:AbortSignal.timeout(5500)})
+   pending??=fetch(feed,{headers:{'User-Agent':'PrimePipFX/1.0 (+https://primepipfx.site)'},signal:AbortSignal.timeout(35000)})
     .then(async r=>{
       if(!r.ok)throw Error()
-      const value=parseMeeting(await r.json())
+      const raw=await r.json(),value=parseMeeting(raw)
       if(saved&&(value.date<saved.date||value.day<saved.day||value.asOf<saved.asOf))throw Error()
-      saved=value;failed=false;next=Date.now()+900000
-    }).catch(()=>{failed=true;next=Date.now()+300000}).finally(()=>{pending=undefined})
-   await pending
+      saved=value;failed=false;next=Date.now()+900000;void cache.save(raw)
+    }).catch(()=>{failed=true;next=Date.now()+30000}).finally(()=>{pending=undefined})
+   if(!saved)await Promise.race([pending,new Promise<void>(resolve=>setTimeout(resolve,9500))])
  }
  const now=Date.now()
  if(!saved||now>=Date.parse(saved.date)+dayMs||now-Date.parse(saved.day)>4*dayMs)return null

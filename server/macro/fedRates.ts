@@ -1,3 +1,4 @@
+import {releaseCache} from './usReleaseCache.js'
 export const source='https://markets.newyorkfed.org/api/rates/unsecured/effr/last/5.json'
 export interface Rate {date:string;effective:number;low:number;high:number}
 export function parseRates(raw:any):Rate[]{
@@ -13,19 +14,21 @@ export function parseRates(raw:any):Rate[]{
   if(!rates.length)throw Error('No EFFR')
   return rates.sort((a,b)=>b.date.localeCompare(a.date))
 }
-let saved:{checked:number;rates:Rate[]}|undefined
+const cache=releaseCache('effr',parseRates)
+const previous=cache.read()
+let saved=previous?{checked:previous.checked,rates:previous.value}:undefined
 let pending:Promise<void>|undefined
 let retry=0
 export async function fedRates(){
   if((!saved||Date.now()-saved.checked>=300000)&&Date.now()>=retry){
-    pending??=fetch(source,{signal:AbortSignal.timeout(6000)}).then(async r=>{
+    pending??=fetch(source,{signal:AbortSignal.timeout(35000)}).then(async r=>{
       if(!r.ok)throw Error()
-      const rates=parseRates(await r.json())
+      const raw=await r.json(),rates=parseRates(raw)
       if(saved&&rates[0].date<saved.rates[0].date)throw Error()
-      saved={rates,checked:Date.now()};retry=0
+      saved={rates,checked:Date.now()};retry=0;void cache.save(raw)
     }).catch(()=>{retry=Date.now()+60000}).finally(()=>{pending=undefined})
-    await pending
+    if(!saved)await Promise.race([pending,new Promise<void>(resolve=>setTimeout(resolve,9500))])
   }
   if(!saved)throw Error('NY Fed temporarily unavailable')
-  return {...saved,source,delayed:!!retry||Date.now()-Date.parse(saved.rates[0].date)>5*86400000}
+  return {...saved,source,delayed:!!retry||Date.now()-saved.checked>600000||Date.now()-Date.parse(saved.rates[0].date)>5*86400000}
 }
