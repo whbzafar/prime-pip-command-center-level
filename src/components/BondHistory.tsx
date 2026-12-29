@@ -39,10 +39,12 @@ export default function BondHistory({code,version}:{code:string;version:number;k
  return <div className="pw-detail">
  <div>
  <h4>{code} · Government bond yields</h4>
- <small>Daily observations where available</small>
+ <small>Published daily observations · not streaming quotes</small>
  {[ten,two].map((q,i)=><div key={i} className="pw-note"><small>{i?'2-year':'10-year'}</small>
  {q?<><h3>{pct(q.value)}</h3><small>{q.date} · {source}{late(q.date)?' · Older observation':''}</small></>:i===0?<><h3>{pct(end.value)}</h3><small>Monthly benchmark · {month(end.date)} · Daily unavailable</small></>:<p>Daily quote unavailable</p>}</div>)}
+ {two&&ten&&spread===null&&<p role="status">The two dates differ. No spread is shown until both maturities have the same observation date.</p>}
  {spread!==null&&<p>10Y minus 2Y · <b>{spread} bp</b> on {ten?.date}. {spread<0?'The curve is inverted.':spread===0?'The curve is flat.':'Longer bonds yield more.'}</p>}
+ <p>A rising 2-year yield can reflect expectations of tighter policy. It cannot establish the probability of a specific meeting outcome.</p>
  <p>Short yields tend to reflect the expected policy path. Longer yields also reflect inflation, bond supply and compensation for holding longer maturities.</p>
  {code==='EUR'&&<p>Daily data covers AAA euro-area issuers. The ECB chart averages daily AAA yields by month. The separate OECD archive covers a broader aggregate, including pre-euro history.</p>}
  </div>

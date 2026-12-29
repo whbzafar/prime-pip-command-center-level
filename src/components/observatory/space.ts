@@ -91,9 +91,23 @@ export function mount(host:HTMLDivElement,initial:View,motion:boolean,days:numbe
    fragmentShader:'void main(){float r=length(gl_PointCoord-.5);gl_FragColor=vec4(.64,.91,1.,exp(-10.*r)+exp(-55.*r)*2.);}'
  }))
  wire.frustumCulled=nodes.frustumCulled=false
- cube.add(wire,nodes)
+ // A nested set of projected frames creates open corridors along the edges.
+ const corridors=new T.Group()
+ cube.add(wire,nodes,corridors)
+ for(let i=1;i<=14;i++){
+   const layer=new T.LineSegments(geometry,new T.LineBasicMaterial({
+     transparent:true,opacity:i%5===0?.55:.19,color:i%5===0?0xffbb65:0x659bfc,
+     blending:T.AdditiveBlending,depthWrite:false
+   }))
+   layer.scale.setScalar(Math.pow(.875,i))
+   layer.frustumCulled=false
+   corridors.add(layer)
+ }
+ let phaseOffset=0
  function project(t:number){
-   const c=Math.cos(.22*t+.35),s=Math.sin(.22*t+.35)
+   const u=.22*t+.35+phaseOffset
+   const c=Math.cos(u),s=Math.sin(u)
+   corridors.children.forEach((layer,i)=>{layer.rotation.z=(i+1)*(.048+.028*Math.sin(u))})
    vertices.forEach(([x,y,z,w],i)=>{
      const scale=3.12/(3.2-x*s-w*c)
      xyz.setXYZ(i,(x*c-w*s)*scale,y*scale,z*scale)
@@ -127,8 +141,8 @@ export function mount(host:HTMLDivElement,initial:View,motion:boolean,days:numbe
    const r=el.getBoundingClientRect()
    ray.setFromCamera(new T.Vector2(2*(e.clientX-r.left)/r.width-1,1-2*(e.clientY-r.top)/r.height),camera)
    if(current==='Orbits'){
-     const hit=ray.intersectObjects(planets,false)[0]
-     if(hit)focus(worlds[planets.findIndex(p=>p===hit.object)][0])
+     const hit=ray.intersectObjects(planets,true)[0]
+     if(hit)focus(worlds[planets.findIndex(p=>p===hit.object||p===hit.object.parent)][0])
    }else if(current==='Galaxy'||ray.intersectObject(hole).length){
      camera.position.setLength(Math.max(3,camera.position.length()*.72));orbit.update();pick(current);wake()
    }
@@ -143,7 +157,7 @@ export function mount(host:HTMLDivElement,initial:View,motion:boolean,days:numbe
  }
  el.addEventListener('pointerdown',down);el.addEventListener('pointerup',up)
  const reset=()=>{
-   focused=-1;orbit.minDistance=3;pick('')
+   focused=-1;orbit.minDistance=current==="Time cube"?.32:3;pick('')
    const v=current
    for(const [name,group] of Object.entries(groups))group.visible=name===v
    camera.position.set(0,v==='Orbits'?9:v==='Galaxy'?5:0,v==='Time cube'?7:v==='Orbits'?10:11)
@@ -182,7 +196,7 @@ export function mount(host:HTMLDivElement,initial:View,motion:boolean,days:numbe
  document.addEventListener('visibilitychange',wake)
  setDay(days);reset();wake()
  return {
-   focus, reset, setDay, change(v:View){current=v;reset()},motion(v:boolean){moving=v;wake()},
+   slice(degrees:number){phaseOffset=degrees*Math.PI/180-.22*elapsed;wake()},focus, reset, setDay, change(v:View){current=v;reset()},motion(v:boolean){moving=v;wake()},
    zoom(f:number){camera.position.sub(orbit.target);camera.position.setLength(T.MathUtils.clamp(camera.position.length()*f,orbit.minDistance,23)).add(orbit.target);orbit.update();wake()},
    destroy(){
      cancelAnimationFrame(raf);el.removeEventListener('pointerup',up);el.removeEventListener('pointerdown',down);observer.disconnect();resize.disconnect();orbit.dispose()

@@ -96,3 +96,10 @@
 
 .bh-room .exp input:not([type=range]){min-width:0;max-width:100%}
 .bh-room .exp svg text{font-size:16px}
+
+.bh-feed{margin-top:16px;min-width:0;overflow-wrap:anywhere}
+.bh-room .bh-frame{display:block;width:100%;padding:0;overflow:hidden;background:#01020a;cursor:zoom-in}
+.bh-frame img{width:100%;max-height:58dvh;object-fit:contain}
+.bh-feed button:disabled{opacity:.5;cursor:default}
+.bh-room .bh-focus .bh-images{grid-template-columns:repeat(2,minmax(0,1fr));margin:10px 0}
+.bh-focus .bh-images button{font-size:12px;padding:6px}

@@ -2,7 +2,7 @@ import React,{useEffect,useState} from 'react'
 interface Rate{date:string;effective:number;low:number;high:number}
 type Snapshot={checked:number;delayed:boolean;rates:Rate[]}
 const pct=(x:number)=>x.toFixed(2)+'%'
-export function FedPanel(){
+export function FedPanel({odds}:{odds?:Odds|null}){
  const [snapshot,update]=useState<Snapshot>()
  const [error,fail]=useState(false)
  useEffect(()=>{
@@ -31,14 +31,14 @@ export function FedPanel(){
    {!current&&!error&&<p>Checking official rates…</p>}
    {current&&<><div className="grid gap-3 sm:grid-cols-3">{[['Target range',pct(current.low)+' – '+pct(current.high)],['Effective overnight rate',pct(current.effective)],['Change from prior observation',move===null?'Unavailable':(move>0?'+':'')+move+' bp']].map(([label,value])=><div key={label} className="bg-slate-900 rounded-xl p-3"><div className="text-xs text-slate-400">{label}</div><div className="text-xl font-semibold text-white tabular-nums">{value}</div></div>)}</div>
    <p className="text-xs text-slate-400">Observation {current.date} · Checked {new Date(snapshot!.checked).toLocaleString()} · 100 basis points equal one percentage point.</p></>}
-   <MeetingOdds/>
+   <MeetingOdds odds={odds}/>
    <div className="border-t border-slate-700 pt-3 space-y-2 text-sm"><a className="inline-block font-semibold rounded-lg px-3 py-2 bg-cyan-300 text-slate-950" target="_blank" rel="noreferrer" href="https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html">CME FedWatch · Meeting probabilities ↗</a>
    <p>Select a meeting on CME. A lower target range implies a cut, the same range a hold, and a higher range a hike. Futures prices reflect expectations. The Fed decides the outcome.</p></div>
  </section>
 }
 
-type Odds={date:string;day:string;asOf:number;cut:number;hold:number;hike:number;delayed:boolean}
-function MeetingOdds(){
+export type Odds={date:string;day:string;asOf:number;cut:number;hold:number;hike:number;delayed:boolean}
+export function useOdds(version:number){
  const [odds,set]=useState<Odds|null>()
  useEffect(()=>{
    let busy=false
@@ -47,16 +47,19 @@ function MeetingOdds(){
      if(document.hidden||busy)return
      busy=true
      try{
-       const r=await fetch('/api/macro/meeting-odds',{signal:controller.signal})
+       const r=await fetch('/api/macro/meeting-odds',{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]),cache:"no-store"})
        const j=await r.json()
-       set(r.ok&&j.data?j.data:null)
+       if(!controller.signal.aborted)set(r.ok&&j.data?j.data:null)
      }catch{if(!controller.signal.aborted)set(null)}finally{busy=false}
    }
    void check()
-   const timer=setInterval(check,300000)
+   const timer=setInterval(check,60000)
    document.addEventListener('visibilitychange',check)
    return ()=>{controller.abort();clearInterval(timer);document.removeEventListener('visibilitychange',check)}
- },[])
+ },[version])
+ return odds
+}
+function MeetingOdds({odds}:{odds?:Odds|null}){
  const items=odds?[{name:'Cut 25 bp',p:odds.cut},{name:'Hold',p:odds.hold},{name:'Hike 25 bp',p:odds.hike}]:[]
  const leaders=items.filter(i=>i.p===Math.max(...items.map(x=>x.p)))
  return <section className="border-t border-slate-700 pt-4 space-y-3 text-sm">
