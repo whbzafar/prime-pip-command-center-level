@@ -1,5 +1,5 @@
 import {aaa,seed} from './yieldSeed.js'
-import {getCachedFred,parseFredCsv,type SeriesPoint} from './sources/fred.js'
+import {latestCurve,getCachedFred,parseFredCsv,type SeriesPoint} from './sources/fred.js'
 import {parseEcb,getYield,yieldSourceOf} from './sources/yields.js'
 
 const countries:Record<string,string>={USD:'US',EUR:'EZ',GBP:'GB',JPY:'JP',CAD:'CA',AUD:'AU',NZD:'NZ',CHF:'CH'}
@@ -89,8 +89,12 @@ export function bondHistory(code:string,now=Date.now()){
    }
  }
  let ten=read('10Y'),two=read('2Y'),source=code==='USD'?'US Treasury':yieldSourceOf(code)
+ const curve=code==='USD'?latestCurve():null
+ if(curve&&curve.date>=(ten?.date||'')&&curve.date>=(two?.date||'')){
+   ten={date:curve.date,value:curve.ten};two={date:curve.date,value:curve.two}
+ }
  const pair=copy?.daily?.[code]??baseline.daily?.[code]
- if(pair?.two&&pair.ten&&pair.ten.date===pair.two.date&&(pair.ten.date>(ten?.date||'')||(!two&&pair.ten.date===ten?.date))&&pair.two.date>=(two?.date||'')&&
+ if(pair?.two&&pair.ten&&pair.ten.date===pair.two.date&&(pair.ten.date>(ten?.date||'')||((!two||two.date!==ten?.date)&&pair.ten.date===ten?.date))&&pair.two.date>=(two?.date||'')&&
    validPoints([pair.ten],now).length&&validPoints([pair.two],now).length){
    ten=pair.ten;two=pair.two;source=pair.source+' · snapshot'
  }

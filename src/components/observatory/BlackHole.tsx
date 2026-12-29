@@ -1,3 +1,4 @@
+import {Planet,Missions} from './Observations'
 import React,{useEffect,useRef,useState} from 'react'
 import {Maximize2,Minimize2,Music2,Pause,Play,RotateCcw,Minus,Plus} from 'lucide-react'
 import type {Trade} from '../../types'
@@ -110,6 +111,8 @@ export default function BlackHole({owner,trades,steps}:RoomProps){
  const [tab,select]=useState<Channel>('Past'),[view,choose]=useState<View>('Time cube')
  const [lab,tool]=useState('Observatory'),[grade,tint]=useState('Ember')
  const [focus,inspect]=useState('')
+ const [section,scrub]=useState(0)
+ useEffect(()=>{if(focus&&view==='Orbits')room.current?.querySelector('.bh-focus')?.scrollIntoView({block:'nearest'})},[focus,view])
  const [days,seek]=useState(0),[moving,move]=useState(()=>!matchMedia('(prefers-reduced-motion: reduce)').matches)
  const [sound,play]=useState(false),[notice,warn]=useState(''),[full,expand]=useState(false),[fallback,flat]=useState(false)
  const latest=useRef({view,moving,days});latest.current={view,moving:moving&&lab==='Observatory',days}
@@ -135,7 +138,7 @@ export default function BlackHole({owner,trades,steps}:RoomProps){
  <button aria-pressed={sound} onClick={()=>{warn('');if(sound)player.current?.pause();else if(player.current){player.current.volume=.34;void player.current.play().catch(()=>warn('Audio unavailable.'))}}}><Music2 size={15}/>{sound?'Mute':'Sound'}</button>
  <button aria-label={full?'Exit full screen':'Full screen'} onClick={()=>expand(!full)}>{full?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button></div></header>
  {notice&&<p>{notice}</p>}
- <div className="bh-row bh-tools">{['Observatory','Archive','Find a planet','Physics','NASA library'].map(t=><button key={t} aria-pressed={lab===t} onClick={()=>tool(t)}>{t}</button>)}</div>
+ <div className="bh-row bh-tools">{['Observatory','Mission feeds','Archive','Find a planet','Physics','NASA library'].map(t=><button key={t} aria-pressed={lab===t} onClick={()=>tool(t)}>{t}</button>)}</div>
  {lab==='Observatory'&&<nav aria-label="Time gallery">{channels.map((c,i)=><button key={c} aria-pressed={c===tab} onClick={()=>enter(c)}><span>0{i+1}</span>{c}</button>)}</nav>}
  <div className="bh-grid" style={lab==="Observatory"?undefined:{display:"none"}}>
  <div className="bh-stage">
@@ -152,19 +155,21 @@ export default function BlackHole({owner,trades,steps}:RoomProps){
  <button aria-label="Zoom out" onClick={()=>engine.current?.zoom(1.28)}><Minus size={14}/></button>
  <button aria-label="Reset camera" onClick={()=>engine.current?.reset()}><RotateCcw size={14}/></button></div></div>}
  </div>
- <aside key={tab}>
- {focus&&<div className="bh-focus"><small>Selected · {focus}</small><p>{worlds.find(w=>w[0]===focus)?.[1]||''}{view==='Orbits'?' Earth days per orbit':view==='Shadow'?'The bright arc illustrates light bent around the shadow. Zoom in to trace it.':'The spiral arms show a model of stellar density. Drag to see the disk edge-on.'}</p><button onClick={()=>{engine.current?.reset();inspect('')}}>Release focus</button></div>}
+ <aside key={tab+'-'+focus}>
+ {focus&&<div className="bh-focus"><small>Selected · {focus}</small><p>{worlds.find(w=>w[0]===focus)?.[1]||''}{view==='Orbits'?' Earth days per orbit':view==='Shadow'?'The bright arc illustrates light bent around the shadow. Zoom in to trace it.':'The spiral arms show a model of stellar density. Drag to see the disk edge-on.'}</p><button onClick={()=>{engine.current?.reset();inspect('')}}>Release focus</button>{view==="Orbits"&&lab==="Observatory"&&<><p>NASA archive · tap to magnify</p><Planet name={focus}/></>}</div>}
+ {view==='Time cube'&&<label>Rotate through the fourth dimension · {section}°<input aria-label="Fourth dimension rotation" type="range" min="0" max="360" value={section} onChange={e=>{move(false);scrub(+e.target.value);engine.current?.slice(+e.target.value)}}/></label>}
  {tab==='Past'?<Past steps={steps} owner={owner} trades={trades}/>:tab==='Present'?(lab==='Observatory'?<Present/>:null):tab==='Reflection'?<Reflection/>:<>
  <small>Future · circular orbit model</small><h2>Advance time</h2>
  <div className="bh-stat">+{days} <em>Earth days</em></div>
  <input aria-label="Earth days forward" type="range" min="0" max="3650" value={days} onChange={e=>{seek(Number(e.target.value));choose('Orbits')}}/>
  <div className="bh-row">{[0,30,365,3650].map(d=><button key={d} onClick={()=>{seek(d);choose('Orbits')}}>{d===0?'Reset':'+'+d+' d'}</button>)}</div>
  <p>Angle travelled since day zero, modulo one orbit. Inner planets complete a revolution faster.</p>
- {worlds.map(([name,period,color])=><button className="bh-planet" key={name} onClick={()=>engine.current?.focus(name)}><i style={{background:'#'+color.toString(16)}}/>{name}<b>{angle(days,period).toFixed(1)}°</b></button>)}
+ {worlds.map(([name,period,color])=><button className="bh-planet" key={name} onClick={()=>{if(engine.current)engine.current.focus(name);else inspect(name)}}><i style={{background:'#'+color.toString(16)}}/>{name}<b>{angle(days,period).toFixed(1)}°</b></button>)}
  <p>Approximate periods with uniform motion, illustrative starting positions and compressed distances. These are relative changes only.</p>
  </>}
  </aside></div>
  {lab==='Observatory'&&<div className="bh-row"><small>Colour grade</small>{['Ember','Aurora','Indigo'].map(g=><button key={g} aria-pressed={g===grade} onClick={()=>tint(g)}>{g}</button>)}</div>}
+ {lab==='Mission feeds'&&<Missions/>}
  {lab==='Archive'&&<Gallery mute={()=>player.current?.pause()}/>}
  {lab==='NASA library'&&<Library/>}
  <React.Suspense fallback={<p>Preparing experiment…</p>}>{lab==='Find a planet'?<Transit/>:lab==='Physics'?<Physics/>:null}</React.Suspense>

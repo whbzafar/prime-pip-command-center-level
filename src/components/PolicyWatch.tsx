@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react'
-import {FedPanel} from './FedPanel'
+import {FedPanel,useOdds,type Odds} from './FedPanel'
 import type {loadPolicy} from '../../server/macro/policyWatch'
 import './policyWatch.css'
 
@@ -13,15 +13,31 @@ const bp=(x:number)=>Math.round(x*100)
 const change=(x:number)=>bp(x)===0?'Hold':(x>0?'+':'')+bp(x)+' bp'
 const when=(s:string)=>new Date(s).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
 const rate=(b:Bank)=>!b.rows.length?'—':(b.low===null?'':b.low.toFixed(2)+'–')+pct(b.rows[0].rate)
-function historicalLeader(b:Bank){
- const total=b.counts.reduce((a,x)=>a+x,0),high=Math.max(...b.counts)
- return total<10||b.counts.filter(x=>x===high).length>1?null:b.counts.indexOf(high)
+function market(b:Bank,o?:Odds|null){
+ if(!o||b.code!=='USD'||b.stale||o.delayed||o.date!==b.next||Date.now()-o.asOf>7200000||Date.parse(o.date)+86400000<=Date.now())return null
+ const prices=[o.cut,o.hold,o.hike],high=Math.max(...prices)
+ return prices.filter(p=>p===high).length===1?{name:names[prices.indexOf(high)],percent:Number((100*high).toFixed(1))}:null
 }
-function outlook(b:Bank){
+function outlook(b:Bank,o?:Odds|null){
  if(b.stale)return 'Awaiting update'
+ const leader=market(b,o)
+ if(leader)return leader.name+' '+leader.percent+'% · futures'
  if(b.forecast!==null)return direction(b.forecast-b.rows[0].rate)+' · forecast'
- const leader=historicalLeader(b)
- return leader===null?'No clear signal':names[leader]+' · history'
+ return 'Forecast pending'
+}
+function Summary({b,o}:{b:Bank;o?:Odds|null}){
+ const lead=market(b,o)
+ const {metric:p,lo:low,above:rise}=inflationBenchmark(b)
+ const jobs=b.jobs
+ return <section className="pw-note" aria-label="Policy summary">
+ <h4>Summary · {b.code}</h4>
+ {lead&&o?<><p><b>{lead.percent}% {lead.name.toLowerCase()}</b> for {when(o.date)}. {lead.name==='Hold'?'No change leads.':'The leading move is 25 basis points.'} Cut {+(o.cut*100).toFixed(1)}%, hold {+(o.hold*100).toFixed(1)}%, hike {+(o.hike*100).toFixed(1)}%.</p>
+ <small>PredictionMarketsPicks · {o.day} · Independent estimate from CME futures. Only three outcomes are priced here. Official FedWatch may differ.</small></>:<p>{b.stale?'Waiting for a verified rate.':b.forecast!==null?'The calendar points to '+pct(b.forecast)+' at the next meeting.':'No verified next-meeting estimate. Past results are shown separately.'}</p>}
+ {p&&<p>{b.code==='USD'?'PCE':'Headline'} inflation was {pct(p.value)} year over year ({when(p.date)}). {rise?'Above the benchmark, persistent inflation can make a hike more likely.':p.value<low?'Below the benchmark, persistent weakness can support a cut.':'This is within the benchmark. Inflation alone gives no clear direction.'}</p>}
+ {jobs&&jobs.previous!==null&&<p>Unemployment {jobs.value===jobs.previous?'held at '+pct(jobs.value):'moved from '+pct(jobs.previous)+' to '+pct(jobs.value)}. {jobs.value<jobs.previous?'A resilient jobs market can reduce the urgency to cut.':jobs.value>jobs.previous?'A weakening jobs market can weigh against a hike.':'This reading adds little directional evidence.'}</p>}
+ <p>Watch {b.watch.toLowerCase()}. These figures give context. They do not calculate the odds or establish the bank’s reasons.</p>
+ <details><summary>Commissions & overnight costs</summary><p>A rate change does not automatically change a broker’s commission. Floating margin interest and overnight financing may change. For FX, check both currencies, the trade direction and your broker’s swap schedule.</p></details>
+ </section>
 }
 function History({bank}:{bank:Bank}){
  const [years,span]=useState(5)
@@ -41,7 +57,10 @@ function History({bank}:{bank:Bank}){
  <small>{rows.length} records · Change vs previous listed rate. Some meetings may be missing. {bank.code==='USD'?'History uses the upper bound.':''}</small>
  </div>
 }
-
+function historicalLeader(b:Bank){
+ const total=b.counts.reduce((a,x)=>a+x,0),high=Math.max(...b.counts)
+ return total<10||b.counts.filter(x=>x===high).length>1?null:b.counts.indexOf(high)
+}
 function inflationBenchmark(b:Bank){
  const c=b.code
  const metric=c==='USD'?b.pce:b.cpi
@@ -64,13 +83,16 @@ const urduWatch:Record<string,string>={
 }
 // Use the same bank snapshot, inflation benchmark and outlook rules as the English panel.
 // History is a frequency, not a forecast; inflation and jobs are context, not a scoring model.
-function buildUrduSummary(b:Bank):string[]{
+function buildUrduSummary(b:Bank,o?:Odds|null):string[]{
  const [last,prev]=b.rows
  const total=b.counts.reduce((a,x)=>a+x,0)
  const {metric,unit,lo,hi,above,below}=inflationBenchmark(b)
  const lines:string[]=[]
+ const lead=market(b,o)
  if(b.stale||!last){
    lines.push(b.conflict?'شرح سود کے ذرائع میں فرق ہے۔ تازہ تصدیق تک اگلے فیصلے کا اندازہ نہیں دیا جا سکتا۔':b.waiting?'مرکزی بینک کے تازہ فیصلے کا انتظار ہے۔ ابھی اگلے فیصلے کے بارے میں نتیجہ نہیں نکالا جا سکتا۔':'شرح سود کی تازہ تصدیق دستیاب نہیں، اس لیے اگلے فیصلے کا اندازہ نہیں دیا جا سکتا۔')
+ }else if(lead&&o){
+   lines.push('موجودہ شرح سود '+rate(b)+' ہے۔ '+o.date+' کے اجلاس کے لیے فیوچرز کے مطابق سب سے زیادہ امکان '+urduMoves[names.indexOf(lead.name)]+' ہے ('+lead.percent+'٪)۔ یہ آزاد تخمینہ ہے، سرکاری فیڈ واچ کا عدد نہیں۔')
  }else if(b.forecast!==null){
    const move=urduMoves[1+Math.sign(b.forecast-last.rate)]
    lines.push('موجودہ شرح سود '+rate(b)+' ہے۔ کیلنڈر میں اگلی شرح سود '+(b.low!==null?'کی بالائی حد کا':'کا')+' اندازہ '+pct(b.forecast)+' ہے، یعنی '+move+'۔ یہ صرف اندازہ ہے، حتمی فیصلہ نہیں۔')
@@ -97,18 +119,19 @@ function buildUrduSummary(b:Bank):string[]{
  lines.push(employment)
  return lines
 }
-function UrduSummary({b,cached,partial}:{b:Bank;cached:boolean;partial:boolean}){
+function UrduSummary({b,cached,partial,o}:{b:Bank;o?:Odds|null;cached:boolean;partial:boolean}){
  return <section className="pw-note" lang="ur" dir="rtl" style={{textAlign:'right',borderInlineStart:'3px solid #79e8de',fontFamily:'"Noto Naskh Arabic","Noto Sans Arabic",Arial,system-ui,sans-serif'}}>
  <h4 style={{color:'#79e8de',fontSize:18,lineHeight:1.8}}>آسان اردو میں خلاصہ</h4>
  {(cached||partial)&&<p role="status" style={{fontSize:14,lineHeight:1.9}}>{cached?'تازہ ڈیٹا حاصل نہیں ہو سکا؛ پچھلا ریکارڈ دکھایا جا رہا ہے۔':'کچھ ذرائع کی تازہ معلومات کی مکمل تصدیق نہیں ہو سکی۔'}</p>}
- {buildUrduSummary(b).map((line,i)=><p key={i} style={{fontSize:14,lineHeight:1.95}}>{line}</p>)}
+ {buildUrduSummary(b,o).map((line,i)=><p key={i} style={{fontSize:14,lineHeight:1.95}}>{line}</p>)}
  <small>یہ معاشی ڈیٹا کی وضاحت ہے، مرکزی بینک کے اگلے فیصلے کی ضمانت نہیں۔</small>
  </section>
 }
 
 function Drivers({b}:{b:Bank}){
+ const c=b.code
  const {metric,unit,lo,hi,above,below}=inflationBenchmark(b)
- const goal=b.code==='CHF'?'Price stability · 0% to below 2%':lo===hi?'Target · 2%':'Target band · '+lo+'–'+hi+'% (midpoint '+(lo+hi)/2+'%)'
+ const goal=c==='CHF'?'Price stability · 0% to below 2%':lo===hi?'Target · 2%':'Target band · '+lo+'–'+hi+'% (midpoint '+(lo+hi)/2+'%)'
  return <section className="pw-note">
  <h4>What moves the policy rate?</h4>
  <strong>{unit} inflation · {goal}</strong>
@@ -119,19 +142,20 @@ function Drivers({b}:{b:Bank}){
  <small>Medium-term benchmarks, not automatic triggers. A single release cannot determine the next decision. Dates refer to releases.</small>
  </section>
 }
-function Details({b,cached,partial}:{b:Bank;cached:boolean;partial:boolean;key?:string}){
+function Details({b,o,cached,partial}:{b:Bank;cached:boolean;partial:boolean;key?:string;o?:Odds|null}){
  const [last,prev]=b.rows,total=b.counts.reduce((a,x)=>a+x,0)
  return <div className="pw-detail"><div>
  <a target="_blank" rel="noreferrer" href={b.url}>{b.name} ↗</a>
  <h3>{rate(b)}</h3><p>{b.low!==null?'Fed funds target range':b.label}</p>
  {last&&<p>Announced {when(last.date)} {prev&&' · '+change(last.rate-prev.rate)}</p>}
+ <UrduSummary b={b} o={o} cached={cached} partial={partial}/>
+ <Summary b={b} o={o}/>
  <div className="pw-note"><small>Next decision · {b.next?when(b.next):'Date pending'}</small>
- <h4>{outlook(b)}</h4>
- {b.stale?<p>{b.conflict?'Sources disagree. Check the bank before using this rate.':b.waiting?'Waiting for the latest decision.':'No recent rate verified.'}</p>:b.forecast!==null?<p>Calendar forecast {pct(b.forecast)} versus {pct(last.rate)} now. {change(b.forecast-last.rate)}.</p>:<p>No calendar forecast yet. {total&&prev?'After a '+direction(last.rate-prev.rate).toLowerCase()+', these were the next recorded outcomes in '+total+' past cases.':'Too few comparable decisions.'}</p>}
+ <h4>{outlook(b,o)}</h4>
+ {b.stale?<p>{b.conflict?'Sources disagree. Check the bank before using this rate.':b.waiting?'Waiting for the latest decision.':'No recent rate verified.'}</p>:b.forecast!==null?<p>Calendar forecast {pct(b.forecast)} versus {pct(last.rate)} now. {change(b.forecast-last.rate)}.</p>:<p>Historical comparison only. {total&&prev?'After a '+direction(last.rate-prev.rate).toLowerCase()+', these were the next recorded outcomes in '+total+' past cases.':'Too few comparable decisions.'}</p>}
  {!b.stale&&total>0&&b.forecast===null&&<><div className="pw-bars">{b.counts.map((n,i)=><i key={i} style={{flex:n}}/>)}</div>
  <div className="pw-line">{b.counts.map((n,i)=><span key={i}>{names[i]} {n}</span>)}</div><small>Historical counts only. These are not market odds.</small></>}
  </div>
- <UrduSummary b={b} cached={cached} partial={partial}/>
  <Drivers b={b}/><h4>Recent changes</h4>
  {[b.cpi,b.jobs].map((x,i)=><p key={i}>{i?'Unemployment':'Inflation YoY'} · {x?<><b>{pct(x.value)}</b>{x.previous!==null?' vs '+pct(x.previous):''} <small>· {when(x.date)}</small><br/>
  {x.previous!==null&&x.value!==x.previous?(i?x.value>x.previous?'Rising unemployment can support a cut.':'A tighter labour market can reduce pressure to cut.':x.value>x.previous?'Rising inflation can favour higher rates.':'Cooling inflation can give room to ease.'):''}</>:'Recent data unavailable'}</p>)}
@@ -142,6 +166,8 @@ export function PolicyWatch(){
  const [board,set]=useState<Board>(),[error,fail]=useState(false),[code,select]=useState('USD'),[loading,busy]=useState(false)
  const [yields,show]=useState(false)
  const [version,reload]=useState(0)
+ const odds=useOdds(version)
+ const o=error?null:odds
  useEffect(()=>{
    const controller=new AbortController()
    let running=false
@@ -171,12 +197,12 @@ export function PolicyWatch(){
  {yields?<><div className="pw-currencies" style={{margin:'16px 0'}}>{['USD','EUR','GBP','JPY','CAD','AUD','NZD','CHF'].map(c=><button key={c} aria-pressed={code===c} onClick={()=>select(c)}>{c}</button>)}</div>
  <React.Suspense fallback={<p>Opening yields…</p>}><BondHistory key={code} code={code} version={version}/></React.Suspense></>:<>
  <div className="pw-grid">{board?.banks.map(b=><button key={b.code} aria-pressed={code===b.code} onClick={()=>select(b.code)}>
- <strong>{b.code}</strong><b>{rate(b)}</b><span>{outlook(b)}</span><small>{b.next?when(b.next):'Date pending'}</small></button>)}</div>
- {selected&&board&&<Details key={selected.code} b={selected} cached={error} partial={board.delayed||!board.calendarAt||board.checked-board.calendarAt>1800000}/>}
+ <strong>{b.code}</strong><b>{rate(b)}</b><span>{outlook(b,o)}</span><small>{b.next?when(b.next):'Date pending'}</small></button>)}</div>
+ {selected&&board&&<Details o={o} key={selected.code} b={selected} cached={error} partial={board.delayed||!board.calendarAt||board.checked-board.calendarAt>1800000}/>}
  <details><summary>How to read the outlook & sources</summary>
- <p>Forecast compares the next published calendar estimate with the current benchmark. Without one, history shows the most frequent next move after the same direction at that bank. Ties and fewer than 10 cases have no signal. Gaps above 130 days are excluded. Inflation and jobs are context, not inputs to the historical count or a statement of the bank’s reasoning.</p>
+ <p>Forecast compares the next published calendar estimate with the current benchmark. Current US futures pricing takes priority when meeting dates agree. History counts subsequent outcomes after similar moves. Gaps above 130 days are excluded. Inflation and jobs are context, not inputs to the historical count or a statement of the bank’s reasoning.</p>
  <p>Announcement dates in UTC. Schedules can change. 100 basis points (bp) = 1 percentage point. The USD tab shows futures pricing separately and uses a separate source.</p>
  </details>
  <p>Sources · <a href="https://interestratedecision.com/" target="_blank" rel="noreferrer">InterestRateDecision.com</a> · decisions and dates {board?.archiveAsOf?'as of '+new Date(board.archiveAsOf).toISOString().slice(0,10):''} · <a href="https://www.tradingview.com/economic-calendar/" target="_blank" rel="noreferrer">TradingView calendar</a> · latest releases and estimates.</p>
- </>}</section>{!yields&&code==='USD'&&<FedPanel/>}</>
+ </>}</section>{!yields&&code==='USD'&&<FedPanel odds={board?.banks.find(b=>b.code==="USD")?.next===o?.date?o:null}/>}</>
 }

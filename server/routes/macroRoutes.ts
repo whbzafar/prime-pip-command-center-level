@@ -1,3 +1,4 @@
+import {mars} from '../macro/mars.js'
 import {bondHistory} from '../macro/bondHistory.js';
 import {loadPolicy} from '../macro/policyWatch.js';
 import {calendarLastFetch,getAllEvents} from '../macro/sources/tvCalendar.js';
@@ -112,6 +113,12 @@ macroRouter.get('/meeting-odds', async (_req:Request,res:Response)=>{
   res.setHeader('Cache-Control','public, max-age=60')
   res.status(data?200:503).json({ok:!!data,data})
 });
+
+macroRouter.get('/mars-observations',async (_req:Request,res:Response)=>{
+  const data=await mars()
+  res.setHeader('Cache-Control','public, max-age='+(data.delayed?10:120))
+  res.status(data.images.length?200:503).json(data)
+})
 
 macroRouter.get('/policy-yields/:currency',(req:Request,res:Response)=>{
   const data=bondHistory(String(req.params.currency))
