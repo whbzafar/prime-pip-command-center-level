@@ -13,12 +13,15 @@ const bp=(x:number)=>Math.round(x*100)
 const change=(x:number)=>bp(x)===0?'Hold':(x>0?'+':'')+bp(x)+' bp'
 const when=(s:string)=>new Date(s).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
 const rate=(b:Bank)=>!b.rows.length?'—':(b.low===null?'':b.low.toFixed(2)+'–')+pct(b.rows[0].rate)
+function historicalLeader(b:Bank){
+ const total=b.counts.reduce((a,x)=>a+x,0),high=Math.max(...b.counts)
+ return total<10||b.counts.filter(x=>x===high).length>1?null:b.counts.indexOf(high)
+}
 function outlook(b:Bank){
  if(b.stale)return 'Awaiting update'
  if(b.forecast!==null)return direction(b.forecast-b.rows[0].rate)+' · forecast'
- const total=b.counts.reduce((a,x)=>a+x,0),high=Math.max(...b.counts)
- if(total<10||b.counts.filter(x=>x===high).length>1)return 'No clear signal'
- return names[b.counts.indexOf(high)]+' · history'
+ const leader=historicalLeader(b)
+ return leader===null?'No clear signal':names[leader]+' · history'
 }
 function History({bank}:{bank:Bank}){
  const [years,span]=useState(5)
@@ -38,14 +41,74 @@ function History({bank}:{bank:Bank}){
  <small>{rows.length} records · Change vs previous listed rate. Some meetings may be missing. {bank.code==='USD'?'History uses the upper bound.':''}</small>
  </div>
 }
-function Drivers({b}:{b:Bank}){
+
+function inflationBenchmark(b:Bank){
  const c=b.code
  const metric=c==='USD'?b.pce:b.cpi
  const unit=c==='USD'?'PCE':c==='EUR'?'HICP':'CPI'
  const [lo,hi]=c==='CHF'?[0,2]:c==='AUD'?[2,3]:c==='CAD'||c==='NZD'?[1,3]:[2,2]
- const goal=c==='CHF'?'Price stability · 0% to below 2%':lo===hi?'Target · 2%':'Target band · '+lo+'–'+hi+'% (midpoint '+(lo+hi)/2+'%)'
  const above=metric&&(metric.value>hi||c==='CHF'&&metric.value===2)
  const below=metric&&metric.value<lo
+ return {metric,unit,lo,hi,above,below}
+}
+const urduMoves=['شرح سود کم کرنا','شرح سود برقرار رکھنا','شرح سود بڑھانا']
+const urduWatch:Record<string,string>={
+ USD:'ملازمتیں اور بنیادی PCE مہنگائی',
+ EUR:'خدمات کی مہنگائی اور اجرتوں میں اضافہ',
+ GBP:'تنخواہوں اور خدمات کی قیمتوں میں اضافہ',
+ JPY:'تنخواہوں کے معاہدے اور بنیادی مہنگائی',
+ CAD:'بنیادی مہنگائی اور طلب کا دباؤ',
+ AUD:'بنیادی مہنگائی (Trimmed Mean) اور ملازمتوں کی طلب',
+ NZD:'ملکی مہنگائی اور معیشت کی کم استعمال ہونے والی صلاحیت',
+ CHF:'فرانک کی مضبوطی اور درآمدی مہنگائی'
+}
+// Use the same bank snapshot, inflation benchmark and outlook rules as the English panel.
+// History is a frequency, not a forecast; inflation and jobs are context, not a scoring model.
+function buildUrduSummary(b:Bank):string[]{
+ const [last,prev]=b.rows
+ const total=b.counts.reduce((a,x)=>a+x,0)
+ const {metric,unit,lo,hi,above,below}=inflationBenchmark(b)
+ const lines:string[]=[]
+ if(b.stale||!last){
+   lines.push(b.conflict?'شرح سود کے ذرائع میں فرق ہے۔ تازہ تصدیق تک اگلے فیصلے کا اندازہ نہیں دیا جا سکتا۔':b.waiting?'مرکزی بینک کے تازہ فیصلے کا انتظار ہے۔ ابھی اگلے فیصلے کے بارے میں نتیجہ نہیں نکالا جا سکتا۔':'شرح سود کی تازہ تصدیق دستیاب نہیں، اس لیے اگلے فیصلے کا اندازہ نہیں دیا جا سکتا۔')
+ }else if(b.forecast!==null){
+   const move=urduMoves[1+Math.sign(b.forecast-last.rate)]
+   lines.push('موجودہ شرح سود '+rate(b)+' ہے۔ کیلنڈر میں اگلی شرح سود '+(b.low!==null?'کی بالائی حد کا':'کا')+' اندازہ '+pct(b.forecast)+' ہے، یعنی '+move+'۔ یہ صرف اندازہ ہے، حتمی فیصلہ نہیں۔')
+ }else{
+   const leader=historicalLeader(b)
+   const start='موجودہ شرح سود '+rate(b)+' ہے۔ اگلے فیصلے کا کیلنڈر اندازہ ابھی دستیاب نہیں۔'
+   if(total&&prev){
+     const previousMove=last.rate>prev.rate?'شرح بڑھائی گئی تھی':last.rate<prev.rate?'شرح کم کی گئی تھی':'شرح برقرار رکھی گئی تھی'
+     const history='پچھلی بار '+previousMove+'۔ ماضی میں ایسے '+total+' مواقع کے بعد '+b.counts[0]+' بار شرح کم ہوئی، '+b.counts[1]+' بار برقرار رہی اور '+b.counts[2]+' بار بڑھی۔'
+     lines.push(start+' '+history+' '+(leader!==null?'تاریخی رجحان: '+urduMoves[leader]+'۔':'تاریخ سے بھی واضح رجحان نہیں ملتا۔')+' یہ صرف پرانا ریکارڈ ہے، مارکیٹ کی پیش گوئی نہیں۔')
+   }else lines.push(start+' موازنہ کرنے کے لیے کافی تاریخی فیصلے نہیں ہیں۔')
+ }
+ const target=b.code==='CHF'?'قیمتوں کے استحکام کے لیے مہنگائی 0% یا اس سے زیادہ اور 2% سے کم ہونی چاہیے':lo===hi?'ہدف '+hi+'% ہے':'ہدف '+lo+'% سے '+hi+'% ہے'
+ let inflation=metric?unit+' کے مطابق سالانہ مہنگائی '+pct(metric.value)+' ہے، جبکہ '+target+'۔ '+(above?'مہنگائی زیادہ ہے، اس لیے شرح سود کم کرنا مشکل ہو سکتا ہے یا اضافے کا دباؤ بڑھ سکتا ہے۔':below?'مہنگائی ہدف سے کم ہے؛ اگر معیشت بھی کمزور ہو تو شرح سود کم کرنے کی گنجائش بن سکتی ہے۔':'مہنگائی ہدف کے مطابق ہے؛ اگلا فیصلہ مزید معاشی ڈیٹا پر منحصر ہے۔'):'حالیہ '+unit+' مہنگائی کا ڈیٹا دستیاب نہیں، اس لیے ہدف سے موازنہ نہیں ہو سکتا۔'
+ if(metric&&metric.previous!==null)inflation+=' پچھلی رپورٹ میں یہ '+pct(metric.previous)+' تھی۔'
+ if(b.core)inflation+=' بنیادی مہنگائی '+pct(b.core.value)+' ہے۔'
+ lines.push(inflation)
+ const jobs=b.jobs
+ let employment=jobs?'بے روزگاری '+pct(jobs.value)+' ہے۔ ':'بے روزگاری کا تازہ ڈیٹا دستیاب نہیں۔ '
+ if(jobs&&jobs.previous!==null){
+   employment+=jobs.value>jobs.previous?'پہلے '+pct(jobs.previous)+' تھی؛ بے روزگاری بڑھنے سے شرح سود کم کرنے کی گنجائش بن سکتی ہے۔ ':jobs.value<jobs.previous?'پہلے '+pct(jobs.previous)+' تھی؛ بے روزگاری کم ہونے سے شرح سود کم کرنے کا دباؤ کم ہو سکتا ہے۔ ':'پہلے بھی اتنی ہی تھی؛ کوئی تبدیلی نہیں۔ '
+ }
+ employment+='اب '+(urduWatch[b.code]??'مہنگائی اور روزگار')+' پر نظر رکھیں۔'
+ lines.push(employment)
+ return lines
+}
+function UrduSummary({b,cached,partial}:{b:Bank;cached:boolean;partial:boolean}){
+ return <section className="pw-note" lang="ur" dir="rtl" style={{textAlign:'right',borderInlineStart:'3px solid #79e8de',fontFamily:'"Noto Naskh Arabic","Noto Sans Arabic",Arial,system-ui,sans-serif'}}>
+ <h4 style={{color:'#79e8de',fontSize:18,lineHeight:1.8}}>آسان اردو میں خلاصہ</h4>
+ {(cached||partial)&&<p role="status" style={{fontSize:14,lineHeight:1.9}}>{cached?'تازہ ڈیٹا حاصل نہیں ہو سکا؛ پچھلا ریکارڈ دکھایا جا رہا ہے۔':'کچھ ذرائع کی تازہ معلومات کی مکمل تصدیق نہیں ہو سکی۔'}</p>}
+ {buildUrduSummary(b).map((line,i)=><p key={i} style={{fontSize:14,lineHeight:1.95}}>{line}</p>)}
+ <small>یہ معاشی ڈیٹا کی وضاحت ہے، مرکزی بینک کے اگلے فیصلے کی ضمانت نہیں۔</small>
+ </section>
+}
+
+function Drivers({b}:{b:Bank}){
+ const {metric,unit,lo,hi,above,below}=inflationBenchmark(b)
+ const goal=b.code==='CHF'?'Price stability · 0% to below 2%':lo===hi?'Target · 2%':'Target band · '+lo+'–'+hi+'% (midpoint '+(lo+hi)/2+'%)'
  return <section className="pw-note">
  <h4>What moves the policy rate?</h4>
  <strong>{unit} inflation · {goal}</strong>
@@ -56,7 +119,7 @@ function Drivers({b}:{b:Bank}){
  <small>Medium-term benchmarks, not automatic triggers. A single release cannot determine the next decision. Dates refer to releases.</small>
  </section>
 }
-function Details({b}:{b:Bank;key?:string}){
+function Details({b,cached,partial}:{b:Bank;cached:boolean;partial:boolean;key?:string}){
  const [last,prev]=b.rows,total=b.counts.reduce((a,x)=>a+x,0)
  return <div className="pw-detail"><div>
  <a target="_blank" rel="noreferrer" href={b.url}>{b.name} ↗</a>
@@ -68,6 +131,7 @@ function Details({b}:{b:Bank;key?:string}){
  {!b.stale&&total>0&&b.forecast===null&&<><div className="pw-bars">{b.counts.map((n,i)=><i key={i} style={{flex:n}}/>)}</div>
  <div className="pw-line">{b.counts.map((n,i)=><span key={i}>{names[i]} {n}</span>)}</div><small>Historical counts only. These are not market odds.</small></>}
  </div>
+ <UrduSummary b={b} cached={cached} partial={partial}/>
  <Drivers b={b}/><h4>Recent changes</h4>
  {[b.cpi,b.jobs].map((x,i)=><p key={i}>{i?'Unemployment':'Inflation YoY'} · {x?<><b>{pct(x.value)}</b>{x.previous!==null?' vs '+pct(x.previous):''} <small>· {when(x.date)}</small><br/>
  {x.previous!==null&&x.value!==x.previous?(i?x.value>x.previous?'Rising unemployment can support a cut.':'A tighter labour market can reduce pressure to cut.':x.value>x.previous?'Rising inflation can favour higher rates.':'Cooling inflation can give room to ease.'):''}</>:'Recent data unavailable'}</p>)}
@@ -108,7 +172,7 @@ export function PolicyWatch(){
  <React.Suspense fallback={<p>Opening yields…</p>}><BondHistory key={code} code={code} version={version}/></React.Suspense></>:<>
  <div className="pw-grid">{board?.banks.map(b=><button key={b.code} aria-pressed={code===b.code} onClick={()=>select(b.code)}>
  <strong>{b.code}</strong><b>{rate(b)}</b><span>{outlook(b)}</span><small>{b.next?when(b.next):'Date pending'}</small></button>)}</div>
- {selected&&<Details key={selected.code} b={selected}/>}
+ {selected&&board&&<Details key={selected.code} b={selected} cached={error} partial={board.delayed||!board.calendarAt||board.checked-board.calendarAt>1800000}/>}
  <details><summary>How to read the outlook & sources</summary>
  <p>Forecast compares the next published calendar estimate with the current benchmark. Without one, history shows the most frequent next move after the same direction at that bank. Ties and fewer than 10 cases have no signal. Gaps above 130 days are excluded. Inflation and jobs are context, not inputs to the historical count or a statement of the bank’s reasoning.</p>
  <p>Announcement dates in UTC. Schedules can change. 100 basis points (bp) = 1 percentage point. The USD tab shows futures pricing separately and uses a separate source.</p>
