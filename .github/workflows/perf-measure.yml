@@ -21,12 +21,16 @@ jobs:
           mkdir -p /tmp/vol out && cp -r data/. /tmp/vol/ && sudo mount --bind /tmp/vol data && sudo chown -R "$USER" data
           node scripts/perf/cloud.mjs > /tmp/cloud.log 2>&1 &
           export NODE_ENV=production PORT=3000 PERF_OUT=$PWD/out/profile.json PERF_WINDOW_S=300 PRIMEPIPFX_SESSION_SECRET=made-up-for-measuring-only-0000 KV_REST_API_URL=http://127.0.0.1:4477 KV_REST_API_TOKEN=made-up-for-measuring PRIMEPIPFX_BOOTSTRAP_ADMIN_USERNAME=perf-admin PRIMEPIPFX_BOOTSTRAP_ADMIN_PASSWORD=made-up-Perf-12345
-          node --require ./scripts/perf/profile.cjs --max-old-space-size=640 dist/server.cjs > /tmp/server.log 2>&1 &
-          PID=$!
-          sleep ${{ vars.PERF_SECONDS || '2720' }}
+          sudo --preserve-env systemd-run --quiet --scope --unit=ppfx --uid=$(id -u) --gid=$(id -g) env PATH="$PATH" node --require ./scripts/perf/small.cjs --require ./scripts/perf/profile.cjs --max-old-space-size=640 dist/server.cjs > /tmp/server.log 2>&1 &
+          sleep 1530
+          cat /sys/fs/cgroup/system.slice/ppfx.scope/cpu.stat > out/cpu-free.txt || true
+          # Now with as little processor as the free Oracle machine gives over time (an eighth of a slower one).
+          sudo systemctl set-property --runtime ppfx.scope CPUQuota=6% || echo "no quota" > out/quota.txt
+          node scripts/perf/probe.mjs 900 out/probe.json || true
+          cat /sys/fs/cgroup/system.slice/ppfx.scope/cpu.stat > out/cpu-tight.txt || true
           curl -s http://127.0.0.1:4477/stats > out/cloud.json || true
           grep -iE "\[(freeze|perf|SBT|warm|macro|gex|boot)" /tmp/server.log | cut -c1-200 | tail -80 > out/log.txt || true
-          kill $PID || true
+          sudo systemctl stop ppfx.scope || true
       - name: Publish the report
         if: always()
         run: |
