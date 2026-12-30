@@ -81,15 +81,17 @@ async function vix() {
   for (const [id, days] of terms) { const t = await get(`https://cdn.cboe.com/api/global/us_indices/daily_prices/${id}_History.csv`); const rows = (t || '').trim().split('\n').slice(1).flatMap((l) => { const c = l.split(','); const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(c[0]); const v = Number(c[4] ?? c[1]); return m && v > 0 ? [[`${m[3]}-${m[1]}-${m[2]}`, v]] : []; }); if (rows.length) out.push({ id, days, rows: rows.slice(-260) }); }
   if (!out.some((x) => x.id === 'VIX') || !out.some((x) => x.id === 'VIX3M')) throw new Error('VIX or VIX3M is missing'); return { source: 'Cboe Global Indices', terms: out };
 }
-/** Pure: one record of TreasuryDirect as we show it. */
+/** Pure: one record of TreasuryDirect as we show it (the service has renamed its fields before, so both names are read). */
 export function auctionRow(r) {
-  const n = (v) => (v === null || v === undefined || v === '' ? null : Number(v)); const comp = n(r.competitiveAccepted), share = (v) => (comp && n(v) !== null ? round((n(v) / comp) * 100, 1) : null);
-  return { date: String(r.auctionDate || '').slice(0, 10), term: r.securityTerm, type: r.type || r.securityType, yield: n(r.highYield), cover: n(r.bidToCoverRatio), offered: n(r.offeringAmount), indirect: share(r.indirectBidderAccepted), dealers: share(r.primaryDealerAccepted), reopening: r.reopening === 'Yes' };
+  const n = (...v) => { const x = v.find((y) => y !== null && y !== undefined && y !== ''); return x === undefined || !Number.isFinite(Number(x)) ? null : Number(x); };
+  const indirect = n(r.indirectBiddersCompetitiveParAwarded, r.indirectBidderAccepted), direct = n(r.directBiddersCompetitiveParAwarded, r.directBidderAccepted), dealers = n(r.primaryDealersCompetitiveParAwarded, r.primaryDealerCompetitiveParAwarded, r.primaryDealerAccepted);
+  const all = indirect !== null && direct !== null && dealers !== null ? indirect + direct + dealers : null, share = (v) => (all && v !== null ? round((v / all) * 100, 1) : null);
+  return { date: String(r.competitiveAuctionCloseDate || r.auctionDate || '').slice(0, 10), term: r.securityTerm, type: r.inflationProtected === 'Yes' ? 'TIPS' : r.floatingRate === 'Yes' ? 'FRN' : r.type || r.securityType, yield: n(r.highYield), cover: n(r.bidToCoverRatio), offered: n(r.offeringAmount), indirect: share(indirect), dealers: share(dealers), reopening: r.reopening === 'Yes' };
 }
 async function auctions() {
   const base = 'https://www.treasurydirect.gov/TA_WS/securities/'; const today = new Date().toISOString().slice(0, 10); const rows = [], next = [];
-  for (const type of ['Note', 'Bond']) for (const r of (await get(`${base}auctioned?format=json&type=${type}`, 'json')) || []) { const x = auctionRow({ ...r, type }); if (/^\d{4}-\d{2}-\d{2}$/.test(x.date) && x.yield) rows.push(x); }
-  for (const list of ['upcoming', 'announced']) for (const r of (await get(`${base}${list}?format=json`, 'json').catch(() => null)) || []) { const x = auctionRow(r); if (/Note|Bond/.test(String(x.type)) && x.date >= today && !x.yield && !next.some((y) => y.date === x.date && y.term === x.term)) next.push({ date: x.date, term: x.term, type: x.type, offered: x.offered }); }
+  for (const type of ['Note', 'Bond']) for (const r of (await get(`${base}auctioned?format=json&type=${type}`, 'json')) || []) { const x = auctionRow({ type, ...r }); if (/^\d{4}-\d{2}-\d{2}$/.test(x.date) && x.yield) rows.push(x); }
+  for (const list of ['upcoming', 'announced']) for (const r of (await get(`${base}${list}?format=json`, 'json').catch(() => null)) || []) { const x = auctionRow(r); if (/Note|Bond|TIPS/.test(String(x.type)) && x.date >= today && !x.yield && !next.some((y) => y.date === x.date && y.term === x.term)) next.push({ date: x.date, term: x.term, type: x.type, offered: x.offered }); }
   rows.sort((a, b) => b.date.localeCompare(a.date)); if (rows.length < 10) throw new Error('no auction results'); const age = Math.round((Date.now() - Date.parse(rows[0].date)) / DAY); if (age > 24) throw new Error(`the newest result is ${age} days old`); // there are auctions every month
   return { source: 'US Treasury, TreasuryDirect', results: rows.slice(0, 160), upcoming: next.sort((a, b) => a.date.localeCompare(b.date)) };
 }
