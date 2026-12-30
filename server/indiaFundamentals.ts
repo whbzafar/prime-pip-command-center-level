@@ -31,7 +31,7 @@ export const INDIA_STOCKS: { sym: string; name: string; group: SectorGroup }[] =
   { sym: 'BAJFINANCE', name: 'Bajaj Finance', group: 'Banks & Finance' }, { sym: 'MARUTI', name: 'Maruti Suzuki', group: 'Auto' },
   { sym: 'SUNPHARMA', name: 'Sun Pharma', group: 'Pharma & Health' }, { sym: 'M&M', name: 'Mahindra & Mahindra', group: 'Auto' },
   { sym: 'NTPC', name: 'NTPC', group: 'Telecom & Utilities' }, { sym: 'POWERGRID', name: 'Power Grid', group: 'Telecom & Utilities' },
-  { sym: 'ONGC', name: 'ONGC', group: 'Energy & Materials' }, { sym: 'TATAMOTORS', name: 'Tata Motors', group: 'Auto' },
+  { sym: 'ONGC', name: 'ONGC', group: 'Energy & Materials' }, { sym: 'TMPV', name: 'Tata Motors Passenger Vehicles', group: 'Auto' },
   { sym: 'TITAN', name: 'Titan Company', group: 'Consumer' }, { sym: 'ULTRACEMCO', name: 'UltraTech Cement', group: 'Energy & Materials' },
   { sym: 'ASIANPAINT', name: 'Asian Paints', group: 'Consumer' }, { sym: 'WIPRO', name: 'Wipro', group: 'IT & Tech' },
   { sym: 'HCLTECH', name: 'HCL Technologies', group: 'IT & Tech' }, { sym: 'TECHM', name: 'Tech Mahindra', group: 'IT & Tech' },
@@ -98,8 +98,8 @@ async function yahooSummary(ticker: string, retry = true): Promise<any | null> {
   if (!r.ok) return null; return (await r.json())?.quoteSummary?.result?.[0] || null;
 }
 async function yahooQuote(ticker: string): Promise<{ price: number; prev: number | null; at: number } | null> {
-  const j = await getJson(`https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=5d&interval=1d`); const m = j?.chart?.result?.[0]?.meta;
-  const price = raw(m?.regularMarketPrice); if (price === null) return null; return { price, prev: raw(m?.chartPreviousClose), at: (raw(m?.regularMarketTime) || 0) * 1000 };
+  const j = await getJson(`https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=1d&interval=1d`); const m = j?.chart?.result?.[0]?.meta;
+  const price = raw(m?.regularMarketPrice); if (price === null || price<=0 || !raw(m?.regularMarketTime) || m.regularMarketTime*1000>Date.now()+60000) return null; return { price, prev: raw(m?.previousClose) ?? raw(m?.chartPreviousClose), at: (raw(m?.regularMarketTime) || 0) * 1000 };
 }
 
 /* ───────────── data shapes ───────────── */
@@ -122,7 +122,7 @@ export function parseIndices(j: any): IndexRow[] {
   return WANT_INDICES.map((n) => out.find((x) => x.name === n)).filter(Boolean) as IndexRow[];
 }
 export function parseStock(def: { sym: string; name: string; group: SectorGroup }, s: any, now: number): StockRow | null {
-  if (!s) return null; const p = s.price || {}, d = s.summaryDetail || {}, k = s.defaultKeyStatistics || {}, f = s.financialData || {}, a = s.assetProfile || {};
+  if (!s || (s.price?.currency && s.price.currency!=="INR") || (s.price?.symbol && s.price.symbol!==def.sym+".NS")) return null; const p = s.price || {}, d = s.summaryDetail || {}, k = s.defaultKeyStatistics || {}, f = s.financialData || {}, a = s.assetProfile || {};
   const price = raw(p.regularMarketPrice); if (price === null || price <= 0) return null;
   const hi = raw(d.fiftyTwoWeekHigh), lo = raw(d.fiftyTwoWeekLow);
   if (hi !== null && lo !== null && (price > hi * 1.2 || price < lo * 0.8)) return null; // price outside its own 52-week range: refuse rather than show a doubtful number
@@ -150,7 +150,7 @@ const WB: { id: string; label: string; unit: string; meaning: string }[] = [
   { id: 'FP.CPI.TOTL.ZG', label: 'Inflation (consumer prices)', unit: '% a year', meaning: 'How fast prices rise. High inflation pushes the central bank (RBI) to keep rates high, which weighs on stocks.' },
   { id: 'SL.UEM.TOTL.ZS', label: 'Unemployment', unit: '% of workers', meaning: 'Share of workers without a job.' },
   { id: 'BN.CAB.XOKA.GD.ZS', label: 'Current account balance', unit: '% of GDP', meaning: 'Negative means India pays more abroad than it earns, which can weaken the rupee.' },
-  { id: 'GC.DOD.TOTL.GD.ZS', label: 'Government debt', unit: '% of GDP', meaning: 'How much the government owes compared with the size of the economy.' },
+  { id: 'GC.DOD.TOTL.GD.ZS', label: 'Central government debt · historical', unit: '% of GDP', meaning: 'How much the government owes compared with the size of the economy.' },
 ];
 async function worldBank(): Promise<MacroRow[]> {
   const out: MacroRow[] = [];
@@ -161,65 +161,113 @@ async function worldBank(): Promise<MacroRow[]> {
   }
   return out;
 }
+const dayMs=86400000
+export function indiaReleases(rows:any[],now=Date.now()):MacroRow[]{
+ const result:MacroRow[]=[]
+ for(const [title,id,label,meaning,days] of [
+   ['RBI Interest Rate Decision','policy','RBI repo rate','A higher repo rate can raise borrowing costs. Actual loan rates also depend on lenders.',95],
+   ['Inflation Rate YoY','cpi_yoy','Consumer inflation · YoY','Faster price growth can add pressure to tighten policy. A single print does not decide rates.',55],
+   ['GDP Growth Rate YoY','gdp_yoy','Quarterly real GDP · YoY','Growth against the same quarter last year. It is distinct from annual GDP growth.',135]
+ ] as const){
+   const matches=rows.filter(e=>e?.country==='IN'&&e.title===title&&e.unit==='%'&&Date.parse(e.date)<=now&&now-Date.parse(e.date)<days*dayMs).sort((a,b)=>Date.parse(b.date)-Date.parse(a.date))
+   const row=matches[0]
+   if(!row||!isNum(row.actual)||Math.abs(row.actual)>100||matches.some(e=>e.date===row.date&&e.actual!==row.actual))continue
+   result.push({id,label,value:row.actual,prev:isNum(row.previous)?row.previous:null,date:new Date(row.date).toISOString().slice(0,10),unit:'%',source:'TradingView economic calendar · '+String(row.period||'India')+' · release date',meaning})
+ }
+ return result
+}
+async function indiaCalendar(){
+ const now=Date.now()
+ const url=new URL('https://economic-calendar.tradingview.com/events')
+ url.search=new URLSearchParams({countries:'IN',from:new Date(now-140*dayMs).toISOString(),to:new Date(now).toISOString()}).toString()
+ const j=await getJson(url.href,{Origin:'https://www.tradingview.com',Referer:'https://www.tradingview.com/'})
+ return Array.isArray(j?.result)?indiaReleases(j.result,now):[]
+}
 async function fredIndia(): Promise<MacroRow[]> {
   const out: MacroRow[] = [];
-  const rate = await fredSeries('IRSTCB01INM156N', 3); if (rate?.length) out.push({ id: 'policy', label: 'RBI policy interest rate', unit: '%', value: r2(rate[0].value) as number, date: rate[0].date, prev: rate[1] ? r2(rate[1].value) : null, source: 'OECD via FRED (monthly)', meaning: 'The rate that sets the cost of money in India. Falling rates usually help stocks; rising rates usually hurt.' });
   const y10 = await fredSeries('INDIRLTLT01STM', 3); if (y10?.length) out.push({ id: 'y10', label: '10-year government bond yield', unit: '%', value: r2(y10[0].value) as number, date: y10[0].date, prev: y10[1] ? r2(y10[1].value) : null, source: 'OECD via FRED (monthly)', meaning: 'What the government pays to borrow for 10 years. A higher yield competes with stocks for investors\' money.' });
-  const cpi = await fredSeries('INDCPIALLMINMEI', 3); if (cpi && cpi.length > 12) { const yoy = ((cpi[0].value / cpi[12].value) - 1) * 100; out.push({ id: 'cpi_yoy', label: 'Inflation, latest month vs a year ago', unit: '%', value: r2(yoy) as number, date: cpi[0].date, source: 'OECD via FRED (monthly index)', meaning: 'The newest inflation reading, more recent than the yearly World Bank number.' }); }
   return out;
 }
 
 /* ───────────── refresh ───────────── */
 let current: IndiaData | null = safeReadJsonFile<IndiaData | null>(STORE, null);
-export const getIndia = () => current;
+function cleanIndia(d:IndiaData):IndiaData{
+ const now=Date.now()
+ const limits:Record<string,number>={policy:95,cpi_yoy:55,gdp_yoy:135,y10:95}
+ const macro=d.macro.filter(m=>!limits[m.id]||((m.id==='y10'||m.source.startsWith('TradingView economic calendar'))&&now-Date.parse(m.date)<limits[m.id]*dayMs))
+ const status=Object.fromEntries(Object.entries(d.status).map(([k,v])=>[k,v.split(' (latest attempt')[0].slice(0,220)]))
+ return {...d,status,macro}
+}
+if(current)current=cleanIndia(current)
+export const getIndia = () => current&&cleanIndia(current);
 export const nseOpen = (now = Date.now()) => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: 'numeric', minute: 'numeric', hour12: false }).formatToParts(new Date(now)); const g = (t: string) => p.find((x) => x.type === t)?.value || ''; const m = (Number(g('hour')) % 24) * 60 + Number(g('minute')); return !['Sat', 'Sun'].includes(g('weekday')) && m >= 9 * 60 + 15 && m <= 15 * 60 + 30; };
 
-let refreshing: Promise<IndiaData | null> | null = null;
+type IndiaPart="indices"|"stocks"|"macro"; const jobs=new Map<IndiaPart,Promise<IndiaData|null>>()
 export function refreshIndia(parts: { indices?: boolean; stocks?: boolean; macro?: boolean } = { indices: true, stocks: true, macro: true }): Promise<IndiaData | null> {
-  if (refreshing) return refreshing;
-  refreshing = (async () => {
+  const keys=(Object.keys(parts) as IndiaPart[]).filter(k=>parts[k])
+  if(keys.length!==1)return Promise.all(keys.map(k=>refreshIndia({[k]:true}))).then(()=>current)
+  const key=keys[0],running=jobs.get(key)
+  if(running)return running
+  const refreshing = (async () => {
     const now = Date.now(); const base: IndiaData = current || { updatedAt: '', indices: [], stocks: [], macro: [], usdinr: null, sensex: null, status: {} }; const next: IndiaData = { ...base, status: { ...base.status } };
     if (parts.indices) {
-      try { const idx = parseIndices(await nseJson('/api/allIndices')); if (idx.length >= 5) { next.indices = idx; next.status.indices = `NSE India · ${idx.length} indices · ${new Date().toISOString()}`; } else next.status.indices = base.status.indices ? `${base.status.indices} (latest attempt failed — showing last good reading)` : 'NSE feed did not answer'; } catch (e: any) { next.status.indices = `error: ${String(e?.message || e).slice(0, 80)}`; }
-      const sx = await yahooQuote('^BSESN'); if (sx) next.sensex = { last: sx.price, prev: sx.prev, at: sx.at };
-      const fx = await yahooQuote('INR=X'); if (fx && fx.price > 40 && fx.price < 200) next.usdinr = { rate: r2(fx.price) as number, at: fx.at };
+      const [idx,sx,fx]=await Promise.all([nseJson('/api/allIndices').then(parseIndices).catch(()=>[]),yahooQuote('^BSESN'),yahooQuote('INR=X')])
+      if(idx.length>=5){next.indices=idx;next.status.indices='NSE India · '+idx.length+' indices · '+new Date().toISOString()}
+      else {
+        const results=await Promise.all(['^NSEI','^NSEBANK','^INDIAVIX'].map(async (ticker,i)=>{
+          const q=await yahooQuote(ticker)
+          if(!q||Date.now()-q.at>6*dayMs)return null
+          return {index:['NIFTY 50','NIFTY BANK','INDIA VIX'][i],last:q.price,previousClose:q.prev,variation:q.prev?r2(q.price-q.prev):null,percentChange:q.prev?r2(100*(q.price/q.prev-1)):null,date:new Date(q.at).toISOString()}
+        }))
+        const alt=parseIndices({data:results.filter(Boolean)})
+        if(alt.length){next.indices=alt;next.status.indices='Yahoo Finance · NSE feed unavailable · price data only'}
+        else next.status.indices='Refresh delayed · last available index readings only'
+      }
+       if (sx) next.sensex = { last: sx.price, prev: sx.prev, at: sx.at };
+      if (fx && fx.price > 40 && fx.price < 200) next.usdinr = { rate: r2(fx.price) as number, at: fx.at };
     }
     if (parts.stocks) {
       const out: StockRow[] = []; let fail = 0;
       for (const def of INDIA_STOCKS) {
-        await calm(); try { const row = parseStock(def, await yahooSummary(`${def.sym.replace('&', '%26')}.NS`), Date.now()); if (row) out.push(row); else fail++; } catch { fail++; }
+        await calm(); try { const row = parseStock(def, await yahooSummary(`${def.sym}.NS`), Date.now()); if (row) out.push(row); else fail++; } catch { fail++; }
         await new Promise((r) => setTimeout(r, 350));
       }
-      if (out.length >= 20) { const kept = new Map((base.stocks || []).map((s) => [s.sym, s])); for (const r of out) kept.set(r.sym, r); next.stocks = addSectorContext(INDIA_STOCKS.map((d) => kept.get(d.sym)).filter(Boolean) as StockRow[]); next.status.stocks = `Yahoo Finance (NSE listings) · ${out.length}/${INDIA_STOCKS.length} read fresh${fail ? `, ${fail} kept from the last good reading or skipped` : ''}`; } else next.status.stocks = `${base.status.stocks || 'no data yet'} (latest attempt got only ${out.length} stocks)`;
+      if (out.length >= 20) { const kept = new Map((base.stocks || []).map((s) => [s.sym, s])); for (const r of out) kept.set(r.sym, r); next.stocks = addSectorContext(INDIA_STOCKS.map((d) => kept.get(d.sym)).filter(Boolean) as StockRow[]); next.status.stocks = `Yahoo Finance (NSE listings) · ${out.length}/${INDIA_STOCKS.length} read fresh${fail ? `, ${fail} kept from the last good reading or skipped` : ''}`; } else next.status.stocks = `Refresh delayed · only ${out.length} stocks returned`;
     }
     if (parts.macro) {
-      const [wb, fr] = await Promise.all([worldBank().catch(() => []), fredIndia().catch(() => [])]); const m = [...fr, ...wb];
-      if (m.length) { next.macro = m; next.status.macro = `World Bank + OECD/FRED · ${m.length} series`; }
+      const [wb,fr,cal]=await Promise.all([worldBank().catch(()=>[]),fredIndia().catch(()=>[]),indiaCalendar().catch(()=>[])])
+      const merged=new Map(base.macro.map(m=>[m.id,m]))
+      for(const m of [...wb,...fr,...cal])if((merged.get(m.id)?.date||'')<=m.date)merged.set(m.id,m)
+      next.macro=[...merged.values()]
+      next.status.macro=cal.length===3?'Calendar updated':'Partial calendar · check release dates'
     }
-    next.updatedAt = new Date().toISOString(); current = next; try { safeWriteJsonFile(STORE, next); } catch { /* cache only */ }
-    return next;
-  })().finally(() => { refreshing = null; });
+    const latest=current||base
+    current=cleanIndia({...latest,[key]:next[key],...(key==='indices'?{sensex:next.sensex,usdinr:next.usdinr}:{}),status:{...latest.status,[key]:next.status[key]},updatedAt:new Date().toISOString()})
+    try { safeWriteJsonFile(STORE, current); } catch { /* cache only */ }
+    return current;
+  })().finally(() => { jobs.delete(key); });
+  jobs.set(key,refreshing)
   return refreshing;
 }
 
 export function startIndiaRefresh(): void {
   defineJob('india-indices', 'India · NSE indices', 'Nifty 50, Bank Nifty, sector indices, India VIX, Sensex and USD/INR', 'NSE India (official) + Yahoo', 'every 5 min while the Indian market is open, else every 60 min', () => refreshIndia({ indices: true }));
-  defineJob('india-stocks', 'India · Nifty 50 stocks', 'Valuation, profit, growth, debt and dividends for 50 big Indian companies', 'Yahoo Finance (NSE listings)', 'every 30 min while the market is open, else every 4 hours', () => refreshIndia({ stocks: true }));
-  defineJob('india-macro', 'India · economy', 'GDP, inflation, interest rate, bond yield, unemployment, debt', 'World Bank, OECD/FRED', 'every 12 hours', () => refreshIndia({ macro: true }));
+  defineJob('india-stocks', 'India · NSE stock watchlist', 'Valuation, profit, growth, debt and dividends for 50 big Indian companies', 'Yahoo Finance (NSE listings)', 'every 30 min while the market is open, else every 4 hours', () => refreshIndia({ stocks: true }));
+  defineJob('india-macro', 'India · economy', 'GDP, inflation, interest rate, bond yield, unemployment, debt', 'TradingView calendar, World Bank, OECD/FRED', 'every 30 minutes', () => refreshIndia({ macro: true }));
   const run = (id: string, parts: any) => void trackJob(id, () => refreshIndia(parts), () => 'Updated');
   setTimeout(() => { run('india-indices', { indices: true }); setTimeout(() => run('india-macro', { macro: true }), 20_000); setTimeout(() => run('india-stocks', { stocks: true }), 45_000); }, 25_000);
-  let lastIdx = 0, lastStk = 0, lastMac = Date.now();
+  let lastIdx = Date.now(), lastStk = Date.now(), lastMac = Date.now();
   setInterval(() => { const n = Date.now(), open = nseOpen(n);
     if (n - lastIdx > (open ? 5 : 60) * 60_000) { lastIdx = n; run('india-indices', { indices: true }); }
     if (n - lastStk > (open ? 30 : 240) * 60_000) { lastStk = n; run('india-stocks', { stocks: true }); }
-    if (n - lastMac > 12 * 3600_000) { lastMac = n; run('india-macro', { macro: true }); } }, 60_000).unref?.();
+    if (n - lastMac > 30 * 60_000) { lastMac = n; run('india-macro', { macro: true }); } }, 60_000).unref?.();
 }
 
 export function registerIndiaRoutes(app: Express): void {
   app.get('/api/india/fundamentals', (_req, res) => {
     res.set('Cache-Control', 'public, max-age=20, stale-while-revalidate=60');
     if (!current) return res.status(503).json({ ok: false, error: 'The Indian market data is being loaded for the first time. Try again in a minute.' });
-    res.json({ ok: true, marketOpen: nseOpen(), data: current, guide: INDICATOR_GUIDE });
+    res.json({ ok: true, marketOpen: nseOpen(), data: getIndia(), guide: INDICATOR_GUIDE });
   });
   startIndiaRefresh();
 }

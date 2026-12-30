@@ -27,10 +27,26 @@ const LABELS: Record<string, { name: string; fmt: (s: Stk) => string; plain: str
   grossMargin: { name: 'Gross margin', fmt: (s) => (s.grossMargin === null ? '—' : `${f(s.grossMargin, 1)}%`), plain: 'Money left from sales after the direct cost of making the product.' },
 };
 
+let recent:Payload|undefined
+function IndiaSummary({data}:{data:Payload['data']}){
+ const cards=[['policy','RBI repo'],['cpi_yoy','Inflation YoY'],['gdp_yoy','Quarterly GDP YoY']]
+ const policy=data.macro.find(m=>m.id==='policy'),inflation=data.macro.find(m=>m.id==='cpi_yoy')
+ return <section className="mt-4 border-t border-slate-800 pt-3" aria-label="India summary">
+ <div className="grid gap-2 sm:grid-cols-3">{cards.map(([id,name])=>{
+   const m=data.macro.find(x=>x.id===id)
+   return <div key={id} className="rounded-xl bg-slate-900 px-3 py-2"><div className="text-xs text-slate-400">{name}</div>
+   <strong className="text-lg text-white">{m?f(m.value,2)+'%':'Awaiting release'}</strong>
+   {m&&<div className="text-xs text-slate-300">{m.prev!=null?'Previous '+f(m.prev,2)+'% · ':''}Released {m.date}</div>}</div>
+ })}</div>
+ <p className="mt-2 text-sm text-slate-200">{policy&&policy.prev!=null?(policy.value===policy.prev?'The RBI held its repo rate. ':('The RBI '+(policy.value>policy.prev?'raised':'cut')+' its repo rate by '+Math.round(Math.abs(policy.value-policy.prev)*100)+' basis points. ')):''}
+ {inflation&&inflation.prev!=null?(inflation.value>inflation.prev?'Inflation accelerated. Persistent price pressure can make rate cuts less likely.':inflation.value<inflation.prev?'Inflation eased. Sustained cooling may give the RBI room to cut.':'Inflation was unchanged.'):''}</p>
+ <small className="text-slate-400">TradingView economic calendar · See Economy for observation periods. {data.stocks.length} NSE companies available. {data.status.macro}</small>
+ </section>
+}
 export const IndiaMarketsView: React.FC = () => {
   const [focus] = useState<string | null>(() => readIndiaFocus());
-  const [p, setP] = useState<Payload | null>(null); const [err, setErr] = useState(''); const [tab, setTab] = useState<'bias' | 'idx' | 'stk' | 'eco'>('bias'); const [sel, setSel] = useState(''); const [q, setQ] = useState(''); const [grp, setGrp] = useState('All');
-  useEffect(() => { let off = false; const get = () => fetch('/api/india/fundamentals').then((r) => r.json()).then((j) => { if (off) return; if (j?.ok) { setP(j); setErr(''); } else setErr(j?.error || 'No data yet'); }).catch(() => !off && setErr('Could not reach the server — retrying.')); get(); const t = setInterval(() => { if (!document.hidden) get(); }, 60_000); return () => { off = true; clearInterval(t); }; }, []);
+  const [p, setP] = useState<Payload | null>(()=>recent&&Date.now()-Date.parse(recent.data.updatedAt)<300000?recent:null); const [err, setErr] = useState(''); const [tab, setTab] = useState<'bias' | 'idx' | 'stk' | 'eco'>('bias'); const [sel, setSel] = useState(''); const [q, setQ] = useState(''); const [grp, setGrp] = useState('All');
+  useEffect(() => { let off = false; let busy=false; const get = () => {if(document.hidden||busy)return;busy=true;return fetch('/api/india/fundamentals',{signal:AbortSignal.timeout(20000)}).then((r) => r.json()).then((j) => { if (off) return; if (j?.ok) { recent=j; setP(j); setErr(''); } else setErr(j?.error || 'No data yet'); }).catch(() => !off && setErr('Could not reach the server — retrying.')).finally(()=>{busy=false})}; document.addEventListener('visibilitychange',get);get(); const t = setInterval(() => { if (!document.hidden) get(); }, 60_000); return () => { off = true; document.removeEventListener("visibilitychange",get);clearInterval(t); }; }, []);
   const d = p?.data; const stocks = d?.stocks || [];
   const groups = useMemo(() => ['All', ...Array.from(new Set(stocks.map((s) => s.group)))], [stocks]);
   const list = stocks.filter((s) => (grp === 'All' || s.group === grp) && (!q || (s.sym + s.name).toLowerCase().includes(q.toLowerCase())));
@@ -42,22 +58,24 @@ export const IndiaMarketsView: React.FC = () => {
       <div className="rounded-3xl border border-slate-800 bg-slate-950/80 p-4 sm:p-5">
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-lg font-bold text-slate-100">🇮🇳 Indian Markets</h2>
-          <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${p?.marketOpen ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-700/60 text-slate-300'}`}>{p?.marketOpen ? '● NSE open' : 'NSE closed'}</span>
-          <span className="text-xs text-slate-400">Updated {ago(d.updatedAt)}</span>
-          {d.usdinr && <span className="text-xs text-slate-300">USD/INR <b>{f(d.usdinr.rate, 2)}</b></span>}
-          {d.sensex && <span className="text-xs text-slate-300">Sensex <b>{f(d.sensex.last, 0)}</b>{d.sensex.prev ? <span className={tone(d.sensex.last - d.sensex.prev)}> {f(((d.sensex.last / d.sensex.prev) - 1) * 100, 2)}%</span> : null}</span>}
+          <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${p?.marketOpen ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-700/60 text-slate-300'}`}>{p?.marketOpen ? 'Regular NSE hours' : 'Outside regular hours'}</span>
+          <span className="text-xs text-slate-400">Last check {ago(d.updatedAt)}</span>
+          {d.usdinr && <span className="text-xs text-slate-300">USD/INR ({ago(d.usdinr.at)}) <b>{f(d.usdinr.rate, 2)}</b></span>}
+          {d.sensex && <span className="text-xs text-slate-300">Sensex ({ago(d.sensex.at)}) <b>{f(d.sensex.last, 0)}</b>{d.sensex.prev ? <span className={tone(d.sensex.last - d.sensex.prev)}> {f(((d.sensex.last / d.sensex.prev) - 1) * 100, 2)}%</span> : null}</span>}
         </div>
-        <p className="mt-2 text-xs text-slate-400">Every number below is read from a real source and carries its time. If a source does not answer, the last good reading stays on screen with its age, and a missing number shows “—” — nothing is guessed. Index figures come straight from NSE India; company figures come from Yahoo Finance for the NSE listing; the economy comes from the World Bank and OECD.</p>
-        <div className="mt-3 flex flex-wrap gap-2">{Tab('bias', 'Bullish / Bearish')}{Tab('idx', 'Indices')}{Tab('stk', 'Nifty 50 stocks')}{Tab('eco', 'Economy')}</div>
+        {err&&<p role="status" className="text-amber-300">{err}</p>}
+        <IndiaSummary data={d}/>
+        <p className="mt-2 text-xs text-slate-400">Hours exclude weekends but do not check exchange holidays. Quotes may be delayed. Yahoo Finance supplies NSE company data and backup quotes.</p>
+        <div className="mt-3 flex flex-wrap gap-2">{Tab('bias', 'Bullish / Bearish')}{Tab('idx', 'Indices')}{Tab('stk', 'NSE stocks')}{Tab('eco', 'Economy')}</div>
       </div>
 
       {tab === 'bias' && <BiasBoard initialSymbol={focus} />}
 
       {tab === 'idx' && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {d.indices.map((i) => i.name === 'INDIA VIX' ? (
-          <div key={i.name} className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4"><div className="flex justify-between"><b>India VIX</b><span className={tone(i.changePct)}>{f(i.changePct)}%</span></div><div className="text-2xl font-bold">{f(i.last)}</div><p className="mt-1 text-xs text-slate-400">The “fear gauge”: how much movement option traders expect in Nifty over the next 30 days. Higher means more fear and bigger swings.</p></div>
+        {!d.indices.length&&<p>Index feed unavailable. Retrying automatically.</p>}{d.indices.map((i) => i.name === 'INDIA VIX' ? (
+          <div key={i.name} className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4"><small className="text-slate-400">{i.asOf}</small><div className="flex justify-between"><b>India VIX</b><span className={tone(i.changePct)}>{f(i.changePct)}%</span></div><div className="text-2xl font-bold">{f(i.last)}</div><p className="mt-1 text-xs text-slate-400">The “fear gauge”: how much movement option traders expect in Nifty over the next 30 days. Higher means more fear and bigger swings.</p></div>
         ) : (
-          <div key={i.name} className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4">
+          <div key={i.name} className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4"><small className="text-slate-400">{i.asOf}</small>
             <div className="flex justify-between gap-2"><b className="text-slate-100">{i.name.replace('NIFTY', 'Nifty')}</b><span className={`font-semibold ${tone(i.changePct)}`}>{i.changePct !== null && i.changePct > 0 ? '+' : ''}{f(i.changePct)}%</span></div>
             <div className="text-2xl font-bold text-white">{f(i.last)}</div>
             <dl className="mt-2 grid grid-cols-3 gap-2 text-xs"><div><dt className="text-slate-500">P/E</dt><dd className="font-semibold text-slate-200">{f(i.pe, 1)}</dd></div><div><dt className="text-slate-500">P/B</dt><dd className="font-semibold text-slate-200">{f(i.pb, 2)}</dd></div><div><dt className="text-slate-500">Div. yield</dt><dd className="font-semibold text-slate-200">{i.divYield === null ? '—' : `${f(i.divYield)}%`}</dd></div></dl>
@@ -77,7 +95,7 @@ export const IndiaMarketsView: React.FC = () => {
         </div>
         <div className="rounded-3xl border border-slate-800 bg-slate-950/80 p-4">
           {!cur ? <p className="text-sm text-slate-400">Tap a company to see the indicators that matter for its kind of business, explained in simple words.</p> : (() => { const g = p?.guide?.[cur.group]; return <div className="space-y-3">
-            <div><h3 className="text-lg font-bold text-white">{cur.name} <span className="text-sm text-slate-400">({cur.sym})</span></h3><p className="text-xs text-slate-400">{cur.group}{cur.sector ? ` · ${cur.sector}` : ''} · Market value {big(cur.marketCap)} · price read {ago(cur.priceAt || 0)}</p></div>
+            <div><h3 className="text-lg font-bold text-white">{cur.name} <span className="text-sm text-slate-400">({cur.sym})</span></h3><p className="text-xs text-slate-400">{cur.group}{cur.sector ? ` · ${cur.sector}` : ''} · Market value {big(cur.marketCap)} · price read {cur.priceAt?ago(cur.priceAt):"date unavailable"}</p></div>
             {g && <p className="rounded-xl border border-orange-400/30 bg-orange-500/5 p-3 text-xs text-orange-100"><b>Why these indicators:</b> {g.why}</p>}
             <div className="grid grid-cols-2 gap-2">{(g?.key || []).map((k) => LABELS[k] && <div key={k} className="rounded-xl border border-slate-800 bg-slate-900/60 p-2.5"><div className="text-[11px] text-slate-500">{LABELS[k].name}</div><div className="text-lg font-bold text-slate-100">{LABELS[k].fmt(cur)}</div><div className="text-[11px] leading-snug text-slate-400">{LABELS[k].plain}</div></div>)}</div>
             <div className="text-xs text-slate-300 space-y-1">

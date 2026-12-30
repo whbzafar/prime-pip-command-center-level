@@ -112,6 +112,7 @@ export default function BlackHole({owner,trades,steps}:RoomProps){
  const [lab,tool]=useState('Observatory'),[grade,tint]=useState('Ember')
  const [focus,inspect]=useState('')
  const [section,scrub]=useState(0)
+ const [layers,setLayers]=useState(14)
  useEffect(()=>{if(focus&&view==='Orbits')room.current?.querySelector('.bh-focus')?.scrollIntoView({block:'nearest'})},[focus,view])
  const [days,seek]=useState(0),[moving,move]=useState(()=>!matchMedia('(prefers-reduced-motion: reduce)').matches)
  const [sound,play]=useState(false),[notice,warn]=useState(''),[full,expand]=useState(false),[fallback,flat]=useState(false)
@@ -156,8 +157,13 @@ export default function BlackHole({owner,trades,steps}:RoomProps){
  <button aria-label="Reset camera" onClick={()=>engine.current?.reset()}><RotateCcw size={14}/></button></div></div>}
  </div>
  <aside key={tab+'-'+focus}>
- {focus&&<div className="bh-focus"><small>Selected · {focus}</small><p>{worlds.find(w=>w[0]===focus)?.[1]||''}{view==='Orbits'?' Earth days per orbit':view==='Shadow'?'The bright arc illustrates light bent around the shadow. Zoom in to trace it.':'The spiral arms show a model of stellar density. Drag to see the disk edge-on.'}</p><button onClick={()=>{engine.current?.reset();inspect('')}}>Release focus</button>{view==="Orbits"&&lab==="Observatory"&&<><p>NASA archive · tap to magnify</p><Planet name={focus}/></>}</div>}
- {view==='Time cube'&&<label>Rotate through the fourth dimension · {section}°<input aria-label="Fourth dimension rotation" type="range" min="0" max="360" value={section} onChange={e=>{move(false);scrub(+e.target.value);engine.current?.slice(+e.target.value)}}/></label>}
+ {focus&&<div className="bh-focus"><small>Selected · {focus}</small><p>{worlds.find(w=>w[0]===focus)?.[1]||''}{view==='Orbits'?' Earth days per orbit':view==='Time cube'?'Each corner has four neighbours. Violet edges connect the two cubes along the fourth axis.':view==='Shadow'?'The bright arc illustrates light bent around the shadow. Zoom in to trace it.':'The spiral arms show a model of stellar density. Drag to see the disk edge-on.'}</p><button onClick={()=>{engine.current?.reset();inspect('')}}>Release focus</button>{view==="Orbits"&&lab==="Observatory"&&<><p>NASA archive · tap to magnify</p><Planet name={focus}/></>}</div>}
+ {view==='Time cube'&&<><div className="bh-row">
+ <button aria-pressed={layers===0} onClick={()=>{setLayers(0);engine.current?.depth(0)}}>Geometry</button>
+ <button aria-pressed={layers===14} onClick={()=>{setLayers(14);engine.current?.depth(14)}}>Light tunnel</button>
+ <button onClick={()=>{move(false);engine.current?.highlight((Number(focus.match(/^Vertex (\d+)/)?.[1])||0)%16)}}>Next vertex</button>
+ </div><small>16 vertices · 32 edges · Tap a glowing corner for its coordinates. Drag to orbit or pinch to zoom.</small>
+ <label>Rotate through the fourth dimension · {section}°<input aria-label="Fourth dimension rotation" type="range" min="0" max="360" value={section} onChange={e=>{move(false);scrub(+e.target.value);engine.current?.slice(+e.target.value)}}/></label></>}
  {tab==='Past'?<Past steps={steps} owner={owner} trades={trades}/>:tab==='Present'?(lab==='Observatory'?<Present/>:null):tab==='Reflection'?<Reflection/>:<>
  <small>Future · circular orbit model</small><h2>Advance time</h2>
  <div className="bh-stat">+{days} <em>Earth days</em></div>

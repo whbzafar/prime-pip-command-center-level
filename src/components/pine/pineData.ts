@@ -1,3 +1,4 @@
+import {readWindow,rememberWindow} from '../chartAnalysis/chartWindows';
 import { getStoredUser } from '../../utils/authClient';
 /** Data + symbol helpers shared by the Pine main chart and the Pine Editor. */
 import type { DataProvider, OHLCV } from '@luxalgo/vela';
@@ -235,6 +236,7 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
     signal?.throwIfAborted();
     const market = `${getStoredUser()?.id ?? "guest"}|${symbol}|${normTf(timeframe)}|`;
     const key = `${market}${count}`;
+    const shared=JSON.stringify([getStoredUser()?.id,symbol,normTf(timeframe)])
     const hit = brokerBarsCache.get(key);
     const now = Date.now();
     let bars = hit && now - hit.at < 60_000 ? hit.bars : null;
@@ -246,6 +248,7 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
         freshest = cached.at;
       }
     }
+    if(!bars&&range.from===undefined&&range.to===undefined)bars=readWindow(shared,count)?.bars??null
     if (!bars) {
       if (count >= 800) {
         let pending = brokerPreviews.get(key);
@@ -267,6 +270,7 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
       }
       brokerBarsCache.delete(key);
       brokerBarsCache.set(key, { at: Date.now(), bars });
+      rememberWindow(shared,bars);
       if (brokerBarsCache.size > 32) brokerBarsCache.delete(brokerBarsCache.keys().next().value!);
     }
     if (range.from === undefined && range.to === undefined) return bars.slice();
@@ -339,7 +343,7 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
       if (size === firstSize) return bars;
       try {
         // Let the study request start first. Skip deep history on a transient selection.
-        if (signal) await new Promise(resolve => setTimeout(resolve, 180));
+        if (signal) await new Promise(resolve => setTimeout(resolve, 60));
         if (signal?.aborted) return [];
         const full = await load(symbol, timeframe, size, range, signal);
         if (!signal?.aborted && full.length >= bars.length) {

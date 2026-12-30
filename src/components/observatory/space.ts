@@ -103,7 +103,15 @@ export function mount(host:HTMLDivElement,initial:View,motion:boolean,days:numbe
    layer.frustumCulled=false
    corridors.add(layer)
  }
- let phaseOffset=0
+ const marker=new T.Mesh(new T.IcosahedronGeometry(.065,1),new T.MeshBasicMaterial({color:0xffe399}))
+ marker.visible=false;cube.add(marker)
+ let vertex=-1,phaseOffset=0
+ function highlight(i:number){
+   vertex=i;marker.visible=i>=0
+   if(i>=0)marker.position.fromBufferAttribute(xyz,i)
+   pick(i<0?'':'Vertex '+(i+1)+' · (x, y, z, w) = ('+vertices[i].join(', ')+')')
+   wake()
+ }
  function project(t:number){
    const u=.22*t+.35+phaseOffset
    const c=Math.cos(u),s=Math.sin(u)
@@ -113,6 +121,7 @@ export function mount(host:HTMLDivElement,initial:View,motion:boolean,days:numbe
      xyz.setXYZ(i,(x*c-w*s)*scale,y*scale,z*scale)
    })
    links.forEach((v,i)=>lines.setXYZ(i,xyz.getX(v),xyz.getY(v),xyz.getZ(v)))
+   if(vertex>=0)marker.position.fromBufferAttribute(xyz,vertex)
    xyz.needsUpdate=lines.needsUpdate=true
    cube.rotation.set(.28+.15*Math.sin(t*.2),.53+t*.09,-.19)
  }
@@ -137,10 +146,21 @@ export function mount(host:HTMLDivElement,initial:View,motion:boolean,days:numbe
  let start=[0,0]
  function down(e:PointerEvent){start=[e.clientX,e.clientY]}
  function up(e:PointerEvent){
-   if(Math.hypot(e.clientX-start[0],e.clientY-start[1])>5||current==='Time cube')return
+   if(Math.hypot(e.clientX-start[0],e.clientY-start[1])>5)return
    const r=el.getBoundingClientRect()
    ray.setFromCamera(new T.Vector2(2*(e.clientX-r.left)/r.width-1,1-2*(e.clientY-r.top)/r.height),camera)
-   if(current==='Orbits'){
+   if(current==='Time cube'){
+     const point=new T.Vector3()
+     let nearest=-1,dist=26
+     for(let i=0;i<16;i++){
+       point.fromBufferAttribute(xyz,i).applyMatrix4(cube.matrixWorld).project(camera)
+       if(Math.abs(point.z)>1)continue
+       const d=Math.hypot((point.x+1)*r.width/2-e.clientX+r.left,(1-point.y)*r.height/2-e.clientY+r.top)
+       if(d<dist){nearest=i;dist=d}
+     }
+     if(nearest!==-1)highlight(nearest)
+     else {camera.position.setLength(Math.max(.32,camera.position.length()*.78));orbit.update();wake()}
+   }else if(current==='Orbits'){
      const hit=ray.intersectObjects(planets,true)[0]
      if(hit)focus(worlds[planets.findIndex(p=>p===hit.object||p===hit.object.parent)][0])
    }else if(current==='Galaxy'||ray.intersectObject(hole).length){
@@ -157,7 +177,7 @@ export function mount(host:HTMLDivElement,initial:View,motion:boolean,days:numbe
  }
  el.addEventListener('pointerdown',down);el.addEventListener('pointerup',up)
  const reset=()=>{
-   focused=-1;orbit.minDistance=current==="Time cube"?.32:3;pick('')
+   vertex=-1;marker.visible=false;focused=-1;orbit.minDistance=current==="Time cube"?.32:3;pick('')
    const v=current
    for(const [name,group] of Object.entries(groups))group.visible=name===v
    camera.position.set(0,v==='Orbits'?9:v==='Galaxy'?5:0,v==='Time cube'?7:v==='Orbits'?10:11)
@@ -196,6 +216,7 @@ export function mount(host:HTMLDivElement,initial:View,motion:boolean,days:numbe
  document.addEventListener('visibilitychange',wake)
  setDay(days);reset();wake()
  return {
+   highlight,depth(count:number){corridors.children.forEach((layer,i)=>{layer.visible=i<count});wake()},
    slice(degrees:number){phaseOffset=degrees*Math.PI/180-.22*elapsed;wake()},focus, reset, setDay, change(v:View){current=v;reset()},motion(v:boolean){moving=v;wake()},
    zoom(f:number){camera.position.sub(orbit.target);camera.position.setLength(T.MathUtils.clamp(camera.position.length()*f,orbit.minDistance,23)).add(orbit.target);orbit.update();wake()},
    destroy(){
