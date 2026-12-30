@@ -19,6 +19,7 @@ interface CacheEntry {
 }
 
 // In-memory cache for ultra-fast pair switching (respecting free-tier rate limits)
+const chartLoads=new Map<string,Promise<{candles:Candle[];providerSource:string}>>()
 const candlesCache = new Map<string, CacheEntry>();
 const CACHE_TTL_MS = 15 * 1000; // 15 seconds for live candle feeds
 
@@ -475,7 +476,7 @@ chartAnalysisRouter.get('/candles', async (req, res) => {
     const period2 = req.query.period2 ? parseInt(String(req.query.period2), 10) : undefined;
     const requestedProvider = req.query.provider ? String(req.query.provider).trim().toLowerCase() : undefined;
 
-    const cacheKey = `${getCacheKey(symbol, timeframe)}_${limit}_${range || ''}_${period1 || ''}_${requestedProvider || ''}`;
+    const cacheKey = `${getCacheKey(symbol, timeframe)}_${limit}_${range || ''}_${period1 || ''}_${period2 || ''}_${requestedProvider || ''}`;
     const now = Date.now();
 
     // 1. Check in-memory cache to guarantee sub-millisecond tab switching
@@ -492,6 +493,10 @@ chartAnalysisRouter.get('/candles', async (req, res) => {
       });
     }
 
+    // Share one upstream call for identical charts, including both range boundaries.
+    let pending=chartLoads.get(cacheKey)
+    if(!pending){
+      pending=(async()=>{
     const cleanSym = symbol.replace(/[^A-Z0-9]/g, '');
     const isCrypto =
       cleanSym.includes('BTC') ||
@@ -570,6 +575,12 @@ chartAnalysisRouter.get('/candles', async (req, res) => {
       }
     }
 
+
+        return {candles,providerSource}
+      })().finally(()=>chartLoads.delete(cacheKey))
+      chartLoads.set(cacheKey,pending)
+    }
+    const {candles,providerSource}=await pending
     if (!candles || candles.length === 0) {
       if (cached && cached.candles.length > 0) {
         return res.json({
@@ -587,9 +598,12 @@ chartAnalysisRouter.get('/candles', async (req, res) => {
     }
 
     // Cache the candles
+    candlesCache.delete(cacheKey)
+    while(candlesCache.size>=64) candlesCache.delete(candlesCache.keys().next().value!)
+    const received=Date.now()
     candlesCache.set(cacheKey, {
       candles,
-      timestamp: now,
+      timestamp: received,
       source: providerSource,
     });
 
@@ -598,7 +612,7 @@ chartAnalysisRouter.get('/candles', async (req, res) => {
       source: providerSource,
       symbol,
       timeframe,
-      cachedAt: now,
+      cachedAt: received,
       candles,
     });
   } catch (error: any) {

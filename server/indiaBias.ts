@@ -38,8 +38,8 @@ function verdict(raws: Raw[], totalPossibleWeight: number): Horizon {
 
 function macroFactors(d: IndiaData): Raw[] {
   const out: Raw[] = []; const m = (id: string) => d.macro.find((x) => x.id === id);
-  const gdp = m('NY.GDP.MKTP.KD.ZG'); if (gdp) out.push({ key: 'gdp', label: 'Economic growth (GDP)', value: `${fx(gdp.value)}% (${gdp.date})`, s: clamp((gdp.value - 5) / 3), w: 1.5, plain: 'Faster growth means more company profits to come. Around 5% is treated as neutral for India.' });
-  const cpi = m('cpi_yoy') || m('FP.CPI.TOTL.ZG'); if (cpi) out.push({ key: 'inflation', label: 'Inflation', value: `${fx(cpi.value)}% (${cpi.date})`, s: clamp((5 - cpi.value) / 3), w: 1.5, plain: 'High inflation keeps interest rates high and squeezes profits; around 5% is neutral.' });
+  const gdp = m('gdp_yoy') || m('NY.GDP.MKTP.KD.ZG'); if (gdp) out.push({ key: 'gdp', label: 'Economic growth (GDP)', value: `${fx(gdp.value)}% (${gdp.date})`, s: clamp((gdp.value - 5) / 3), w: 1.5, plain: 'Stronger growth can support earnings, but does not guarantee them. Around 5% is treated as neutral for India.' });
+  const cpi = m('cpi_yoy'); if (cpi) out.push({ key: 'inflation', label: 'Inflation', value: `${fx(cpi.value)}% (${cpi.date})`, s: clamp((5 - cpi.value) / 3), w: 1.5, plain: 'High inflation keeps interest rates high and squeezes profits; around 5% is neutral.' });
   const pol = m('policy'); if (pol && isNum(pol.prev)) out.push({ key: 'rate', label: 'RBI interest-rate direction', value: `${fx(pol.value, 2)}% (was ${fx(pol.prev, 2)}%)`, s: pol.value < pol.prev ? 0.7 : pol.value > pol.prev ? -0.7 : 0, w: 1.5, plain: 'Falling rates make loans cheaper and usually lift stocks; rising rates do the opposite.' });
   return out;
 }

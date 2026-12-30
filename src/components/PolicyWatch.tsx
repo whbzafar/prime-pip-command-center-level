@@ -162,8 +162,9 @@ function Details({b,o,cached,partial}:{b:Bank;cached:boolean;partial:boolean;key
  <p>Also watch · {b.watch}.</p>
  </div><History bank={b}/></div>
 }
+let lastBoard:Board|undefined
 export function PolicyWatch(){
- const [board,set]=useState<Board>(),[error,fail]=useState(false),[code,select]=useState('USD'),[loading,busy]=useState(false)
+ const [board,set]=useState<Board|undefined>(()=>lastBoard&&Date.now()-lastBoard.checked<60000?lastBoard:undefined),[error,fail]=useState(false),[code,select]=useState('USD'),[loading,busy]=useState(false)
  const [yields,show]=useState(false)
  const [version,reload]=useState(0)
  const odds=useOdds(version)
@@ -178,7 +179,7 @@ export function PolicyWatch(){
        const r=await fetch('/api/macro/policy-watch',{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]),cache:'no-store'})
        const j=await r.json()
        if(!r.ok||j.data?.banks?.length!==8||!j.data.banks.some((x:Bank)=>x.rows.length))throw Error()
-       if(!controller.signal.aborted){set(j.data);fail(false)}
+       if(!controller.signal.aborted){lastBoard=j.data;set(j.data);fail(false)}
      }catch{if(!controller.signal.aborted)fail(true)}finally{running=false;if(!controller.signal.aborted)busy(false)}
    }
    void load()

@@ -31,9 +31,9 @@ function remember(url: string, json: any) {
 /** Warm every Fundamentals screen in the background so each category opens instantly. */
 export function prefetchFundamentals() {
   if (document.hidden || !navigator.onLine || (navigator as any).connection?.saveData) return;
-  const first = ['/api/macro/rankings'];
-  const rest = ['/api/macro/picks', '/api/macro/sentiment', '/api/news/pakistan'];
-  Promise.all(first.filter(u => !peekJson(u, 30000)).map((u) => fetchJsonSafe(u).catch(() => null))).then(() => rest.filter(u => !peekJson(u, 30000)).forEach((u, i) => window.setTimeout(() => fetchJsonSafe(u).catch(() => null), 400 * i)));
+  // Only warm rankings after an actual fundamentals visit.
+  if(!peekJson('/api/macro/overview',60000))return
+  if(!peekJson('/api/macro/rankings',60000))void fetchJsonSafe('/api/macro/rankings').catch(()=>null)
 }
 export function fetchJsonSafe<T = any>(url: string, init?: RequestInit): Promise<T> {
   const get = !init?.method || init.method === 'GET';

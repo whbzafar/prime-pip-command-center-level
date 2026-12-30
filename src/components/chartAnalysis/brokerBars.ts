@@ -1,3 +1,5 @@
+import {rememberWindow,readWindow} from './chartWindows';
+import {replayTf,venueFor} from '../backtest/replayVenue';
 import { authInit } from '../pine/pineLibrary';
 import { getStoredUser } from '../../utils/authClient';
 import type { KLineData } from 'klinecharts';
@@ -12,6 +14,9 @@ export function brokerBars(symbol: string, tf: string, count = 5000) {
     if (full) return full.then(rows => rows.slice(-count));
   }
   if (previous) return previous;
+  const shared=JSON.stringify([owner,symbol,tf])
+  const recent=readWindow(shared,count)
+  if(recent)return Promise.resolve(recent.bars.map(b=>({...b,timestamp:b.time})))
   const task = (async () => {
     const q = new URLSearchParams({ symbol, tf, count: String(count) });
     if(count>=800) q.set('format','rows');
@@ -19,9 +24,11 @@ export function brokerBars(symbol: string, tf: string, count = 5000) {
     const data = await r.json();
     if (!r.ok || !data.ok || !data.bars?.length)
       throw Error(data.error || 'No candles for ' + symbol + '. Select archive mode for older history.');
-    return data.bars.map((b: any) => Array.isArray(b)
+    const parsed=data.bars.map((b: any) => Array.isArray(b)
       ? {timestamp:b[0],time:b[0],open:b[1],high:b[2],low:b[3],close:b[4],volume:b[5]}
-      : { ...b, timestamp: b.time }) as KLineData[];
+      : { ...b, timestamp: b.time }) as (KLineData & {time:number;volume:number})[];
+    rememberWindow(shared,parsed)
+    return parsed as KLineData[];
   })();
   pending.set(key, task);
   task.then(
@@ -54,4 +61,14 @@ export function replayBars(symbol:string,tf:string){
     else setTimeout(clear,Math.max(0,boundary+period-Date.now()));
   },clear);
   return task;
+}
+
+export async function warmWorkspace(){
+ const state=JSON.parse(localStorage.getItem('ppfx.unlimitedCharts.pro.v2')||'null')
+ const pane=state?.panes?.[0]??{ticker:'XAUUSD',period:'1H'}
+ const {CATALOG,PRO_PERIODS}=await import('./fullHistoryDatafeed')
+ const item=CATALOG.find(c=>c.ticker===pane.ticker)
+ if(!item||item.binance||!PRO_PERIODS.some(p=>p.text===pane.period))return
+ const venue=venueFor(item.ticker,item.market||'')
+ if(venue)await brokerBars(venue,replayTf(pane.period))
 }

@@ -1,5 +1,6 @@
 // Warm modules and authenticated chart data on intent. Navigation guards still apply.
 const loaders: Record<string, () => Promise<unknown>> = {
+  BLACK_HOLE: () => Promise.all([import('./observatory/BlackHole'),import('./observatory/space')]),
   DASHBOARD: () => import('./MainDashboard'),
   JOURNAL: () => import('./TradeJournal'),
   RESEARCH: () => import('./TradingResearchCenter'),
@@ -36,6 +37,9 @@ export function categoryIntent(id: string) {
   };
   const press = () => {
     warm();
+    if ((navigator as any).connection?.saveData || /2g/.test((navigator as any).connection?.effectiveType)) return;
+    if(id==='CHART_ANALYSIS')void import('./chartAnalysis/brokerBars').then(m=>m.warmWorkspace()).catch(()=>{})
+    if(id==='FUNDAMENTAL_INDICATORS')void import('./fundamentalAnalysis/ui').then(m=>m.fetchJsonSafe('/api/macro/overview')).catch(()=>{})
     if (id === 'BACKTESTING' || id === 'BACKTEST_REPLAY') {
       void import('./chartAnalysis/brokerBars').then(m=>m.replayBars('FOREXCOM:XAUUSD','15')).catch(()=>{});
       void import('./pine/pineLibrary').then(lib => lib.loadLibrary()).catch(() => {});
