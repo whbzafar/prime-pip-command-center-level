@@ -190,6 +190,16 @@ export const PACKS: Record<string, CategoryPack> = {
     P('What You Will Learn', 'Basic mein buniyad, Medium mein market structure, Advanced mein SBT models aur risk.', 'بیسک میں بنیاد، میڈیم میں مارکیٹ اسٹرکچر، ایڈوانسڈ میں ایس بی ٹی ماڈلز اور رسک۔', /What you will learn/),
     P('Live Classes and Streams', 'Haftay mein teen lectures, aur din mein do live streams.', 'ہفتے میں تین لیکچرز، اور دن میں دو لائیو اسٹریمز۔', /3 lectures|Live streams twice/),
     P('Join on WhatsApp', 'WhatsApp par message karein aur class mein shamil ho jayein.', 'واٹس ایپ پر میسج کریں اور کلاس میں شامل ہو جائیں۔', /WhatsApp/)] },
+  MARKET_LAB: { hook: ['Market kab chalti hai? Andaza nahi, asli data.', 'مارکیٹ کب چلتی ہے؟ اندازہ نہیں، اصلی ڈیٹا۔'], parts: [
+    P('Surprise Index', 'Kis mulk ki economic news tawaqqo se behtar ya kamzor rahi.', 'کس ملک کی معاشی خبریں توقع سے بہتر یا کمزور رہیں۔', /Surprise index|All currencies/),
+    P('Best Hours', 'Gold aur solah doosri markets kis waqt zyada harkat karti hain.', 'گولڈ اور سولہ دوسری مارکیٹس کس وقت زیادہ حرکت کرتی ہیں۔', /Best hours|Usual move per hour/),
+    P('US Pulse', 'America ki growth, recession ka ishara aur dollar liquidity, ek jagah.', 'امریکا کی گروتھ، ریسیشن کا اشارہ اور ڈالر لیکویڈیٹی، ایک جگہ۔', /US pulse|Growth this quarter/),
+    P('Bond Auctions', 'Bond auction mein demand mazboot thi ya kamzor, saaf nazar aata hai.', 'بانڈ آکشن میں ڈیمانڈ مضبوط تھی یا کمزور، صاف نظر آتا ہے۔', /Bond auctions|Next auctions/)] },
+  BLACK_HOLE: { hook: ['Trading se thora waqfa. Aaj khala ka safar.', 'ٹریڈنگ سے تھوڑا وقفہ۔ آج خلا کا سفر۔'], parts: [
+    P('Black Hole', 'Black hole ko apne haath se ghumayein aur qareeb se dekhein.', 'بلیک ہول کو اپنے ہاتھ سے گھمائیں اور قریب سے دیکھیں۔', /Black Hole/),
+    P('Advance Time', 'Waqt aage barhayein aur sayyaron ki jagah badalti dekhein.', 'وقت آگے بڑھائیں اور سیاروں کی جگہ بدلتی دیکھیں۔', /Advance time/),
+    P('Solar Wind', 'Suraj ki hawa ki raftaar, NOAA ki paimaish ke saath.', 'سورج کی ہوا کی رفتار، این او اے اے کی پیمائش کے ساتھ۔', /Solar wind/),
+    P('Explore the Sky', 'Kisi bhi sitaray, sayyaray ya galaxy ka naam likhein aur dekhein.', 'کسی بھی ستارے، سیارے یا گلیکسی کا نام لکھیں اور دیکھیں۔', /Explore the sky/)] },
   META5_PREMIUM: { hook: ['MT5 demo ya broker ka terminal.', 'ایم ٹی فائیو ڈیمو یا بروکر کا ٹرمنل۔'], parts: [
     P('MetaTrader 5 Inside', 'MetaTrader 5 demo app ke andar azmayein.', 'میٹا ٹریڈر فائیو ڈیمو ایپ میں آزمائیں۔', /MetaTrader 5/),
     P('MT4', 'MT4 account ke liye MT4 chunein.', 'ایم ٹی فور اکاؤنٹ کے لیے ایم ٹی فور چنیں۔', /MT4/),
