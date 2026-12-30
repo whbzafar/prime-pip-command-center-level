@@ -33,7 +33,7 @@ export function categoryIntent(id: string) {
     if (connection?.saveData || /2g/.test(connection?.effectiveType) || !Object.hasOwn(loaders,id) || !loaders[id] || started.has(id))
       return;
     started.add(id);
-    return loaders[id]().catch(() => started.delete(id));
+    return loaders[id]().catch(() => {started.delete(id);});
   };
   const press = () => {
     warm();
@@ -58,7 +58,7 @@ export function warmNextCategories(visits: string[]) {
   if (!Array.isArray(visits)) return;
   const history = visits.slice(0, 8);
   const count = (id: string) => history.filter(v => v === id).length;
-  const queue = [...new Set(history)].filter(id => typeof id === 'string' && Object.hasOwn(loaders,id) && count(id) >= 2)
+  const queue = [...new Set(history)].filter(id => typeof id === 'string' && Object.hasOwn(loaders,id) && (count(id) >= 2 || id===history[0]))
     .sort((a,b) => count(b) - count(a)).slice(0, 2);
   let cancelled = false;
   let cancel = () => {};
@@ -66,7 +66,7 @@ export function warmNextCategories(visits: string[]) {
     if (cancelled || !queue.length || document.hidden) return;
     const run = async () => {
       const connection = (navigator as any).connection;
-      if (cancelled || document.hidden || connection?.saveData || /2g|3g/.test(connection?.effectiveType)) return;
+      if (cancelled || document.hidden || navigator.onLine===false || connection?.saveData || /2g|3g/.test(connection?.effectiveType)) return;
       await categoryIntent(queue.shift()!).onFocus();
       schedule();
     };
