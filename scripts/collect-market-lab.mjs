@@ -4,7 +4,9 @@
 //             (from this project's own archive of real H1 and D1 candles)
 //   pulse     US growth estimate, recession signals, dollar liquidity, financial stress (Federal Reserve data, FRED)
 //   vix       the VIX curve from 9 days to 1 year (Cboe)
-//   auctions  US Treasury auctions, coming and past (US Treasury, fiscaldata.treasury.gov)
+//   auctions  US Treasury auctions, coming and past (US Treasury, treasurydirect.gov)
+//   ratios    gold against silver, copper, oil and US shares (own archive of daily candles)
+//   earnings  company results of the coming two weeks and of the last days (Nasdaq)
 // Every part carries its own source, date and error. A part that fails keeps the previous reading with its old date; nothing is filled in.
 import fs from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -96,10 +98,40 @@ async function auctions() {
   return { source: 'US Treasury, TreasuryDirect', results: rows.slice(0, 160), upcoming: next.sort((a, b) => a.date.localeCompare(b.date)) };
 }
 
+/** Pure: one market divided by another, on the days both traded; the last value of each week for the picture, all days for the ranking. */
+export function ratio(top, bottom, scale = 1) {
+  const by = new Map(bottom.map((b) => [Math.floor(b.t / DAY), b.c])); const all = top.flatMap((b) => { const d = Math.floor(b.t / DAY), c = by.get(d); return c > 0 && b.c > 0 && ![0, 6].includes(new Date(b.t).getUTCDay()) ? [[d, (b.c / c) * scale]] : []; }); if (all.length < 500) return null;
+  const [day, now] = all.at(-1); const ten = all.filter(([d]) => d > day - 3653), v = ten.map((x) => x[1]).sort((a, b) => a - b); const iso = (d) => new Date(d * DAY).toISOString().slice(0, 10);
+  const week = new Map(); for (const [d, x] of ten) week.set(Math.floor((d + 3) / 7), [iso(d), round(x, 4)]);
+  const back = (n) => { let r = null; for (const [d, x] of ten) { if (d > day - n) break; r = x; } return round(r, 4); };
+  return { now: round(now, 4), at: iso(day), rank: Math.round((v.filter((x) => x <= now).length / v.length) * 100), years: round((day - ten[0][0]) / 365.25, 1), median: round(median(v), 4), low: round(v[0], 4), high: round(v.at(-1), 4), month: back(30), year: back(365), rows: [...week.values()] };
+}
+async function ratios() {
+  const y = new Date().getUTCFullYear(), out = {}, failed = [];
+  const series = async (m) => { const l = []; for (let i = y - 10; i <= y; i++) { const b = await get(`https://github.com/${REPO}/releases/download/hist-${m}/d1_${i}.csv.gz`, 'buffer').catch(() => null); if (b) l.push(...candles(gunzipSync(b).toString('utf8'))); } return l; };
+  const gold = await series('XAUUSD');
+  for (const [id, m, turn] of [['silver', 'XAGUSD', false], ['copper', 'COPPER', true], ['oil', 'USOIL', false], ['shares', 'US500', true]]) try {
+    const other = await series(m); const r = turn ? ratio(other, gold, id === 'copper' ? 1000 : 1) : ratio(gold, other); if (!r) throw new Error('not enough days'); if (Date.now() - Date.parse(r.at) > 8 * DAY) throw new Error(`newest day ${r.at}`); out[id] = r;
+  } catch (e) { failed.push(`${m}: ${e.message}`); }
+  if (!Object.keys(out).length) throw new Error(failed.join('; ')); return { source: 'Own archive of daily candles', pairs: out, failed };
+}
+/** Pure: one line of the Nasdaq earnings calendar. Amounts come as text ("$1,234", "($0.12)"). */
+export function earningsRow(r, date) {
+  const n = (v) => { const t = String(v ?? '').replace(/[$,%\s]/g, ''); if (!t || /^(N\/A|--)$/i.test(t)) return null; const x = Number(t.replace(/^\((.*)\)$/, '-$1')); return Number.isFinite(x) ? x : null; };
+  const cap = n(r.marketCap); return { date, symbol: String(r.symbol || ''), name: String(r.name || '').slice(0, 60), when: /pre/.test(r.time || '') ? 'before' : /after/.test(r.time || '') ? 'after' : null, cap: cap ? round(cap / 1e9, 1) : null, forecast: n(r.epsForecast), before: n(r.lastYearEPS), eps: n(r.eps), surprise: n(r.surprise), quarter: r.fiscalQuarterEnding || null };
+}
+async function earnings() {
+  const day = (i) => new Date(Date.now() + i * DAY); const next = [], past = []; let read = 0;
+  for (let i = -7; i <= 15; i++) { const d = day(i); if ([0, 6].includes(d.getUTCDay())) continue; const iso = d.toISOString().slice(0, 10);
+    const j = await get(`https://api.nasdaq.com/api/calendar/earnings?date=${iso}`, 'json').catch(() => null); if (!j?.data) continue; read++;
+    const rows = (j.data.rows || []).map((r) => earningsRow(r, iso)).filter((r) => r.symbol && r.cap >= 2).sort((a, b) => b.cap - a.cap).slice(0, 25); for (const r of rows) (r.eps !== null ? past : i >= 0 ? next : []).push(r); }
+  if (read < 8) throw new Error(`only ${read} days answered`); return { source: 'Nasdaq earnings calendar', next, past: past.reverse(), days: read };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const file = process.argv[2] || 'out/market-lab.json'; let old = {}; try { old = await get(`https://raw.githubusercontent.com/${REPO}/market-lab/market-lab.json`, 'json', 1) || {}; } catch { /* first run */ }
   const out = { version: 1, generatedAt: new Date().toISOString(), parts: {} };
-  for (const [name, fn] of Object.entries({ hours, pulse, vix, auctions })) {
+  for (const [name, fn] of Object.entries({ hours, pulse, vix, auctions, ratios, earnings })) {
     try { out.parts[name] = { ok: true, at: new Date().toISOString(), ...await fn() }; console.log(`${name}: ok`, JSON.stringify(out.parts[name].failed || '')); }
     catch (e) { console.log(`${name}: ${e.message}`); out.parts[name] = old.parts?.[name]?.source ? { ...old.parts[name], ok: false, error: String(e.message).slice(0, 200) } : { ok: false, error: String(e.message).slice(0, 200) }; }
   }
