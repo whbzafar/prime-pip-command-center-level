@@ -190,14 +190,21 @@ export function findLatest(events: TvEvent[], concept: string, country: string, 
   return null;
 }
 
+/** Not yet released events of each country, in the order of the list. */
+const openIndex = new WeakMap<TvEvent[], Map<string, TvEvent[]>>();
+function openByCountry(events: TvEvent[], country: string): TvEvent[] {
+  let idx = openIndex.get(events);
+  if (!idx) { idx = new Map(); for (const e of events) if (e.actual === null) { const l = idx.get(e.country); if (l) l.push(e); else idx.set(e.country, [e]); } openIndex.set(events, idx); }
+  return idx.get(country) ?? [];
+}
 /** Next scheduled (not yet released) print for a concept in a country. */
 export function findNext(events: TvEvent[], concept: string, country: string, now: number): TvEvent | null {
   const def = CONCEPTS[concept];
   if (!def) return null;
   let best: TvEvent | null = null;
   for (const pattern of patternsFor(concept, country)) {
-    for (const e of events) {
-      if (e.country !== country || e.timestamp < now - 5 * 60_000 || e.actual !== null) continue;
+    for (const e of openByCountry(events, country)) {
+      if (e.timestamp < now - 5 * 60_000) continue;
       if (!eventMatches(e, pattern, def)) continue;
       if (!best || e.timestamp < best.timestamp) best = e;
     }

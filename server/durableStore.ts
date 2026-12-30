@@ -32,6 +32,15 @@ const seal = (value: unknown): string => {
   const body = Buffer.concat([c.update(zlib.gzipSync(Buffer.from(JSON.stringify(value), 'utf8'))), c.final()]);
   return Buffer.concat([iv, c.getAuthTag(), body]).toString('base64');
 };
+/** The same as `seal`, but the packing runs beside the main program. */
+const sealAsync = async (value: unknown): Promise<string> => {
+  const text = Buffer.from(JSON.stringify(value), 'utf8');
+  const packed = await new Promise<Buffer>((ok, bad) => zlib.gzip(text, { level: 1 }, (e, b) => (e ? bad(e) : ok(b))));
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', sealKey(), iv);
+  const body = Buffer.concat([c.update(packed), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), body]).toString('base64');
+};
 const unseal = (text: string): any => {
   const raw = Buffer.from(text, 'base64');
   const d = crypto.createDecipheriv('aes-256-gcm', sealKey(), raw.subarray(0, 12));
@@ -276,7 +285,8 @@ export const onCloudBack=(f:()=>void)=>{backAgain.add(f)};
 
 // Everything except the member accounts and the login history: answered from this server's own disk when it
 // has a permanent one, with the cloud as second copy (see ownCopy.ts). Other hosts ask the cloud as before.
-const copy = durableEnabled && mountedData ? ownCopy({ cloud: cmd, paused: () => pauseUntil > Date.now(), dir: getDataDir, seal, unseal }) : null;
+const copy = durableEnabled && mountedData ? ownCopy({ cloud: cmd, paused: () => pauseUntil > Date.now(), dir: getDataDir, seal, sealAsync, unseal }) : null;
+if (copy) for (const end of ['SIGTERM', 'exit'] as const) process.once(end, () => { try { copy.flushSync(); } catch { /* nothing more can be done */ } });
 let copyTimer: ReturnType<typeof setInterval> | undefined; let copyRound = 0;
 function store(args: (string | number)[]): Promise<any> {
   if (!copy) return cmd(args);

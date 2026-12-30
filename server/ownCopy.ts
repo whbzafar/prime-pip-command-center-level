@@ -34,7 +34,7 @@ interface Entry {
 }
 export interface OwnCopyDeps {
   cloud: (args: Arg[]) => Promise<any>; paused: () => boolean; dir: () => string;
-  seal: (v: unknown) => string; unseal: (t: string) => any; now?: () => number;
+  seal: (v: unknown) => string; /** The same, with the packing done beside the main program. */ sealAsync?: (v: unknown) => Promise<string>; unseal: (t: string) => any; now?: () => number;
 }
 /** The cloud cannot be asked now, and this server has never read this record. */
 export class NotKnownYet extends Error { code = 'CLOUD_PAUSED'; constructor() { super('Saved in the cloud, which has reached its monthly limit. It is read again automatically.'); } }
@@ -78,25 +78,45 @@ export function ownCopy(d: OwnCopyDeps) {
 
   // ── memory and disk
   const memory = new Map<string, Entry>(); const sizes = new Map<string, number>(); let held = 0; const moment = new Map<string, { v: string; exp: number }>();
-  const writes = new Map<string, { e: Entry; done: Array<(err?: unknown) => void> }>(); let planned = false;
+  /** Waiting for the disk (`due`: at the latest then), and being written at this moment. */
+  const writes = new Map<string, { e: Entry; due: number; done: Array<(err?: unknown) => void> }>(); const busyNow = new Map<string, Entry>(); let wake: ReturnType<typeof setTimeout> | undefined, wakeAt = 0, pumping = false;
   const hold = (e: Entry) => {
     const n = size(e); held += n - (sizes.get(e.k) ?? 0); memory.delete(e.k); memory.set(e.k, e); sizes.set(e.k, n);
-    for (const k of memory.keys()) { if (held <= MEMORY) break; if (k === e.k || writes.has(k)) continue; held -= sizes.get(k) ?? 0; memory.delete(k); sizes.delete(k); }
+    for (const k of memory.keys()) { if (held <= MEMORY) break; if (k === e.k || writes.has(k) || busyNow.has(k)) continue; held -= sizes.get(k) ?? 0; memory.delete(k); sizes.delete(k); }
   };
   const load = (k: string): Entry | null => {
-    let e = memory.get(k) ?? writes.get(k)?.e ?? null; if (!e) { const v = take(fileOf(k)); if (v?.k === k) e = v as Entry; } if (!e) return null;
+    let e = memory.get(k) ?? writes.get(k)?.e ?? busyNow.get(k) ?? null; if (!e) { const v = take(fileOf(k)); if (v?.k === k) e = v as Entry; } if (!e) return null;
     if (e.exp && e.exp <= now() && !e.dirty) { e = { ...blank(k, e.t), full: e.full }; }
     hold(e); return e;
   };
-  /** All changes of one moment are written together; the caller goes on when they are safely on the disk. */
-  const keep = (e: Entry) => new Promise<void>((ok, bad) => {
-    hold(e); const w = writes.get(e.k) ?? { e, done: [] }; w.e = e; w.done.push((err) => (err ? bad(err) : ok())); writes.set(e.k, w); if (planned) return; planned = true;
-    setImmediate(() => {
-      planned = false; const all = [...writes]; writes.clear(); let marks = false;
-      for (const [k, x] of all) { let err: unknown; try { put(fileOf(k), x.e); if (x.e.dirty !== own().waiting.has(k)) { x.e.dirty ? own().waiting.add(k) : own().waiting.delete(k); marks = true; } } catch (e) { err = e; } x.done.forEach((f) => f(err)); }
+  /**
+   * Everything somebody sent or decided is written at once, and the caller goes on when it is safely on the disk. Counters and results
+   * that can be made again change all the time: they are gathered and written now and then, and the caller does not wait. Packing and
+   * writing happen beside the main program, so nobody's page waits for the disk.
+   */
+  const patience = (k: string) => (COUNTERS.test(k) ? 60_000 : LOCAL.test(k) ? (/^ppfx:(?:wa:sent:|push:sent$)/.test(k) ? 5_000 : 300_000) : k === 'ppfx:wa:auth' ? 3_000 : 0);
+  const mark = (k: string, e: Entry) => { if (e.dirty === own().waiting.has(k)) return false; if (e.dirty) own().waiting.add(k); else own().waiting.delete(k); return true; };
+  const keep = (e: Entry): Promise<void> => {
+    hold(e); const lazy = patience(e.k), t = Date.now(), w = writes.get(e.k) ?? { e, due: t + lazy, done: [] }; w.e = e; w.due = Math.min(w.due, t + lazy); writes.set(e.k, w); plan(w.due);
+    return lazy ? Promise.resolve() : new Promise<void>((ok, bad) => { w.done.push((err) => (err ? bad(err) : ok())); });
+  };
+  function plan(at: number) { if (pumping || (wake && wakeAt <= at)) return; clearTimeout(wake); wakeAt = at; wake = setTimeout(() => { wake = undefined; void pump(); }, Math.max(0, at - Date.now())); if (at > Date.now()) wake.unref?.(); }
+  async function pump(): Promise<void> {
+    if (pumping) return; pumping = true; let marks = false;
+    try {
+      for (;;) {
+        const next = [...writes].find(([, w]) => w.due <= Date.now()); if (!next) break; const [k, w] = next; writes.delete(k); busyNow.set(k, w.e); let err: unknown;
+        try { const file = fileOf(k), t = `${file}.${crypto.randomUUID()}.tmp`; marks = mark(k, w.e) || marks; const body = await (d.sealAsync ? d.sealAsync(w.e) : d.seal(w.e)); if (busyNow.get(k) === w.e) { await fs.promises.writeFile(t, body, { mode: 0o600, flag: 'wx' }); await fs.promises.rename(t, file); } } catch (e) { err = e; }
+        busyNow.delete(k); w.done.forEach((f) => f(err));
+      }
       if (marks) try { keepState(); } catch { /* the marks are inside the records too */ }
-    });
-  });
+    } finally { pumping = false; if (writes.size) plan(Math.min(...[...writes.values()].map((w) => w.due))); }
+  }
+  /** Before the program ends: writes whatever is still waiting, without a pause. */
+  function flushSync(): void {
+    const all = new Map<string, Entry>([...busyNow, ...[...writes].map(([k, w]) => [k, w.e] as [string, Entry])]); const done = [...writes.values()].flatMap((w) => w.done); writes.clear(); busyNow.clear(); clearTimeout(wake); wake = undefined; let marks = false;
+    for (const [k, e] of all) try { put(fileOf(k), e); marks = mark(k, e) || marks; } catch { /* the others are still written */ } if (marks) try { keepState(); } catch { /* the marks are inside the records too */ } done.forEach((f) => f());
+  }
   const blank = (k: string, t: Entry['t']): Entry => ({ k, t, s: null, h: {}, full: false, exp: 0, dirty: false, ch: {}, inc: {}, reset: false, told: 0 });
   /** A record of this name cannot exist in the cloud: it is kept only here, or belongs to a day that began after this copy did. */
   const newHere = (k: string) => { const day = COUNTERS.exec(k)?.[1]; return LOCAL.test(k) || (!!day && day > own().born); };
@@ -216,5 +236,5 @@ export function ownCopy(d: OwnCopyDeps) {
   function tidy(): void { try { for (const f of fs.readdirSync(folder())) { const p = path.join(folder(), f); if ((f.startsWith('x-') && now() - fs.statSync(p).mtimeMs > 15 * DAY) || (/\.tmp$/.test(f) && now() - fs.statSync(p).mtimeMs > DAY)) fs.unlinkSync(p); } } catch { /* next time */ } }
   /** False while the cloud's part of this record has never been read: what is here is then only what happened since. */
   const complete = (k: string) => !!load(k)?.full || newHere(k);
-  return { run, mirror, tidy, complete, waiting: () => own().waiting.size };
+  return { run, mirror, tidy, complete, flushSync, waiting: () => own().waiting.size };
 }

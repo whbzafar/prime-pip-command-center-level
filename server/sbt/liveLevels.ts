@@ -225,6 +225,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
       console.warn('[SBT] confirmed feed:', (error as Error).message);
     }
   };
+  let lastRefresh = 0;
   const attempted = new Map<string, number>();
   let inFlight = false;
   let resumeAt = 0;
@@ -300,6 +301,9 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
   setInterval(() => void refreshMissing(), 42_000).unref?.();
   setInterval(() => {
     if (snapshot && snapshot.bar !== currentBar()) publish();
+    // The hourly job delivers its result here itself. Reading the 300 KB file again every minute is only for the hour that is still missing.
+    if (Date.parse(confirmedAt ?? '1970-01-01') >= currentBar() && Date.now() - lastRefresh < 10 * 60_000) return;
+    lastRefresh = Date.now();
     void refresh();
   }, 60_000).unref?.();
 }
