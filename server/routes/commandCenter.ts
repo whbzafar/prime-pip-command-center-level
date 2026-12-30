@@ -1,38 +1,19 @@
-/**
- * EVOLUTION COMMAND CENTER — an honest self-watching loop for the app.
- *
- * Every run (automatically every 30 minutes while the server is awake, or on demand) it:
- *  1. SCANS the live app for real gaps: failing or stale data sources, assets without enough live data, calendar
- *     events the scoring engine does not understand yet, a stale level-alert engine, non-durable account storage.
- *  2. RESEARCHES the outside world with free public sources (Hacker News, GitHub): what traders / fintech builders
- *     are talking about and building right now — real links, no invented trends.
- *  3. SELF-HEALS what it safely can (re-pulls the data sources when they are stale or degraded) and logs it.
- * Administrators add ideas; every finding / idea / radar item can be turned into a build brief. The engine never
- * rewrites its own code unattended: code changes go through the brief and are built and reviewed, then deployed.
- */
+import { primeSight } from '../agent/core/primeSight.js';
+import { research, type Research } from './proResearch.js';
 import { Router, type RequestHandler } from 'express';
-import { getShared, setShared, durableStatus, durableEnabled } from '../durableStore.js';
-import { getSnapshot, refreshAndCompute, unmatchedCalendarTitles } from '../macro/macroService.js';
+import { getShared, setShared, durableEnabled, durableStatus } from '../durableStore.js';
+import { getSnapshot, unmatchedCalendarTitles } from '../macro/macroService.js';
 import { getSourceHealth } from '../macro/sources/http.js';
 
 export type Severity = 'critical' | 'warning' | 'info';
 export interface Finding { id: string; severity: Severity; area: string; title: string; detail: string; evidence?: string[]; fix: string }
-export interface Idea { id: string; text: string; status: 'new' | 'queued' | 'done' | 'dismissed'; by: string; at: number; source: 'admin' | 'scanner' | 'radar' }
-export interface RadarItem { id: string; title: string; url: string; source: string; points: number; at: number; topic: string }
-export interface LogEntry { at: number; kind: 'scan' | 'research' | 'heal' | 'idea'; text: string }
-export interface CcState { lastScan: number; lastResearch: number; findings: Finding[]; radar: RadarItem[]; ideas: Idea[]; log: LogEntry[]; scans: number }
 
-const KEY = 'cc_state';
-const EMPTY: CcState = { lastScan: 0, lastResearch: 0, findings: [], radar: [], ideas: [], log: [], scans: 0 };
-const REPO = process.env.GITHUB_REPOSITORY || 'whbzafar/prime-pip-command-center-level';
-let running: Promise<CcState> | null = null;
-let lastHeal = 0;
-
-export const loadState = async (): Promise<CcState> => ({ ...EMPTY, ...(await getShared<CcState>(KEY, EMPTY, 0)) });
-const save = async (s: CcState) => { s.log = s.log.slice(0, 80); s.ideas = s.ideas.slice(0, 200); await setShared(KEY, s); };
-
-const ageMin = (iso?: string | number) => { const t = typeof iso === 'number' ? iso : Date.parse(String(iso || '')); return Number.isFinite(t) ? Math.round((Date.now() - t) / 60_000) : null; };
-
+interface Scan { lastScan:number; scans:number; research:Research[]; findings:Finding[];
+  history:Array<{at:number;duration:number;count:number;missing:number;issues:number;action:string}>; problem?:string }
+const empty=():Scan=>({lastScan:0,scans:0,research:[],findings:[],history:[]});
+const KEY='pro_evolution_v1';
+const REPO=process.env.GITHUB_REPOSITORY || 'whbzafar/prime-pip-command-center-level';
+const ageMin=(iso?:string)=>Number.isFinite(Date.parse(iso||'')) ? Math.round((Date.now()-Date.parse(iso!))/60000) : null;
 /** Pure: turn the app's measured state into findings. Exported for tests. */
 export function detectGaps(input: {
   sources: Array<{ id: string; name: string; status: string; lastError: string | null; lastSuccess: string | null }>;
@@ -44,7 +25,7 @@ export function detectGaps(input: {
 }): Finding[] {
   const out: Finding[] = [];
   const bad = input.sources.filter((s) => s.status === 'down' || s.status === 'degraded');
-  if (bad.length) out.push({ id: 'sources', severity: bad.some((s) => s.status === 'down') ? 'critical' : 'warning', area: 'Data', title: `${bad.length} data source${bad.length > 1 ? 's' : ''} failing`, detail: 'These feeds feed the fundamental scores. While they fail, scores rely on older readings.', evidence: bad.map((s) => `${s.name}: ${s.status}${s.lastError ? ` — ${s.lastError.slice(0, 90)}` : ''}`), fix: 'Re-pull the sources (the Center does this automatically); if one keeps failing, add a backup source for it.' });
+  if (bad.length) out.push({ id: 'sources', severity: bad.some((s) => s.status === 'down') ? 'critical' : 'warning', area: 'Data', title: `${bad.length} data source${bad.length > 1 ? 's' : ''} failing`, detail: 'These feeds feed the fundamental scores. While they fail, scores rely on older readings.', evidence: bad.map((s) => `${s.name}: ${s.status}${s.lastError ? ` — ${s.lastError.slice(0, 90)}` : ''}`), fix: 'Due feeds retry automatically. Check the source if the failure persists.' });
   if (input.snapshotAgeMin !== null && input.snapshotAgeMin > 360) out.push({ id: 'snapshot', severity: 'warning', area: 'Data', title: 'Fundamental scores are stale', detail: `The last full recompute was ${Math.round(input.snapshotAgeMin / 60)} h ago.`, fix: 'Refresh the sources and recompute.' });
   const thin = input.assets.filter((a) => a.assetClass !== 'STOCKS' && (a.score === null || a.confidence < 50));
   if (thin.length) out.push({ id: 'coverage', severity: thin.some((a) => a.score === null) ? 'warning' : 'info', area: 'Coverage', title: `${thin.length} market${thin.length > 1 ? 's have' : ' has'} thin live data`, detail: 'Below 50% data coverage a score is shown with low confidence; below 25% it is withheld.', evidence: thin.slice(0, 12).map((a) => `${a.name} (${a.symbol}): ${a.score === null ? 'no score' : `confidence ${a.confidence}%`}`), fix: 'Add or repair the indicators these markets are missing.' });
@@ -67,92 +48,77 @@ async function levelsAge(): Promise<number | null> {
   } catch { return null; }
 }
 
-const TOPICS: Array<{ q: string; topic: string }> = [
-  { q: 'trading platform', topic: 'Trading platforms' }, { q: 'forex', topic: 'Forex' }, { q: 'fintech AI agent', topic: 'AI in finance' },
-  { q: 'market data API', topic: 'Market data' }, { q: 'prediction market', topic: 'Prediction markets' },
-];
-async function research(): Promise<RadarItem[]> {
-  const since = Math.floor(Date.now() / 1000) - 14 * 86400;
-  const out: RadarItem[] = [];
-  await Promise.all(TOPICS.map(async ({ q, topic }) => {
-    try {
-      const r = await fetch(`https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(q)}&tags=story&numericFilters=created_at_i>${since},points>30&hitsPerPage=4`, { signal: AbortSignal.timeout(8000) });
-      const j: any = await r.json();
-      for (const h of j?.hits || []) out.push({ id: `hn-${h.objectID}`, title: String(h.title), url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}`, source: 'Hacker News', points: Number(h.points) || 0, at: Date.parse(h.created_at), topic });
-    } catch { /* source unreachable this run */ }
-  }));
-  try {
-    const d = new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
-    const r = await fetch(`https://api.github.com/search/repositories?q=${encodeURIComponent(`trading OR forex OR quant created:>${d}`)}&sort=stars&order=desc&per_page=6`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'primepipfx-command-center' }, signal: AbortSignal.timeout(8000) });
-    const j: any = await r.json();
-    for (const h of j?.items || []) out.push({ id: `gh-${h.id}`, title: `${h.full_name} — ${String(h.description || '').slice(0, 110)}`, url: h.html_url, source: 'GitHub (new this month)', points: Number(h.stargazers_count) || 0, at: Date.parse(h.created_at), topic: 'Open-source trading' });
-  } catch { /* ignore */ }
-  const seen = new Set<string>();
-  return out.filter((x) => (seen.has(x.id) ? false : (seen.add(x.id), true))).sort((a, b) => b.points - a.points).slice(0, 24);
-}
 
-/** One full cycle: scan → self-heal if safe → (at most hourly) research → save. */
-export function runCycle(opts: { research?: boolean } = {}): Promise<CcState> {
-  if (running) return running;
-  running = (async () => {
-    const st = await loadState();
-    const log = (kind: LogEntry['kind'], text: string) => st.log.unshift({ at: Date.now(), kind, text });
-    try {
-      let snap = await getSnapshot().catch(() => null);
-      const measure = async () => detectGaps({
-        sources: getSourceHealth().map((s) => ({ id: s.id, name: s.name, status: s.status, lastError: s.lastError, lastSuccess: s.lastSuccess })),
-        assets: (snap?.assets || []).map((a) => ({ symbol: a.symbol, name: a.name, assetClass: a.assetClass, score: a.score, confidence: a.confidence })),
-        snapshotAgeMin: snap ? ageMin(snap.generatedAt) : null, unmatched: unmatchedCalendarTitles(), levelsAgeMin: await levelsAge(), storageMode: durableStatus().mode,
-      });
-      let findings = await measure();
-      // Self-heal: stale or failing data → re-pull once (never more than every 20 minutes).
-      if (findings.some((f) => f.id === 'sources' || f.id === 'snapshot') && Date.now() - lastHeal > 20 * 60_000) {
-        lastHeal = Date.now();
-        try { snap = await refreshAndCompute(true); log('heal', 'Data sources were failing or stale — re-pulled every source and recomputed the scores.'); findings = await measure(); } catch (e: any) { log('heal', `Re-pull attempted but failed: ${String(e?.message || e).slice(0, 100)}`); }
-      }
-      st.findings = findings; st.lastScan = Date.now(); st.scans += 1;
-      log('scan', findings.length ? `Scan found ${findings.length} gap${findings.length > 1 ? 's' : ''} (${findings.filter((f) => f.severity === 'critical').length} critical).` : 'Scan found no gaps — everything measured is healthy.');
-      if (opts.research || Date.now() - st.lastResearch > 3 * 3600_000) {
-        const radar = await research();
-        if (radar.length) { st.radar = radar; st.lastResearch = Date.now(); log('research', `Radar updated: ${radar.length} live signals from Hacker News and GitHub.`); }
-        else log('research', 'Radar sources were unreachable this run; keeping the previous list.');
-      }
-    } catch (e: any) { log('scan', `Cycle error: ${String(e?.message || e).slice(0, 120)}`); }
-    await save(st);
-    return st;
-  })().finally(() => { running = null; });
-  return running;
+let state:Scan|undefined;
+let reading:Promise<Scan>|undefined;
+let running:Promise<void>|undefined;
+let lastTry=0;
+let saveFailed=false;
+async function current(){
+  if(state)return state;
+  if(!durableEnabled)return state=empty();
+  reading??=getShared<Scan>(KEY,empty(),0).then(x=>state=x||empty()).finally(()=>{reading=undefined});
+  return reading;
 }
-
-let timer: NodeJS.Timeout | null = null;
-/** Start the autonomous loop (idempotent). First run shortly after boot, then every 30 minutes. */
-export function startCommandCenter() {
-  if (timer) return;
-  setTimeout(() => void runCycle().catch(() => undefined), 60_000);
-  timer = setInterval(() => void runCycle().catch(() => undefined), 30 * 60_000);
-  timer.unref?.();
+export function auditAssets(rows: Array<{symbol:string;score:number|null;confidence:number}>) {
+  const missing=rows.filter(a=>a.score===null);
+  const invalid=rows.filter(a=>(a.score!==null&&(!Number.isFinite(a.score)||Math.abs(a.score)>100))||
+    !Number.isFinite(a.confidence)||a.confidence<0||a.confidence>100);
+  const issues:Finding[]=[];
+  if(!rows.length)issues.push({id:'unavailable',severity:'critical',area:'Coverage',title:'No market snapshot',detail:'Waiting for source observations.',fix:'Check the next refresh before using market scores.'});
+  for(const [id,list] of [['invalid',invalid],['missing',missing]] as const){
+    if(list.length)issues.push({id,severity:id==='invalid'?'critical':'warning',area:'Coverage',
+      title:list.length+(id==='invalid'?' readings outside bounds':' scores unavailable'),
+      detail:'Includes equities and all other asset classes.',evidence:list.map(a=>a.symbol),
+      fix:'Check upstream coverage. Generated views omit these readings.'});
+  }
+  return {missing:missing.length,issues};
 }
-
-const id = () => Math.random().toString(36).slice(2, 10);
-export function commandCenterRouter(guard: RequestHandler) {
-  const r = Router();
+async function scan(){
+  const prev=await current();
+  const start=Date.now();
+  const due=!prev.research.length || prev.research.some(x=>start-x.checked>(x.issue?30*60_000:3*3600_000));
+  const [snap,levelsAgeMin,feeds]=await Promise.all([getSnapshot(60000,3500).catch(()=>null),levelsAge(),
+    due?research(prev.research):prev.research]);
+  const assets=snap?.assets||[];
+  const audit=auditAssets(assets);
+  const findings=[...audit.issues,...detectGaps({sources:getSourceHealth(),assets,
+    snapshotAgeMin:ageMin(snap?.generatedAt),unmatched:unmatchedCalendarTitles(),levelsAgeMin,storageMode:durableStatus().mode})];
+  findings.sort((a,b)=>['critical','warning','info'].indexOf(a.severity)-['critical','warning','info'].indexOf(b.severity));
+  // getSnapshot schedules only due sources with per-provider backoff. Never force a global refetch.
+  const at=Date.now();
+  const action=due?'Checked public releases and market feeds':'Checked market feeds';
+  state={lastScan:at,scans:prev.scans+1,research:feeds,findings,
+    history:[{at,action,count:assets.length,missing:audit.missing,issues:findings.length,duration:at-start},...prev.history].slice(0,48)};
+  if(durableEnabled&&!durableStatus().retryAt){
+    try{await setShared(KEY,state);saveFailed=!!durableStatus().lastError}catch{saveFailed=true}
+  }else saveFailed=true;
+}
+function schedule(force=false){
+  if(running||Date.now()-lastTry<60000||(!force&&state&&Date.now()-state.lastScan<300000))return;
+  lastTry=Date.now();
+  running=scan().catch(()=>{state={...(state||empty()),problem:'Scan interrupted. Check the last successful timestamp.'}}).finally(()=>{running=undefined});
+}
+let timer:NodeJS.Timeout|undefined;
+export function startCommandCenter(){
+  if(timer)return;
+  setTimeout(()=>schedule(),45000).unref();
+  timer=setInterval(()=>schedule(),10*60000);
+  timer.unref();
+}
+export function commandCenterRouter(guard:RequestHandler){
+  const r=Router();
   r.use(guard);
-  r.get('/', async (_q, res) => { res.set('Cache-Control', 'no-store'); const s = await loadState(); res.json({ ok: true, state: s, storage: { durable: durableEnabled || durableStatus().enabled, mode: durableStatus().mode }, running: Boolean(running) }); });
-  r.post('/scan', async (_q, res) => { res.set('Cache-Control', 'no-store'); res.json({ ok: true, state: await runCycle({ research: true }) }); });
-  r.post('/ideas', async (req, res) => {
-    const text = String(req.body?.text || '').trim().slice(0, 600);
-    if (text.length < 4) return res.status(400).json({ ok: false, error: 'Write the idea in a few words.' });
-    const s = await loadState();
-    s.ideas.unshift({ id: id(), text, status: 'new', by: (req as any).currentUser?.username || 'admin', at: Date.now(), source: req.body?.source === 'scanner' || req.body?.source === 'radar' ? req.body.source : 'admin' });
-    s.log.unshift({ at: Date.now(), kind: 'idea', text: `Idea added: ${text.slice(0, 80)}` });
-    await save(s); res.json({ ok: true, state: s });
-  });
-  r.patch('/ideas/:id', async (req, res) => {
-    const s = await loadState(); const it = s.ideas.find((x) => x.id === req.params.id);
-    if (!it) return res.status(404).json({ ok: false, error: 'Idea not found' });
-    if (['new', 'queued', 'done', 'dismissed'].includes(req.body?.status)) it.status = req.body.status;
-    await save(s); res.json({ ok: true, state: s });
-  });
-  r.delete('/ideas/:id', async (req, res) => { const s = await loadState(); s.ideas = s.ideas.filter((x) => x.id !== req.params.id); await save(s); res.json({ ok: true, state: s }); });
+  const send:RequestHandler=async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    try{
+      const s=await current();
+      schedule(req.method==='POST');
+      const {visitors,areas,findings}=primeSight.report();
+      res.json({ok:true,state:s,running:!!running,saveFailed,performance:{visitors,areas,findings}});
+    }catch{res.status(503).json({ok:false,error:'Scan storage unavailable'})}
+  };
+  r.get('/',send);
+  r.post('/scan',send);
   return r;
 }

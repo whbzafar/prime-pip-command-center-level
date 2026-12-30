@@ -1,14 +1,15 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react';
-import { CotReportModule } from './cot/CotReportModule';
-import { SentimentBoard } from './fundamentalAnalysis/SentimentBoard';
+const CotReportModule=lazy(()=>import('./cot/CotReportModule').then(m=>({default:m.CotReportModule})));
+const SentimentBoard=lazy(()=>import('./fundamentalAnalysis/SentimentBoard').then(m=>({default:m.SentimentBoard})));
 import { LiquidGlassThemeToggle } from './LiquidGlassThemeToggle';
 import { ShieldAlert, Activity, Layers, Gauge, Orbit, FlaskConical, Radar } from 'lucide-react';
 const ScenarioLab=lazy(()=>import('./ScenarioLab'));
-import { FinancialUniverse } from './FinancialUniverse';
+const FinancialUniverse=lazy(()=>import('./FinancialUniverse').then(m=>({default:m.FinancialUniverse})));
 import { FundamentalAnalysisView } from './fundamentalAnalysis/FundamentalAnalysisView';
 
-export type FundamentalDashboardTab = 'ANALYSIS' | 'SEVERITY_REPORT' | 'SENTIMENT' | 'GEX' | 'UNIVERSE' | 'SCENARIO' | 'INDIA' | 'GUIDE' | 'JOBS';
+export type FundamentalDashboardTab = 'EXPLORER' | 'ANALYSIS' | 'SEVERITY_REPORT' | 'SENTIMENT' | 'GEX' | 'UNIVERSE' | 'SCENARIO' | 'INDIA' | 'GUIDE' | 'JOBS';
 type FiTab = FundamentalDashboardTab;
+const GeneratedMarkets=lazy(()=>import('./fundamentalAnalysis/GeneratedMarkets'));
 const GexRadar = lazy(() => import('./gex/GexRadar'));
 export const FI_TAB_KEY = 'ppfx:fi-tab';
 
@@ -19,6 +20,7 @@ const SECTIONS: Array<{ id: FiTab; title: string; caption: string; icon: React.C
   { id: 'GEX', title: 'GEX Radar', caption: 'Options dealer gamma: flip, walls, regime', icon: Radar, activeBox: 'bg-gradient-to-br from-violet-500/15 to-transparent border-violet-400/60 shadow-violet-500/10', activeIcon: 'bg-violet-500 text-slate-950', bar: 'bg-violet-400' },
   { id: 'UNIVERSE', title: 'Financial Universe', caption: 'Explore assets by market', icon: Orbit, activeBox: 'bg-gradient-to-br from-amber-400/15 to-transparent border-amber-300/60 shadow-amber-400/10', activeIcon: 'bg-amber-400 text-slate-950', bar: 'bg-amber-300' },
   { id: 'SCENARIO', title: 'Scenario Lab', caption: '8 currencies · Rates & yields', icon: FlaskConical, activeBox: 'bg-gradient-to-br from-fuchsia-500/15 to-transparent border-fuchsia-400/60 shadow-fuchsia-500/10', activeIcon: 'bg-fuchsia-500 text-slate-950', bar: 'bg-fuchsia-400' },
+  { id:'EXPLORER', title:'Market Explorer', caption:'Automatic groups by sector, region and driver', icon: Layers, activeBox:'bg-cyan-400/10 border-cyan-400/60', activeIcon:'bg-cyan-300 text-slate-950', bar:'bg-cyan-300' },
 ];
 const readStart = (): FiTab => { try { const v = sessionStorage.getItem(FI_TAB_KEY); if (v) { sessionStorage.removeItem(FI_TAB_KEY); if (SECTIONS.some((x) => x.id === v)) return v as FiTab; } } catch { /* ignore */ } return 'ANALYSIS'; };
 
@@ -88,7 +90,7 @@ export const FundamentalIndicators: React.FC<FundamentalIndicatorsProps> = () =>
         </div>
 
         {/* Four sub-categories */}
-        <div role="tablist" aria-label="Fundamentals sections" className="grid grid-cols-2 lg:grid-cols-6 gap-2.5 pt-1">
+        <div role="tablist" aria-label="Fundamentals sections" className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-2.5 pt-1">
           {SECTIONS.map((t) => {
             const on = activeTab === t.id; const Icon = t.icon;
             return (
@@ -108,7 +110,8 @@ export const FundamentalIndicators: React.FC<FundamentalIndicatorsProps> = () =>
         </div>
       </div>
 
-      {/* Main Content Area */}
+      <Suspense fallback={<p role="status">Opening market view…</p>}>
+      {activeTab==='EXPLORER'&&<GeneratedMarkets/>}
       <div>
         {activeTab === 'ANALYSIS' && (
           <div className="animate-in fade-in duration-200">
@@ -147,6 +150,7 @@ export const FundamentalIndicators: React.FC<FundamentalIndicatorsProps> = () =>
         )}
 
       </div>
+      </Suspense>
     </div>
   );
 };

@@ -44,7 +44,7 @@ import {
   syncStudentsToCloud,
   syncStudentsFromCloud,
 } from '../utils/localAuthStore';
-import { CommandCenter } from './admin/CommandCenter';
+const ProEvolutionCommandCenter=React.lazy(()=>import('./admin/CommandCenter').then(m=>({default:m.ProEvolutionCommandCenter})));
 
 interface DeveloperAdminPanelProps {
   currentUser?: UserAccount;
@@ -812,7 +812,7 @@ export const DeveloperAdminPanel: React.FC<DeveloperAdminPanelProps> = ({ curren
           }`}
         >
           <Cpu className="w-4 h-4 text-emerald-400" />
-          EVOLUTION COMMAND CENTER
+          PRO EVOLUTION COMMAND CENTER
         </button>
       </div>
 
@@ -1963,9 +1963,9 @@ export const DeveloperAdminPanel: React.FC<DeveloperAdminPanelProps> = ({ curren
         </div>
       )}
 
-      {/* TAB 7: EVOLUTION COMMAND CENTER */}
+      {/* TAB 7: PRO EVOLUTION COMMAND CENTER */}
       {activeTab === 'EVOLUTION' && (
-        <CommandCenter />
+        <React.Suspense fallback={<p role="status">Opening operations…</p>}><ProEvolutionCommandCenter /></React.Suspense>
       )}
     </div>
   );
