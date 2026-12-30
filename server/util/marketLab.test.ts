@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 // @ts-ignore a plain script without types
 import { auctionRow, candles, dailyRange, earningsRow, fred, hourProfile, liquidity, ratio } from '../../scripts/collect-market-lab.mjs';
-import { usable } from '../marketLab.js';
+import { companyRow, usable } from '../marketLab.js';
 
 const H = 3_600_000, DAY = 24 * H, START = Date.UTC(2026, 7, 3); // a Monday
 const h1 = Array.from({ length: 100 }, (_, d) => Array.from({ length: 23 }, (_, h) => { const wide = h === 13 ? 4 : 1; return { t: START + d * DAY + h * H, o: 100, h: 100 + wide, l: 100 - wide, c: 100 }; })).flat();
@@ -28,4 +28,9 @@ describe('market lab collection', () => {
     expect(earningsRow({ symbol: 'NKE', name: 'Nike', time: 'time-after-hours', marketCap: '$98,765,432,100', epsForecast: '($0.12)', lastYearEPS: '$0.78', eps: '$0.53', surprise: '41.5' }, '2026-12-17')).toMatchObject({ when: 'after', cap: 98.8, forecast: -0.12, before: 0.78, eps: 0.53, surprise: 41.5 });
     expect(earningsRow({ symbol: 'X', time: 'time-not-supplied', marketCap: 'N/A', epsForecast: '', surprise: 'N/A' }, '2027-01-05')).toMatchObject({ when: null, cap: null, forecast: null, eps: null, surprise: null });
   });
+});
+describe('company list of the screener', () => {
+  const rec = (x: any = {}) => ({ y: 'X', price: 100, currency: 'USD', change1y: 12.34, mcap: 1, fd: { revenueGrowth: 0.117, earningsGrowth: 0.141, profitMargins: 0.276, returnOnEquity: 1.42, debtToEquity: 84.286, analysts: 10, targetMeanPrice: 120, currentPrice: 100, ...x.fd }, sd: { trailingPE: 37.69, forwardPE: 32, dividendYield: 0.0031, ...x.sd }, ks: {}, ts: {} }) as any; const u = { symbol: 'X', name: 'X', sector: 'S', region: 'US' };
+  it('turns the source’s fractions into percent', () => expect(companyRow(u, rec())).toMatchObject({ sales: 11.7, profit: 14.1, margin: 27.6, roe: 142, debt: 84.3, pe: 37.7, dividend: 0.3, upside: 20, year: 12.3 }));
+  it('leaves missing figures empty, a loss without a P/E, and a target of two analysts out', () => { expect(companyRow(u, rec({ fd: { revenueGrowth: null, analysts: 2 }, sd: { trailingPE: -5 } }))).toMatchObject({ sales: null, pe: null, upside: null }); expect(companyRow(u, { ...rec(), fd: {}, sd: {}, price: null })).toMatchObject({ price: null, sales: null, dividend: null, upside: null, analysts: 0 }); });
 });

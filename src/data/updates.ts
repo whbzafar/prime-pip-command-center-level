@@ -11,8 +11,10 @@ export type UpdateKind = 'new' | 'improved' | 'fixed';
 export interface UpdateEntry { id: string; date: string; kind: UpdateKind; title: string; detail: string; tab?: string; audience?: 'owner' }
 
 export const UPDATES: UpdateEntry[] = [
-  { id: 'market-lab', date: '2026-12-31', kind: 'new', title: 'Market Lab: six new tools', tab: 'MARKET_LAB',
-    detail: 'See whose economic news beats the forecasts, at which hours gold and 16 other markets really move, whether gold is expensive against silver, copper, oil and shares, how the US economy is doing, how bond auctions went and which companies report next. Real data with source and date.' },
+  { id: 'feature-check', date: '2026-12-31', kind: 'new', title: 'Pro Evolution: feature check', tab: 'ADMIN', audience: 'owner',
+    detail: 'Every scan now tests 20 features of the terminal with their live data and names what other terminals have and yours does not. Gaps with free data come with a build request you can copy.' },
+  { id: 'market-lab', date: '2026-12-31', kind: 'new', title: 'Market Lab: seven new tools', tab: 'MARKET_LAB',
+    detail: 'See whose economic news beats the forecasts, at which hours gold and 16 other markets really move, whether gold is expensive against silver, copper, oil and shares, how the US economy is doing, how bond auctions went, which companies report next, and search 165 companies by growth, profit, debt and price. Real data with source and date.' },
   { id: 'fed-rates-and-history', date: '2026-12-26', kind: 'improved', title: 'Market outlooks and Prime history', detail: 'Open Brief to compare three horizons. Scenario Lab now shows published Fed rates and links to CME FedWatch. Prime saves chats on the server volume during cloud outages.' },
   { id: 'allow-device', date: '2026-12-26', kind: 'new', title: 'Device controls in Ask Prime', detail: 'Choose Device or type Open Google. Approve a ten-minute browser session for Facebook, Instagram, Google, YouTube and more. Stop ends the session.' },
   { id: 'build-status', date: '2026-12-26', kind: 'new', title: 'Check your terminal version',

@@ -275,7 +275,7 @@ export const ALL_CATEGORIES_DATA: CategoryItem[] = [
   },
   {
     id: 'MARKET_LAB', num: '29', label: 'Market Lab', name: 'Market Lab',
-    desc: 'Surprise index, best hours, gold ratios, US pulse, bond auctions and earnings. Real data only.',
+    desc: 'Surprise index, best hours, gold ratios, US pulse, bond auctions, earnings and a stock screener. Real data only.',
     section: 'Tools & Systems', icon: FlaskConical, highlight: true,
   },
   {
