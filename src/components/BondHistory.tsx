@@ -4,9 +4,10 @@ type Data=NonNullable<ReturnType<typeof bondHistory>>
 const month=(s:string)=>new Date(s).toLocaleDateString('en-GB',{month:'short',year:'numeric',timeZone:'UTC'})
 const pct=(x:number)=>x.toFixed(3)+'%'
 const late=(s:string)=>Date.now()-Date.parse(s)>5*86400000
+const snapshots=new Map<string,{received:number;data:Data}>()
 export default function BondHistory({code,version}:{code:string;version:number;key?:string}){
  const [archive,choose]=useState(false)
- const [data,set]=useState<Data>(),[failed,error]=useState(false),[years,span]=useState(10),[cursor,point]=useState(-1)
+ const [data,set]=useState<Data|undefined>(()=>{const old=snapshots.get(code);return old&&Date.now()-old.received<60000?old.data:undefined}),[failed,error]=useState(false),[years,span]=useState(10),[cursor,point]=useState(-1)
  useEffect(()=>{
    let busy=false,timer:number|undefined
    const ctl=new AbortController()
@@ -18,7 +19,7 @@ export default function BondHistory({code,version}:{code:string;version:number;k
        const r=await fetch('/api/macro/policy-yields/'+code,{signal:AbortSignal.any([ctl.signal,AbortSignal.timeout(16000)]),cache:'no-store'})
        const d=(await r.json()).data as Data
        if(!r.ok||d?.code!==code||!d.rows.length)throw Error()
-       if(!ctl.signal.aborted){set(d);error(false);if(d.pending)delay=5000}
+       if(!ctl.signal.aborted){snapshots.set(code,{received:Date.now(),data:d});set(d);error(false);if(d.pending)delay=5000}
      }catch{if(!ctl.signal.aborted)error(true)}finally{
        busy=false;if(!ctl.signal.aborted)timer=window.setTimeout(read,delay)
      }
@@ -39,6 +40,7 @@ export default function BondHistory({code,version}:{code:string;version:number;k
  return <div className="pw-detail">
  <div>
  <h4>{code} · Government bond yields</h4>
+ {(two&&late(two.date)||ten&&late(ten.date))&&<p role="status">Older daily observation · check both dates. The publisher may close for holidays or release with a delay.</p>}
  <small>Published daily observations · not streaming quotes</small>
  {[ten,two].map((q,i)=><div key={i} className="pw-note"><small>{i?'2-year':'10-year'}</small>
  {q?<><h3>{pct(q.value)}</h3><small>{q.date} · {source}{late(q.date)?' · Older observation':''}</small></>:i===0?<><h3>{pct(end.value)}</h3><small>Monthly benchmark · {month(end.date)} · Daily unavailable</small></>:<p>Daily quote unavailable</p>}</div>)}
