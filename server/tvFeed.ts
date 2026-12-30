@@ -229,7 +229,8 @@ export async function cachedTvBars(symbol: string, tf: string, count: number, tt
     const prefix = symbol + "|" + tf + "|";
     const best = cache.covering(prefix, count, ttl);
     if (best) return best.bars.slice(-count);
-    for (const [candidate, task] of inflight) {
+    // A small preview must not queue behind a stalled deep-history download.
+    if(count>300)for (const [candidate, task] of inflight) {
       if (!candidate.startsWith(prefix) || Number(candidate.slice(prefix.length)) <= count) continue;
       const rows = await task.catch(() => null);
       if (rows && rows.length >= count) return rows.slice(-count);

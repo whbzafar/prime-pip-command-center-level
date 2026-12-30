@@ -20,8 +20,16 @@ export function brokerBars(symbol: string, tf: string, count = 5000) {
   const task = (async () => {
     const q = new URLSearchParams({ symbol, tf, count: String(count) });
     if(count>=800) q.set('format','rows');
-    const r = await fetch('/api/tv/bars?' + q, authInit({ signal: AbortSignal.timeout(16000) }));
-    const data = await r.json();
+    const read=async(ms:number)=>{
+      const r=await fetch('/api/tv/bars?'+q,authInit({signal:AbortSignal.timeout(ms),priority:'high'}))
+      if([502,503,504].includes(r.status))throw Error('Broker temporarily unavailable')
+      return {r,data:await r.json()}
+    }
+    const {r,data}=await read(16000).catch(err=>{
+      if(count<800||owner!==getStoredUser()?.id)throw err
+      return read(28000)
+    })
+    if(owner!==getStoredUser()?.id)throw Error('Account changed')
     if (!r.ok || !data.ok || !data.bars?.length)
       throw Error(data.error || 'No candles for ' + symbol + '. Select archive mode for older history.');
     const parsed=data.bars.map((b: any) => Array.isArray(b)
@@ -70,5 +78,5 @@ export async function warmWorkspace(){
  const item=CATALOG.find(c=>c.ticker===pane.ticker)
  if(!item||item.binance||!PRO_PERIODS.some(p=>p.text===pane.period))return
  const venue=venueFor(item.ticker,item.market||'')
- if(venue)await brokerBars(venue,replayTf(pane.period))
+ if(venue)await brokerBars(venue,replayTf(pane.period),1200)
 }

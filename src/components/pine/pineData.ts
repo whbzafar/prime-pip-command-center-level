@@ -207,7 +207,7 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
   const requestBars = async (symbol: string, timeframe: string, count: number, signal?: AbortSignal): Promise<OHLCV[]> => {
     const timeout = AbortSignal.timeout(14_000);
     const q = new URLSearchParams({ symbol, tf: normTf(timeframe), count: String(count) });
-    if (count >= 800) q.set('format','rows');
+    if (count >= 300) q.set('format','rows');
     if (count === 1200 && context?.()) q.set('context','sbt');
     const began=Date.now();
     const response = await fetch(`/api/tv/bars?${q}`, authInit({ signal: signal ? AbortSignal.any([signal, timeout]) : timeout }))
@@ -264,7 +264,7 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
       // Never restore an older snapshot after switching between history sizes.
       // A fresh large window already satisfies smaller requests via slice().
       for (const [other, saved] of brokerBarsCache) {
-        if (other.startsWith(market) && saved.bars.at(-1)!.time <= bars.at(-1)!.time) {
+        if (other.startsWith(market) && saved.bars.length<=bars.length && saved.bars.at(-1)!.time <= bars.at(-1)!.time) {
           brokerBarsCache.delete(other);
         }
       }
@@ -323,7 +323,18 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
       }
       let bars: OHLCV[];
       try {
-        bars = await load(symbol, timeframe, firstSize, range, signal);
+        const primary=load(symbol,timeframe,firstSize,range,signal)
+        // Only race a lightweight same-feed preview when the first window stalls.
+        // Never let a late preview replace a complete chart or a different market.
+        const viewer=getStoredUser()?.id
+        let complete=false
+        const preview=firstSize===1200&&range.from===undefined&&range.to===undefined?setTimeout(()=>{
+          if(complete||signal?.aborted||getStoredUser()?.id!==viewer)return
+          void load(symbol,timeframe,300,range,signal).then(rows=>{
+            if(!complete&&!signal?.aborted&&getStoredUser()?.id===viewer&&rows.length)onBatch(rows)
+          }).catch(()=>{})
+        },1250):undefined
+        try{bars=await primary}finally{complete=true;clearTimeout(preview)}
       } catch (error) {
         if (!signal?.aborted && firstSize > 300 && error instanceof Error && !/invalid symbol|symbol unavailable|unknown symbol/i.test(error.message) && (!(error as any)?.status || [502,503,504].includes((error as any).status))) {
           try {

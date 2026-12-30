@@ -217,8 +217,12 @@ export class FullHistoryDatafeed implements Datafeed {
     try {
       const venue=this.primary&&!this.past&&!e.binance&&venueFor(e.ticker,e.market||'');
       if(venue){
-        const rows=await brokerBars(venue,replayTf(period.text));
-        return done(rows.filter(b=>b.timestamp<before).map(b=>({...b})),venue,true);
+        // Paint recent bars first. Older pages come from the same broker.
+        const latest=!this.paging&&before>Date.now()-60000
+        const count=latest?1200:5000
+        const rows=await brokerBars(venue,replayTf(period.text),count)
+        const visible=rows.filter(b=>b.timestamp<before).map(b=>({...b}))
+        return done(visible,venue,!latest||rows.length<count);
       }
       if (e.binance) {
         const url = `https://data-api.binance.vision/api/v3/klines?symbol=${encodeURIComponent(e.binance)}&interval=${binance}&endTime=${Math.floor(before - 1)}&limit=1000`;
