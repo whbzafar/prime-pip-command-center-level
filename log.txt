@@ -1,0 +1,6 @@
+[freeze] 6054 ms in promiseAfterHook
+[freeze] 4101 ms in r25 < compute < scoreCustom < aggregatePillar < scoreAsset < computeSteps
+[freeze] 5049 ms in gexSteps < computeGexGently
+[freeze] 4948 ms in promiseAfterHook
+[perf] event-loop lag p99=402ms max=4807ms
+[perf] event-loop lag p99=600ms max=2294ms
