@@ -64,6 +64,34 @@ async function checkedPage(req) {
   return { response, entry: boot.exec(html)?.[1] };
 }
 
+// Public market data, the same for every visitor. Never prices, accounts or anything personal.
+const DATA = 'primepipfx-data-v1';
+const publicData = /^\/api\/(?:macro|gex|calendar|cot|sentiment|market-lab|quant-edge|radar|strength|correlation|shock|briefing|india|news)(?:\/|$)/;
+const PATIENCE = 2500, KEEP = 15 * 60_000, COPIES = 80;
+const wait = ms => new Promise(done => setTimeout(done, ms));
+/** Fresh data always wins. Only when the server has not answered in time does the page get the last copy (at most 15 minutes old). */
+async function patient(event) {
+  const url = event.request.url;
+  const live = fetch(event.request);
+  event.waitUntil(live.then(async response => {
+    if (!response.ok || !(response.headers.get('Content-Type') || '').includes('json')) return;
+    const headers = new Headers(response.headers);
+    headers.set('X-Prime-Saved', String(Date.now()));
+    const copy = new Response(await response.clone().blob(), { headers });
+    const cache = await caches.open(DATA);
+    await cache.put(url, copy);
+    const keys = await cache.keys();
+    await Promise.all(keys.slice(0, Math.max(0, keys.length - COPIES)).map(key => cache.delete(key)));
+  }).catch(() => undefined));
+  const saved = async () => {
+    const copy = await caches.open(DATA).then(cache => cache.match(url)).catch(() => undefined);
+    return copy && Date.now() - Number(copy.headers.get('X-Prime-Saved')) < KEEP ? copy : undefined;
+  };
+  const first = await Promise.race([live.then(response => response, () => 'failed'), wait(PATIENCE).then(() => 'slow')]);
+  if (typeof first !== 'string' && first.status < 500) return first;
+  return (await saved()) || live;
+}
+
 async function fallback() {
   const page = await lastPage();
   if (page) return page;
@@ -88,8 +116,12 @@ self.addEventListener('fetch', event => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (publicData.test(url.pathname) && !(req.headers.get('Accept') || '').includes('event-stream') && !/[?&](?:_|t|ts|cb)=/.test(url.search)) {
+    event.respondWith(patient(event));
+    return;
+  }
   if (req.mode === 'navigate' && /^\/(?:index\.html)?$/.test(url.pathname)) {
-    event.respondWith(checkedPage(req).then(async ({ response, entry }) => {
+    const page = checkedPage(req).then(async ({ response, entry }) => {
       if (entry) {
         const check = commitShell(entry, response.clone()).catch(() => false);
         // Never block navigation on downloading every dependency of the new build.
@@ -100,7 +132,12 @@ self.addEventListener('fetch', event => {
       // Respect access restrictions and ordinary HTTP redirects. A 200 wake-up page may be transient.
       if (response.status === 429 || response.ok || response.status >= 500) return fallback();
       return response;
-    }).catch(fallback));
+    }).catch(fallback);
+    event.waitUntil(page.catch(() => undefined));
+    // A server that is busy for a moment does not keep the terminal closed: the complete saved app opens, and the new one is stored meanwhile.
+    // A reload ("Update now") waits longer, because it is meant to bring the new version.
+    const patience = req.cache === 'no-cache' || req.cache === 'reload' ? 6000 : 1500;
+    event.respondWith(Promise.race([page, wait(patience).then(lastPage).then(saved => saved || page)]));
   } else if (hashed.test(url.pathname)) {
     event.respondWith((async () => {
       // One browser cache lookup across versions for immutable public content.
