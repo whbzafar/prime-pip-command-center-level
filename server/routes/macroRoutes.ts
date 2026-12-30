@@ -86,6 +86,8 @@ function fail(res: Response, err: any) {
   if (!res.headersSent) res.status(503).json({ ok: false, error: 'The fundamentals engine is temporarily unavailable. Retrying automatically.' });
 }
 
+// Reuse the redacted public payload across readers of a single immutable generation.
+const publicOverviews=new WeakMap<MacroSnapshot,{at:number;body:string}>()
 /** GET /api/macro/overview — all assets (pillar level), pairs, correlations, releases, sources. */
 macroRouter.get('/overview', async (_req: Request, res: Response) => {
   try {
@@ -95,7 +97,11 @@ macroRouter.get('/overview', async (_req: Request, res: Response) => {
     const sentimentReady = SERVERLESS ? Promise.race([getSentiment().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 4000))]) : null;
     const [s] = await Promise.all([getSnapshot(), sentimentReady]);
     cacheHeaders(res, s);
-    res.json({ ok: true, data: overview(s) });
+    const hit=publicOverviews.get(s)
+    if(hit&&Date.now()-hit.at<5000)return res.type('json').send(hit.body)
+    const body=JSON.stringify({ok:true,data:overview(s)})
+    publicOverviews.set(s,{at:Date.now(),body})
+    res.type('json').send(body);
   } catch (err) { fail(res, err); }
 });
 

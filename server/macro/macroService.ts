@@ -26,7 +26,7 @@ import { refreshPrices } from './sources/prices.js';
 import { refreshCot } from './sources/cot.js';
 import { refreshCrypto } from './sources/crypto.js';
 import { getSentiment } from './sources/sentiment.js';
-import { refreshEdgar, loadEdgarTicker, missingTickers } from './sources/edgar.js';
+import { refreshEdgar, loadEdgarTicker, missingTickers, getStockFundamentals } from './sources/edgar.js';
 import { getSourceHealth } from './sources/http.js';
 import type { AssetResult, MacroSnapshot, ReleaseEvent } from './types.js';
 
@@ -116,8 +116,10 @@ function runJob(name: string, fn: () => Promise<unknown>, sourceId?: string, eve
   if (existing) return existing;
   const started = Date.now();
   const p = (async () => {
-    try { await Promise.race([fn(), new Promise((_, rej) => setTimeout(() => rej(new Error(`${name} job timed out`)), 200_000))]); } catch { /* source health records the failure */ }
+    let deadline:ReturnType<typeof setTimeout>|undefined;
+    try { await Promise.race([fn(), new Promise((_, rej) => {deadline=setTimeout(() => rej(new Error(`${name} job timed out`)), 200_000)})]); } catch { /* source health records the failure */ }
     finally {
+      clearTimeout(deadline);
       inflight[name] = undefined;
       if (sourceId && everyMs) due[name] = Date.now() + (sourceSucceededSince(sourceId, started) ? everyMs : name==='fred' ? 15*60_000 : 60_000);
       recompute();
@@ -318,6 +320,9 @@ export async function refreshAndCompute(force = false): Promise<MacroSnapshot> {
 let bgRefresh: Promise<void> | null = null;
 export async function getSnapshot(maxAgeMs = SERVERLESS ? 5 * 60_000 : 60_000, budgetMs = SERVERLESS ? 6_000 : 25_000): Promise<MacroSnapshot> {
   const age = snapshot ? Date.now() - new Date(snapshot.generatedAt).getTime() : Infinity;
+  // A running scheduler already advances all feeds every 20s. Starting a
+  // calendar job on each read also queued an unnecessary full scoring pass.
+  if (!SERVERLESS && timer && snapshot && age < maxAgeMs) return snapshot;
   if (snapshot && age < maxAgeMs) {
     // Still fresh, but keep due sources moving in the background (cheap: runJob de-duplicates).
     const { all } = refreshSources(false);
@@ -345,9 +350,16 @@ export async function getSnapshot(maxAgeMs = SERVERLESS ? 5 * 60_000 : 60_000, b
 
 /** Make sure one stock's filings are loaded (on-demand on serverless), then return a fresh snapshot. */
 export async function ensureStockLoaded(ticker: string, budgetMs = 5_000): Promise<MacroSnapshot> {
-  const p = loadEdgarTicker(ticker).catch(() => undefined);
-  await Promise.race([p, new Promise((r) => setTimeout(r, budgetMs))]);
-  try { snapshot = computeSnapshot(); } catch { /* keep previous */ }
+  const before=getStockFundamentals(ticker)
+  const update=loadEdgarTicker(ticker).then(async()=>{
+    if(snapshot&&getStockFundamentals(ticker)===before)return
+    if(computing)await computing
+    await computeNowAsync()
+  }).catch(()=>undefined)
+  let deadline:ReturnType<typeof setTimeout>|undefined
+  try{
+    await Promise.race([update,new Promise<void>(r=>{deadline=setTimeout(r,SERVERLESS||!snapshot?budgetMs:Math.min(250,budgetMs))})])
+  }finally{clearTimeout(deadline)}
   return snapshot ?? emptySnapshot();
 }
 
