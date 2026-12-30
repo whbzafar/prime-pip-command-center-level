@@ -1,6 +1,7 @@
 // Warm modules and authenticated chart data on intent. Navigation guards still apply.
 const loaders: Record<string, () => Promise<unknown>> = {
   BLACK_HOLE: () => Promise.all([import('./observatory/BlackHole'),import('./observatory/space')]),
+  MARKET_LAB: () => import('./marketLab/MarketLab'),
   DASHBOARD: () => import('./MainDashboard'),
   JOURNAL: () => import('./TradeJournal'),
   RESEARCH: () => import('./TradingResearchCenter'),

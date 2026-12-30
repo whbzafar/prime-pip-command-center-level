@@ -25,6 +25,7 @@ import {
   Brain,
   Terminal,
   Compass,
+  FlaskConical,
   Volume2,
   VolumeX,
   User,
@@ -87,6 +88,7 @@ export type MainNavTab =
   | 'JOURNAL'
   | 'PERFORMANCE'
   | 'BLACK_HOLE'
+  | 'MARKET_LAB'
   | 'RESEARCH'
   | 'SIGNALS'
   | 'RISK'
@@ -476,6 +478,7 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'CALMING_TOOLS' as MainNavTab, label: '22. TRADING TOOL SUITE', icon: Wind, highlight: true },
     { id: 'PRO_LEARNING' as MainNavTab, label: '23. PRO TRADING LEARNING', icon: GraduationCap, highlight: true, comingSoon: false, locked: false },
     { id: 'BOOK_SESSION' as MainNavTab, label: '24. BOOK A SESSION', icon: MessageSquare, highlight: true },
+    { id: 'MARKET_LAB' as MainNavTab, label: '29. MARKET LAB', icon: FlaskConical, highlight: true },
     { id: 'BLACK_HOLE' as MainNavTab, label: '28. BLACK HOLE', icon: Compass, highlight: true },
     { id: 'SETTINGS' as MainNavTab, label: '25. DATA EXPORT & BACKUP', icon: Settings2 },
     ...((currentUser?.role === 'ADMIN' || currentUser?.role === 'DEVELOPER') ? [{ id: 'PRIME_AGENT' as MainNavTab, label: '26. PRIME AGENT (BETA)', icon: Brain, highlight: true }] : []),

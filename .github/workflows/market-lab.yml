@@ -4,7 +4,7 @@ on:
   schedule:
     - cron: '23 */2 * * *'
   push:
-    branches: [main, 'feat/market-lab']
+    branches: [main]
     paths: ['scripts/collect-market-lab.mjs', '.github/workflows/market-lab.yml']
   workflow_dispatch: {}
 permissions:
