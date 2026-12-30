@@ -136,7 +136,7 @@ self.addEventListener('fetch', event => {
     event.waitUntil(page.catch(() => undefined));
     // A server that is busy for a moment does not keep the terminal closed: the complete saved app opens, and the new one is stored meanwhile.
     // A reload ("Update now") waits longer, because it is meant to bring the new version.
-    const patience = req.cache === 'no-cache' || req.cache === 'reload' ? 6000 : 1500;
+    const patience = req.cache === 'no-cache' || req.cache === 'reload' ? 3500 : 1500;
     event.respondWith(Promise.race([page, wait(patience).then(lastPage).then(saved => saved || page)]));
   } else if (hashed.test(url.pathname)) {
     event.respondWith((async () => {

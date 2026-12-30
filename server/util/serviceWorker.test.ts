@@ -45,7 +45,7 @@ describe('service worker: the terminal opens although the server is busy', () =>
     const b = browser(); (await b.open('primepipfx-shell-v4-index-aaaaaaaa.js')).put('/', page('aaaaaaaa'));
     b.net.answer = async (u) => (u.endsWith('version.json') ? json({}, 503) : page('bbbbbbbb')); expect(await (await b.ask('/', { mode: 'navigate' }).given!).text()).toContain('bbbbbbbb');
     b.net.answer = () => new Promise(() => {}); let got = ''; void b.ask('/', { mode: 'navigate' }).given!.then(async (r) => (got = await r.text())); await vi.advanceTimersByTimeAsync(1400); expect(got).toBe(''); await vi.advanceTimersByTimeAsync(300); expect(got).toContain('aaaaaaaa');
-    got = ''; void b.ask('/', { mode: 'navigate', cache: 'no-cache' }).given!.then(async (r) => (got = await r.text())); await vi.advanceTimersByTimeAsync(5500); expect(got).toBe(''); await vi.advanceTimersByTimeAsync(1000); expect(got).toContain('aaaaaaaa'); // “Update now”
+    got = ''; void b.ask('/', { mode: 'navigate', cache: 'no-cache' }).given!.then(async (r) => (got = await r.text())); await vi.advanceTimersByTimeAsync(3300); expect(got).toBe(''); await vi.advanceTimersByTimeAsync(400); expect(got).toContain('aaaaaaaa'); // “Update now”
   });
   it('waits for the server when nothing is saved yet', async () => { const b = browser(); let free: (r: Response) => void = () => {}; b.net.answer = (u) => (u.endsWith('version.json') ? Promise.resolve(json({}, 503)) : new Promise((r) => (free = r))); let got = ''; void b.ask('/', { mode: 'navigate' }).given!.then(async (r) => (got = await r.text())); await vi.advanceTimersByTimeAsync(3000); expect(got).toBe(''); free(page('cccccccc')); await vi.advanceTimersByTimeAsync(10); expect(got).toContain('cccccccc'); });
 });
