@@ -1,17 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Activity, Clock3, FlaskConical, Gavel, Gauge, RefreshCw } from 'lucide-react';
+import { Activity, CalendarClock, Clock3, FlaskConical, Gavel, Gauge, RefreshCw, Scale } from 'lucide-react';
 import { fetchJsonSafe, peekJson } from '../fundamentalAnalysis/ui';
 import { getStoredToken } from '../../utils/authClient';
 import { sbtFeed } from '../../utils/sbtMarket';
 import { Balance, GROWTH, HourBars, INFLATION, LineChart, Spark } from './charts';
-import { ageHours, demand, earlier, liveliest, localHours, money, termOf, widestGap, type Lab, type SurpriseRow, periodOf } from './lab';
+import { ageHours, byDay, capOf, demand, earlier, eps, liveliest, localHours, money, periodOf, placeOf, termOf, widestGap, type Earning, type Lab, type SurpriseRow } from './lab';
 
-type Tool = 'surprise' | 'hours' | 'pulse' | 'auctions';
+type Tool = 'surprise' | 'hours' | 'ratios' | 'pulse' | 'auctions' | 'earnings';
 const TOOLS: { id: Tool; name: string; icon: typeof Activity; question: string }[] = [
   { id: 'surprise', name: 'Surprise index', icon: Gauge, question: 'Whose economic news has been better or worse than expected?' },
   { id: 'hours', name: 'Best hours', icon: Clock3, question: 'When does this market really move, and how much is left today?' },
+  { id: 'ratios', name: 'Gold compared', icon: Scale, question: 'Is gold expensive or cheap against silver, copper, oil and shares?' },
   { id: 'pulse', name: 'US pulse', icon: Activity, question: 'Is the US economy growing, is money tight, is there stress?' },
   { id: 'auctions', name: 'Bond auctions', icon: Gavel, question: 'Do buyers still want US government bonds?' },
+  { id: 'earnings', name: 'Earnings', icon: CalendarClock, question: 'Which big companies report next, and who beat the forecast?' },
 ];
 const card = 'rounded-2xl border border-slate-800 bg-[#0b1220] p-4';
 const day = (t: number | string) => new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' });
@@ -115,15 +117,49 @@ const Auctions: React.FC<{ part: Lab['parts']['auctions'] }> = ({ part }) => {
   );
 };
 
-/** MARKET LAB — four questions traders ask every day, answered with public data only. */
+const RATIOS: { id: string; name: string; short: string; digits: number; how: string; high: string; low: string }[] = [
+  { id: 'silver', name: 'Gold / silver', short: 'Gold / silver', digits: 1, how: 'Ounces of silver that one ounce of gold buys.', high: 'Silver is cheap against gold. This is typical of cautious markets.', low: 'Silver is expensive against gold. This is typical of risk-friendly markets.' },
+  { id: 'copper', name: 'Copper / gold', short: 'Copper / gold', digits: 2, how: 'Price of a pound of copper as a share of an ounce of gold, times 1,000.', high: 'Industry metal is strong against gold: markets expect growth.', low: 'Gold is strong against the industry metal: markets are careful about growth.' },
+  { id: 'oil', name: 'Gold / oil', short: 'Gold / oil', digits: 1, how: 'Barrels of US oil that one ounce of gold buys.', high: 'Gold is expensive against oil.', low: 'Gold is cheap against oil.' },
+  { id: 'shares', name: 'S&P 500 / gold', short: 'S&P 500 / gold', digits: 2, how: 'Ounces of gold that the S&P 500 is worth.', high: 'Shares are expensive against gold.', low: 'Shares are cheap against gold.' },
+];
+const Ratios: React.FC<{ part: Lab['parts']['ratios'] }> = ({ part }) => {
+  const [pick, setPick] = useState('silver'); const pairs = part?.pairs ?? {}; const list = RATIOS.filter((x) => pairs[x.id]); const f = list.find((x) => x.id === pick) ?? list[0]; if (!f) return <Missing what="The gold ratios" error={part?.error || 'none'} />; const m = pairs[f.id]; const place = placeOf(m.rank); const n = (v: number | null) => (v === null ? '–' : v.toFixed(f.digits));
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">{list.map((x) => { const v = pairs[x.id]; return <button key={x.id} type="button" aria-pressed={f.id === x.id} onClick={() => setPick(x.id)} className={`${card} cursor-pointer text-left ${f.id === x.id ? 'ring-1 ring-cyan-300' : 'hover:border-slate-600'}`}><span className="block text-xs text-slate-400">{x.short}</span><span className="block text-2xl font-black text-slate-100">{v.now.toFixed(x.digits)}</span><span className="block text-xs text-slate-300">{placeOf(v.rank)} for the last {Math.round(v.years)} years</span></button>; })}</div>
+      <section className={`${card} space-y-3`}><div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="font-bold text-slate-100">{f.name}</h3><span className="text-xs text-slate-300">{f.how}</span></div>
+        <LineChart label={`${f.name} over ${Math.round(m.years)} years`} height={220} format={(v) => v.toFixed(f.digits)} labels={m.rows.map((r) => new Date(r[0]).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }))} lines={[{ name: f.name, color: GROWTH, values: m.rows.map((r) => r[1]) }]} />
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-5">{([['A month ago', n(m.month)], ['A year ago', n(m.year)], ['Usual value', n(m.median)], ['Lowest', n(m.low)], ['Highest', n(m.high)]] as const).map(([k, v]) => <div key={k}><dt className="text-slate-400">{k}</dt><dd className="font-mono text-sm text-slate-100">{v}</dd></div>)}</dl>
+        <p className="rounded-lg bg-slate-900 p-2 text-xs text-slate-200">Today’s value is higher than on <b>{m.rank}%</b> of all days in {Math.round(m.years)} years. {place === 'normal' ? 'That is within the usual range.' : place.includes('high') ? f.high : f.low} A ratio can stay extreme for months, so it gives background, not an entry.</p>
+        <Source part={part} extra={`newest day ${day(m.at)}`} /></section>
+    </div>
+  );
+};
+
+const Earnings: React.FC<{ part: Lab['parts']['earnings'] }> = ({ part }) => {
+  const [big, setBig] = useState(true); if (!part?.next) return <Missing what="The earnings calendar" error={part?.error || 'none'} />; const keep = (r: Earning) => !big || r.cap >= 10; const today = new Date().toISOString().slice(0, 10); const next = byDay(part.next.filter((r) => r.date >= today && keep(r))), past = (part.past ?? []).filter(keep).slice(0, 30); const when = { before: 'before the open', after: 'after the close' } as const;
+  return (
+    <div className="space-y-4">
+      <div className="flex rounded-lg border border-slate-700 p-0.5 text-xs w-fit">{([[true, 'Over $10 bn'], [false, 'Over $2 bn']] as const).map(([v, t]) => <button key={t} type="button" aria-pressed={big === v} onClick={() => setBig(v)} className={`cursor-pointer rounded-md px-2.5 py-1 ${big === v ? 'bg-slate-200 font-bold text-slate-950' : 'text-slate-300'}`}>{t}</button>)}</div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className={card}><h3 className="mb-2 font-bold text-slate-100">Coming results</h3>{next.length ? <div className="max-h-[480px] space-y-3 overflow-auto pr-1">{next.map((d) => <div key={d.date}><div className="mb-1 text-xs font-bold text-cyan-200">{new Date(d.date).toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'short', timeZone: 'UTC' })}</div>{d.rows.map((r) => <div key={r.symbol} className="flex items-baseline justify-between gap-3 border-t border-slate-800 py-1.5 text-xs"><span className="min-w-0"><b className="text-slate-100">{r.symbol}</b> <span className="text-slate-300">{r.name}</span><span className="block text-[11px] text-slate-400">{capOf(r.cap)}{r.when ? ` · ${when[r.when]}` : ' · time not given'}</span></span><span className="shrink-0 text-right font-mono text-slate-200">{eps(r.forecast)}<span className="block text-[11px] text-slate-400">year ago {eps(r.before)}</span></span></div>)}</div>)}</div> : <p className="text-xs text-slate-300">No company of this size has a date in the coming two weeks.</p>}</section>
+        <section className={card}><h3 className="mb-2 font-bold text-slate-100">Latest results</h3>{past.length ? <div className="max-h-[480px] overflow-auto pr-1">{past.map((r) => <div key={r.date + r.symbol} className="flex items-baseline justify-between gap-3 border-t border-slate-800 py-1.5 text-xs"><span className="min-w-0"><b className="text-slate-100">{r.symbol}</b> <span className="text-slate-300">{r.name}</span><span className="block text-[11px] text-slate-400">{day(r.date)} · forecast {eps(r.forecast)}</span></span><span className="shrink-0 text-right font-mono text-slate-100">{eps(r.eps)}<span className={`block text-[11px] ${r.surprise === null ? 'text-slate-400' : r.surprise > 0 ? 'text-emerald-300' : r.surprise < 0 ? 'text-rose-300' : 'text-slate-400'}`}>{r.surprise === null ? 'no comparison' : r.surprise > 0 ? `▲ ${r.surprise.toFixed(1)}% better` : r.surprise < 0 ? `▼ ${Math.abs(r.surprise).toFixed(1)}% worse` : 'as forecast'}</span></span></div>)}</div> : <p className="text-xs text-slate-300">No results of this size in the last three weeks.</p>}</section>
+      </div>
+      <p className="text-xs text-slate-400">Figures are earnings per share in dollars. Dates can still move; a company confirms its own date.</p><Source part={part} />
+    </div>
+  );
+};
+
+/** MARKET LAB — six questions traders ask every day, answered with public data only. */
 export default function MarketLab() {
   const [tool, setTool] = useState<Tool>('surprise'); const { data, error, load } = useJson<Lab>('/api/market-lab', 10 * 60_000); const p = data?.parts; const now = useMemo(() => TOOLS.find((t) => t.id === tool)!, [tool]); const none = { ok: false, error: error || undefined };
   return (
     <div className="space-y-4" data-testid="market-lab">
       <header className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="flex items-center gap-2 text-xl font-black text-slate-50"><FlaskConical className="h-5 w-5 text-cyan-300" />Market Lab</h2><p className="mt-0.5 text-sm text-slate-300">{now.question}</p></div>
         <button type="button" onClick={() => void load()} className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:text-white"><RefreshCw className="h-3.5 w-3.5" />Refresh</button></header>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="tablist" aria-label="Tools">{TOOLS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tool === t.id} onClick={() => setTool(t.id)} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm font-bold ${tool === t.id ? 'border-cyan-300 bg-cyan-300/10 text-slate-50' : 'border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-600'}`}><t.icon className="h-4 w-4 shrink-0 text-cyan-300" />{t.name}</button>)}</div>
-      {tool === 'surprise' ? <Surprise /> : !data && !error ? <Missing what="This page" /> : tool === 'hours' ? <Hours part={p?.hours ?? none} /> : tool === 'pulse' ? <Pulse part={p?.pulse ?? none} vix={p?.vix ?? none} /> : <Auctions part={p?.auctions ?? none} />}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6" role="tablist" aria-label="Tools">{TOOLS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tool === t.id} onClick={() => setTool(t.id)} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm font-bold ${tool === t.id ? 'border-cyan-300 bg-cyan-300/10 text-slate-50' : 'border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-600'}`}><t.icon className="h-4 w-4 shrink-0 text-cyan-300" />{t.name}</button>)}</div>
+      {tool === 'surprise' ? <Surprise /> : !data && !error ? <Missing what="This page" /> : tool === 'hours' ? <Hours part={p?.hours ?? none} /> : tool === 'pulse' ? <Pulse part={p?.pulse ?? none} vix={p?.vix ?? none} /> : tool === 'auctions' ? <Auctions part={p?.auctions ?? none} /> : tool === 'ratios' ? <Ratios part={p?.ratios ?? none} /> : <Earnings part={p?.earnings ?? none} />}
     </div>
   );
 }

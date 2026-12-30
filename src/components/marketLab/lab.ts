@@ -3,8 +3,10 @@ export interface Hour { h: number; pct: number | null; turn: number }
 export interface Profile { days: number; from: number; to: number; hours: Hour[]; week: { d: number; pct: number; n: number }[] }
 export interface Market { now: Profile; year: Profile | null; range: { adr5: number; adr20: number; adr60: number; close: number; last: { t: number; range: number }; p20: number; p80: number } }
 export interface Auction { date: string; term: string; type: string; yield: number; cover: number | null; offered: number | null; indirect: number | null; dealers: number | null; reopening: boolean }
+export interface Ratio { now: number; at: string; rank: number; years: number; median: number; low: number; high: number; month: number | null; year: number | null; rows: [string, number][] }
+export interface Earning { date: string; symbol: string; name: string; when: 'before' | 'after' | null; cap: number; forecast: number | null; before: number | null; eps: number | null; surprise: number | null; quarter: string | null }
 type Part<T> = ({ ok: boolean; at?: string; error?: string; source?: string } & Partial<T>) | undefined;
-export interface Lab { version: 1; generatedAt: string; parts: { hours: Part<{ markets: Record<string, Market> }>; pulse: Part<{ series: Record<string, [string, number][]> }>; vix: Part<{ terms: { id: string; days: number; rows: [string, number][] }[] }>; auctions: Part<{ results: Auction[]; upcoming: { date: string; term: string; type: string; offered: number | null }[] }> } }
+export interface Lab { version: 1; generatedAt: string; parts: { hours: Part<{ markets: Record<string, Market> }>; pulse: Part<{ series: Record<string, [string, number][]> }>; vix: Part<{ terms: { id: string; days: number; rows: [string, number][] }[] }>; auctions: Part<{ results: Auction[]; upcoming: { date: string; term: string; type: string; offered: number | null }[] }>; ratios: Part<{ pairs: Record<string, Ratio> }>; earnings: Part<{ next: Earning[]; past: Earning[] }> } }
 export interface SurpriseRow { currency: string; growth: number | null; inflation: number | null; growth30: number | null; count: number; beat: number; miss: number; line: { t: number; growth: number | null; inflation: number | null }[]; recent: { title: string; at: number; actual: number; forecast: number; unit: string; z: number; theme: 'growth' | 'inflation' }[] }
 
 /** How a move is written for a market: dollars for metals and oil, points for indices, pips for currencies. */
@@ -49,3 +51,9 @@ export function periodOf(id: string, date: string): string {
   if (id === 'SAHMREALTIME' || id === 'RECPROUSM156N') return `${new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' })} ${y}, published monthly`;
   return `Reading of ${new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' })}`;
 }
+/** Where a ratio stands among all days of the last years, in words. `rank` = share of days that were not higher. */
+export function placeOf(rank: number): 'very high' | 'high' | 'normal' | 'low' | 'very low' { return rank >= 95 ? 'very high' : rank >= 80 ? 'high' : rank <= 5 ? 'very low' : rank <= 20 ? 'low' : 'normal'; }
+/** Company results grouped by day, the order of the list kept. */
+export function byDay(rows: Earning[]): { date: string; rows: Earning[] }[] { const m = new Map<string, Earning[]>(); for (const r of rows) { const l = m.get(r.date); if (l) l.push(r); else m.set(r.date, [r]); } return [...m].map(([date, l]) => ({ date, rows: l })); }
+export const eps = (v: number | null) => (v === null ? '–' : `${v < 0 ? '-' : ''}$${Math.abs(v).toFixed(2)}`);
+export const capOf = (bn: number) => (bn >= 1000 ? `$${(bn / 1000).toFixed(1)} tn` : `$${bn.toFixed(bn < 10 ? 1 : 0)} bn`);

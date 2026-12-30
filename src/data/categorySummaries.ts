@@ -251,9 +251,9 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
     ],
   },
   MARKET_LAB: {
-    id: 'MARKET_LAB', name: '29. Market Lab', shortDesc: 'Four daily trading questions, answered with public data.',
-    overview: 'See whose economic news beats the forecasts, when each market really moves, how the US economy is doing and how bond auctions went.',
-    keyFeatures: ['Economic surprise index for nine currencies', 'Usual move per hour and range used today', 'GDPNow, recession signal, dollar liquidity and VIX curve', 'Treasury auctions with demand compared to usual'],
+    id: 'MARKET_LAB', name: '29. Market Lab', shortDesc: 'Six daily trading questions, answered with public data.',
+    overview: 'See whose economic news beats the forecasts, when each market really moves, whether gold is expensive, how the US economy is doing, how bond auctions went and who reports next.',
+    keyFeatures: ['Economic surprise index for nine currencies', 'Usual move per hour and range used today', 'GDPNow, recession signal, dollar liquidity and VIX curve', 'Treasury auctions with demand compared to usual', 'Gold against silver, copper, oil and shares', 'Earnings calendar with forecasts and results'],
   },
   BLACK_HOLE: {
     id: 'BLACK_HOLE', name: '28. Black Hole', shortDesc: 'Explore space and time.',

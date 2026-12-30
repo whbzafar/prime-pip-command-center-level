@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-ignore a plain script without types
-import { auctionRow, candles, dailyRange, fred, hourProfile, liquidity } from '../../scripts/collect-market-lab.mjs';
+import { auctionRow, candles, dailyRange, earningsRow, fred, hourProfile, liquidity, ratio } from '../../scripts/collect-market-lab.mjs';
 import { usable } from '../marketLab.js';
 
 const H = 3_600_000, DAY = 24 * H, START = Date.UTC(2026, 7, 3); // a Monday
@@ -20,4 +20,12 @@ describe('market lab collection', () => {
     expect(auctionRow({ auctionDate: '2025-01-02', highYield: '4', indirectBidderAccepted: '1', directBidderAccepted: '1', primaryDealerAccepted: '2' })).toMatchObject({ indirect: 25, dealers: 50 }); expect(auctionRow({ auctionDate: '2025-01-02', highYield: '' })).toMatchObject({ yield: null, indirect: null });
   });
   it('refuses a file that is too old, from the future or of another kind', () => { const now = Date.UTC(2026, 11, 30), f = (at: number) => ({ version: 1, parts: {}, generatedAt: new Date(at).toISOString() }); expect(usable(f(now - H), now)).toBe(true); expect(usable(f(now - 60 * DAY), now)).toBe(false); expect(usable(f(now + DAY), now)).toBe(false); expect(usable({ parts: {} }, now)).toBe(false); });
+  it('divides two markets only on days both traded and ranks today among them', () => {
+    const line = (f: (i: number) => number) => Array.from({ length: 1000 }, (_, i) => ({ t: START - (1000 - i) * DAY, o: 1, h: 1, l: 1, c: f(i) })); const gold = line((i) => 4000 + i), silver = line(() => 50).filter((_, i) => i % 10 !== 3);
+    const r = ratio(gold, silver)!; expect(r.rank).toBe(100); expect(r.now).toBeCloseTo(4996 / 50, 1); expect(r.high).toBe(r.now); expect(r.month!).toBeLessThan(r.now); expect(r.rows.length).toBeGreaterThan(130); expect(ratio(gold.slice(0, 100), silver)).toBeNull();
+  });
+  it('reads the earnings calendar and keeps missing figures missing', () => {
+    expect(earningsRow({ symbol: 'NKE', name: 'Nike', time: 'time-after-hours', marketCap: '$98,765,432,100', epsForecast: '($0.12)', lastYearEPS: '$0.78', eps: '$0.53', surprise: '41.5' }, '2026-12-17')).toMatchObject({ when: 'after', cap: 98.8, forecast: -0.12, before: 0.78, eps: 0.53, surprise: 41.5 });
+    expect(earningsRow({ symbol: 'X', time: 'time-not-supplied', marketCap: 'N/A', epsForecast: '', surprise: 'N/A' }, '2027-01-05')).toMatchObject({ when: null, cap: null, forecast: null, eps: null, surprise: null });
+  });
 });

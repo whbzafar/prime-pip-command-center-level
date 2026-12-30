@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { demand, earlier, liveliest, localHours, money, niceTicks, periodOf, termOf, widestGap, type Auction, type Hour, type SurpriseRow } from './lab';
+import { byDay, capOf, demand, eps, placeOf, type Earning, earlier, liveliest, localHours, money, niceTicks, periodOf, termOf, widestGap, type Auction, type Hour, type SurpriseRow } from './lab';
 
 const hours = (hot: number[]): Hour[] => Array.from({ length: 24 }, (_, h) => ({ h, pct: hot.includes(h) ? 0.4 : 0.2, turn: 4 }));
 const auction = (date: string, cover: number, term = '10-Year'): Auction => ({ date, term, type: 'Note', yield: 4, cover, offered: null, indirect: null, dealers: null, reopening: false });
@@ -17,4 +17,5 @@ describe('market lab helpers', () => {
   it('names the period of quarterly and monthly figures instead of an old-looking date', () => { expect(periodOf('GDPNOW', '2026-10-01')).toBe('Quarter 4, 2026'); expect(periodOf('SAHMREALTIME', '2026-11-01')).toBe('November 2026, published monthly'); expect(periodOf('T10Y3M', '2026-12-29')).toBe('Reading of 29 Dec'); });
   it('finds the value of a month ago and round axis numbers', () => { expect(earlier([['2026-11-20', 1], ['2026-11-29', 2], ['2026-12-29', 3]], 30)).toBe(2); expect(earlier([['2026-12-29', 3]], 30)).toBeNull(); expect(niceTicks(-88, 52)).toEqual([-50, 0, 50]); expect(niceTicks(13.2, 26.1)).toEqual([15, 20, 25]); expect(niceTicks(2, 2)).toEqual([2]); });
   it('names a gap only when both sides have enough releases', () => { const row = (currency: string, growth: number, count = 30) => ({ currency, growth, count }) as SurpriseRow; expect(widestGap([row('CAD', 34), row('AUD', -41), row('NZD', -102, 6)])).toMatchObject({ high: { currency: 'CAD' }, low: { currency: 'AUD' } }); expect(widestGap([row('CAD', 5), row('AUD', -5)])).toBeNull(); });
+  it('puts a ratio into words and results into days', () => { expect([99, 85, 50, 15, 3].map(placeOf)).toEqual(['very high', 'high', 'normal', 'low', 'very low']); const e = (date: string, symbol: string) => ({ date, symbol }) as Earning; expect(byDay([e('2027-01-05', 'A'), e('2027-01-05', 'B'), e('2027-01-06', 'C')]).map((d) => d.rows.length)).toEqual([2, 1]); expect(eps(-0.5)).toBe('-$0.50'); expect(eps(null)).toBe('–'); expect(capOf(3421)).toBe('$3.4 tn'); expect(capOf(95.9)).toBe('$96 bn'); });
 });

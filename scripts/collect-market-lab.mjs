@@ -122,10 +122,10 @@ export function earningsRow(r, date) {
 }
 async function earnings() {
   const day = (i) => new Date(Date.now() + i * DAY); const next = [], past = []; let read = 0;
-  for (let i = -7; i <= 15; i++) { const d = day(i); if ([0, 6].includes(d.getUTCDay())) continue; const iso = d.toISOString().slice(0, 10);
+  for (let i = -21; i <= 15; i++) { const d = day(i); if ([0, 6].includes(d.getUTCDay())) continue; const iso = d.toISOString().slice(0, 10);
     const j = await get(`https://api.nasdaq.com/api/calendar/earnings?date=${iso}`, 'json').catch(() => null); if (!j?.data) continue; read++;
-    const rows = (j.data.rows || []).map((r) => earningsRow(r, iso)).filter((r) => r.symbol && r.cap >= 2).sort((a, b) => b.cap - a.cap).slice(0, 25); for (const r of rows) (r.eps !== null ? past : i >= 0 ? next : []).push(r); }
-  if (read < 8) throw new Error(`only ${read} days answered`); return { source: 'Nasdaq earnings calendar', next, past: past.reverse(), days: read };
+    const rows = (j.data.rows || []).map((r) => earningsRow(r, iso)).filter((r) => r.symbol && r.cap >= 2).sort((a, b) => b.cap - a.cap).slice(0, i < 0 ? 10 : 25); for (const r of rows) (r.eps !== null ? past : i >= 0 ? next : []).push(r); }
+  if (read < 8) throw new Error(`only ${read} days answered`); return { source: 'Nasdaq earnings calendar', next, past: past.sort((a, b) => b.date.localeCompare(a.date) || b.cap - a.cap), days: read };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

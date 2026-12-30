@@ -194,7 +194,9 @@ export const PACKS: Record<string, CategoryPack> = {
     P('Surprise Index', 'Kis mulk ki economic news tawaqqo se behtar ya kamzor rahi.', 'کس ملک کی معاشی خبریں توقع سے بہتر یا کمزور رہیں۔', /Surprise index|All currencies/),
     P('Best Hours', 'Gold aur solah doosri markets kis waqt zyada harkat karti hain.', 'گولڈ اور سولہ دوسری مارکیٹس کس وقت زیادہ حرکت کرتی ہیں۔', /Best hours|Usual move per hour/),
     P('US Pulse', 'America ki growth, recession ka ishara aur dollar liquidity, ek jagah.', 'امریکا کی گروتھ، ریسیشن کا اشارہ اور ڈالر لیکویڈیٹی، ایک جگہ۔', /US pulse|Growth this quarter/),
-    P('Bond Auctions', 'Bond auction mein demand mazboot thi ya kamzor, saaf nazar aata hai.', 'بانڈ آکشن میں ڈیمانڈ مضبوط تھی یا کمزور، صاف نظر آتا ہے۔', /Bond auctions|Next auctions/)] },
+    P('Bond Auctions', 'Bond auction mein demand mazboot thi ya kamzor, saaf nazar aata hai.', 'بانڈ آکشن میں ڈیمانڈ مضبوط تھی یا کمزور، صاف نظر آتا ہے۔', /Bond auctions|Next auctions/),
+    P('Gold Compared', 'Gold, silver, copper aur oil ke muqable mein mehnga hai ya sasta.', 'گولڈ، سلور، کاپر اور آئل کے مقابلے میں مہنگا ہے یا سستا۔', /Gold compared|Gold \/ silver/),
+    P('Earnings', 'Kaunsi bari company kab result degi, aur kaun forecast se behtar raha.', 'کون سی بڑی کمپنی کب رزلٹ دے گی، اور کون فورکاسٹ سے بہتر رہا۔', /Earnings|Coming results/)] },
   BLACK_HOLE: { hook: ['Trading se thora waqfa. Aaj khala ka safar.', 'ٹریڈنگ سے تھوڑا وقفہ۔ آج خلا کا سفر۔'], parts: [
     P('Black Hole', 'Black hole ko apne haath se ghumayein aur qareeb se dekhein.', 'بلیک ہول کو اپنے ہاتھ سے گھمائیں اور قریب سے دیکھیں۔', /Black Hole/),
     P('Advance Time', 'Waqt aage barhayein aur sayyaron ki jagah badalti dekhein.', 'وقت آگے بڑھائیں اور سیاروں کی جگہ بدلتی دیکھیں۔', /Advance time/),
