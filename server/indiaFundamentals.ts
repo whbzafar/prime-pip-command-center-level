@@ -104,7 +104,7 @@ async function yahooQuote(ticker: string): Promise<{ price: number; prev: number
 
 /* ───────────── data shapes ───────────── */
 export interface IndexRow { name: string; last: number; change: number | null; changePct: number | null; open: number | null; high: number | null; low: number | null; prevClose: number | null; yearHigh: number | null; yearLow: number | null; pe: number | null; pb: number | null; divYield: number | null; advances: number | null; declines: number | null; unchanged: number | null; chg30d: number | null; chg365d: number | null; posIn52w: number | null; asOf: string }
-export interface StockRow { sym: string; name: string; group: SectorGroup; sector: string | null; industry: string | null; price: number | null; changePct: number | null; currency: string; priceAt: number; marketCap: number | null; pe: number | null; forwardPe: number | null; pb: number | null; evEbitda: number | null; divYield: number | null; roe: number | null; roa: number | null; opMargin: number | null; netMargin: number | null; grossMargin: number | null; revGrowth: number | null; earnGrowth: number | null; debtToEquity: number | null; currentRatio: number | null; fcf: number | null; beta: number | null; high52: number | null; low52: number | null; targetMean: number | null; analysts: number | null; rating: number | null; sectorPeMedian?: number | null; valuation?: 'cheaper' | 'in line' | 'dearer' | null; fetchedAt: number }
+export interface StockRow { quoteOnly?: boolean; sym: string; name: string; group: SectorGroup; sector: string | null; industry: string | null; price: number | null; changePct: number | null; currency: string; priceAt: number; marketCap: number | null; pe: number | null; forwardPe: number | null; pb: number | null; evEbitda: number | null; divYield: number | null; roe: number | null; roa: number | null; opMargin: number | null; netMargin: number | null; grossMargin: number | null; revGrowth: number | null; earnGrowth: number | null; debtToEquity: number | null; currentRatio: number | null; fcf: number | null; beta: number | null; high52: number | null; low52: number | null; targetMean: number | null; analysts: number | null; rating: number | null; sectorPeMedian?: number | null; valuation?: 'cheaper' | 'in line' | 'dearer' | null; fetchedAt: number }
 export interface MacroRow { id: string; label: string; value: number; unit: string; date: string; source: string; meaning: string; prev?: number | null }
 export interface IndiaData { updatedAt: string; indices: IndexRow[]; stocks: StockRow[]; macro: MacroRow[]; usdinr: { rate: number; at: number } | null; sensex: { last: number; prev: number | null; at: number } | null; status: Record<string, string> }
 
@@ -228,11 +228,21 @@ export function refreshIndia(parts: { indices?: boolean; stocks?: boolean; macro
     }
     if (parts.stocks) {
       const out: StockRow[] = []; let fail = 0;
-      for (const def of INDIA_STOCKS) {
+      for (const def of [...INDIA_STOCKS].sort((a,b)=>Number(base.stocks.some(x=>x.sym===a.sym&&!x.quoteOnly))-Number(base.stocks.some(x=>x.sym===b.sym&&!x.quoteOnly)))) {
         await calm(); try { const row = parseStock(def, await yahooSummary(`${def.sym}.NS`), Date.now()); if (row) out.push(row); else fail++; } catch { fail++; }
         await new Promise((r) => setTimeout(r, 350));
       }
-      if (out.length >= 20) { const kept = new Map((base.stocks || []).map((s) => [s.sym, s])); for (const r of out) kept.set(r.sym, r); next.stocks = addSectorContext(INDIA_STOCKS.map((d) => kept.get(d.sym)).filter(Boolean) as StockRow[]); next.status.stocks = `Yahoo Finance (NSE listings) · ${out.length}/${INDIA_STOCKS.length} read fresh${fail ? `, ${fail} kept from the last good reading or skipped` : ''}`; } else next.status.stocks = `Refresh delayed · only ${out.length} stocks returned`;
+      const fresh=out.length
+      // Preserve full reports on intermittent failures. Fill absent listings with
+      // a dated, clearly identified price only, never an estimated company report.
+      for(const def of INDIA_STOCKS.filter(d=>!out.some(x=>x.sym===d.sym)&&!base.stocks.some(x=>x.sym===d.sym&&!x.quoteOnly)).slice(0,4)){
+        const quote=await yahooQuote(def.sym+'.NS')
+        if(!quote||Date.now()-quote.at>6*dayMs)continue
+        const price={regularMarketPrice:quote.price,regularMarketTime:quote.at/1000,regularMarketChangePercent:quote.prev?quote.price/quote.prev-1:null}
+        const row=parseStock(def,{price},Date.now())
+        if(row)out.push({...row,quoteOnly:true})
+      }
+      if (out.length >= 20) { const kept = new Map((base.stocks || []).map((s) => [s.sym, s])); for (const r of out) kept.set(r.sym, r); next.stocks = addSectorContext(INDIA_STOCKS.map((d) => kept.get(d.sym)).filter(Boolean) as StockRow[]); next.status.stocks = `Yahoo Finance (NSE listings) · ${fresh}/${INDIA_STOCKS.length} full reports refreshed${fail ? `, ${fail} partial, cached or unavailable` : ''}`; } else next.status.stocks = `Refresh delayed · only ${out.length} stocks returned`;
     }
     if (parts.macro) {
       const [wb,fr,cal]=await Promise.all([worldBank().catch(()=>[]),fredIndia().catch(()=>[]),indiaCalendar().catch(()=>[])])
