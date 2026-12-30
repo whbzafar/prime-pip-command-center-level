@@ -88,7 +88,7 @@ export function auctionRow(r) {
 }
 async function auctions() {
   const base = 'https://www.treasurydirect.gov/TA_WS/securities/'; const today = new Date().toISOString().slice(0, 10); const rows = [], next = [];
-  for (const type of ['Note', 'Bond']) for (const r of (await get(`${base}auctioned?format=json&type=${type}&days=500`, 'json')) || []) { const x = auctionRow({ ...r, type }); if (/^\d{4}-\d{2}-\d{2}$/.test(x.date) && x.yield) rows.push(x); }
+  for (const type of ['Note', 'Bond']) for (const r of (await get(`${base}auctioned?format=json&type=${type}`, 'json')) || []) { const x = auctionRow({ ...r, type }); if (/^\d{4}-\d{2}-\d{2}$/.test(x.date) && x.yield) rows.push(x); }
   for (const list of ['upcoming', 'announced']) for (const r of (await get(`${base}${list}?format=json`, 'json').catch(() => null)) || []) { const x = auctionRow(r); if (/Note|Bond/.test(String(x.type)) && x.date >= today && !x.yield && !next.some((y) => y.date === x.date && y.term === x.term)) next.push({ date: x.date, term: x.term, type: x.type, offered: x.offered }); }
   rows.sort((a, b) => b.date.localeCompare(a.date)); if (rows.length < 10) throw new Error('no auction results'); const age = Math.round((Date.now() - Date.parse(rows[0].date)) / DAY); if (age > 24) throw new Error(`the newest result is ${age} days old`); // there are auctions every month
   return { source: 'US Treasury, TreasuryDirect', results: rows.slice(0, 160), upcoming: next.sort((a, b) => a.date.localeCompare(b.date)) };
