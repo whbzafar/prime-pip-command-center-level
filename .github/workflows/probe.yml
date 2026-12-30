@@ -1,0 +1,13 @@
+name: probe
+on: { push: { branches: ['perf/measure-probe'] } }
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cat > /tmp/p.mjs <<'X'
+          import { auctionRow } from '/home/runner/work/prime-pip-command-center-level/prime-pip-command-center-level/scripts/collect-market-lab.mjs';
+          for (const u of ['https://www.treasurydirect.gov/TA_WS/securities/auctioned?format=json&type=Note','https://www.treasurydirect.gov/TA_WS/securities/upcoming?format=json']) { const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (PrimePipFX market lab)' } }); const t = await r.text(); console.log('R', r.status, t.length, t.slice(0, 80)); try { const j = JSON.parse(t); console.log('R', j.length, JSON.stringify(auctionRow(j[0])), JSON.stringify(Object.fromEntries(Object.entries(j[0]).filter(([, v]) => v !== '' && v !== null))).slice(0, 1800)); } catch (e) { console.log('R', e.message); } }
+          X
+          node /tmp/p.mjs
