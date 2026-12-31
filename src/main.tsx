@@ -11,7 +11,7 @@ import './styles/aurora-theme.css';
 import { startGovernor } from './utils/perfGovernor';
 import { startNetBar } from './utils/netBar';
 import { applyInterfaceTemplate } from './data/interfaceTemplates';
-import { applyTerminalTheme, chosenTheme } from './utils/terminalThemes';
+import { applyTerminalTheme, chosenTheme, settleLook } from './utils/terminalThemes';
 import { getStoredUser } from './utils/authClient';
 import { forgetOldStudentList } from './utils/localAuthStore';
 import './utils/installApp';
@@ -54,8 +54,9 @@ import('./utils/cursorLight').then((m) => m.applyCursorLight()).catch(() => unde
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startNetBar); else startNetBar();
 
 try {
+  const member = getStoredUser(); if (member) settleLook(member.id);
   // One-time move to the new flagship look; afterwards the visitor's own choice (Themes) always wins.
-  let savedTheme = localStorage.getItem('primepipfx_theme') || 'liquid-glass-neon';
+  let savedTheme = localStorage.getItem('primepipfx_theme') || 'aurora';
   if (localStorage.getItem('primepipfx_theme_gen') !== 'aurora-5') { savedTheme = 'aurora'; localStorage.setItem('primepipfx_theme_gen', 'aurora-5'); }
   const rawBrightness = localStorage.getItem('primepipfx_brightness');
   // Brightness controls intentionally support the full 60%-160% range.
@@ -65,7 +66,7 @@ try {
   const savedBrightness = !isNaN(num) && num >= 60 && num <= 160 ? num : 104;
   applyInterfaceTemplate(savedTheme, savedBrightness);
   // Signed-in members see their look from the first frame, before the app itself has loaded.
-  const member = getStoredUser(); if (member) applyTerminalTheme(chosenTheme(member.id), undefined, savedBrightness);
+  if (member) applyTerminalTheme(chosenTheme(member.id), undefined, savedBrightness);
 } catch {}
 
 // After a new deployment, a page that was already open still references the previous build's

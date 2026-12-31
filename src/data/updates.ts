@@ -16,7 +16,7 @@ export const UPDATES: UpdateEntry[] = [
   { id: 'evolution-builder', date: '2026-12-31', kind: 'new', title: 'Pro Evolution Engine builds tools by itself', tab: 'ADMIN', audience: 'owner',
     detail: 'With every scan it tries more than 30 ideas against the real data, puts complete answers on the page with a Brief, and takes them away when the data gets too old. You see every step with its reason and can switch any tool off.' },
   { id: 'professional-look', date: '2026-12-31', kind: 'improved', title: 'A calm, professional look',
-    detail: 'One clear design for every page: a side menu with all categories in groups, one slim title bar instead of nine rows, one font and one main colour. Green and red now only mean gain and loss. Your own theme stays if you had chosen one; the palette button changes the look or brings back the older one.' },
+    detail: 'One clear design for every page: a side menu with all categories in groups, one slim title bar instead of nine rows, one font and one main colour. Green and red now only mean gain and loss. A theme you had chosen yourself stays; the palette button changes the look or brings back the older one.' },
   { id: 'brief-everywhere', date: '2026-12-31', kind: 'new', title: 'Brief: every category explained in English and Urdu', tab: 'MARKET_LAB',
     detail: 'Press Brief beside the title of any category and choose English or اردو. You read in simple words what it is for, how to use it and what you gain. The tools inside Market Lab and Fundamental Indicators have their own Brief, and so has every group the terminal makes by itself.' },
   { id: 'accounts-on-server', date: '2026-12-31', kind: 'fixed', title: 'Student accounts live only on your server', tab: 'ADMIN', audience: 'owner',

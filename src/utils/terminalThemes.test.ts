@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_THEME, TERMINAL_THEMES, buildThemeVars, chosenTheme, contrast, applyTerminalTheme, mix, withBrightness } from './terminalThemes';
+import { DEFAULT_THEME, TERMINAL_THEMES, buildThemeVars, chosenTheme, contrast, applyTerminalTheme, mix, settleLook, withBrightness } from './terminalThemes';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -75,6 +75,24 @@ describe('terminal themes', () => {
     expect(chosenTheme('u2', store({ 'prime:theme:u1': 'nord' }))).toBe(DEFAULT_THEME);
     expect(chosenTheme('u1', store({ 'prime:theme:u1': 'original' }))).toBe('');
     expect(chosenTheme('u1', store({ primepipfx_theme: 'daylight' }))).toBe('');
+  });
+
+  it('moves the looks the terminal had set by itself to the standard look once, and nothing that somebody picked', () => {
+    const device = (o: Record<string, string>) => ({ o, getItem: (k: string) => o[k] ?? null, setItem: (k: string, v: string) => { o[k] = v; } });
+    for (const old of ['liquid-glass-ui-kit', 'liquid-glass-neon', 'midnight', 'linear-obsidian']) {
+      const d = device({ primepipfx_theme: old, primepipfx_restore_theme: 'linear-obsidian' }); settleLook('u1', d);
+      expect(chosenTheme('u1', d)).toBe(DEFAULT_THEME);
+      expect(d.o.ppfx_look_before).toBe(old);
+      expect(d.o.primepipfx_restore_theme).toBe('aurora');
+      d.setItem('primepipfx_theme', old); settleLook('u1', d); // picked on purpose afterwards
+      expect(chosenTheme('u1', d)).toBe('');
+    }
+    const picked = device({ primepipfx_theme: 'daylight' }); settleLook('u1', picked);
+    expect(picked.o.primepipfx_theme).toBe('daylight');
+    const themed = device({ primepipfx_theme: 'midnight', 'prime:theme:u1': 'nord' }); settleLook('u1', themed);
+    expect(themed.o).toEqual({ primepipfx_theme: 'midnight', 'prime:theme:u1': 'nord' });
+    const older = device({ primepipfx_theme: 'midnight', 'prime:theme:u1': 'original' }); settleLook('u1', older);
+    expect(chosenTheme('u1', older)).toBe('');
   });
 
   it('keeps small text readable on every surface of the standard look, at any brightness', () => {
