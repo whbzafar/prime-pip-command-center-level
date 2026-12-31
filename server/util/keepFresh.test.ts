@@ -9,3 +9,6 @@ it('keeps the earlier result when a refresh fails or is empty, but not for ever'
   let mode = 'ok'; const get = keepFresh(async () => { if (mode === 'fail') throw new Error('down'); return mode === 'empty' ? [] : [1]; }, { freshMs: 1000, keepMs: 10_000, usable: (v) => v.length > 0 });
   expect(await get()).toEqual([1]); mode = 'fail'; vi.setSystemTime(Date.now() + 2000); expect(await get()).toEqual([1]); await vi.advanceTimersByTimeAsync(0); mode = 'empty'; expect(await get()).toEqual([1]); await vi.advanceTimersByTimeAsync(0); expect(await get()).toEqual([1]); await vi.advanceTimersByTimeAsync(0); vi.setSystemTime(Date.now() + 20_000); mode = 'fail'; await expect(get()).rejects.toThrow('down');
 });
+it('does not let every visitor wait again for sources that are all silent', async () => {
+  let n = 0; const get = keepFresh(async () => { n++; return [] as number[]; }, { freshMs: 60_000, keepMs: 600_000, usable: (v) => v.length > 0 }); expect(await get()).toEqual([]); expect(await get()).toEqual([]); expect(n).toBe(1); vi.setSystemTime(Date.now() + 61_000); await get(); expect(n).toBe(2);
+});

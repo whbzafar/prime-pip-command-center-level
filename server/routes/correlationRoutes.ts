@@ -98,7 +98,9 @@ const TTL = 30 * 60_000;
 
 async function load() {
   if (cache && Date.now() - cache.at < TTL) return cache;
-  if (building) return building;
+  // Daily closes barely change within hours: an older reading (it shows its own time) is served at once and renewed behind it.
+  const usable = cache && Date.now() - cache.at < 6 * 3_600_000 ? cache : null;
+  if (building) return usable ?? building;
   building = (async () => {
     const series: Record<string, Map<string, number>> = {}; const failed: string[] = []; const sources: Record<string, string> = {};
     const queue = [...CORR_UNIVERSE];
@@ -109,6 +111,7 @@ async function load() {
     cache = { at: Date.now(), series, symbols, failed, sources };
     return cache;
   })().finally(() => { building = null; });
+  if (usable) { building.catch(() => undefined); return usable; }
   return building;
 }
 

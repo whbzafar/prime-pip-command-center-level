@@ -36,14 +36,6 @@ import { LiveAnalyticsPanel } from './admin/LiveAnalyticsPanel';
 import { LoginSecurityPanel } from './admin/LoginSecurityPanel';
 import { SocialAgentPanel } from './admin/SocialAgentPanel';
 import { PopupPreviewPanel } from './admin/PopupPreviewPanel';
-import {
-  saveLocalStudent,
-  getLocalStudents,
-  deleteLocalStudent,
-  setLocalAdminPassword,
-  syncStudentsToCloud,
-  syncStudentsFromCloud,
-} from '../utils/localAuthStore';
 const ProEvolutionCommandCenter=React.lazy(()=>import('./admin/CommandCenter').then(m=>({default:m.ProEvolutionCommandCenter})));
 
 interface DeveloperAdminPanelProps {
@@ -63,7 +55,7 @@ export const DeveloperAdminPanel: React.FC<DeveloperAdminPanelProps> = ({ curren
   const [loading, setLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [copiedText, setCopiedText] = useState<string | null>(null);
-  const [isCloudSyncing, setIsCloudSyncing] = useState<boolean>(true);
+  const [isCloudSyncing, setIsCloudSyncing] = useState<boolean>(false);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<string | null>(null);
 
   // Reschedule state modal
@@ -101,7 +93,7 @@ export const DeveloperAdminPanel: React.FC<DeveloperAdminPanelProps> = ({ curren
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [adminDataExpanded, setAdminDataExpanded] = useState(false);
 
-  const fetchAdminData = async () => {
+  const fetchAdminData = async (): Promise<boolean> => {
     setLoading(true);
     const token = getStoredToken();
     try {
@@ -115,12 +107,6 @@ export const DeveloperAdminPanel: React.FC<DeveloperAdminPanelProps> = ({ curren
         fetch('/api/admin/moderation/warnings', { headers, credentials: 'include' }).catch(() => null),
       ]);
 
-      let localStudents = getLocalStudents();
-      try {
-        localStudents = await syncStudentsFromCloud();
-      } catch (e) {
-        // fallback to local
-      }
       let serverCustomers: UserAccount[] = [];
 
       if (resCust && resCust.ok) {
@@ -131,15 +117,8 @@ export const DeveloperAdminPanel: React.FC<DeveloperAdminPanelProps> = ({ curren
         }
       }
 
-      // The server list is the source of truth (it already imports the legacy registry and leaves out
-      // removed members). The browser copy is used only if the server could not be reached.
-      if (resCust && resCust.ok) {
-        setCustomers(serverCustomers);
-      } else {
-        const mergedMap = new Map<string, UserAccount>();
-        localStudents.forEach((st) => mergedMap.set(st.username.toLowerCase(), st));
-        setCustomers(Array.from(mergedMap.values()));
-      }
+      // The server list is the only list. When the server cannot be reached, what is on the screen stays there.
+      if (resCust && resCust.ok) setCustomers(serverCustomers);
 
       if (resStats && resStats.ok) {
         const contentType = resStats.headers.get('content-type') || '';
@@ -162,9 +141,10 @@ export const DeveloperAdminPanel: React.FC<DeveloperAdminPanelProps> = ({ curren
           setModerationWarnings(data.warnings || []);
         }
       }
+      return Boolean(resCust?.ok);
     } catch (err) {
-      console.warn('Error loading admin data from server, using local store:', err);
-      setCustomers(getLocalStudents());
+      console.warn('Error loading admin data from server:', err);
+      return false;
     } finally {
       setLoading(false);
     }
@@ -243,13 +223,7 @@ export const DeveloperAdminPanel: React.FC<DeveloperAdminPanelProps> = ({ curren
     setIsCloudSyncing(true);
     setCloudSyncStatus(null);
     try {
-      const ok = await syncStudentsToCloud();
-      await syncStudentsFromCloud();
-      await fetchAdminData();
-      setCloudSyncStatus(ok ? 'Synced to Cloud (Vercel Ready)' : 'Sync completed');
-      setTimeout(() => setCloudSyncStatus(null), 4000);
-    } catch {
-      setCloudSyncStatus('Sync attempt completed');
+      setCloudSyncStatus(await fetchAdminData() ? 'List refreshed from your server' : 'Your server did not answer, the list is unchanged');
       setTimeout(() => setCloudSyncStatus(null), 4000);
     } finally {
       setIsCloudSyncing(false);
@@ -267,29 +241,7 @@ export const DeveloperAdminPanel: React.FC<DeveloperAdminPanelProps> = ({ curren
     }
 
     const assignedPassword = newPassword.trim() || `ppfx-${Math.random().toString(36).substring(2, 8)}`;
-    const studentId = `student_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const assignedRefCode = (newReferralCode.trim() || `PPFX-${newUsername.trim().toUpperCase()}`).toUpperCase();
-
-    // Instant local persistence for Vercel deployment support
-    saveLocalStudent({
-      id: studentId,
-      name: newName.trim(),
-      username: newUsername.trim().toLowerCase(),
-      email: newEmail.trim() || undefined,
-      role: 'CUSTOMER',
-      subscriptionStatus: newStatus,
-      subscriptionPrice: newPrice,
-      startDate: new Date().toISOString().split('T')[0],
-      expiryDate: newIsLifetime ? '2099-12-31' : new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
-      isLifetime: newIsLifetime,
-      paymentStatus: newPaymentStatus,
-      referralCode: assignedRefCode,
-      adminNotes: newNotes,
-      password: assignedPassword,
-      originalPassword: assignedPassword,
-      mustChangePassword: false,
-      createdAt: new Date().toISOString(),
-    });
 
     const token = getStoredToken();
     try {
@@ -314,28 +266,11 @@ export const DeveloperAdminPanel: React.FC<DeveloperAdminPanelProps> = ({ curren
         }),
       });
 
-      const contentType = res.headers.get('content-type') || '';
-      if (contentType.includes('application/json')) {
-        const data = await res.json();
-        if (data.ok && data.generatedPassword) {
-          saveLocalStudent({
-            id: data.user.id || studentId,
-            name: data.user.name,
-            username: data.user.username.toLowerCase(),
-            role: 'CUSTOMER',
-            subscriptionStatus: data.user.subscriptionStatus,
-            subscriptionPrice: data.user.subscriptionPrice,
-            isLifetime: data.user.isLifetime,
-            paymentStatus: data.user.paymentStatus,
-            referralCode: data.user.referralCode,
-            password: data.generatedPassword,
-            originalPassword: data.generatedPassword,
-            createdAt: data.user.createdAt || new Date().toISOString(),
-          });
-        }
-      }
-    } catch (err: any) {
-      console.warn('Backend server unavailable, student registered locally for Vercel:', err);
+      const data = await res.json().catch(() => null);
+      if (!data?.ok) { setFormError(`The account was not created: ${data?.error || `server error ${res.status}`}.`); return; }
+    } catch {
+      setFormError('The server could not be reached, so the account was not created. Please try again.');
+      return;
     }
 
     const originUrl = 'https://primepipfx.site';
@@ -434,10 +369,6 @@ export const DeveloperAdminPanel: React.FC<DeveloperAdminPanelProps> = ({ curren
     if (!customerToDelete) return;
     const { id: userId, username } = customerToDelete;
 
-    // Delete locally immediately for Vercel deployment consistency
-    deleteLocalStudent(userId);
-    deleteLocalStudent(username);
-
     const token = getStoredToken();
     try {
       const res = await fetch(`/api/admin/customers/${userId}`, {
@@ -481,7 +412,6 @@ export const DeveloperAdminPanel: React.FC<DeveloperAdminPanelProps> = ({ curren
       });
       const data = await res.json().catch(() => null);
       const gone = new Set<string>(data?.removed || []);
-      chosen.filter((c) => gone.has(c.id)).forEach((c) => { deleteLocalStudent(c.id); deleteLocalStudent(c.username); });
       setCustomers((list) => list.filter((c) => !gone.has(c.id)));
       setSelectedCustomers(new Set());
       setActionSuccess(data?.failed?.length ? `${gone.size} removed, ${data.failed.length} could not be removed.` : `${gone.size} customer${gone.size === 1 ? '' : 's'} removed permanently.`);
@@ -844,10 +774,10 @@ export const DeveloperAdminPanel: React.FC<DeveloperAdminPanelProps> = ({ curren
                 onClick={handleCloudSyncNow}
                 disabled={isCloudSyncing}
                 className="px-3 py-1.5 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 font-mono-code text-xs rounded-xl flex items-center gap-1.5 transition-colors"
-                title="Sync student accounts to the global cloud KV registry so they can log in on any device on Vercel"
+                title="Read the list again from your server"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isCloudSyncing ? 'animate-spin' : ''}`} />
-                <span>{isCloudSyncing ? 'Syncing...' : 'Sync Students to Cloud'}</span>
+                <span>{isCloudSyncing ? 'Refreshing...' : 'Refresh student list'}</span>
               </button>
 
               {cloudSyncStatus && (

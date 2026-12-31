@@ -144,7 +144,6 @@ import {
 import { analyzeIntent } from "./server/intelligence/intentRouter.js";
 import { resolveCapability } from "./server/intelligence/capabilityRegistry.js";
 import { getClusters } from "./server/intelligence/gapLedger.js";
-import { syncLegacyStudentsToServer } from "./server/legacyStudentSync.js";
 import {
   getStoredSignals,
   createSignal,
@@ -3797,10 +3796,8 @@ app.post(['/api/auth/login', '/api/session/enter'], async (req, res) => {
   // saved by another server, or an older student account) do we wait to re-read the stores before refusing.
   let localResult = loginUser(username, password, rememberMe);
   if (!localResult?.user) {
-    await Promise.allSettled([syncLegacyStudentsToServer(true), syncUsersFromDurable(0)]);
+    await syncUsersFromDurable(0).catch(() => undefined);
     localResult = loginUser(username, password, rememberMe);
-  } else {
-    void syncLegacyStudentsToServer().catch(() => undefined);
   }
   if (localResult?.user) {
     try { recordLogin(localResult.user.id, { ip: String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim(), device: describeDevice(req.headers as any).slice(0, 160), kind: 'login' }); visits.signedIn(localResult.user.id); } catch { /* tracking is best-effort */ }
@@ -4563,7 +4560,6 @@ app.post('/api/auth/send-account', (req, res) => {
 // Route: Get verified students count dynamically
 app.get('/api/auth/students-count', async (_req, res) => {
   try {
-    await syncLegacyStudentsToServer();
     const students = safeReadJsonFile<any[]>('primepipfx_registered_students.json', []);
     const count = Array.isArray(students) && students.length > 0 ? students.length : 33;
     return res.json({ ok: true, count });
@@ -6411,7 +6407,6 @@ app.get('/api/friends/list', async (req, res) => {
 // Get all registered traders with live presence status
 app.get('/api/friends/all-traders', async (req, res) => {
   try {
-    await syncLegacyStudentsToServer();
     const token = getAuthToken(req);
     let currentUserId: string | undefined = undefined;
     if (token) {
