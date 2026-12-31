@@ -10,7 +10,7 @@
 
 .pp-side { display: none; font-family: var(--pp-ui); }
 @media (min-width: 768px) {
-  .pp-side { position: fixed; inset: 0 auto 0 0; z-index: 30; width: var(--pp-side-w); display: flex; flex-direction: column; background: var(--bg-surface); border-right: 1px solid var(--border-color); color: var(--ink-muted); }
+  .pp-side { position: fixed; inset: 0 auto 0 0; z-index: 30; width: var(--pp-side-w); display: flex; flex-direction: column; background: linear-gradient(var(--bg-surface), var(--bg-surface)) var(--bg); border-right: 1px solid var(--border-color); color: var(--ink-muted); }
 }
 .pp-side-brand { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 16px; flex: none; cursor: pointer; text-align: left; }
 .pp-side-name { font-size: 17px; font-weight: 600; letter-spacing: -.01em; color: var(--ink); }
@@ -78,7 +78,7 @@ html[data-pp-side='rail'] .pp-side-foot { justify-content: center; padding: 10px
 
 /* All categories */
 .pp-all { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 16px; background: rgb(4 8 14 / .66); font-family: var(--pp-ui); }
-.pp-all-box { display: flex; flex-direction: column; width: min(1040px, 100%); max-height: min(88dvh, 860px); border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-surface); color: var(--ink); overflow: hidden; }
+.pp-all-box { display: flex; flex-direction: column; width: min(1040px, 100%); max-height: min(88dvh, 860px); border: 1px solid var(--border-color); border-radius: 10px; background: linear-gradient(var(--bg-surface), var(--bg-surface)) var(--bg); color: var(--ink); overflow: hidden; }
 .pp-all-top { display: flex; align-items: center; gap: 14px; padding: 12px 14px 12px 20px; border-bottom: 1px solid var(--border-color); }
 .pp-all-top h2 { font-size: 17px; font-weight: 600; white-space: nowrap; }
 .pp-all-search { flex: 1; max-width: 340px; margin-inline-start: auto; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg); color: var(--ink-muted); }
@@ -104,7 +104,7 @@ html .pp-all-search input[type] { flex: 1; min-width: 0; min-height: 0; backgrou
 }
 
 /* Phone bar */
-.pp-bottom { position: fixed; inset: auto 0 0; z-index: 40; display: grid; grid-template-columns: repeat(5, 1fr); padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px)); background: var(--bg-surface); border-top: 1px solid var(--border-color); font-family: var(--pp-ui); user-select: none; }
+.pp-bottom { position: fixed; inset: auto 0 0; z-index: 40; display: grid; grid-template-columns: repeat(5, 1fr); padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(var(--bg-surface), var(--bg-surface)) var(--bg); border-top: 1px solid var(--border-color); font-family: var(--pp-ui); user-select: none; }
 @media (min-width: 768px) { .pp-bottom { display: none; } }
 .pp-bottom button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 50px; border-radius: 8px; font-size: 11.5px; font-weight: 500; color: var(--ink-muted); cursor: pointer; }
 .pp-bottom button[aria-current='page'] { color: var(--accent); }
@@ -117,7 +117,7 @@ html .pp-all-search input[type] { flex: 1; min-width: 0; min-height: 0; backgrou
 .pp-search form { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 11px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg); color: var(--ink-muted); }
 .pp-search form:focus-within { border-color: var(--accent); }
 html .pp-search input[type] { flex: 1; min-width: 0; min-height: 0; border: 0 !important; outline: 0 !important; box-shadow: none !important; backdrop-filter: none !important; background: transparent !important; font-size: 13.5px; color: var(--ink) !important; }
-.pp-search-list { position: absolute; inset: calc(100% + 6px) 0 auto auto; z-index: 1200; width: min(380px, 90vw); padding: 5px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-surface); box-shadow: 0 16px 40px rgb(0 0 0 / .4); }
+.pp-search-list { position: absolute; inset: calc(100% + 6px) 0 auto auto; z-index: 1200; width: min(380px, 90vw); padding: 5px; border: 1px solid var(--border-color); border-radius: 8px; background: linear-gradient(var(--bg-surface), var(--bg-surface)) var(--bg); box-shadow: 0 16px 40px rgb(0 0 0 / .4); }
 .pp-search-list button { display: block; width: 100%; padding: 8px 10px; border-radius: 6px; text-align: left; font-size: 13.5px; cursor: pointer; color: var(--ink); }
 .pp-search-list button:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--accent) 14%, transparent); outline: 0; }
 .pp-search-list b { font-weight: 550; } .pp-search-list span { font-size: 12px; color: var(--ink-muted); }
