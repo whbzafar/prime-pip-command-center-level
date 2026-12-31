@@ -97,7 +97,20 @@ end`};e.events.push(["putFont",function(i){(function(s){var a=s.font,o=s.out,l=s
    What needs the outside (a photo, a voice, a font, writing a video) is asked from the page around it, which decides. */
 (() => {
   const open = new Map(); let last = 0; const problems = [], checks = [], saved = [], looks = [], canvases = []; let moving = 0;
-  const ask = (type, data, move) => new Promise((ok, no) => { const id = ++last; open.set(id, [ok, no]); parent.postMessage({ maker: 1, type, id, ...data }, '*', move || []); });
+  /* A loop that never ends would hang the frame. Each loop looks at the clock now and then; the clock starts anew whenever something was handed over. */
+  let beat = performance.now(), turns = 0; const LONG = 12000; const tick = () => { if ((++turns & 1023) === 0 && performance.now() - beat > LONG) { beat = performance.now(); throw new Error('A loop ran for 12 seconds without coming to an end'); } };
+  function guard(code) {
+    let out = '', i = 0, before = ''; const n = code.length; const skip = (end) => { const from = i++; while (i < n && code[i] !== end) i += code[i] === '\\\\' ? 2 : 1; i++; out += code.slice(from, i); before = 'x'; };
+    const over = () => { let d = 0, k = i; for (; k < n; k++) { const c = code[k]; if (c === '"' || c === "'" || c === '\`') { const q = c; k++; while (k < n && code[k] !== q) k += code[k] === '\\\\' ? 2 : 1; } else if (c === '(') d++; else if (c === ')' && --d === 0) return k + 1; } return -1; };
+    while (i < n) {
+      const c = code[i]; if (c === '/' && code[i + 1] === '/') { const e = code.indexOf('\\n', i); const z = e < 0 ? n : e; out += code.slice(i, z); i = z; continue; } if (c === '/' && code[i + 1] === '*') { const e = code.indexOf('*/', i + 2); const z = e < 0 ? n : e + 2; out += code.slice(i, z); i = z; continue; }
+      if (c === '"' || c === "'" || c === '\`') { skip(c); continue; } if (c === '/' && !/[\\w$)\\].]/.test(before)) { let set = false; const from = i++; while (i < n && (set || code[i] !== '/') && code[i] !== '\\n') { if (code[i] === '\\\\') i++; else if (code[i] === '[') set = true; else if (code[i] === ']') set = false; i++; } i++; out += code.slice(from, i); before = 'x'; continue; }
+      const w = /[A-Za-z_$]/.test(c) ? /^[\\w$]+/.exec(code.slice(i, i + 80))[0] : ''; if (w) { out += w; i += w.length; if ((w === 'while' || w === 'for') && before !== '.') { const from = i; while (/\\s/.test(code[i] || '')) i++; if (code[i] === '(') { const e = over(); if (e > 0) { let k = e; while (/\\s/.test(code[k] || '')) k++; out += code.slice(from, k); i = k; if (code[k] === '{') { out += '{__tick();'; i++; before = '{'; continue; } before = ')'; continue; } } out += code.slice(from, i); } else if (w === 'do') { const from = i; while (/\\s/.test(code[i] || '')) i++; out += code.slice(from, i); if (code[i] === '{') { out += '{__tick();'; i++; before = '{'; continue; } } before = /^(?:return|typeof|case|in|of|do|else|void|delete|await|yield)$/.test(w) ? '(' : 'x'; continue; }
+      out += c; if (!/\\s/.test(c)) before = c; i++;
+    }
+    return out;
+  }
+  const ask = (type, data, move) => { beat = performance.now(); return new Promise((ok, no) => { const id = ++last; open.set(id, [ok, no]); parent.postMessage({ maker: 1, type, id, ...data }, '*', move || []); }); };
   const tell = (type, data) => parent.postMessage({ maker: 1, type, ...data }, '*');
   const trouble = (m) => { m = String(m).slice(0, 260); if (problems.length < 14 && !problems.includes(m)) problems.push(m); };
   addEventListener('error', (e) => trouble('Error: ' + (e.message || 'a file could not be loaded'))); addEventListener('unhandledrejection', (e) => trouble('Error: ' + ((e.reason && e.reason.message) || e.reason)));
@@ -221,9 +234,9 @@ end`};e.events.push(["putFont",function(i){(function(s){var a=s.font,o=s.out,l=s
   }
   addEventListener('message', async (e) => {
     const d = e.data; if (e.source !== parent || !d || d.maker !== 1) return;
-    if (d.answer) { const p = open.get(d.answer); open.delete(d.answer); if (p) d.error ? p[1](new Error(d.error)) : p[0](d.value); return; }
+    if (d.answer) { const p = open.get(d.answer); open.delete(d.answer); beat = performance.now(); if (p) d.error ? p[1](new Error(d.error)) : p[0](d.value); return; }
     if (d.type !== 'run') return; let failed = null;
-    try { const Fn = Object.getPrototypeOf(async function () {}).constructor; await new Fn('P', '"use strict";\\n' + d.code)(P); } catch (x) { const at = /<anonymous>:(\\d+):/.exec(String(x && x.stack)); const line = at ? Number(at[1]) - 3 : 0; failed = String((x && x.message) || x) + (line > 0 ? ' (line ' + line + ': ' + String(d.code.split('\\n')[line - 1] || '').trim().slice(0, 140) + ')' : ''); trouble('The program stopped: ' + failed); }
+    try { const Fn = Object.getPrototypeOf(async function () {}).constructor; let run; try { run = new Fn('P', '__tick', '"use strict";\\n' + guard(d.code)); } catch { run = new Fn('P', '__tick', '"use strict";\\n' + d.code); } beat = performance.now(); await run(P, tick); } catch (x) { const at = /<anonymous>:(\\d+):/.exec(String(x && x.stack)); const line = at ? Number(at[1]) - 3 : 0; failed = String((x && x.message) || x) + (line > 0 ? ' (line ' + line + ': ' + String(d.code.split('\\n')[line - 1] || '').trim().slice(0, 140) + ')' : ''); trouble('The program stopped: ' + failed); }
     if (!saved.length) { const c = canvases[canvases.length - 1]; if (!failed && c) await P.save('picture.png', c).catch((x) => trouble(x.message)); else if (!failed) trouble('The program saved no file. Call P.save(name, data) or one of the other saving tools.'); }
     const look = []; for (const c of looks.slice(0, 3)) { const b = await (await blobOf(c, 'image/jpeg', 0.85)).arrayBuffer(); look.push(b); } parent.postMessage({ maker: 1, type: 'end', failed, problems, checks: checks.slice(0, 40), look }, '*', look);
   });
