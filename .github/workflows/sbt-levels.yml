@@ -6,16 +6,23 @@ name: SBT H1 levels (hourly)
 on:
   schedule:
     - cron: '7,19,34,46 * * * *'
+  # GitHub really starts this repository's scheduled jobs only a few times a day. Every other job that does run is a chance too.
+  workflow_run:
+    workflows: [uptime-watch, keepalive, calendar-data, yields-data, fundamentals-data, 'Pro Fundamentals Hourly Freshness Audit', 'Deep history archive (Dukascopy → release assets)']
+    types: [completed]
+    branches: [main]
   push:
     branches: [main]
     paths:
       - '.github/workflows/sbt-levels.yml'
       - 'scripts/sbt-hourly.ts'
+      - 'scripts/sbt-due.mjs'
   workflow_dispatch:
 
 permissions:
   contents: write
   id-token: write   # GitHub OIDC proof for the live site (no shared secret)
+  actions: write    # to start itself again for the next hour
 
 concurrency:
   group: sbt-levels
@@ -25,14 +32,43 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      done: ${{ steps.done.outputs.at }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - id: due
+        run: node scripts/sbt-due.mjs
+      - if: steps.due.outputs.run == 'true'
+        uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
-      - run: npm ci --no-audit --no-fund
+      - if: steps.due.outputs.run == 'true'
+        run: npm ci --no-audit --no-fund
       - name: Scan every pair (H1)
+        if: steps.due.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          PPFX_SCAN_AT: ${{ steps.due.outputs.at }}
+          PPFX_PINE_WORKERS: 3
         run: npx tsx scripts/sbt-hourly.ts
+      - id: done
+        if: always()
+        run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+  # Waits for the next hour WITHOUT using a machine: the environment "sbt-next-hour" has a waiting timer of 45 minutes
+  # (repository Settings → Environments). Without that timer this job ends at once and nothing is started again.
+  next:
+    needs: scan
+    if: always() && github.ref == 'refs/heads/main' && needs.scan.result != 'cancelled'
+    environment: sbt-next-hour
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SINCE: ${{ needs.scan.outputs.done }}
+        run: |
+          waited=$(( $(date +%s) - ${SINCE:-$(date +%s)} ))
+          if [ "$waited" -lt 1200 ]; then echo "The waiting timer is not set up (waited ${waited}s): not starting again."; exit 0; fi
+          gh workflow run sbt-levels.yml -R "$GITHUB_REPOSITORY" --ref main

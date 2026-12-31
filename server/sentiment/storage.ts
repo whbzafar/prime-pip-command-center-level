@@ -70,7 +70,25 @@ export class SentimentStorage {
    * Persist in-memory store to disk safely
    */
   private save(): void {
+    this.savedAt = Date.now();
     safeWriteJsonFile(STORAGE_FILE, this.data);
+  }
+  private savedAt = 0;
+
+  /** The entries of each market, oldest first. Searching all entries for every market and pair took seconds on a small server. */
+  private index: { list: SentimentSnapshot[]; size: number; by: Map<string, SentimentSnapshot[]> } | null = null;
+  private add(s: SentimentSnapshot): void {
+    this.entriesOf(s.symbol); this.data.snapshots.push(s);
+    const { by } = this.index!; const l = by.get(s.symbol); if (l) l.push(s); else by.set(s.symbol, [s]); this.index!.size++;
+  }
+  private entriesOf(symbol: string): SentimentSnapshot[] {
+    const list = this.data.snapshots;
+    if (!this.index || this.index.list !== list || this.index.size !== list.length) {
+      const by = new Map<string, SentimentSnapshot[]>();
+      for (const s of list) { const l = by.get(s.symbol); if (l) l.push(s); else by.set(s.symbol, [s]); }
+      this.index = { list, size: list.length, by };
+    }
+    return this.index.by.get(symbol) ?? [];
   }
 
   /**
@@ -85,7 +103,7 @@ export class SentimentStorage {
 
     // Prune old snapshots beyond 30 days
     const cutoff = now - THIRTY_DAYS_MS;
-    this.data.snapshots = this.data.snapshots.filter((s) => s.timestamp >= cutoff);
+    if (this.data.snapshots.some((s) => s.timestamp < cutoff)) this.data.snapshots = this.data.snapshots.filter((s) => s.timestamp >= cutoff);
 
     for (const item of items) {
       // Validate that item is real and valid before saving
@@ -106,12 +124,10 @@ export class SentimentStorage {
       };
 
       // 2. Determine if snapshot should be recorded (min interval 5 minutes per symbol)
-      const lastSnap = [...this.data.snapshots]
-        .reverse()
-        .find((s) => s.symbol === item.symbol);
+      const lastSnap = this.entriesOf(item.symbol).at(-1);
 
       if (!lastSnap || now - lastSnap.timestamp >= SNAPSHOT_MIN_INTERVAL_MS) {
-        this.data.snapshots.push({
+        this.add({
           symbol: item.symbol,
           assetClass: item.assetClass,
           longPct: item.longPct,
@@ -123,7 +139,8 @@ export class SentimentStorage {
       }
     }
 
-    this.save();
+    // The whole file is written each time: every ten minutes is enough for a chart of days.
+    if (now - this.savedAt >= 10 * 60_000) this.save();
   }
 
   /**
@@ -134,8 +151,8 @@ export class SentimentStorage {
     const oneHourAgo = now - 60 * 60 * 1000;
 
     // Find snapshots for this symbol within the past 2 hours
-    const symbolSnaps = this.data.snapshots.filter(
-      (s) => s.symbol === symbol && s.timestamp <= now - 20 * 60 * 1000
+    const symbolSnaps = this.entriesOf(symbol).filter(
+      (s) => s.timestamp <= now - 20 * 60 * 1000
     );
 
     if (symbolSnaps.length === 0) return undefined;
@@ -165,7 +182,21 @@ export class SentimentStorage {
    */
   public getAllItems(): { items: NormalizedSentimentItem[]; lastUpdated: number } {
     const now = Date.now();
-    const list: NormalizedSentimentItem[] = Object.values(this.data.cache).map((raw) => {
+    const list: NormalizedSentimentItem[] = Object.values(this.data.cache).map((raw) => this.view(raw, now));
+
+    return {
+      items: list,
+      lastUpdated: this.data.lastUpdated,
+    };
+  }
+
+  /** One market only, without preparing all the others. */
+  public getItem(symbol: string): NormalizedSentimentItem | null {
+    const raw = Object.values(this.data.cache).find((i) => i.symbol === symbol);
+    return raw ? this.view(raw, Date.now()) : null;
+  }
+
+  private view(raw: NormalizedSentimentItem, now: number): NormalizedSentimentItem {
       const item: NormalizedSentimentItem = { ...raw };
       item.change1hPct = this.get1HourChange(item.symbol, item.longPct);
 
@@ -177,12 +208,6 @@ export class SentimentStorage {
       item.isUnavailable = age > ONE_HOUR_MS; // Older than 1 hour => "Unavailable"
 
       return item;
-    });
-
-    return {
-      items: list,
-      lastUpdated: this.data.lastUpdated,
-    };
   }
 
   /**
@@ -201,8 +226,8 @@ export class SentimentStorage {
     if (timeframe === '7d') windowMs = 7 * 24 * 60 * 60 * 1000;
     if (timeframe === '30d') windowMs = 30 * 24 * 60 * 60 * 1000;
 
-    const history = this.data.snapshots
-      .filter((s) => s.symbol === norm && s.timestamp >= now - windowMs)
+    const history = this.entriesOf(norm)
+      .filter((s) => s.timestamp >= now - windowMs)
       .sort((a, b) => a.timestamp - b.timestamp);
 
     return {

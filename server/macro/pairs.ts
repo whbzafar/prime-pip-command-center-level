@@ -24,9 +24,8 @@ export function fxPairs(): Array<[string, string]> {
 }
 
 function retailFor(symbol: string) {
-  const items = sentimentStorage.getAllItems().items;
-  const it = items.find((i) => i.symbol === symbol && !i.isUnavailable && !i.notProvided);
-  if (!it) return null;
+  const it = sentimentStorage.getItem(symbol);
+  if (!it || it.isUnavailable || it.notProvided) return null;
   return { longPct: it.longPct, shortPct: it.shortPct, source: it.source, contrarianScore: round(it.shortPct - it.longPct, 1) };
 }
 

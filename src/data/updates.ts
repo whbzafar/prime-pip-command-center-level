@@ -11,6 +11,8 @@ export type UpdateKind = 'new' | 'improved' | 'fixed';
 export interface UpdateEntry { id: string; date: string; kind: UpdateKind; title: string; detail: string; tab?: string; audience?: 'owner' }
 
 export const UPDATES: UpdateEntry[] = [
+  { id: 'lighter-server', date: '2026-12-31', kind: 'improved', title: 'Less waiting everywhere',
+    detail: 'Heavy calculations no longer run on the server that shows your pages. If it is busy for a moment, the terminal opens from your device and shows the last market data, at most 15 minutes old, until the fresh data is there. Prices are always live.' },
   { id: 'fed-rates-and-history', date: '2026-12-26', kind: 'improved', title: 'Market outlooks and Prime history', detail: 'Open Brief to compare three horizons. Scenario Lab now shows published Fed rates and links to CME FedWatch. Prime saves chats on the server volume during cloud outages.' },
   { id: 'allow-device', date: '2026-12-26', kind: 'new', title: 'Device controls in Ask Prime', detail: 'Choose Device or type Open Google. Approve a ten-minute browser session for Facebook, Instagram, Google, YouTube and more. Stop ends the session.' },
   { id: 'build-status', date: '2026-12-26', kind: 'new', title: 'Check your terminal version',

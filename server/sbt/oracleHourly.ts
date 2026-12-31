@@ -1,6 +1,6 @@
 import { fork } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { freemem, setPriority } from 'node:os';
+import { freemem, setPriority, totalmem } from 'node:os';
 import path from 'node:path';
 import { containerMemory, isMediaActive } from '../runtimeMemory.js';
 import type { SbtFail, SbtScan } from './sbtScanner.js';
@@ -15,12 +15,18 @@ function freeMiB() {
   return Math.min(limited, (process.availableMemory?.() ?? freemem()) / 2 ** 20);
 }
 
+/**
+ * One scan takes 5 to 8 seconds of a fast processor. The free 1 GB machine only has a steady eighth of a slow one: scanning there kept it
+ * busy all day, most scans ran out of time, and every page waited for seconds. Such a machine leaves it to the hourly job on GitHub.
+ * PPFX_ORACLE_H1=1 switches it on regardless.
+ */
+export const tooSmallToScan = (totalMiB = totalmem() / 2 ** 20, force = process.env.PPFX_ORACLE_H1) => force !== '1' && totalMiB < 1800;
 type DeferredScan = 'disabled' | 'worker-unavailable' | 'waiting-for-media' | 'waiting-for-memory';
 type FinishedScan = { result: SbtScan | SbtFail } | { stopped: 'worker-unavailable' | 'paused-for-memory' | 'paused-for-media' | 'timed-out' | 'worker-failed' };
 
 /** A short, low-priority process for one missing candle. Never queues work in the chart engine. */
 export function scanOnOracle(symbol: string, bar: number, version:string): Promise<FinishedScan> | DeferredScan {
-  if (process.platform !== 'linux' || process.env.RENDER === 'true' || process.env.PPFX_ORACLE_H1 === '0') return 'disabled';
+  if (process.platform !== 'linux' || process.env.RENDER === 'true' || process.env.PPFX_ORACLE_H1 === '0' || tooSmallToScan()) return 'disabled';
   if (!existsSync(worker())) return 'worker-unavailable';
   if (isMediaActive()) return 'waiting-for-media';
   const available = freeMiB();

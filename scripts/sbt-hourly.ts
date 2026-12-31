@@ -57,7 +57,7 @@ async function main(restarted = false): Promise<void> {
   await loadStrategy();
   if (prev?.strategyVersion !== strategyVersion || prev?.brokerInputs !== BROKER_H1_SOURCE) prev = null;
   const hour = currentBar();
-  if (process.env.GITHUB_EVENT_NAME === 'schedule' && prev?.bar === hour && Array.isArray(prev.pairs)) {
+  if (process.env.GITHUB_EVENT_NAME !== 'push' && prev?.bar === hour && Array.isArray(prev.pairs)) {
     const openPairs = (prev.pairs as PairState[]).filter(pair => pair.market === 'crypto' || fxOpen(t0));
     if (openPairs.length && openPairs.every(pair => pair.ok && !pair.stale && pair.lastCandle === hour - H1)) {
       console.log('The current H1 scan has already published fresh levels for the open markets.');
@@ -75,7 +75,7 @@ async function main(restarted = false): Promise<void> {
   const states: PairState[] = [];
   // Process open markets first during weekend refreshes.
   const queue = [...universe].sort((a,b)=>fxOpen(t0)?0:Number(b.market==='crypto')-Number(a.market==='crypto'));
-  await Promise.all(Array.from({ length: 3 }, async () => {
+  await Promise.all(Array.from({ length: 4 }, async () => {
     for (let m = queue.shift(); m; m = queue.shift()) {
       // Do not hold up Binance waiting for 37 closed FOREXCOM feeds.
       const previous = prevMap[m.symbol];
@@ -138,4 +138,6 @@ async function deliverScan(out:{generatedAt:string}) {
   }
   throw Error('Release uploaded but live ingestion not confirmed');
 }
-main().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); });
+/** The candle may still be open: everything is ready, so the scan starts the moment it has closed. */
+const untilClosed = () => { const ms = Math.min(21 * 60_000, Number(process.env.PPFX_SCAN_AT || 0) - Date.now()); return ms > 0 ? new Promise<void>((r) => setTimeout(r, ms)) : Promise.resolve(); };
+untilClosed().then(() => main()).then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); });
