@@ -1,4 +1,4 @@
 name: probe-sources
 on: { push: { branches: ['perf/measure'] } }
-permissions: { contents: write }
-jobs: { probe: { runs-on: ubuntu-latest, timeout-minutes: 10, steps: [ { uses: actions/checkout@v4 }, { uses: actions/setup-node@v4, with: { node-version: 22 } }, { run: node scripts/collect-builder.mjs out/builder.json }, { run: 'cd out && git init -q -b perf-report-builder && git config user.name lab-bot && git config user.email bot@users.noreply.github.com && git add builder.json && git commit -qm "builder data" && git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" perf-report-builder' } ] } }
+permissions: { contents: read }
+jobs: { probe: { runs-on: ubuntu-latest, timeout-minutes: 10, steps: [ { uses: actions/checkout@v4 }, { uses: actions/setup-node@v4, with: { node-version: 22 } }, { run: node probe.mjs } ] } }
