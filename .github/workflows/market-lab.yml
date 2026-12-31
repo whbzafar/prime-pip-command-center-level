@@ -17,13 +17,26 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - id: age
+        name: Is the published data older than 100 minutes?
+        # The hourly scan of the levels starts this job too. A change of the scripts always collects.
+        env: { EVENT: '${{ github.event_name }}' }
+        run: |
+          at=$(curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/market-lab/market-lab.json?$(date +%s)" | jq -r '.generatedAt // empty' 2>/dev/null || true)
+          then=$(date -d "$at" +%s 2>/dev/null || echo 0)
+          minutes=$(( ($(date +%s) - then) / 60 ))
+          if [ "$EVENT" != push ] && [ -n "$at" ] && [ "$minutes" -lt 100 ]; then echo "Collected $minutes minutes ago: nothing to do."; echo "old=no" >> "$GITHUB_OUTPUT"; else echo "old=yes" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.age.outputs.old == 'yes'
+        uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: node scripts/collect-market-lab.mjs out/market-lab.json
+      - if: steps.age.outputs.old == 'yes'
+        run: node scripts/collect-market-lab.mjs out/market-lab.json
       - name: Data for the tool builder
+        if: steps.age.outputs.old == 'yes'
         # If nothing answers, the file of the last run is published again, so a bad hour never removes it.
         run: node scripts/collect-builder.mjs out/builder.json || curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/market-lab/builder.json" -o out/builder.json || true
       - name: Publish snapshot branch
+        if: steps.age.outputs.old == 'yes'
         run: |
           cd out
           git init -q -b market-lab

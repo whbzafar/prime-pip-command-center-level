@@ -10,6 +10,7 @@ import { OmniPanel } from './agent/OmniPanel';
 import { WorkCenter } from './agent/WorkCenter';
 import { PrimeBuilder } from './agent/PrimeBuilder';
 import { PrimeAsk } from './agent/PrimeAsk';
+import { PrimeCreator } from './agent/PrimeCreator';
 import { PrimeComputer } from './agent/PrimeComputer';
 import { PrimeMedia } from './agent/PrimeMedia';
 import { PrimeShow } from './agent/PrimeShow';
@@ -210,6 +211,7 @@ export const PrimeAgent: React.FC = () => {
       <TeachingStudio />
       <CourseStudio />
       <PrimeAsk />
+      <PrimeCreator />
       <PrimeBuilder />
       <PrimeDrive />
       <PrimeComputer />

@@ -133,8 +133,13 @@ export const AGENT_VOICES: Record<string, string> = {
   'zh-CN': 'zh-CN-XiaoxiaoNeural', 'ja-JP': 'ja-JP-NanamiNeural', 'ko-KR': 'ko-KR-SunHiNeural', 'sw-KE': 'sw-KE-ZuriNeural', 'he-IL': 'he-IL-HilaNeural',
   'el-GR': 'el-GR-AthinaNeural', 'sv-SE': 'sv-SE-SofieNeural', 'ro-RO': 'ro-RO-AlinaNeural', 'fil-PH': 'fil-PH-BlessicaNeural',
 };
-export async function agentSpeech(text: string, locale: string): Promise<{ audio: Buffer; engine: string } | null> {
-  const voice = AGENT_VOICES[locale] || AGENT_VOICES['en-US'];
+/** The same service's male voices, for stories, dialogues and voice-overs. */
+export const AGENT_MALE: Record<string, string> = {
+  'en-US': 'en-US-AndrewNeural', 'ur-PK': 'ur-PK-AsadNeural', 'hi-IN': 'hi-IN-MadhurNeural', 'ar-SA': 'ar-SA-HamedNeural', 'fa-IR': 'fa-IR-FaridNeural', 'bn-BD': 'bn-BD-PradeepNeural', 'tr-TR': 'tr-TR-AhmetNeural', 'es-ES': 'es-ES-AlvaroNeural', 'fr-FR': 'fr-FR-HenriNeural',
+  'de-DE': 'de-DE-ConradNeural', 'it-IT': 'it-IT-DiegoNeural', 'pt-BR': 'pt-BR-AntonioNeural', 'ru-RU': 'ru-RU-DmitryNeural', 'id-ID': 'id-ID-ArdiNeural', 'zh-CN': 'zh-CN-YunxiNeural', 'ja-JP': 'ja-JP-KeitaNeural', 'ko-KR': 'ko-KR-InJoonNeural',
+};
+export async function agentSpeech(text: string, locale: string, gender: Gender = 'female'): Promise<{ audio: Buffer; engine: string } | null> {
+  const voice = (gender === 'male' && AGENT_MALE[locale]) || AGENT_VOICES[locale] || AGENT_VOICES['en-US'];
   const lang = AGENT_VOICES[locale] ? locale : 'en-US';
   const path = join(tmpdir(), `pp-agent-${randomUUID()}.mp3`);
   try {

@@ -131,7 +131,11 @@ def calibrate(sym, alt):
     raw_close = None
     for back in range(1, 15):  # most recent completed weekday minute file
         d = today - dt.timedelta(days=back)
-        raw = http_get(f"{BASE}/{sym}/{d.year}/{d.month - 1:02d}/{d.day:02d}/BID_candles_min_1.bi5")
+        try:
+            raw = http_get(f"{BASE}/{sym}/{d.year}/{d.month - 1:02d}/{d.day:02d}/BID_candles_min_1.bi5", tries=2)
+        except RuntimeError as e:   # this one day is throttled: an older day tells the scale just as well
+            print(f"  scale: {d} not available now ({e}), trying the day before", flush=True)
+            continue
         if raw:
             recs = raw_first_open(raw)
             if recs:
@@ -147,6 +151,20 @@ def calibrate(sym, alt):
     if not (0.6 < ratio < 1.6):
         raise RuntimeError(f"calibration mismatch raw={raw_close} ref={ref} scale={scale} ratio={ratio:.3f}")
     return scale, ratio
+
+
+def known_scale(prev, sym, measure):
+    """The scale of an instrument never changes, so a busy datafeed must not stop its update: the scale an earlier run
+    measured and stored is used when it cannot be measured now. A real mismatch still stops the run."""
+    try:
+        return measure()
+    except RuntimeError as e:
+        scale, ratio = prev.get("scale"), prev.get("calibrationRatio")
+        ok = prev.get("dukascopy") == sym and isinstance(scale, (int, float)) and scale > 0 and isinstance(ratio, (int, float)) and 0.6 < ratio < 1.6
+        if not ok or "mismatch" in str(e):
+            raise
+        print(f"  scale: not measurable now ({e}); using the stored one", flush=True)
+        return int(scale) if float(scale).is_integer() else scale, ratio
 
 
 def month_iter(start, end):
@@ -240,7 +258,7 @@ def main():
     h1_until = dict(prev.get("h1Until") or {})                                   # "YYYY" -> last month considered
     d1_missing = set(prev.get("d1Missing") or [])
 
-    scale, ratio = calibrate(sym, alt)
+    scale, ratio = known_scale(prev, sym, lambda: calibrate(sym, alt))
     print(f"{ticker}: scale 1e{int(math.log10(scale))} (check ratio {ratio:.4f})", flush=True)
 
     today = dt.datetime.now(dt.timezone.utc).date()

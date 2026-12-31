@@ -72,3 +72,6 @@ jobs:
           waited=$(( $(date +%s) - ${SINCE:-$(date +%s)} ))
           if [ "$waited" -lt 1200 ]; then echo "The waiting timer is not set up (waited ${waited}s): not starting again."; exit 0; fi
           gh workflow run sbt-levels.yml -R "$GITHUB_REPOSITORY" --ref main
+          # GitHub starts the timed data jobs only once or twice a day. This hour runs on time, so it starts them as well;
+          # each of them ends at once when its data is still fresh.
+          gh workflow run market-lab.yml -R "$GITHUB_REPOSITORY" --ref main || echo "market-lab was not started"

@@ -24,6 +24,10 @@ const TYPES: Record<string, TypeDef> = {
   docx: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', preview: 'none', magic: (b) => hex(b, 0x50, 0x4b) }, pptx: { mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', preview: 'none', magic: (b) => hex(b, 0x50, 0x4b) }, xlsx: { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', preview: 'none', magic: (b) => hex(b, 0x50, 0x4b) },
   stl: { mime: 'model/stl', preview: 'none', magic: (b) => b.slice(0, 5).toString() === 'solid' || b.length > 84 }, obj: { mime: 'text/plain', preview: 'text', text: true }, glb: { mime: 'model/gltf-binary', preview: 'none', magic: (b) => b.slice(0, 4).toString() === 'glTF' },
   zip: { mime: 'application/zip', preview: 'none', magic: (b) => hex(b, 0x50, 0x4b, 0x03, 0x04) },
+  gif: { mime: 'image/gif', preview: 'image', magic: (b) => b.slice(0, 4).toString() === 'GIF8' }, epub: { mime: 'application/epub+zip', preview: 'none', magic: (b) => hex(b, 0x50, 0x4b, 0x03, 0x04) },
+  ics: { mime: 'text/calendar', preview: 'text', text: true }, vcf: { mime: 'text/vcard', preview: 'text', text: true }, vtt: { mime: 'text/vtt', preview: 'text', text: true }, dxf: { mime: 'image/vnd.dxf', preview: 'text', text: true }, gcode: { mime: 'text/plain', preview: 'text', text: true }, scad: { mime: 'text/plain', preview: 'text', text: true },
+  xml: { mime: 'application/xml', preview: 'none', text: true }, kml: { mime: 'application/vnd.google-earth.kml+xml', preview: 'none', text: true }, gpx: { mime: 'application/gpx+xml', preview: 'none', text: true }, geojson: { mime: 'application/geo+json', preview: 'text', text: true },
+  js: { mime: 'text/plain', preview: 'text', text: true }, css: { mime: 'text/css', preview: 'text', text: true }, sql: { mime: 'text/plain', preview: 'text', text: true }, yaml: { mime: 'text/plain', preview: 'text', text: true }, tex: { mime: 'text/plain', preview: 'text', text: true },
   mid: { mime: 'audio/midi', preview: 'none', magic: (b) => b.slice(0, 4).toString() === 'MThd' },
 };
 export const ARTIFACT_TYPES = Object.keys(TYPES);

@@ -64,7 +64,7 @@ export function ProEvolutionCommandCenter(){
         <p className="text-xs text-slate-400 mt-1">It looks for gaps, builds what the data allows, and takes away what is too old. Last scan {date(st?.lastScan||0)}, every ten minutes.</p></div>
       <button type="button" disabled={waiting} onClick={()=>{working(true);restart(x=>x+1)}} className="rounded-xl bg-cyan-300 text-slate-950 font-semibold text-sm px-4 py-3 flex items-center gap-2 disabled:opacity-60"><RefreshCw size={15} className={waiting?'animate-spin':''}/>{waiting?'Scanning…':'Run scan'}</button>
     </header>
-    {(issue||st?.problem||result?.saveFailed)&&<p role="alert" className="text-amber-300">{issue?'Status unavailable. Retrying automatically. ':''}{st?.problem} {result?.saveFailed?'History is in memory only.':''}</p>}
+    {(issue||st?.problem||result?.saveFailed)&&<p role="alert" className="text-amber-300">{issue?'Status unavailable. Retrying automatically. ':''}{st?.problem} {result?.saveFailed?'The scan ran, but its history could not be saved this time.':''}</p>}
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
       {[['Tools built',result?.builder?.at?result.builder.board.filter(b=>b.state==='live').length+' of '+result.builder.checked+' ideas':undefined],['Features here',st?.features?st.features.filter(f=>!['buildable','licence'].includes(f.state)).length+' of '+st.features.length:undefined],['Findings',h?.issues],['Research feeds',st?.research.length?st.research.filter(f=>!f.issue&&f.success).length+' / '+st.research.length:undefined]].map(([label,v])=><div key={label} className={card}><div className="text-xs text-slate-400">{label}</div><div className="font-mono text-xl mt-1">{v??'—'}</div></div>)}
     </div>

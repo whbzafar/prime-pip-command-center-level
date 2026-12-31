@@ -10,6 +10,7 @@ import { missingProviders, PROVIDERS, refreshModels, registerFreeProviders } fro
 import { ModelKeys } from './modelKeys.js';
 import { setAiKeys } from '../aiKeys.js';
 import { modelReport, mountModels } from './modelRoutes.js';
+import { mountCreator } from './creatorRoutes.js';
 import { getBreakingNews } from '../../routes/breakingNewsRoutes.js';
 import { getRange } from '../../economicCalendarService.js';
 import { getSnapshot } from '../../macro/macroService.js';
@@ -471,6 +472,7 @@ const operatorHelpers: OperatorHelpers = {
 const { operator, role } = mountOperator(coreRouter, operatorHelpers);
 /* ── Prime Drive: Prime sees the owner's screen and uses the mouse and keyboard (owner only; the computer asks and enforces the rules) ── */
 mountModels(coreRouter, { router: () => aion().router, team: () => pro().team, keys, staff: async (q, s) => (await staffUser(q, s)) || '', member, isStaff: isStaffReq, limited, fail: (s, e, c) => fail(s, e, c), googleReady: () => !!deps.getAi() });
+mountCreator(coreRouter, { team: () => pro().team, keys, artifacts: () => aion().artifacts, staff: async (q, s) => (await staffUser(q, s)) || '', limited, fail: (s, e, c) => fail(s, e, c), ready: () => modelReady() });
 const drive = mountDrive(coreRouter, {
   staffMember: staffUser, limited, fail, router: () => (modelReady(true) ? aion().router : null),
   devices: async (u) => (await companion().view(u)).map((d) => ({ id: d.id, name: d.name, online: d.online, capabilities: d.capabilities })),

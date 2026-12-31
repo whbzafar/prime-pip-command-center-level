@@ -79,4 +79,5 @@ jobs:
           [ -d out ] || exit 0
           cd out && ls | head -400 | wc -l
           files=$(ls)
-          [ -n "$files" ] && gh release upload "$TAG" $files --clobber
+          if [ -z "$files" ]; then echo "Nothing new for $TAG in this run."; exit 0; fi
+          gh release upload "$TAG" $files --clobber
