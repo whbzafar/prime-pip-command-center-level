@@ -38,6 +38,13 @@ export async function publicAlerts(b:any,display=false){
 export async function loadLevels(force = false): Promise<any | null> {
   return getLiveLevels() ?? loadPublishedLevels(force);
 }
+let renewing: Promise<unknown> | null = null;
+/** For the page: the last result at once (it carries its own time), read again behind it. Alerts keep using loadLevels, which waits for the newest. */
+export async function levelsForPage(): Promise<any | null> {
+  const live = getLiveLevels(); if (live) return live;
+  if (mem && matchesStrategy(mem.body) && Date.now() - mem.at < 15 * 60_000) { if (Date.now() - mem.at >= 60_000) renewing ??= loadPublishedLevels().catch(() => null).finally(() => { renewing = null; }); return mem.body; }
+  return loadPublishedLevels();
+}
 
 export async function loadPublishedLevels(force = false): Promise<any | null> {
   if (!force && mem && matchesStrategy(mem.body) && Date.now() - mem.at < 60_000) return mem.body;
@@ -52,20 +59,25 @@ export async function loadPublishedLevels(force = false): Promise<any | null> {
   return body;
 }
 levelPushRouter.get('/sbt/levels', async (_req: Request, res: Response) => {
-  const b = await loadLevels();
+  const b = await levelsForPage();
   if (!b) return res.status(503).json({ ok: false, error: 'The hourly level scan has not published a result yet.' });
   res.setHeader('Cache-Control', 'no-store');
   res.json({ ok: true, ...await sharedView(b), ageMin: Math.round((Date.now() - Date.parse(b.generatedAt)) / 60_000) });
 });
 
 const views=new WeakMap<object,Promise<any>>()
-function sharedView(value:object){
+const shown=new WeakMap<object,{at:number;view:any}>()
+/** The filters come from the cloud store. When it answers slowly, the last view of the same scan is shown instead of a waiting page. */
+export function sharedView(value:object,patienceMs=400){
   if(!views.has(value)){
     const pending=publicAlerts(value,true)
     views.set(value,pending)
+    void pending.then(view=>{if(view?.ok!==false)shown.set(value,{at:Date.now(),view})}).catch(()=>undefined)
     setTimeout(()=>{if(views.get(value)===pending)views.delete(value)},5000).unref()
   }
-  return views.get(value)!
+  const fresh=views.get(value)!,last=shown.get(value)
+  if(!last||Date.now()-last.at>5*60_000)return fresh
+  return Promise.race([fresh,new Promise<any>(done=>setTimeout(done,patienceMs,last.view).unref())])
 }
 levelPushRouter.get('/sbt/levels/live', (_req, res) => {
   res.set({
