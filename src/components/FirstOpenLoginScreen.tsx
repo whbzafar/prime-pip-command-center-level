@@ -45,7 +45,6 @@ import {
   checkAndHandleActivationLink,
   getStoredToken,
 } from '../utils/authClient';
-import { syncStudentsFromCloud, saveLocalStudent, getLocalStudents } from '../utils/localAuthStore';
 import { UserAccount } from '../types';
 import { googleDriveService } from '../services/googleDriveService';
 import { fetchLiveGoldQuote } from '../services/liveChartDataService';
@@ -154,15 +153,7 @@ export const FirstOpenLoginScreen: React.FC<FirstOpenLoginScreenProps> = ({
     } catch {}
   };
 
-  // Dynamic verified students count from local and cloud store
-  const [studentCount, setStudentCount] = useState<number>(() => {
-    try {
-      const local = getLocalStudents();
-      return Math.max(local.length, 33);
-    } catch {
-      return 33;
-    }
-  });
+  const [studentCount, setStudentCount] = useState<number>(33);
 
   // Animated Typing Prompt for Hero Capsule
   const [promptIndex, setPromptIndex] = useState(0);
@@ -250,13 +241,6 @@ export const FirstOpenLoginScreen: React.FC<FirstOpenLoginScreenProps> = ({
       })
       .catch(() => {});
 
-    syncStudentsFromCloud()
-      .then((students) => {
-        if (Array.isArray(students) && students.length > 0) {
-          setStudentCount((prev) => Math.max(prev, students.length, 33));
-        }
-      })
-      .catch(() => {});
   }, []);
 
   // No mouse-driven tilt: it moved the buttons under the cursor (missed clicks) and made scrolling heavy.

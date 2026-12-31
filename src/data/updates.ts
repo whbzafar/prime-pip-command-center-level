@@ -11,6 +11,8 @@ export type UpdateKind = 'new' | 'improved' | 'fixed';
 export interface UpdateEntry { id: string; date: string; kind: UpdateKind; title: string; detail: string; tab?: string; audience?: 'owner' }
 
 export const UPDATES: UpdateEntry[] = [
+  { id: 'accounts-on-server', date: '2026-12-31', kind: 'fixed', title: 'Student accounts live only on your server', tab: 'ADMIN', audience: 'owner',
+    detail: 'New students are saved on your server and nowhere else. If creating an account fails, the panel now says so instead of reporting success. Existing accounts and passwords are unchanged.' },
   { id: 'feature-check', date: '2026-12-31', kind: 'new', title: 'Pro Evolution: feature check', tab: 'ADMIN', audience: 'owner',
     detail: 'Every scan now tests 20 features of the terminal with their live data and names what other terminals have and yours does not. Gaps with free data come with a build request you can copy.' },
   { id: 'market-lab', date: '2026-12-31', kind: 'new', title: 'Market Lab: seven new tools', tab: 'MARKET_LAB',

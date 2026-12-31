@@ -11,6 +11,7 @@ import './styles/aurora-theme.css';
 import { startGovernor } from './utils/perfGovernor';
 import { startNetBar } from './utils/netBar';
 import { applyInterfaceTemplate } from './data/interfaceTemplates';
+import { forgetOldStudentList } from './utils/localAuthStore';
 import './utils/installApp';
 import { CHUNK_ERROR, hardRefresh } from './utils/hardRefresh';
 import { TabErrorBoundary } from './components/common/TabErrorBoundary';
@@ -33,6 +34,7 @@ if (typeof window !== 'undefined') {
   );
 }
 
+forgetOldStudentList();
 try { const pc = new URLSearchParams(location.search).get('partner'); if (pc && /^P[A-Z0-9]{7}$/i.test(pc) && !localStorage.getItem('ppfx_partner_ref')) localStorage.setItem('ppfx_partner_ref', pc.toUpperCase()); } catch { /* storage blocked */ }
 import { sharedReads } from './utils/sharedReads';
 // Speed: identical GET /api/* requests fired at the same moment (the app asks for the same news / rankings / announcements from several
