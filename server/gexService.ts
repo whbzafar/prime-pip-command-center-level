@@ -6,6 +6,7 @@ import { safeReadJsonFile, safeWriteJsonFile } from "./dataPath.js";
 import { defineJob, trackJob } from "./jobsRegistry.js";
 import { recordSnapshot, snapshotsFor, backtest } from "./gexSnapshots.js";
 import { EventEmitter } from "node:events";
+import { totalmem } from "node:os";
 
 /* Live GEX data, all free and keyless:
    - Nasdaq.com option chain: US ETFs and stocks, every US option exchange combined, about 15 minutes delayed.
@@ -302,9 +303,15 @@ export function withStatus(d: GexPayload, now = Date.now()): GexPayload {
   const age = now - d.fetchedAt; const status: DataStatus = d.stale || age > (d.marketOpen ? 6 : 40) * 3600_000 / 60 ? "STALE" : d.usedFallback ? "PROXY DATA" : d.marketOpen ? "DELAYED" : "MARKET CLOSED";
   return { ...d, dataStatus: status, stamps: { underlying: d.spotAt, chain: d.fetchedAt, openInterest: "previous settlement (open interest is published once a day by the OCC)", calculated: d.result.asOf } };
 }
-export async function gexFor(symRaw: string, force = false): Promise<GexPayload> {
+/** When each market was last asked for. A small server only keeps those fresh that somebody looks at. */
+const asked = new Map<string, number>();
+const SMALL_HOST = totalmem() < 2 * 1024 ** 3 && process.env.PPFX_GEX_WARM !== "1"; const WATCHED_MS = 12 * 60_000, SERVE_MS = 25 * 60_000;
+export async function gexFor(symRaw: string, force = false, visitor = true): Promise<GexPayload> {
   const sym = symRaw.toUpperCase(); if (!/^[A-Z]{1,5}$/.test(sym)) throw new Error("Unknown symbol");
+  if (visitor) { if (asked.size > 500) asked.clear(); asked.set(sym, Date.now()); }
   const hit = cache.get(sym); if (hit && !force && Date.now() - hit.at < freshMs()) return withStatus(hit.data);
+  // The source itself is 15 minutes behind: show the last reading at once, with its time, and send the new one when it is ready.
+  if (hit && !force && visitor && Date.now() - hit.at < SERVE_MS) { void gexFor(sym, true, false).catch(() => undefined); return withStatus(hit.data); }
   if (hit && force && Date.now() - hit.at < 30_000) return withStatus(hit.data); // a refresh button cannot hammer the source
   let p = inflight.get(sym);
   if (!p) { p = build(defOf(sym)).then((d0) => { const d = withStatus(d0); if (Date.now() - (lastHistWrite.get(sym) || 0) > 30 * 60_000) { lastHistWrite.set(sym, Date.now()); try { d.history = recordHistory(sym, d.result.totalNet, d.spot, Date.now()); } catch { /* ignore */ } } else { const h = cache.get(sym)?.data.history; if (h) d.history = h; } cache.set(sym, { at: Date.now(), data: d }); recordSnapshot(sym, d.result); gexEvents.emit(sym, d); if (cache.size > 40) cache.delete(cache.keys().next().value as string); return d; }).finally(() => inflight.delete(sym)); inflight.set(sym, p); }
@@ -313,11 +320,28 @@ export async function gexFor(symRaw: string, force = false): Promise<GexPayload>
 
 /** Keeps the busiest markets warm so a visitor gets an instant answer, and the numbers stay current while the US market trades. */
 const WARM = ["GOLD", "GCF", "SPX", "NDX", "SPY", "QQQ", "GLD", "SLV", "RUT", "IAU", "IBIT", "USO", "FXE", "FXB", "FXA", "FXY", "FXC", "FXF", "UUP", "NVDA", "TSLA", "AAPL"]; let warming = false;
+/** What to refresh in advance. Reading and calculating all 22 option lists every 90 seconds used most of what the free 1 GB machine has. */
+export function warmList(all: string[], seen: ReadonlyMap<string, number>, small: boolean, now: number, last: (s: string) => number | undefined): string[] {
+  const watched = [...seen].filter(([, t]) => now - t < WATCHED_MS).map(([s]) => s); if (!small) return [...new Set([...watched, ...all])];
+  return [...new Set([...watched, ...all.slice(0, 1).filter((s) => now - (last(s) ?? 0) > 20 * 60_000)])];
+}
+/** The forward test needs one real reading of every market per trading day: the next one still missing, from an hour before the US close on. */
+export function dailyNext(all: string[], lastDay: (s: string) => string | undefined, now: number): string | null {
+  const d = new Date(now); if ([0, 6].includes(d.getUTCDay()) || d.getUTCHours() < 20) return null;
+  const today = d.toISOString().slice(0, 10); return all.find((s) => lastDay(s) !== today) ?? null;
+}
+let dailyTried = new Set<string>(), dailyDay = "";
+async function daily() {
+  const day = new Date().toISOString().slice(0, 10); if (day !== dailyDay) { dailyDay = day; dailyTried = new Set(); }
+  const next = dailyNext(WARM.filter((s) => !dailyTried.has(s)), (s) => snapshotsFor(s).at(-1)?.d, Date.now()); if (!next) return;
+  dailyTried.add(next); await calm(); await gexFor(next, true, false).catch(() => undefined);
+}
 async function warm(all: boolean) {
   if (warming) return; warming = true;
   try {
-    const one = async (s: string) => { const hit = cache.get(s); if (!all && hit && Date.now() - hit.at < freshMs() * 0.9) return; try { await gexFor(s, true); } catch { /* next */ } };
-    for (let i = 0; i < WARM.length; i += 1) { await calm(); await one(WARM[i]); await new Promise((r) => setTimeout(r, 800)); } // two at a time: fast, still gentle on memory and the free sources
+    const one = async (s: string) => { const hit = cache.get(s); if (!all && hit && Date.now() - hit.at < freshMs() * 0.9) return; try { await gexFor(s, true, false); } catch { /* next */ } };
+    const list = warmList(WARM, asked, SMALL_HOST, Date.now(), (s) => cache.get(s)?.at);
+    for (let i = 0; i < list.length; i += 1) { await calm(); await one(list[i]); await new Promise((r) => setTimeout(r, 800)); } // two at a time: fast, still gentle on memory and the free sources
   } finally { warming = false; }
 }
 async function refreshRate(): Promise<void> {
@@ -327,7 +351,7 @@ export function startGexWarmer(): void {
   void refreshRate(); setInterval(() => void refreshRate(), 6 * 3600_000).unref?.();
   defineJob('gex', 'Gamma Exposure (GEX)', 'Dealer gamma, flip level, call/put walls for gold, indices, FX, crypto and stocks', 'Cboe / Nasdaq / Yahoo options chains (about 15 min delayed)', 'every 90 s while the US market is open, otherwise on demand every 20 min', () => warm(true));
   setTimeout(() => void trackJob('gex', () => warm(true)), 60_000);
-  setInterval(() => { if (usMarketOpen()) void trackJob('gex', () => warm(false)); }, 90_000);
+  setInterval(() => { if (usMarketOpen()) void trackJob('gex', () => warm(false)); if (SMALL_HOST && !warming) void daily(); }, 90_000);
 }
 
 export function registerGexRoutes(app: Express): void {
@@ -338,8 +362,8 @@ export function registerGexRoutes(app: Express): void {
     const sym = String(req.params.symbol).toUpperCase(); if (!/^[A-Z]{1,5}$/.test(sym)) { res.status(400).end(); return; }
     res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive", "X-Accel-Buffering": "no" }); res.flushHeaders?.();
     const send = (d: GexPayload) => { try { res.write(`event: gex\ndata: ${JSON.stringify(withStatus(d))}\n\n`); } catch { /* closed */ } };
-    const hit = cache.get(sym); if (hit) send(hit.data);
-    const on = (d: GexPayload) => send(d); gexEvents.on(sym, on); const ka = setInterval(() => { try { res.write(": ka\n\n"); } catch { /* closed */ } }, 25_000);
+    asked.set(sym, Date.now()); const hit = cache.get(sym); if (hit) send(hit.data);
+    const on = (d: GexPayload) => send(d); gexEvents.on(sym, on); const ka = setInterval(() => { asked.set(sym, Date.now()); try { res.write(": ka\n\n"); } catch { /* closed */ } }, 25_000);
     req.on("close", () => { gexEvents.off(sym, on); clearInterval(ka); });
   });
   app.get("/api/gex/:symbol", async (req, res) => {

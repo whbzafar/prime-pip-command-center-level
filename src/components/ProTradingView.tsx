@@ -105,18 +105,6 @@ import {
   Pause,
   Code,
 } from 'lucide-react';
-import {
-  getPairTechnicalAnalysis,
-  getPairSentiment,
-  getPairSeasonality,
-  getPairNews,
-  getPairCommunityData,
-  PairTechnicalAnalysis,
-  PairSentimentData,
-  PairSeasonalityData,
-  PairNewsItem,
-  PairCommunityData,
-} from '../utils/tradingViewPairIntelligence';
 import { hasFullAccess, isUserAdmin, getStoredUser } from '../utils/authClient';
 import { Trade, UserAccount, AccountSettings, PineScriptIndicator } from '../types';
 import { PineEditorDock } from './pineScript/PineEditorDock';
@@ -152,7 +140,6 @@ import {
   DEFAULT_MULTI_ASSET_FUNDAMENTALS,
   MultiAssetFundamentalRecord,
 } from '../data/defaultFundamentalObservations';
-import { fetchUpcomingEvents, CalendarEvent } from '../services/economicCalendarService';
 import { fetchLiveGoldQuote } from '../services/liveChartDataService';
 import { PairDeepDiveModal } from './fundamental/PairDeepDiveModal';
 import { TradeCopilot } from './copilot/TradeCopilot';
@@ -2291,217 +2278,6 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
       localStorage.setItem('primepipfx_tv_chart_alerts_v2', JSON.stringify(alerts));
     } catch {}
   }, [alerts]);
-
-  // --------------------------------------------------------------------------
-  // REAL-TIME PAIR INTELLIGENCE (Technical Analysis, Sentiment, Seasonality, News, Community)
-  // --------------------------------------------------------------------------
-  const currentPairTechnical = useMemo(() => {
-    return getPairTechnicalAnalysis(selectedSymbol, liveCandle.close || priceMeta.price);
-  }, [selectedSymbol, liveCandle.close, priceMeta.price]);
-
-  const currentPairSentiment = useMemo(() => {
-    return getPairSentiment(selectedSymbol);
-  }, [selectedSymbol]);
-
-  const currentPairSeasonality = useMemo(() => {
-    return getPairSeasonality(selectedSymbol);
-  }, [selectedSymbol]);
-
-  const currentPairNews = useMemo(() => {
-    return getPairNews(selectedSymbol);
-  }, [selectedSymbol]);
-
-  const currentPairCommunity = useMemo(() => {
-    return getPairCommunityData(selectedSymbol, liveCandle.close || priceMeta.price);
-  }, [selectedSymbol, liveCandle.close, priceMeta.price]);
-
-  // --------------------------------------------------------------------------
-  // LIVE NEWS HEADLINES & LIVE ECONOMIC CALENDAR (Direct TradingView & Server Data)
-  // --------------------------------------------------------------------------
-  const [newsViewMode, setNewsViewMode] = useState<'FEED' | 'WIDGET'>('FEED');
-  const [calendarViewMode, setCalendarViewMode] = useState<'FEED' | 'WIDGET'>('FEED');
-  const [newsCategoryFilter, setNewsCategoryFilter] = useState<'ALL' | 'MACRO' | 'FOREX' | 'METALS' | 'STOCKS'>('ALL');
-  const [calendarImpactFilter, setCalendarImpactFilter] = useState<'ALL' | 'HIGH' | 'TODAY'>('ALL');
-  const [isRefreshingNews, setIsRefreshingNews] = useState(false);
-  const [isRefreshingCalendar, setIsRefreshingCalendar] = useState(false);
-
-  const [newsHeadlines, setNewsHeadlines] = useState<NewsHeadlineItem[]>([
-    {
-      id: 'news_1',
-      title: 'US CPI inflation rises 0.2% m/m; Dollar Index tests 104.40 on hawkish Fed pause odds',
-      source: 'TradingView Live Feed',
-      time: '4m ago',
-      category: 'Macro',
-      impact: 'HIGH',
-      sentiment: 'BULLISH',
-    },
-    {
-      id: 'news_2',
-      title: 'European Central Bank signals flexibility as euro area manufacturing PMIs soften',
-      source: 'Reuters Wire',
-      time: '18m ago',
-      category: 'Forex',
-      impact: 'MED',
-      sentiment: 'BEARISH',
-    },
-    {
-      id: 'news_3',
-      title: 'Gold (XAU/USD) rebounds above $2,680 as central bank sovereign reserve buying hits records',
-      source: 'Bloomberg Terminal Feed',
-      time: '34m ago',
-      category: 'Metals',
-      impact: 'HIGH',
-      sentiment: 'BULLISH',
-    },
-    {
-      id: 'news_4',
-      title: 'NVIDIA (NVDA) surges on Blackwell architecture GPU hyperscaler cloud commitments',
-      source: 'TradingView Stocks',
-      time: '1h ago',
-      category: 'Stocks',
-      impact: 'HIGH',
-      sentiment: 'BULLISH',
-    },
-    {
-      id: 'news_5',
-      title: 'Bank of Japan maintains vigilance on yen volatility and core inflation trend above 2.0%',
-      source: 'Nikkei Financial',
-      time: '1h ago',
-      category: 'Forex',
-      impact: 'MED',
-      sentiment: 'BULLISH',
-    },
-    {
-      id: 'news_6',
-      title: 'Crude Oil (WTI) holds $71.50 support amid Middle East geopolitics & OPEC+ compliance',
-      source: 'TradingView Energy',
-      time: '2h ago',
-      category: 'Macro',
-      impact: 'MED',
-      sentiment: 'BULLISH',
-    },
-  ]);
-
-  const [liveCalendarEvents, setLiveCalendarEvents] = useState<CalendarEvent[]>([]);
-
-  // Fetch real-time live events from economicCalendarService / backend
-  const loadLiveCalendar = useCallback(async () => {
-    setIsRefreshingCalendar(true);
-    try {
-      const res = await fetch('/api/calendar/upcoming?limit=60', { cache: 'no-store' });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.events) && data.events.length > 0) {
-          setLiveCalendarEvents(data.events);
-          return;
-        }
-      }
-      const events = await fetchUpcomingEvents(60);
-      if (events && events.length > 0) {
-        setLiveCalendarEvents(events);
-      }
-    } catch (err) {
-      console.warn('Failed to fetch live calendar events, using cache:', err);
-    } finally {
-      setIsRefreshingCalendar(false);
-    }
-  }, []);
-
-  // Fetch real-time live news headlines from /api/news (DailyFX, FXStreet, Investing.com live RSS feeds)
-  const loadLiveNews = useCallback(async () => {
-    setIsRefreshingNews(true);
-    try {
-      const res = await fetch('/api/news', { cache: 'no-store' });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.items) && data.items.length > 0) {
-          const mapped: NewsHeadlineItem[] = data.items.slice(0, 30).map((item: any, idx: number) => {
-            const lowerTitle = (item.title || '').toLowerCase();
-            let cat: 'Forex' | 'Macro' | 'Metals' | 'Stocks' = 'Macro';
-            if (
-              lowerTitle.includes('eur') ||
-              lowerTitle.includes('gbp') ||
-              lowerTitle.includes('jpy') ||
-              lowerTitle.includes('dollar') ||
-              lowerTitle.includes('usd') ||
-              lowerTitle.includes('forex') ||
-              lowerTitle.includes('fx') ||
-              lowerTitle.includes('aud') ||
-              lowerTitle.includes('cad')
-            ) {
-              cat = 'Forex';
-            } else if (
-              lowerTitle.includes('gold') ||
-              lowerTitle.includes('silver') ||
-              lowerTitle.includes('oil') ||
-              lowerTitle.includes('xau') ||
-              lowerTitle.includes('crude') ||
-              lowerTitle.includes('metal')
-            ) {
-              cat = 'Metals';
-            } else if (
-              lowerTitle.includes('stock') ||
-              lowerTitle.includes('nvda') ||
-              lowerTitle.includes('aapl') ||
-              lowerTitle.includes('nasdaq') ||
-              lowerTitle.includes('s&p') ||
-              lowerTitle.includes('dow') ||
-              lowerTitle.includes('tsla')
-            ) {
-              cat = 'Stocks';
-            }
-
-            const isBear =
-              lowerTitle.includes('fall') ||
-              lowerTitle.includes('drop') ||
-              lowerTitle.includes('down') ||
-              lowerTitle.includes('slump') ||
-              lowerTitle.includes('cut') ||
-              lowerTitle.includes('lower') ||
-              lowerTitle.includes('loss') ||
-              lowerTitle.includes('decline');
-
-            const sentiment: 'BULLISH' | 'BEARISH' = isBear ? 'BEARISH' : 'BULLISH';
-
-            let timeStr = 'Recent';
-            if (item.publishedAt) {
-              const diffMs = Date.now() - new Date(item.publishedAt).getTime();
-              const diffMins = Math.floor(diffMs / 60000);
-              if (diffMins > 0 && diffMins < 60) timeStr = `${diffMins}m ago`;
-              else if (diffMins >= 60 && diffMins < 1440) timeStr = `${Math.floor(diffMins / 60)}h ago`;
-              else if (diffMins >= 1440) timeStr = `${Math.floor(diffMins / 1440)}d ago`;
-              else timeStr = 'Just now';
-            }
-
-            return {
-              id: item.id || `live_news_${idx}`,
-              title: item.title,
-              source: item.source || 'TradingView Wire',
-              time: timeStr,
-              category: cat,
-              impact: idx < 4 ? 'HIGH' : 'MED',
-              sentiment,
-              url: item.url,
-            };
-          });
-          setNewsHeadlines(mapped);
-        }
-      }
-    } catch (err) {
-      console.warn('Failed to fetch live news from /api/news:', err);
-    } finally {
-      setIsRefreshingNews(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadLiveCalendar();
-    loadLiveNews();
-  }, [loadLiveCalendar, loadLiveNews]);
-
-  const handleRefreshNews = () => {
-    loadLiveNews();
-  };
 
   // --------------------------------------------------------------------------
   // LIVE TICK ENGINE + AUTO TP/SL EXECUTION
@@ -4648,12 +4424,6 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
           onDeleteAlert={(id) => setAlerts((prev) => prev.filter((a) => a.id !== id))}
           onToggleAlert={(id) => setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, active: !a.active } : a)))}
           onClearAlerts={() => setAlerts([])}
-          technical={currentPairTechnical}
-          sentiment={currentPairSentiment}
-          seasonality={currentPairSeasonality}
-          news={currentPairNews}
-          community={currentPairCommunity}
-          calendarEvents={liveCalendarEvents}
           tvSymbol={tradingViewSymbol}
         />
 

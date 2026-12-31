@@ -19,8 +19,9 @@ function cloud() {
 }
 let dir = ''; let c: ReturnType<typeof cloud>; let t = Date.parse('2026-12-27T10:00:00Z');
 const seal = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64'), unseal = (x: string) => JSON.parse(Buffer.from(x, 'base64').toString());
-const start = () => ownCopy({ cloud: c.run, paused: () => c.full, dir: () => dir, seal, unseal, now: () => t });
-beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'own-')); c = cloud(); t = Date.parse('2026-12-27T10:00:00Z'); }); afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+let running: ReturnType<typeof ownCopy> | undefined; /** A (re)start: the program before it ends in an orderly way. */
+const start = () => { running?.flushSync(); return (running = ownCopy({ cloud: c.run, paused: () => c.full, dir: () => dir, seal, sealAsync: async (v) => seal(v), unseal, now: () => t })); };
+beforeEach(() => { running = undefined; dir = fs.mkdtempSync(path.join(os.tmpdir(), 'own-')); c = cloud(); t = Date.parse('2026-12-27T10:00:00Z'); }); afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
 describe('the server keeps its own copy', () => {
   it('asks the cloud once, answers from the disk afterwards, also after a restart', async () => {
@@ -83,9 +84,19 @@ describe('the server keeps its own copy', () => {
     for (let m = 0; m < 24 * 60; m += 5) { t += 5 * 60_000; for (let i = 0; i < 60; i++) await ask(['GET', 'ppfx:wa:delivery:v1']); for (let i = 0; i < 20; i++) { await ask(['GET', 'ppfx:sbt_indicator_grants']); await ask(['HINCRBY', `ppfx:an:d:${new Date(t).toISOString().slice(0, 10).replace(/-/g, '')}:tabs`, `T${i}`, 1]); } await a.mirror(m % 30 === 0); }
     expect(asked).toBeGreaterThan(28_000); expect(c.log.length).toBeLessThan(120);
   });
+  it('counts without writing to the disk every time, and keeps what somebody sent at once', async () => {
+    const a = start(); const files = () => (fs.existsSync(path.join(dir, 'own-copy')) ? fs.readdirSync(path.join(dir, 'own-copy')).filter((f) => /^[rx]-/.test(f)).length : 0);
+    for (let i = 0; i < 50; i++) await a.run(['HINCRBY', 'ppfx:an:d:20261230:tabs', 'HOME', 1]); await a.run(['SET', 'ppfx:sbt:levels:v2', 'x'.repeat(5000)]); await new Promise((r) => setTimeout(r, 30)); expect(files()).toBe(0); // nothing waited for the disk
+    await a.run(['SET', 'ppfx:cc_state', '{"a":1}']); expect(files()).toBe(1); expect(unseal(fs.readFileSync(path.join(dir, 'own-copy', fs.readdirSync(path.join(dir, 'own-copy')).find((f) => f.startsWith('r-'))!), 'utf8')).s).toBe('{"a":1}');
+    expect(await start().run(['HGETALL', 'ppfx:an:d:20261230:tabs'])).toEqual(['HOME', '50']); // an orderly end writes the rest
+  });
+  it('a record changed again while it is being written ends up right', async () => {
+    let slow: () => void = () => undefined; const a = ownCopy({ cloud: c.run, paused: () => c.full, dir: () => dir, seal, sealAsync: async (v) => { const x = seal(v); await new Promise<void>((r) => { slow = r; setTimeout(r, 40); }); return x; }, unseal, now: () => t });
+    const one = a.run(['SET', 'ppfx:cc_state', '1']); await new Promise((r) => setTimeout(r, 15)); const two = a.run(['SET', 'ppfx:cc_state', '2']); expect(await a.run(['GET', 'ppfx:cc_state'])).toBe('2'); await Promise.all([one, two]); slow(); running = undefined; c.limit(true); expect(await start().run(['GET', 'ppfx:cc_state'])).toBe('2');
+  });
   it('writes nothing readable to the disk and cleans up old marks', async () => {
     const a = ownCopy({ cloud: c.run, paused: () => c.full, dir: () => dir, seal: (v) => Buffer.from(Buffer.from(JSON.stringify(v)).map((b) => b ^ 90)).toString("base64"), unseal: (x) => JSON.parse(Buffer.from(Buffer.from(x, 'base64').map((b) => b ^ 90)).toString()), now: () => t });
-    await a.run(['SET', 'ppfx:private:list_x', 'hello-secret']); await a.run(['SADD', 'ppfx:wa:sent:e', '92']); const d = path.join(dir, 'own-copy'); for (const f of fs.readdirSync(d)) { expect(f).not.toMatch(/list|sent/); expect(fs.readFileSync(path.join(d, f), 'utf8')).not.toContain('hello-secret'); }
+    await a.run(['SET', 'ppfx:private:list_x', 'hello-secret']); await a.run(['SADD', 'ppfx:wa:sent:e', '92']); a.flushSync(); const d = path.join(dir, 'own-copy'); for (const f of fs.readdirSync(d)) { expect(f).not.toMatch(/list|sent/); expect(fs.readFileSync(path.join(d, f), 'utf8')).not.toContain('hello-secret'); }
     const marks = () => fs.readdirSync(d).filter((f) => f.startsWith('x-')).length; expect(marks()).toBe(1); t = Date.now() + 16 * 86_400_000; a.tidy(); expect(marks()).toBe(0); expect(await a.run(['GET', 'ppfx:private:list_x'])).toBe('hello-secret');
   });
 });

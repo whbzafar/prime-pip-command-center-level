@@ -130,8 +130,11 @@ const SERVERLESS = !!(process.env.VERCEL || process.env.NETLIFY || process.env.A
 const HISTORY_DAYS = SERVERLESS ? 240 : 400;
 const HISTORY_TTL = 6 * 60 * 60 * 1000;
 
+/** Counts real changes. A refresh that brings the same numbers again must not make the scoring search everything anew. */
+let version = 0;
+const same = (a: TvEvent, b: TvEvent) => { const x = a as any, y = b as any; for (const k in y) if (x[k] !== y[k]) return false; for (const k in x) if (!(k in y)) return false; return true; };
 function merge(events: TvEvent[]): void {
-  for (const e of events) store.set(e.id, e);
+  for (const e of events) { const old = store.get(e.id); if (old && same(old, e)) continue; store.set(e.id, e); version++; }
 }
 
 /**
@@ -209,13 +212,20 @@ export async function loadCalendarSeedAsync(): Promise<number> {
   return 0;
 }
 
+/** What the last snapshot was. It is 7 MB and changes every few hours: ask first, and only download a new one. */
+let snapshotTag = '';
+async function newestTag(): Promise<string> {
+  try { const r = await fetch(CAL_SNAPSHOT_URL, { method: 'HEAD', signal: AbortSignal.timeout(12_000) }); return r.ok ? r.headers.get('etag') || '' : ''; } catch { return ''; }
+}
 export async function loadCalendarSnapshot(): Promise<number> {
+  const tag = await newestTag();
+  if (tag && tag === snapshotTag && store.size > 0) { lastSnapshotLoad = Date.now(); return store.size; }
   const text = await withDeadline(fetchText(CAL_SNAPSHOT_URL, { timeoutMs: 40_000, retries: 1 }), 75_000, 'calendar snapshot');
   const rows: any[] = await parseEventsChunked(text);
   const evs = rows.filter((e) => e && typeof e.id === 'string' && Number.isFinite(e.timestamp) && typeof e.key === 'string') as TvEvent[];
   if (evs.length < 500) throw new Error('Calendar snapshot is empty or malformed');
   for (let i = 0; i < evs.length; i += 2000) { merge(evs.slice(i, i + 2000)); await new Promise<void>((r) => setImmediate(r)); }
-  lastSnapshotLoad = Date.now();
+  lastSnapshotLoad = Date.now(); snapshotTag = tag;
   return evs.length;
 }
 
@@ -283,12 +293,16 @@ export async function refreshCalendar(opts: { force?: boolean; minLiveIntervalMs
 let supplemental: () => TvEvent[] = () => [];
 export function setSupplementalProvider(fn: () => TvEvent[]): void { supplemental = fn; }
 
+let listed: { version: number; extra: TvEvent[]; list: TvEvent[] } | null = null;
+/** The same list object as long as nothing changed: everything found in it (see scoring.ts) can then be used again. */
 export function getAllEvents(): TvEvent[] {
+  const more = supplemental();
+  if (listed && listed.version === version && listed.extra.length === more.length && listed.extra.every((e, i) => e === more[i])) return listed.list;
   const base = Array.from(store.values());
   // Supplemental (OECD) core-inflation prints only where the calendar carries none for that country.
   const have = new Set(base.filter((e) => /^core inflation rate yoy$|^core cpi yoy$/.test(e.key) && e.actual != null).map((e) => e.country));
-  const extra = supplemental().filter((e) => !have.has(e.country));
-  return base.concat(extra).sort((a, b) => a.timestamp - b.timestamp);
+  const list = base.concat(more.filter((e) => !have.has(e.country))).sort((a, b) => a.timestamp - b.timestamp);
+  listed = { version, extra: more.slice(), list }; return list;
 }
 
 export function calendarLoaded(): boolean {
@@ -307,8 +321,9 @@ export function isHotWindow(windowMin = 12): boolean {
 
 /** Test hook. */
 export function __setEventsForTest(events: TvEvent[]): void {
-  store.clear();
+  store.clear(); version++;
   merge(events);
 }
+export const __mergeForTest = merge;
 
 export const calendarLastFetch=()=>Math.max(lastLiveLoad,lastSnapshotLoad)

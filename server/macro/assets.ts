@@ -507,8 +507,8 @@ function retailContrarian(symbol: string, weight: number): CustomSpec {
         ? { longPct: live.longPct, shortPct: live.shortPct, timestamp: Date.parse(live.updatedAt) || ctx.now,
             traderGroup: 'futures accounts', source: (live.sources || []).map((x) => x.name).join(' / ') || 'Exchanges',
             sourceUrl: 'https://www.okx.com/trade-market/data' }
-        : sentimentStorage.getAllItems().items.find((i) => i.symbol === symbol && !i.isUnavailable);
-      if (!item) return null;
+        : sentimentStorage.getItem(symbol);
+      if (!item || ('isUnavailable' in item && item.isUnavailable)) return null;
       const v = (item.shortPct - item.longPct) / 100; // −1..1
       return {
         observation: { actual: item.longPct, forecast: null, previous: null, releasedAt: new Date(item.timestamp).toISOString(), unit: '% long',

@@ -30,17 +30,6 @@ import {
   Info,
 } from 'lucide-react';
 import { RightSideToolId, ChartAlertItem } from '../ProTradingView';
-import {
-  PairTechnicalAnalysis,
-  PairSentimentData,
-  PairSeasonalityData,
-  PairNewsItem,
-  PairCommunityData,
-} from '../../utils/tradingViewPairIntelligence';
-import { CalendarEvent } from '../../services/economicCalendarService';
-import { CotMarketSummary } from '../../types/cotTypes';
-import { fetchCotMarketSummaries } from '../../services/cotService';
-import { getCotPairForSymbol, CotPairResult } from '../../utils/cotPairEngine';
 
 import { chartSymbolFor, useRankings } from '../fundamentalAnalysis/LiveBiasStrip';
 import { LevelBadge } from '../sbt/LevelAlerts';
@@ -122,12 +111,6 @@ export interface TradingViewRightDockProps {
   onDeleteAlert: (id: string) => void;
   onToggleAlert: (id: string) => void;
   onClearAlerts: () => void;
-  technical?: PairTechnicalAnalysis;
-  sentiment: PairSentimentData;
-  seasonality: PairSeasonalityData;
-  news: PairNewsItem[];
-  community: PairCommunityData;
-  calendarEvents: CalendarEvent[];
   tvSymbol?: string;
 }
 
@@ -151,11 +134,6 @@ export const TradingViewRightDock: React.FC<TradingViewRightDockProps> = ({
   onDeleteAlert,
   onToggleAlert,
   onClearAlerts,
-  sentiment,
-  seasonality,
-  news,
-  community,
-  calendarEvents,
 }) => {
   // Watchlist input
   const [watchlistInput, setWatchlistInput] = useState('');
@@ -164,41 +142,6 @@ export const TradingViewRightDock: React.FC<TradingViewRightDockProps> = ({
   const [alertTargetPrice, setAlertTargetPrice] = useState(livePrice ? livePrice.toFixed(pipDecimals) : '');
   const [alertCondition, setAlertCondition] = useState<ChartAlertItem['condition']>('CROSSING');
   const [alertNotes, setAlertNotes] = useState('');
-
-  // Calendar filter and expansion
-  const [calFilter, setCalFilter] = useState<'ALL' | 'HIGH' | 'MEDIUM'>('ALL');
-  const [calSearch, setCalSearch] = useState('');
-  const [expandedCalIds, setExpandedCalIds] = useState<Record<string, boolean>>({});
-
-  // Dynamic COT Market Summaries for selected symbol
-  const [cotSummaries, setCotSummaries] = useState<CotMarketSummary[]>([]);
-  const [isLoadingCot, setIsLoadingCot] = useState(false);
-
-  useEffect(() => {
-    let mounted = true;
-    setIsLoadingCot(true);
-    fetchCotMarketSummaries()
-      .then((res) => {
-        if (mounted && res.data) {
-          setCotSummaries(res.data);
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (mounted) setIsLoadingCot(false);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  const dynamicCotPair = useMemo<CotPairResult | null>(() => {
-    return getCotPairForSymbol(selectedSymbol, cotSummaries);
-  }, [selectedSymbol, cotSummaries]);
-
-  const toggleEventExpand = (id: string) => {
-    setExpandedCalIds((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
 
   if (!activeTool) return null;
 

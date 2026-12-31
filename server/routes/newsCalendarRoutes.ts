@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { fetchTradingViewRange } from '../economicCalendarService.js';
+import { keepFresh } from '../util/keepFresh.js';
 
 const router = Router();
 
@@ -28,7 +29,8 @@ function parseRss(xml: string, source: string) {
   }).filter((item) => item.title !== 'Untitled headline');
 }
 
-router.get('/news', async (_req, res) => {
+// One reading for everybody: a slow news site no longer keeps each visitor waiting for its eight seconds.
+const news = keepFresh(async () => {
   const results: any[] = [];
   const errors: string[] = [];
 
@@ -43,37 +45,42 @@ router.get('/news', async (_req, res) => {
   }));
 
   results.sort((a, b) => String(b.publishedAt || '').localeCompare(String(a.publishedAt || '')));
-  return res.json({ ok: results.length > 0, sourceConfigured: true, fetchedAt: new Date().toISOString(), items: results.slice(0, 50), errors });
-});
+  return { ok: results.length > 0, sourceConfigured: true, fetchedAt: new Date().toISOString(), items: results.slice(0, 50), errors };
+}, { freshMs: 60_000, keepMs: 30 * 60_000, usable: (v) => v.ok });
+router.get('/news', async (_req, res) => res.json(await news()));
+
+const calendar = keepFresh(async () => {
+  const from = new Date(Date.now() - 2 * 86400000);
+  const to = new Date(Date.now() + 7 * 86400000);
+  const events = await fetchTradingViewRange(from, to);
+  const items = events.map((event) => ({
+    id: event.id,
+    date: event.datePkt,
+    timePkt: event.timePkt,
+    event: event.eventName,
+    indicator: event.indicator,
+    country: event.country,
+    currency: event.currency,
+    impact: event.importance,
+    forecast: event.forecast ?? null,
+    actual: event.actual ?? null,
+    previous: event.previous ?? null,
+    source: event.source,
+    sourceUrl: event.sourceUrl,
+  }));
+  return {
+    ok: true,
+    sourceConfigured: true,
+    source: 'TradingView Live Economic Calendar',
+    timezone: 'Asia/Karachi (PKT, UTC+05:00)',
+    fetchedAt: new Date().toISOString(),
+    items,
+  };
+}, { freshMs: 30_000, keepMs: 10 * 60_000, usable: (v) => v.items.length > 0 });
 
 router.get('/calendar', async (_req, res) => {
   try {
-    const from = new Date(Date.now() - 2 * 86400000);
-    const to = new Date(Date.now() + 7 * 86400000);
-    const events = await fetchTradingViewRange(from, to);
-    const items = events.map((event) => ({
-      id: event.id,
-      date: event.datePkt,
-      timePkt: event.timePkt,
-      event: event.eventName,
-      indicator: event.indicator,
-      country: event.country,
-      currency: event.currency,
-      impact: event.importance,
-      forecast: event.forecast ?? null,
-      actual: event.actual ?? null,
-      previous: event.previous ?? null,
-      source: event.source,
-      sourceUrl: event.sourceUrl,
-    }));
-    return res.json({
-      ok: true,
-      sourceConfigured: true,
-      source: 'TradingView Live Economic Calendar',
-      timezone: 'Asia/Karachi (PKT, UTC+05:00)',
-      fetchedAt: new Date().toISOString(),
-      items,
-    });
+    return res.json(await calendar());
   } catch (error: any) {
     return res.status(502).json({
       ok: false,
