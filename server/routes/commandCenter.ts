@@ -7,6 +7,7 @@ import { getSourceHealth } from '../macro/sources/http.js';
 import { calendarLastFetch, getAllEvents } from '../macro/sources/tvCalendar.js';
 import { surpriseBoard } from '../macro/surprise.js';
 import { labParts } from '../marketLab.js';
+import { builderReport, runBuilder, setTool } from '../evolution/index.js';
 import { gexFor } from '../gexService.js';
 import { capabilityBoard, type CapabilityRow } from './capabilities.js';
 
@@ -94,11 +95,15 @@ async function scan(){
   const soon=<T,>(p:Promise<T>,none:T)=>Promise.race([p.catch(()=>none),new Promise<T>(ok=>setTimeout(ok,5000,none).unref())]);
   const [lab,gexAt]=await Promise.all([soon(labParts(),{}),soon(gexFor('GOLD').then(g=>g.fetchedAt),0)]);
   const calendarAt=calendarLastFetch();
+  // Build, refresh or take away the automatic tools from the data that has just been read.
+  const built=await soon(runBuilder(),[]);
+  const auto=Object.fromEntries(built.map(b=>[b.id,{at:b.asOf?Date.parse(b.asOf.length===7?b.asOf+'-28':b.asOf):null,reason:b.reason}]));
   const surprise=calendarAt?surpriseBoard(getAllEvents()).rows.filter(r=>r.growth!==null).length:0;
-  const features=capabilityBoard({sources:getSourceHealth(),lab,surprise,calendarAt,levelsAgeMin,gexAt});
+  const features=capabilityBoard({sources:getSourceHealth(),lab,surprise,calendarAt,levelsAgeMin,gexAt,auto});
   // getSnapshot schedules only due sources with per-provider backoff. Never force a global refetch.
   const at=Date.now();
-  const action=due?'Checked public releases and market feeds':'Checked market feeds';
+  const live=built.filter(b=>b.state==='live').length;
+  const action=(due?'Checked public releases and market feeds':'Checked market feeds')+(built.length?`, built ${live} of ${built.length} tools`:'');
   state={lastScan:at,scans:prev.scans+1,research:feeds,findings,features,
     history:[{at,action,count:assets.length,missing:audit.missing,issues:findings.length,duration:at-start},...prev.history].slice(0,48)};
   if(durableEnabled&&!durableStatus().retryAt){
@@ -126,10 +131,16 @@ export function commandCenterRouter(guard:RequestHandler){
       const s=await current();
       schedule(req.method==='POST');
       const {visitors,areas,findings}=primeSight.report();
-      res.json({ok:true,state:s,running:!!running,saveFailed,performance:{visitors,areas,findings}});
+      res.json({ok:true,state:s,running:!!running,saveFailed,performance:{visitors,areas,findings},builder:builderReport()});
     }catch{res.status(503).json({ok:false,error:'Scan storage unavailable'})}
   };
   r.get('/',send);
   r.post('/scan',send);
+  // The owner can take a tool off the page and put it back.
+  r.post('/tool',(req,res)=>{
+    const {id,on}=req.body||{};
+    if(typeof id!=='string'||typeof on!=='boolean'||!setTool(id,on))return res.status(400).json({ok:false,error:'Unknown tool'});
+    return res.json({ok:true,builder:builderReport()});
+  });
   return r;
 }

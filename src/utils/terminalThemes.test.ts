@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { TERMINAL_THEMES, buildThemeVars, contrast, applyTerminalTheme, mix } from './terminalThemes';
+import { DEFAULT_THEME, TERMINAL_THEMES, buildThemeVars, chosenTheme, contrast, applyTerminalTheme, mix, withBrightness } from './terminalThemes';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
 describe('terminal themes', () => {
-  it('ships eleven themes with unique ids and valid colours', () => {
-    expect(TERMINAL_THEMES).toHaveLength(11);
-    expect(new Set(TERMINAL_THEMES.map((t) => t.id)).size).toBe(11);
+  it('ships twelve themes with unique ids and valid colours', () => {
+    expect(TERMINAL_THEMES).toHaveLength(12);
+    expect(new Set(TERMINAL_THEMES.map((t) => t.id)).size).toBe(12);
     for (const t of TERMINAL_THEMES) {
       for (const [k, v] of Object.entries(t)) if (typeof v === 'string' && v.startsWith('#')) expect(v, `${t.id}.${k}`).toMatch(HEX);
     }
@@ -65,5 +65,21 @@ describe('terminal themes', () => {
 
   it('mixes colours linearly', () => {
     expect(mix('#000000', '#ffffff', 0.5)).toBe('#808080');
+  });
+
+  it('gives the standard look to everybody without a choice, and respects every choice', () => {
+    const store = (o: Record<string, string>) => ({ getItem: (k: string) => o[k] ?? null });
+    expect(chosenTheme('u1', store({}))).toBe(DEFAULT_THEME);
+    expect(chosenTheme('u1', store({ primepipfx_theme: 'aurora' }))).toBe(DEFAULT_THEME);
+    expect(chosenTheme('u1', store({ 'prime:theme:u1': 'nord' }))).toBe('nord');
+    expect(chosenTheme('u2', store({ 'prime:theme:u1': 'nord' }))).toBe(DEFAULT_THEME);
+    expect(chosenTheme('u1', store({ 'prime:theme:u1': 'original' }))).toBe('');
+    expect(chosenTheme('u1', store({ primepipfx_theme: 'daylight' }))).toBe('');
+  });
+
+  it('keeps small text readable on every surface of the standard look, at any brightness', () => {
+    const t = TERMINAL_THEMES.find((x) => x.id === DEFAULT_THEME)!;
+    for (const b of [60, 104, 160]) { const x = withBrightness(t, b); const v = buildThemeVars(x);
+      for (const bg of [x.crust!, x.base, x.surface]) { for (const c of [x.text, v['--color-slate-300'], v['--color-slate-400'], v['--color-slate-500'], x.accent, x.green, x.red, x.yellow]) expect(contrast(c, bg), `${c} on ${bg} at ${b}`).toBeGreaterThanOrEqual(bg === x.surface ? 4 : 4.5); } }
   });
 });

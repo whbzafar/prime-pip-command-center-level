@@ -1,30 +1,33 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Palette, Check, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { getStoredUser } from '../utils/authClient';
-import { TERMINAL_THEMES, applyTerminalTheme, mix } from '../utils/terminalThemes';
+import { DEFAULT_THEME, ORIGINAL_LOOK, TERMINAL_THEMES, applyTerminalTheme, chosenTheme, mix } from '../utils/terminalThemes';
 import './TerminalThemes.css';
+import './PrimePro.css';
+
+const brightness = () => { const n = Number(localStorage.getItem('primepipfx_brightness') || 104); return n >= 60 && n <= 160 ? n : 104; };
 
 /**
  * Themes button + picker. One click applies a full theme to the whole interface (see
- * src/utils/terminalThemes.ts); "Restore original" returns to the built-in look.
+ * src/utils/terminalThemes.ts); without a choice everybody gets the standard look "Prime Professional".
  */
 export function TerminalThemes() {
-  const key = 'prime:theme:' + (getStoredUser()?.id || 'guest');
-  const [id, setId] = useState(() => {
-    try {
-      const saved = localStorage.getItem(key) || '';
-      return TERMINAL_THEMES.some((t) => t.id === saved) ? saved : '';
-    } catch {
-      return '';
-    }
-  });
+  const userId = getStoredUser()?.id;
+  const key = 'prime:theme:' + (userId || 'guest');
+  const [id, setId] = useState(() => chosenTheme(userId));
   const [show, open] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
 
-  useEffect(() => {
-    applyTerminalTheme(id);
+  useLayoutEffect(() => {
+    applyTerminalTheme(id, undefined, brightness());
   }, [id]);
+  // Brightness and the older templates write the same colours. After such a change the theme is put back on top; a template that somebody picks replaces the default.
+  useEffect(() => {
+    const on = () => { const next = chosenTheme(userId); setId(next); applyTerminalTheme(next, undefined, brightness()); };
+    window.addEventListener('primepipfx_brightness_changed', on);
+    return () => window.removeEventListener('primepipfx_brightness_changed', on);
+  }, [userId]);
   // Leave no theme behind if this control unmounts (for example on sign-out).
   useEffect(() => () => { applyTerminalTheme(''); }, []);
   useEffect(() => {
@@ -34,8 +37,7 @@ export function TerminalThemes() {
   const pick = (next: string) => {
     setId(next);
     try {
-      if (next) localStorage.setItem(key, next);
-      else localStorage.removeItem(key);
+      localStorage.setItem(key, next || ORIGINAL_LOOK);
     } catch {}
   };
 
@@ -110,7 +112,7 @@ export function TerminalThemes() {
                 })}
               </div>
               <div className="mt-5 flex justify-between">
-                <button onClick={() => pick('')} disabled={!id} data-testid="theme-restore">Restore original</button>
+                <div className="flex gap-4"><button onClick={() => pick(DEFAULT_THEME)} disabled={id === DEFAULT_THEME} data-testid="theme-default">Use the standard look</button><button onClick={() => pick('')} disabled={!id} data-testid="theme-restore">Use the older look</button></div>
                 <button
                   className="rounded-lg bg-white px-4 py-2 font-bold text-black"
                   onClick={() => dialog.current?.close()}

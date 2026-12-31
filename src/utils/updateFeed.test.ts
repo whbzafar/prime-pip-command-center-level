@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { navCategory } from '../data/navigation';
 import { UPDATES, type UpdateEntry } from '../data/updates';
 import { isAdminOnly } from './adminOnly';
 import { byDay, dayLabel, markSeen, takeNotice, unseen, unseenNow, updatesFor } from './updateFeed';
@@ -30,7 +30,6 @@ describe("what's new", () => {
   it('keeps the real list valid: unique ids, real dates in order, and only categories that exist', () => {
     expect(new Set(UPDATES.map(x => x.id)).size).toBe(UPDATES.length);
     const dates = UPDATES.map(x => x.date); expect(dates).toEqual([...dates].sort().reverse()); for (const d of dates) expect(new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10)).toBe(d);
-    const header = readFileSync('src/components/Header.tsx', 'utf8');
-    for (const x of UPDATES) { expect(x.title.length).toBeLessThan(60); expect(x.detail.length).toBeGreaterThan(20); if (x.tab) expect(header).toContain(`id: '${x.tab}' as MainNavTab`); }
+    for (const x of UPDATES) { expect(x.title.length).toBeLessThan(60); expect(x.detail.length).toBeGreaterThan(20); if (x.tab) expect(navCategory(x.tab), x.tab).toBeTruthy(); }
   });
 });

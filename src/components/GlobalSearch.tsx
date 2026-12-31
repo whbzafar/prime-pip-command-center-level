@@ -1,119 +1,43 @@
-import { categoryIntent } from './categoryIntent';
 import React, { useMemo, useState } from 'react';
-import { BookOpen, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import type { MainNavTab } from './Header';
+import { categoryIntent } from './categoryIntent';
+import type { CategoryBrief } from '../data/briefs';
+import { matchesCategory, NAV_GROUPS, navCategory, visibleCategories } from '../data/navigation';
+import { getStoredUser } from '../utils/authClient';
+import { openTool } from '../utils/openTool';
 
-interface SearchEntry {
-  title: string;
-  category: string;
-  subcategory: string;
-  description: string;
-  tab: MainNavTab;
+interface GlobalSearchProps { onNavigate: (tab: MainNavTab) => void }
+interface Hit { key: string; title: string; where: string; about: string }
+
+/** Categories first, then the tools inside them. A new category or tool is found as soon as it is in the menu and has its Brief. */
+export function findPlaces(query: string, user: Parameters<typeof visibleCategories>[0], briefs: Record<string, CategoryBrief> = {}): Hit[] {
+  const q = query.trim().toLowerCase(); if (!q) return [];
+  const seen = visibleCategories(user);
+  const own = seen.filter((c) => matchesCategory(c, q)).map((c) => ({ key: c.id, title: c.name, where: NAV_GROUPS.find((g) => g.id === c.group)!.name, about: c.desc }));
+  const inside = Object.entries(briefs).filter(([k, b]) => k.includes('/') && seen.some((c) => c.id === k.split('/')[0]) && `${b.name[0]} ${b.what[0]}`.toLowerCase().includes(q)).map(([k, b]) => ({ key: k, title: b.name[0], where: navCategory(k.split('/')[0])!.name, about: b.what[0] }));
+  const starts = (h: Hit) => (h.title.toLowerCase().startsWith(q) ? 0 : h.title.toLowerCase().includes(q) ? 1 : 2);
+  return [...own, ...inside].sort((a, b) => starts(a) - starts(b)).slice(0, 8);
 }
-
-interface GlobalSearchProps {
-  onNavigate: (tab: MainNavTab) => void;
-}
-
-const SEARCH_ENTRIES: SearchEntry[] = [
-  { title: 'Command Dashboard', category: 'Core', subcategory: 'Overview', description: 'Account health, readiness score, and daily execution metrics.', tab: 'DASHBOARD' },
-  { title: 'Trade Journal', category: 'Core', subcategory: 'Execution Log', description: 'Log trades, track performance, and review past setups.', tab: 'JOURNAL' },
-  { title: 'Pro SBT Course', category: 'Core', subcategory: 'Strategy Models', description: 'All 10 Structure-Based Trading models, rules, and chart assets.', tab: 'SBT_MODELS' },
-  { title: 'Lot Size Calculator', category: 'Risk & Strategy', subcategory: 'Position Sizing', description: 'Exact risk positioning tool and pip calculations.', tab: 'LOT_SIZE' },
-  { title: 'Risk Management', category: 'Risk & Strategy', subcategory: 'Capital Protection', description: 'Max drawdown controls, risk rules, and trade limiters.', tab: 'RISK' },
-  { title: 'Pre-Trade Plan', category: 'Risk & Strategy', subcategory: 'Execution Protocol', description: 'Pre-trade execution rules and gatekeeper plan.', tab: 'PRE_TRADE_PLAN' },
-  { title: 'Live News Calendar', category: 'Market Intelligence', subcategory: 'Economic Calendar', description: '100% live TradingView economic news in Forex Factory folder interface with Pakistan Standard Time (PKT).', tab: 'FUNDAMENTAL_CALENDAR' },
-  { title: 'Fundamental Indicators', category: 'Market Intelligence', subcategory: 'Macro Intelligence', description: '8-currency economic scoring, differential dashboard, and live search.', tab: 'FUNDAMENTAL_INDICATORS' },
-  { title: 'Compounding Tools', category: 'Market Intelligence', subcategory: 'Growth Simulator', description: 'Capital compounding models and equity trajectory plans.', tab: 'COMPOUNDING' },
-  { title: 'Daily Development', category: 'Mindset & Health', subcategory: 'Habits & Routine', description: 'Backtesting tracker, forward testing, and daily trader routines.', tab: 'DAILY_DEV' },
-  { title: 'Psychological Center', category: 'Mindset & Health', subcategory: 'Cognitive Audit', description: 'Emotional regulation, cognitive bias audits, and discipline resets.', tab: 'PSYCHOLOGY' },
-  { title: 'Motivation Hub', category: 'Mindset & Health', subcategory: 'Inspiration', description: 'Endless uplifting videos: never give up, comeback stories, discipline.', tab: 'MOTIVATION' },
-  { title: 'Trading Tool Suite', category: 'Mindset & Health', subcategory: 'Regulation', description: 'Diaphragmatic breathing, binaural focus audio, and calming tools.', tab: 'CALMING_TOOLS' },
-  { title: 'Market Lab', category: 'Research & Tools', subcategory: 'Real market data', description: 'Economic surprise index, best trading hours, average daily range, GDPNow, recession signal, dollar liquidity, VIX curve, Treasury auctions, gold/silver ratio, copper/gold ratio, earnings calendar and stock screener.', tab: 'MARKET_LAB' },
-  { title: 'Black Hole', category: 'Research & Tools', subcategory: 'Observatory', description: 'Galaxy, NASA, past, present, future and Quranic reflection.', tab: 'BLACK_HOLE' },
-  { title: 'Academic Research', category: 'Research & Tools', subcategory: 'Market Science', description: 'OpenAlex academic quantitative and market literature engine.', tab: 'RESEARCH' },
-  { title: 'Freehand Canvas', category: 'Research & Tools', subcategory: 'Markup Workspace', description: 'Drawings, chart markups, and diagramming canvas.', tab: 'FREEHAND_WORKSPACE' },
-  { title: 'Pro Trading Learning', category: 'Research & Tools', subcategory: 'Education & Bots', description: 'Execution courses, trading playbooks, strategies, and learning command center.', tab: 'PRO_LEARNING' },
-  { title: 'Book a Session', category: 'Community', subcategory: '1-on-1 Mentorship', description: 'Direct mentorship consultations and private trade reviews.', tab: 'BOOK_SESSION' },
-  { title: 'Data Export & Backup', category: 'Operations', subcategory: 'Data Management', description: 'Export trade history, backup settings, and cloud state.', tab: 'SETTINGS' },
-  { title: 'Admin Panel (Owner)', category: 'Administration', subcategory: 'User Management', description: 'Trader accounts, license control, and system configuration.', tab: 'ADMIN' },
-];
 
 export const GlobalSearch: React.FC<GlobalSearchProps> = ({ onNavigate }) => {
   const [query, setQuery] = useState('');
   const [isOpen, setIsOpen] = useState(false);
-  const normalizedQuery = query.trim().toLowerCase();
-
-  const results = useMemo(() => {
-    if (!normalizedQuery) return [];
-    return SEARCH_ENTRIES.filter((entry) =>
-      [entry.title, entry.category, entry.subcategory, entry.description]
-        .join(' ')
-        .toLowerCase()
-        .includes(normalizedQuery)
-    ).slice(0, 8);
-  }, [normalizedQuery]);
-
-  const handleSubmit = (event: React.FormEvent) => {
-    event.preventDefault();
-    if (results[0]) {
-      onNavigate(results[0].tab);
-      setQuery('');
-      setIsOpen(false);
-    }
-  };
-
+  const [briefs, setBriefs] = useState<Record<string, CategoryBrief>>(); // the tools inside the categories, loaded when somebody starts to search
+  const learn = () => { if (!briefs) void import('../data/briefs').then((m) => setBriefs(m.BRIEFS)).catch(() => undefined); };
+  const hits = useMemo(() => findPlaces(query, getStoredUser() as any, briefs), [query, briefs]);
+  const go = (key: string) => { openTool(key, onNavigate); setQuery(''); setIsOpen(false); };
   return (
-    <div className="relative w-full max-w-[22rem]">
-      <form onSubmit={handleSubmit} role="search" className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-cyan-400 pointer-events-none" aria-hidden="true" />
-        <input
-          type="search"
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setIsOpen(true);
-          }}
-          onFocus={() => setIsOpen(true)}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              setQuery('');
-              setIsOpen(false);
-            }
-          }}
-          placeholder="Search categories, tools, models, plans..."
-          aria-label="Search command center"
-          aria-expanded={isOpen && Boolean(normalizedQuery)}
-          className="w-full rounded-xl border border-slate-800 bg-slate-950/80 py-2 pl-9 pr-4 text-xs text-slate-100 placeholder:text-slate-500 outline-none transition focus:border-cyan-400/70 focus:ring-2 focus:ring-cyan-400/10"
-        />
+    <div className="pp-search" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setIsOpen(false); }}>
+      <form role="search" onSubmit={(e) => { e.preventDefault(); if (hits[0]) go(hits[0].key); }}>
+        <Search className="h-4 w-4" aria-hidden />
+        <input type="search" value={query} placeholder="Find a category or tool" aria-label="Find a category or tool" aria-expanded={isOpen && !!query.trim()}
+          onChange={(e) => { setQuery(e.target.value); setIsOpen(true); }} onFocus={() => { setIsOpen(true); learn(); }} onKeyDown={(e) => { if (e.key === 'Escape') { setQuery(''); setIsOpen(false); } }} />
       </form>
-
-      {isOpen && normalizedQuery && (
-        <div className="absolute left-0 right-0 top-[calc(100%+0.45rem)] z-[1200] overflow-hidden rounded-xl border border-slate-700 bg-[#0B0F19] p-1.5 shadow-2xl">
-          {results.length > 0 ? (
-            results.map((result) => (
-              <button
-                key={`${result.tab}-${result.title}`} {...categoryIntent(result.tab)}
-                type="button"
-                onClick={() => {
-                  onNavigate(result.tab);
-                  setQuery('');
-                  setIsOpen(false);
-                }}
-                className="flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left transition hover:bg-slate-800 focus:bg-slate-800 focus:outline-none cursor-pointer"
-              >
-                <BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-cyan-400" aria-hidden="true" />
-                <span className="min-w-0">
-                  <span className="block text-xs font-bold text-slate-100">{result.title}</span>
-                  <span className="block truncate text-[10px] text-slate-400">{result.category} · {result.subcategory} — {result.description}</span>
-                </span>
-              </button>
-            ))
-          ) : (
-            <div className="px-3 py-3 text-xs text-slate-500 font-mono-code text-center">
-              No matching internal module found for &ldquo;{query}&rdquo;.
-            </div>
-          )}
+      {isOpen && query.trim() && (
+        <div className="pp-search-list">
+          {hits.map((h) => <button key={h.key} type="button" {...categoryIntent(h.key.split('/')[0])} onClick={() => go(h.key)}><b>{h.title}</b> <span>{h.where}</span><small>{h.about}</small></button>)}
+          {!hits.length && <p>Nothing found for “{query}”.</p>}
         </div>
       )}
     </div>

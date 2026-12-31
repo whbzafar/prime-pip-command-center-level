@@ -1,5 +1,6 @@
 import React,{useEffect,useState,useMemo} from 'react';
 import { BriefButton } from './Brief';
+import { CategoryBriefButton } from '../shell/CategoryBrief';
 import { marketGroups,validTime } from './marketGroups';
 import { fetchJsonSafe,peekJson,scoreColor,fmtScore } from './ui';
 import type { Overview } from './types';
@@ -45,10 +46,10 @@ export default function GeneratedMarkets(){
       <p className="text-xs text-slate-300">{views.length} groups from {accepted} markets · {excluded} excluded. Each group needs two markets, model coverage of at least 50% and a calculation within 15 minutes. Source releases may be older. Scores are model estimates.</p>
       <div className="grid gap-4 md:grid-cols-[220px_1fr]">
         <nav aria-label="Generated categories" className="max-h-48 md:max-h-[32rem] overflow-auto space-y-1">
-          {views.map(g=><button type="button" key={g.id} aria-pressed={group===g} onClick={()=>{choose(g.id);search('')}} className={'flex justify-between text-left w-full gap-2 rounded-lg p-2 text-xs '+(group===g?'bg-cyan-300 text-slate-950':'bg-slate-900 hover:bg-slate-800')}><span>{g.id}</span><b>{g.rows.length}</b></button>)}
+          {views.map(g=><button type="button" key={g.id} aria-pressed={group===g} onClick={()=>{choose(g.id);search('')}} className={'flex justify-between text-left w-full gap-2 rounded-lg p-2 text-xs '+(group===g?'bg-cyan-300 text-slate-950':'bg-slate-900 hover:bg-slate-800')}><span>{g.title}<small className="block opacity-70">{g.id.split(' · ')[0]}</small></span><b>{g.rows.length}</b></button>)}
         </nav>
         <div className="min-w-0 space-y-3">
-          <h4 className="font-semibold">{group.id}</h4>
+          <div className="flex flex-wrap items-center gap-3"><h4 className="font-semibold">{group.title}</h4><CategoryBriefButton id={'GROUP/'+group.id}/></div>
           <div className="flex h-2 rounded overflow-hidden bg-slate-600"><div className="bg-emerald-400" style={{width:100*group.positive/group.rows.length+'%'}}/><div className="bg-rose-400 ml-auto" style={{width:100*group.negative/group.rows.length+'%'}}/></div>
           <div className="text-xs text-slate-300">{group.positive} positive · {group.rows.length-group.positive-group.negative} zero · {group.negative} negative scores</div>
           <div className="flex gap-2"><input aria-label="Filter markets" value={query} onChange={e=>search(e.target.value)} placeholder="Symbol or name" className="min-w-0 flex-1 rounded-lg bg-slate-800 p-2 text-sm"/><select aria-label="Sort scores" className="rounded-lg p-2 text-xs bg-slate-800" value={sort} onChange={e=>order(e.target.value)}>{['High first','Low first','Name'].map(x=><option key={x}>{x}</option>)}</select></div>

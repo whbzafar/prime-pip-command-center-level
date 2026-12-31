@@ -107,7 +107,7 @@ export const LockedCategoryModal: React.FC<LockedCategoryModalProps> = ({
             </div>
           )}
 
-          {/* Call to action — one plan: $200, or $100 with a code. Owner-only / coming-soon modules never pitch a subscription. */}
+          {/* Call to action — one plan at the price in config/pricing.ts. Owner-only / coming-soon modules never pitch a subscription. */}
           <div className="mt-5 space-y-3 pt-3 border-t border-slate-800/80">
             {summary.id !== 'ADMIN' && summary.id !== 'COMMUNITY' && (
               <div className="p-3.5 rounded-xl bg-gradient-to-r from-amber-500/15 via-purple-500/15 to-emerald-500/15 border border-amber-500/40 space-y-1.5">

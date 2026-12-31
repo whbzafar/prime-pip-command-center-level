@@ -66,7 +66,7 @@ export const PreTradeChecklist: React.FC<{ open: boolean; onClose: () => void; s
           <div className="grid grid-cols-3 gap-2">
             <input value={sym} onChange={(e) => setSym(e.target.value.toUpperCase())} placeholder="XAUUSD" className="col-span-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-sm text-white font-mono" aria-label="Instrument" />
             <div className="flex rounded-lg overflow-hidden border border-slate-700">
-              {(['LONG', 'SHORT'] as const).map((s) => <button key={s} onClick={() => setSide(s)} className={`flex-1 text-xs font-bold ${side === s ? (s === 'LONG' ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white') : 'bg-slate-900 text-slate-400'}`}>{s === 'LONG' ? 'Buy' : 'Sell'}</button>)}
+              {(['LONG', 'SHORT'] as const).map((s) => <button key={s} onClick={() => setSide(s)} className={`pp-keep flex-1 text-xs font-bold ${side === s ? (s === 'LONG' ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white') : 'bg-slate-900 text-slate-400'}`}>{s === 'LONG' ? 'Buy' : 'Sell'}</button>)}
             </div>
             <div className="relative"><input value={risk} onChange={(e) => setRisk(e.target.value)} inputMode="decimal" className="w-full bg-slate-900 border border-slate-700 rounded-lg pl-2.5 pr-6 py-2 text-sm text-white font-mono" aria-label="Risk percent" /><span className="absolute right-2 top-2 text-xs text-slate-500">%</span></div>
           </div>

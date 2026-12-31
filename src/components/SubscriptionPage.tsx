@@ -16,7 +16,7 @@ interface SubscriptionPageProps {
   onContactDeveloper?: () => void;
 }
 
-/** One plan, one price: $200 — or $100 with a valid code. No free tier, no free-access rewards. */
+/** One plan, one price (config/pricing.ts), lower with a valid code. No free tier, no free-access rewards. */
 export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({ onOpenLogin, onContinueDemo, appliedReferralCode, currentUser, onClose }) => {
   const [code, setCode] = useState<string>(appliedReferralCode || getStoredReferral() || '');
   const [applied, setApplied] = useState(false);

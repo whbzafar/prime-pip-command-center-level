@@ -22,5 +22,5 @@ function buildStars(): string {
 const STARS = buildStars();
 
 export const StaticStars: React.FC = () => (
-  <div aria-hidden className="pointer-events-none fixed inset-0 z-0" style={{ backgroundImage: STARS, backgroundRepeat: 'no-repeat' }} />
+  <div aria-hidden data-pp-stars className="pointer-events-none fixed inset-0 z-0" style={{ backgroundImage: STARS, backgroundRepeat: 'no-repeat' }} />
 );

@@ -22,7 +22,18 @@ export interface TerminalTheme {
   cyan?: string; sky: string; blue: string; indigo?: string; purple: string; pink?: string;
 }
 
+/** The look everybody gets who has not chosen one: graphite, one blue, green and red only for gains and losses, amber only for caution. */
+export const DEFAULT_THEME = 'prime-pro';
+/** Stored when somebody deliberately goes back to the older built-in look. */
+export const ORIGINAL_LOOK = 'original';
+
 export const TERMINAL_THEMES: TerminalTheme[] = [
+  {
+    id: DEFAULT_THEME, name: 'Prime Professional', tagline: 'Graphite and blue, calm and clear', finish: 'matte',
+    crust: '#0d1219', base: '#141a23', surface: '#1d2530', overlay: '#2c3746', muted: '#8894a6', text: '#e4e9f0',
+    accent: '#56a3ec', red: '#e8686f', orange: '#d9954a', yellow: '#dcab4b', green: '#41b98c', teal: '#4aa6bd',
+    cyan: '#56a3ec', sky: '#74b5f0', blue: '#4a94df', indigo: '#7f97dd', purple: '#8f96d6', pink: '#a795c8',
+  },
   {
     id: 'event-horizon', name: 'Event Horizon', tagline: 'Starlight · copper · infinite depth', finish: 'glass',
     crust: '#040715', base: '#0d1427', surface: '#1b2844', overlay: '#39496b', muted: '#a4b4cf', text: '#edf4ff',
@@ -174,6 +185,7 @@ export function buildThemeVars(t: TerminalTheme): Record<string, string> {
 export const THEME_ATTR = 'data-pp-theme';
 
 /** Applies a theme (or clears every theme variable when `id` is empty / unknown). Returns the applied theme. */
+const savedTemplate = () => { try { return localStorage.getItem('primepipfx_theme') || 'aurora'; } catch { return 'aurora'; } };
 export interface ThemeRoot {
   style: { setProperty(k: string, v: string): void; removeProperty(k: string): string | void; getPropertyValue?(k: string): string };
   setAttribute(k: string, v: string): void;
@@ -188,9 +200,30 @@ function palette(theme: TerminalTheme) {
   return vars;
 }
 
-export function applyTerminalTheme(id: string | null | undefined, root: ThemeRoot = document.documentElement): TerminalTheme | null {
+/** Which look a person gets: their own choice, the older look if they chose that or one of its templates, otherwise the default. */
+export function chosenTheme(userId: string | null | undefined, store: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): string {
+  try {
+    const saved = store?.getItem(`prime:theme:${userId || 'guest'}`) || '';
+    if (TERMINAL_THEMES.some((t) => t.id === saved)) return saved;
+    if (saved === ORIGINAL_LOOK) return '';
+    const template = store?.getItem('primepipfx_theme') || 'aurora';
+    return template === 'aurora' ? DEFAULT_THEME : '';
+  } catch { return DEFAULT_THEME; }
+}
+
+/** The brightness control (60 to 160, 104 is normal) lifts or lowers the surfaces of a theme, never its text or signal colours. */
+export function withBrightness(t: TerminalTheme, brightness: number): TerminalTheme {
+  const by = Math.max(-44, Math.min(56, brightness - 104)); if (!by) return t;
+  const f = (c: string) => (by > 0 ? mix(c, '#ffffff', by / 1300) : mix(c, '#000000', -by / 90));
+  return { ...t, crust: f(t.crust ?? mix(t.base, '#000000', 0.24)), base: f(t.base), surface: f(t.surface), overlay: f(t.overlay) };
+}
+
+export function applyTerminalTheme(id: string | null | undefined, root: ThemeRoot = document.documentElement, brightness = 104): TerminalTheme | null {
   const theme = TERMINAL_THEMES.find((x) => x.id === id) || null;
   const meta = typeof document !== 'undefined' ? document.querySelector('meta[name="theme-color"]') : null;
+  // The older look keys its star fields, glows and card styles on data-theme. The standard look takes that place, so none of it is drawn or computed.
+  if (theme?.id === DEFAULT_THEME) root.setAttribute('data-theme', DEFAULT_THEME);
+  else if (root.getAttribute?.('data-theme') === DEFAULT_THEME) root.setAttribute('data-theme', savedTemplate());
   if (!theme) {
     if (root.getAttribute?.(THEME_ATTR) !== null) {
       Object.keys(palette(TERMINAL_THEMES[0])).forEach(k => root.style.removeProperty(k));
@@ -201,7 +234,7 @@ export function applyTerminalTheme(id: string | null | undefined, root: ThemeRoo
     if (meta && meta.getAttribute('data-pp-original')) meta.setAttribute('content', meta.getAttribute('data-pp-original') as string);
     return null;
   }
-  const vars = palette(theme);
+  const vars = brightness === 104 ? palette(theme) : buildThemeVars(withBrightness(theme, brightness));
   root.setAttribute('data-pp-finish', theme.finish);
   Object.entries(vars).forEach(([k, val]) => root.style.setProperty(k, val));
   root.style.setProperty('color-scheme', 'dark');

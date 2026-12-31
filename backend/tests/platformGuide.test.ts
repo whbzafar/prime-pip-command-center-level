@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { GUIDE, GUIDE_BENEFITS, GUIDE_STEPS } from '../../src/data/platformGuide';
-import { ALL_CATEGORIES_DATA } from '../../src/components/AllCategoriesModal';
+import { NAV_CATEGORIES } from '../../src/data/navigation';
 import { BASIC_TABS } from '../../src/utils/appMode';
 
 describe('sign-in guide', () => {
@@ -8,7 +8,7 @@ describe('sign-in guide', () => {
     const t = GUIDE_BENEFITS.map((b) => b.en.t); expect(t[0]).toMatch(/Fundamentals/); expect(t[1]).toMatch(/11 SBT/); expect(t[2]).toMatch(/Psychology/); expect(t[3]).toMatch(/TradingView/); expect(t[4]).toMatch(/currency pairs/); expect(t[5]).toMatch(/Freehand/); expect(GUIDE_BENEFITS[1].en.list).toHaveLength(11);
   });
   it('documents every category in the terminal menu', () => {
-    const ids = new Set(GUIDE.map((g) => g.id)); const missing = ALL_CATEGORIES_DATA.filter((c) => !ids.has(c.id)).map((c) => c.id); expect(missing).toEqual([]);
+    const ids = new Set(GUIDE.map((g) => g.id)); const missing = NAV_CATEGORIES.filter((c) => c.id !== 'PRIME_AGENT' && !ids.has(c.id)).map((c) => c.id); expect(missing).toEqual([]);
   });
   it('documents every Basic-mode category', () => { const ids = new Set(GUIDE.map((g) => g.id)); expect(BASIC_TABS.filter((t) => !ids.has(t) && t !== 'PRIME_AGENT')).toEqual([]); expect(ids.has('AGENT')).toBe(true); });
   it('has Urdu and English for every entry, with matching list lengths and real Urdu script', () => {

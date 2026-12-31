@@ -35,8 +35,8 @@ export const DailyPrayerBar: React.FC = () => {
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
     const saved = localStorage.getItem('primepipfx_prayer_collapsed');
-    // Phones start with the bar folded (one tap opens it) so the page content is not pushed down.
-    return saved === null ? window.innerWidth < 768 : saved === 'true';
+    // Starts as a short line with the next prayer; one tap opens all five.
+    return saved === null ? true : saved === 'true';
   });
   const [activeAlert, setActiveAlert] = useState<{
     prayerName: string;
@@ -174,31 +174,71 @@ export const DailyPrayerBar: React.FC = () => {
 
   const totalPrayedToday = Object.values(prayerRecord.prayed).filter(Boolean).length;
 
-  if (isCollapsed) {
-    return (
-      <div className="bg-[#050811] border-b border-slate-800/80 px-2.5 sm:px-3 py-0.5 sm:py-1 flex items-center justify-between text-[10px] sm:text-[11px] font-mono-code text-slate-400 select-none">
-        <div className="flex items-center gap-1.5 sm:gap-2 truncate min-w-0">
-          <Moon className="w-3 h-3 text-cyan-400 shrink-0" />
-          <span className="font-bold text-slate-300 shrink-0 text-[10px]">PRAYER:</span>
-          <span className="text-amber-300 truncate text-[10px]">
-            {schedule?.nextPrayer ? `Next: ${schedule.nextPrayer.name} in ${schedule.nextPrayer.timeRemainingStr}` : `${settings.cityName}`}
-          </span>
-          <span className="text-emerald-400 shrink-0 text-[10px]">({totalPrayedToday}/5)</span>
+  // The alert and the settings window belong to both the short line and the full bar.
+  const extras = (<>
+      {/* Pre-Prayer Trading Discipline Warning Banner */}
+      {activeAlert && (
+        <div className="fixed bottom-6 right-6 z-50 max-w-sm bg-slate-950/95 border border-blue-500/60 shadow-2xl p-4 rounded-2xl backdrop-blur flex flex-col gap-2 animate-in fade-in slide-in-from-bottom-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-cyan-400 font-military font-bold text-sm">
+              <ShieldAlert className="w-4 h-4" />
+              <span>{activeAlert.isImminentWarning ? 'PRE-PRAYER POSITION DISCIPLINE' : 'PRAYER TIME ALERT'}</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="px-1.5 py-0.5 rounded text-[9px] font-mono-code bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                Notice {activeAlert.alertCount}/2
+              </span>
+              <button
+                onClick={() => setActiveAlert(null)}
+                className="p-1 text-slate-400 hover:text-slate-200 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+          <p className="text-xs text-slate-200 leading-relaxed font-mono-code">
+            {activeAlert.message}
+          </p>
+          <div className="flex items-center gap-2 pt-1 font-mono-code">
+            <button
+              type="button"
+              onClick={() => {
+                const key = activeAlert.prayerName.toLowerCase() as keyof DailyPrayerRecord['prayed'];
+                if (key in prayerRecord.prayed) {
+                  handleTogglePrayer(key);
+                }
+                setActiveAlert(null);
+              }}
+              className="px-3 py-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-lg text-xs transition cursor-pointer"
+            >
+              ✓ Mark Offered
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveAlert(null)}
+              className="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs transition cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={toggleCollapsed}
-          className="flex items-center gap-1 text-slate-400 hover:text-slate-200 transition cursor-pointer shrink-0 text-[10px] ml-2"
-        >
-          <span className="hidden xs:inline">Expand</span>
-          <ChevronDown className="w-3 h-3" />
-        </button>
-      </div>
-    );
-  }
+      )}
+
+      {/* Global Prayer Settings Modal */}
+      <PrayerSettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
+  </>);
+
+  const chip = (
+    <button type="button" className="pp-link" onClick={toggleCollapsed} aria-expanded={!isCollapsed} data-testid="prayer-toggle" title={`Prayer times for ${settings.cityName}. ${totalPrayedToday} of 5 prayed today.`}>
+      <Moon className="h-3.5 w-3.5" />
+      {schedule?.nextPrayer ? <span><b>{schedule.nextPrayer.name}</b> <span className="pp-phone-off">in </span>{schedule.nextPrayer.timeRemainingStr}</span> : <span>Prayer times</span>}
+      <span className="hidden opacity-75 sm:inline">{totalPrayedToday}/5</span>
+    </button>
+  );
+  if (isCollapsed) return <>{chip}{extras}</>;
 
   return (
-    <div className="bg-[#050811] border-b border-slate-800/80 text-[10px] sm:text-[11px] font-mono-code px-2.5 sm:px-3 py-1 flex flex-wrap items-center justify-between gap-y-1 gap-x-2 text-slate-300">
+    <>{chip}<div className="pp-prayer bg-[#050811] text-[10px] sm:text-[11px] font-mono-code px-2.5 sm:px-3 py-1 flex flex-wrap items-center justify-between gap-y-1 gap-x-2 text-slate-300">
       {/* City selector & Category badge */}
       <div className="flex items-center gap-1.5">
         <div className="flex items-center gap-1 text-cyan-400 font-bold tracking-wider">
@@ -300,56 +340,7 @@ export const DailyPrayerBar: React.FC = () => {
         </button>
       </div>
 
-      {/* Pre-Prayer Trading Discipline Warning Banner */}
-      {activeAlert && (
-        <div className="fixed bottom-6 right-6 z-50 max-w-sm bg-slate-950/95 border border-blue-500/60 shadow-2xl p-4 rounded-2xl backdrop-blur flex flex-col gap-2 animate-in fade-in slide-in-from-bottom-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-cyan-400 font-military font-bold text-sm">
-              <ShieldAlert className="w-4 h-4" />
-              <span>{activeAlert.isImminentWarning ? 'PRE-PRAYER POSITION DISCIPLINE' : 'PRAYER TIME ALERT'}</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="px-1.5 py-0.5 rounded text-[9px] font-mono-code bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                Notice {activeAlert.alertCount}/2
-              </span>
-              <button
-                onClick={() => setActiveAlert(null)}
-                className="p-1 text-slate-400 hover:text-slate-200 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-          <p className="text-xs text-slate-200 leading-relaxed font-mono-code">
-            {activeAlert.message}
-          </p>
-          <div className="flex items-center gap-2 pt-1 font-mono-code">
-            <button
-              type="button"
-              onClick={() => {
-                const key = activeAlert.prayerName.toLowerCase() as keyof DailyPrayerRecord['prayed'];
-                if (key in prayerRecord.prayed) {
-                  handleTogglePrayer(key);
-                }
-                setActiveAlert(null);
-              }}
-              className="px-3 py-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-lg text-xs transition cursor-pointer"
-            >
-              ✓ Mark Offered
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveAlert(null)}
-              className="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs transition cursor-pointer"
-            >
-              Dismiss
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Global Prayer Settings Modal */}
-      <PrayerSettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
     </div>
+    {extras}</>
   );
 };

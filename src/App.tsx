@@ -1293,8 +1293,8 @@ export default function App() {
       {/* Top Prismatic Ambient Theme Optical Ribbon */}
 
       {/* Global Animated Background Elements with Calibrated Clean Cyber Atmosphere */}
-      <div className="fixed inset-0 pointer-events-none z-0" style={{ background: 'radial-gradient(circle at 18% 30%, rgba(14, 165, 233, 0.05), transparent 45%), radial-gradient(circle at 82% 25%, rgba(168, 85, 247, 0.04), transparent 45%), radial-gradient(circle at 50% 85%, rgba(16, 185, 129, 0.03), transparent 55%)' }}></div>
-      <div className="fixed inset-0 pointer-events-none z-0 opacity-15" style={{ backgroundImage: 'linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px)', backgroundSize: '30px 30px' }}></div>
+      <div data-pp-ambient className="fixed inset-0 pointer-events-none z-0" style={{ background: 'radial-gradient(circle at 18% 30%, rgba(14, 165, 233, 0.05), transparent 45%), radial-gradient(circle at 82% 25%, rgba(168, 85, 247, 0.04), transparent 45%), radial-gradient(circle at 50% 85%, rgba(16, 185, 129, 0.03), transparent 55%)' }}></div>
+      <div data-pp-ambient className="fixed inset-0 pointer-events-none z-0 opacity-15" style={{ backgroundImage: 'linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px)', backgroundSize: '30px 30px' }}></div>
 
       {/* Navigation HUD Header */}
       <StaticStars />
@@ -1748,18 +1748,7 @@ export default function App() {
           }}
         />
       )}
-      <MobileBottomNav
-        activeTab={activeTab}
-        onSelectTab={handleSelectTab}
-        onOpenNewTrade={() => {
-          setIsEntryModalOpen(true);
-        }}
-        currentUser={currentUser}
-        onOpenBackupModal={() => setIsBackupModalOpen(true)}
-        onOpenAllCategories={() => setIsAllCategoriesOpen(true)}
-        isDemoMode={isDemoMode}
-        onLogout={currentUser ? handleLogout : undefined}
-      />
+      <MobileBottomNav activeTab={activeTab} onSelectTab={handleSelectTab} onOpenNewTrade={() => setIsEntryModalOpen(true)} onOpenAllCategories={() => setIsAllCategoriesOpen(true)} />
 
       {/* All 21 Categories Directory Modal */}
       <AllCategoriesModal

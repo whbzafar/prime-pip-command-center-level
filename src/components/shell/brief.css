@@ -1,0 +1,43 @@
+.pp-brief-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border-color)); background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--ink); font: 500 13px/1 var(--pp-ui); letter-spacing: 0; text-transform: none; white-space: nowrap; cursor: pointer; flex: none; }
+.pp-brief-btn:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.pp-brief-btn svg { color: var(--accent); }
+.pp-brief-btn:focus-visible, .pp-brief button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.pp-brief { margin: auto; width: min(640px, calc(100vw - 24px)); max-height: min(86dvh, 820px); padding: 0; overflow: hidden; flex-direction: column; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-surface); color: var(--ink); font-family: var(--pp-ui); }
+.pp-brief[open] { display: flex; }
+.pp-brief::backdrop { background: rgb(4 8 14 / .66); }
+.pp-brief-top { flex: none; display: flex; align-items: center; gap: 12px; padding: 14px 14px 14px 22px; border-bottom: 1px solid var(--border-color); }
+.pp-brief-top h2 { flex: 1; min-width: 0; font-size: 18px; font-weight: 600; line-height: 1.3; }
+.pp-brief-lang { display: flex; padding: 2px; border-radius: 7px; background: var(--bg); }
+.pp-brief-lang button { height: 28px; padding: 0 12px; border-radius: 5px; font-size: 13px; color: var(--ink-muted); cursor: pointer; }
+.pp-brief-lang button[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 22%, var(--bg-surface)); color: var(--ink); }
+.pp-brief-x { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 6px; color: var(--ink-muted); cursor: pointer; }
+.pp-brief-x:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
+.pp-brief-body { overflow-y: auto; overscroll-behavior: contain; padding: 18px 22px 24px; font-size: 15px; line-height: 1.6; }
+.pp-brief-body section + section, .pp-brief-body p + section { margin-top: 20px; }
+.pp-brief-body h3 { margin-bottom: 6px; font-size: 14px; font-weight: 600; color: var(--accent); }
+.pp-brief-body p { max-width: 62ch; }
+.pp-brief-body :is(ol, ul) { padding-inline-start: 1.35em; }
+.pp-brief-body ol { list-style: decimal; }
+.pp-brief-body ul { list-style: disc; }
+.pp-brief-body li { padding-inline-start: 4px; max-width: 60ch; }
+.pp-brief-body li + li { margin-top: 5px; }
+.pp-brief-body li::marker { color: var(--ink-muted); }
+.pp-brief-note { margin-top: 18px; padding: 10px 14px; border-radius: 6px; background: var(--bg); color: var(--ink-muted); font-size: 14px; }
+.pp-brief-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.pp-brief-tools button { min-height: 32px; padding: 4px 11px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13.5px; color: var(--ink-muted); cursor: pointer; }
+.pp-brief-tools button:hover { color: var(--ink); border-color: color-mix(in srgb, var(--accent) 60%, var(--border-color)); }
+.pp-brief-tools button[aria-current] { color: var(--ink); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.pp-brief-choose { padding: 30px 22px 34px; text-align: center; font-size: 15px; line-height: 1.7; }
+.pp-brief-choose div { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 20px auto 0; max-width: 380px; }
+.pp-brief-choose button { min-height: 64px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-elevated); font-size: 18px; font-weight: 500; cursor: pointer; }
+.pp-brief-choose button:hover { border-color: var(--accent); }
+
+/* Nastaliq needs a real Urdu face, larger type and much more line height than Latin. */
+.pp-brief [lang='ur'] { font-family: 'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', 'Urdu Typesetting', serif; }
+.pp-brief-body[lang='ur'] { font-size: 16px; line-height: 2.25; }
+.pp-brief-body[lang='ur'] h3 { font-size: 16px; margin-bottom: 2px; }
+.pp-brief-body[lang='ur'] .pp-brief-tools button { font-family: inherit; font-size: 14px; line-height: 2; padding: 2px 12px 6px; }
+.pp-brief-body[lang='ur'] .pp-brief-note { font-size: 15px; }
+.pp-brief-top h2[lang='ur'] { font-size: 19px; line-height: 2; }
+.pp-brief-lang button[lang='ur'] { line-height: 1.6; padding-bottom: 4px; }

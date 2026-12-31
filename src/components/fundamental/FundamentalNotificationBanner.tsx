@@ -1,3 +1,4 @@
+import { planPriceShort } from '../../config/pricing';
 import React, { useState, useMemo, useEffect } from 'react';
 import { useRankings, type RankedPair } from '../fundamentalAnalysis/LiveBiasStrip';
 import {
@@ -342,7 +343,7 @@ export const FundamentalNotificationBanner: React.FC<FundamentalNotificationBann
         {/* Top Iridescent Accent Line */}
         <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-emerald-400 via-cyan-400 to-rose-400 opacity-90" />
 
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
           {/* Left Title Block with Surprise Notification Icon */}
           <div className="flex items-center gap-3">
             <div className="relative shrink-0">
@@ -400,7 +401,7 @@ export const FundamentalNotificationBanner: React.FC<FundamentalNotificationBann
               <div className="flex items-center gap-2 text-xs font-mono-code">
                 <span className="px-2.5 py-1 rounded-xl bg-slate-900/90 border border-amber-500/30 text-amber-300/90 text-[11px] flex items-center gap-1.5">
                   <Lock className="w-3 h-3 text-amber-400" />
-                  <span>Subscription Required ($200 · $100 with a code)</span>
+                  <span>Subscription Required ({planPriceShort()})</span>
                 </span>
               </div>
             ) : (

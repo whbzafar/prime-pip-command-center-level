@@ -1,11 +1,12 @@
 name: market-lab
-# Collects the data of the Market Lab category from public sources and publishes one small file to the `market-lab` branch.
+# Collects the data of the Market Lab category (market-lab.json) and of the tool builder of the Pro Evolution Engine (builder.json)
+# from public sources and publishes both small files to the `market-lab` branch.
 on:
   schedule:
     - cron: '23 */2 * * *'
   push:
     branches: [main]
-    paths: ['scripts/collect-market-lab.mjs', '.github/workflows/market-lab.yml']
+    paths: ['scripts/collect-market-lab.mjs', 'scripts/collect-builder.mjs', '.github/workflows/market-lab.yml']
   workflow_dispatch: {}
 permissions:
   contents: write
@@ -19,11 +20,14 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: node scripts/collect-market-lab.mjs out/market-lab.json
+      - name: Data for the tool builder
+        # If nothing answers, the file of the last run is published again, so a bad hour never removes it.
+        run: node scripts/collect-builder.mjs out/builder.json || curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/market-lab/builder.json" -o out/builder.json || true
       - name: Publish snapshot branch
         run: |
           cd out
           git init -q -b market-lab
           git config user.name "lab-bot"; git config user.email "bot@users.noreply.github.com"
-          git add market-lab.json
+          git add -A
           git commit -qm "market lab snapshot $(date -u +%FT%TZ)"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" market-lab
