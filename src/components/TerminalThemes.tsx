@@ -5,8 +5,9 @@ import { getStoredUser } from '../utils/authClient';
 import { DEFAULT_THEME, LOOK_BEFORE, ORIGINAL_LOOK, TERMINAL_THEMES, applyTerminalTheme, chosenTheme, mix, settleLook } from '../utils/terminalThemes';
 import { applyInterfaceTemplate } from '../data/interfaceTemplates';
 import './TerminalThemes.css';
-import './PrimePro.css';
+import './PrimeAurora.css';
 
+const INVITED = 'ppfx_look_invited_aurora';
 const brightness = () => { const n = Number(localStorage.getItem('primepipfx_brightness') || 104); return n >= 60 && n <= 160 ? n : 104; };
 
 /**
@@ -19,6 +20,14 @@ export function TerminalThemes() {
   const [id, setId] = useState(() => { settleLook(userId); return chosenTheme(userId); });
   const [show, open] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  // Whoever has a look of their own keeps it, and is asked once whether they want to see the new standard look.
+  const [invite, setInvite] = useState<'ask' | 'trying' | null>(null);
+  const mine = useRef(id);
+  useEffect(() => {
+    try { if (id === DEFAULT_THEME || localStorage.getItem(INVITED)) return; } catch { return; }
+    const t = setTimeout(() => setInvite('ask'), 2500); return () => clearTimeout(t);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const answered = () => { setInvite(null); try { localStorage.setItem(INVITED, '1'); } catch {} };
 
   useLayoutEffect(() => {
     applyTerminalTheme(id, undefined, brightness());
@@ -56,6 +65,14 @@ export function TerminalThemes() {
       >
         <Palette size={16} />
       </button>
+      {invite && !show && createPortal(
+        <div className="pp-invite" role="region" aria-label="New look" data-testid="look-invite">
+          <i aria-hidden />
+          <div><b>{invite === 'ask' ? 'The terminal has a fresh new look' : 'How do you like it?'}</b><span>{invite === 'ask' ? 'Your own theme stays unless you change it.' : 'You can switch at any time with the palette button.'}</span></div>
+          {invite === 'ask'
+            ? <><button type="button" onClick={() => { mine.current = id; pick(DEFAULT_THEME); setInvite('trying'); }}>Try the new look</button><button type="button" data-quiet="" onClick={answered}>Keep mine</button></>
+            : <><button type="button" onClick={answered}>Keep the new look</button><button type="button" data-quiet="" onClick={() => { pick(mine.current); answered(); }}>Back to mine</button></>}
+        </div>, document.body)}
       {show &&
         createPortal(
           <dialog

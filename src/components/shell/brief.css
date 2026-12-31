@@ -1,10 +1,10 @@
-.pp-brief-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border-color)); background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--ink); font: 500 13px/1 var(--pp-ui); letter-spacing: 0; text-transform: none; white-space: nowrap; cursor: pointer; flex: none; }
-.pp-brief-btn:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
-.pp-brief-btn svg { color: var(--accent); }
-.pp-brief-btn:focus-visible, .pp-brief button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pp-brief-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--pp-hue, var(--accent)) 45%, var(--border-color)); background: color-mix(in srgb, var(--pp-hue, var(--accent)) 10%, transparent); color: var(--ink); font: 500 13px/1 var(--pp-ui); letter-spacing: 0; text-transform: none; white-space: nowrap; cursor: pointer; flex: none; }
+.pp-brief-btn:hover { background: color-mix(in srgb, var(--pp-hue, var(--accent)) 22%, transparent); }
+.pp-brief-btn svg { color: var(--pp-hue, var(--accent)); }
+.pp-brief-btn:focus-visible, .pp-brief button:focus-visible { outline: 2px solid var(--pp-hue, var(--accent)); outline-offset: 2px; }
 
 /* The surface of the older glass looks is see-through, so it lies on the page colour. */
-.pp-brief { margin: auto; width: min(640px, calc(100vw - 24px)); max-height: min(86dvh, 820px); padding: 0; overflow: hidden; flex-direction: column; border: 1px solid var(--border-color); border-radius: 10px; background: linear-gradient(var(--bg-surface), var(--bg-surface)) var(--bg); color: var(--ink); font-family: var(--pp-ui); }
+.pp-brief { margin: auto; width: min(640px, calc(100vw - 24px)); max-height: min(86dvh, 820px); padding: 0; overflow: hidden; flex-direction: column; border: 1px solid var(--border-color); border-radius: 16px; background: linear-gradient(var(--bg-surface), var(--bg-surface)) var(--bg); color: var(--ink); font-family: var(--pp-ui); }
 .pp-brief[open] { display: flex; }
 .pp-brief::backdrop { background: rgb(4 8 14 / .66); }
 .pp-brief-top { flex: none; display: flex; align-items: center; gap: 12px; padding: 14px 14px 14px 22px; border-bottom: 1px solid var(--border-color); }

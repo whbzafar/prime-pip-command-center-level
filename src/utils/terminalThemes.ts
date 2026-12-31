@@ -18,21 +18,23 @@ export interface TerminalTheme {
   text: string;
   /** Signature colour of the scheme: replaces the app's cyan highlight. */
   accent: string;
+  /** Strong fills keep nearly their full colour instead of sinking into the page. */
+  vivid?: boolean;
   red: string; orange: string; yellow: string; green: string; teal: string;
   cyan?: string; sky: string; blue: string; indigo?: string; purple: string; pink?: string;
 }
 
-/** The look everybody gets who has not chosen one: graphite, one blue, green and red only for gains and losses, amber only for caution. */
-export const DEFAULT_THEME = 'prime-pro';
+/** The look everybody gets who has not chosen one: night blue with a bright cyan, blue and violet. */
+export const DEFAULT_THEME = 'prime-aurora';
 /** Stored when somebody deliberately goes back to the older built-in look. */
 export const ORIGINAL_LOOK = 'original';
 
 export const TERMINAL_THEMES: TerminalTheme[] = [
   {
-    id: DEFAULT_THEME, name: 'Prime Professional', tagline: 'Graphite and blue, calm and clear', finish: 'matte',
-    crust: '#0d1219', base: '#141a23', surface: '#1d2530', overlay: '#2c3746', muted: '#8894a6', text: '#e4e9f0',
-    accent: '#56a3ec', red: '#e8686f', orange: '#d9954a', yellow: '#dcab4b', green: '#41b98c', teal: '#4aa6bd',
-    cyan: '#56a3ec', sky: '#74b5f0', blue: '#4a94df', indigo: '#7f97dd', purple: '#8f96d6', pink: '#a795c8',
+    id: DEFAULT_THEME, name: 'Prime Aurora', tagline: 'Night blue · cyan, blue and violet', finish: 'glass', vivid: true,
+    crust: '#060917', base: '#10163a', surface: '#1a224c', overlay: '#33407a', muted: '#a2afd6', text: '#eef2ff',
+    accent: '#2bd6ff', red: '#ff5c82', orange: '#ff9d52', yellow: '#ffcb4d', green: '#25e6a6', teal: '#2be0d2',
+    cyan: '#2bd6ff', sky: '#62cbff', blue: '#6b93ff', indigo: '#8b83ff', purple: '#b884ff', pink: '#ff74bf',
   },
   {
     id: 'event-horizon', name: 'Event Horizon', tagline: 'Starlight · copper · infinite depth', finish: 'glass',
@@ -128,10 +130,11 @@ const BLACK = '#000000';
 const STEPS = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950] as const;
 
 /** A Tailwind-style 50..950 ramp around one colour (400 is the colour itself) that sinks into the page background. */
-function hueRamp(c: string, base: string): Record<number, string> {
+function hueRamp(c: string, base: string, vivid = false): Record<number, string> {
+  const [s5, s6, s7] = vivid ? [0.04, 0.16, 0.38] : [0.15, 0.35, 0.52];
   return {
     50: mix(c, WHITE, 0.88), 100: mix(c, WHITE, 0.72), 200: mix(c, WHITE, 0.5), 300: mix(c, WHITE, 0.25), 400: c,
-    500: mix(c, base, 0.15), 600: mix(c, base, 0.35), 700: mix(c, base, 0.52), 800: mix(c, base, 0.68),
+    500: mix(c, base, s5), 600: mix(c, base, s6), 700: mix(c, base, s7), 800: mix(c, base, 0.68),
     900: mix(c, base, 0.8), 950: mix(c, base, 0.9),
   };
 }
@@ -158,13 +161,13 @@ export function buildThemeVars(t: TerminalTheme): Record<string, string> {
   const neutral = neutralRamp(t);
   put('slate', neutral); put('gray', neutral); put('zinc', neutral); put('neutral', neutral); put('stone', neutral);
   // The app's own highlight is cyan: it becomes the scheme's signature colour.
-  put('cyan', hueRamp(t.accent === cyan ? cyan : t.accent, t.base));
-  put('sky', hueRamp(t.sky, t.base)); put('blue', hueRamp(t.blue, t.base)); put('teal', hueRamp(t.teal, t.base));
-  put('indigo', hueRamp(indigo, t.base)); put('violet', hueRamp(t.purple, t.base)); put('purple', hueRamp(t.purple, t.base));
-  put('fuchsia', hueRamp(pink, t.base)); put('pink', hueRamp(pink, t.base));
-  put('emerald', hueRamp(t.green, t.base)); put('green', hueRamp(t.green, t.base)); put('lime', hueRamp(t.green, t.base));
-  put('red', hueRamp(t.red, t.base)); put('rose', hueRamp(t.red, t.base));
-  put('amber', hueRamp(t.yellow, t.base)); put('yellow', hueRamp(t.yellow, t.base)); put('orange', hueRamp(t.orange, t.base));
+  put('cyan', hueRamp(t.accent === cyan ? cyan : t.accent, t.base, t.vivid));
+  put('sky', hueRamp(t.sky, t.base, t.vivid)); put('blue', hueRamp(t.blue, t.base, t.vivid)); put('teal', hueRamp(t.teal, t.base, t.vivid));
+  put('indigo', hueRamp(indigo, t.base, t.vivid)); put('violet', hueRamp(t.purple, t.base, t.vivid)); put('purple', hueRamp(t.purple, t.base, t.vivid));
+  put('fuchsia', hueRamp(pink, t.base, t.vivid)); put('pink', hueRamp(pink, t.base, t.vivid));
+  put('emerald', hueRamp(t.green, t.base, t.vivid)); put('green', hueRamp(t.green, t.base, t.vivid)); put('lime', hueRamp(t.green, t.base, t.vivid));
+  put('red', hueRamp(t.red, t.base, t.vivid)); put('rose', hueRamp(t.red, t.base, t.vivid));
+  put('amber', hueRamp(t.yellow, t.base, t.vivid)); put('yellow', hueRamp(t.yellow, t.base, t.vivid)); put('orange', hueRamp(t.orange, t.base, t.vivid));
 
   // The app's own named tokens (src/index.css :root).
   Object.assign(v, {
@@ -206,6 +209,7 @@ export function chosenTheme(userId: string | null | undefined, store: Pick<Stora
     const saved = store?.getItem(`prime:theme:${userId || 'guest'}`) || '';
     if (TERMINAL_THEMES.some((t) => t.id === saved)) return saved;
     if (saved === ORIGINAL_LOOK) return '';
+    if (saved === 'prime-pro') return DEFAULT_THEME; // the grey look that this one replaced
     const template = store?.getItem('primepipfx_theme') || 'aurora';
     return template === 'aurora' ? DEFAULT_THEME : '';
   } catch { return DEFAULT_THEME; }

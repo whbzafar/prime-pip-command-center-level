@@ -22,7 +22,7 @@ import { GlobalSearch } from './GlobalSearch';
 import CommandPalette from './CommandPalette';
 import { BriefHost } from './fundamentalAnalysis/Brief';
 import { CategoryBriefButton, CategoryBriefHost } from './shell/CategoryBrief';
-import { SideNav } from './shell/SideNav';
+import { RowSwitch, SideNav, SideSwitch } from './shell/SideNav';
 import { BrandMark } from './shell/BrandMark';
 import { navCategory, visibleCategories } from '../data/navigation';
 import { openChart } from '../utils/openChart';
@@ -277,6 +277,8 @@ export const Header: React.FC<HeaderProps> = ({
   const categories = React.useMemo(() => visibleCategories(currentUser, (id) => isTabInMode(id, appMode)), [currentUser, appMode]);
   const current = navCategory(activeTab);
   const locked = (id: string) => isCategoryLockedInDemo(id, isDemoMode, currentUser);
+  // The frame of a page takes the colour of its group.
+  React.useEffect(() => { document.documentElement.setAttribute('data-pp-group', current?.owner ? 'owner' : current?.group ?? 'desk'); }, [current?.id]);
   React.useEffect(() => { if (appMode === 'basic' && !isTabInMode(activeTab, 'basic')) switchTab('DASHBOARD'); }, [appMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const open = (id: string) => {
@@ -299,7 +301,9 @@ export const Header: React.FC<HeaderProps> = ({
       <SideNav categories={categories} active={activeTab} onOpen={open} isLocked={locked} />
       <header className="pp-top" data-testid="top-bar">
         <div className="pp-bar">
-          <button type="button" className="shrink-0 cursor-pointer md:hidden" onClick={() => switchTab('DASHBOARD')} aria-label="Go to the dashboard"><BrandMark className="h-7 w-7" /></button>
+          <button type="button" className="pp-bar-brand" onClick={() => switchTab('DASHBOARD')} aria-label="Go to the dashboard"><BrandMark className="h-7 w-7" /></button>
+          <SideSwitch active={activeTab} />
+          {current && <span className="pp-title-icon" aria-hidden>{React.createElement(current.icon, { size: 18, strokeWidth: 2 })}</span>}
           <div className="pp-title">
             <h1>{current?.name ?? 'Prime Pip Command Center'}</h1>
             {current && <p>{current.desc}</p>}
@@ -318,7 +322,7 @@ export const Header: React.FC<HeaderProps> = ({
           <CategoryBriefButton id={activeTab} className="pp-phone-only" />
           <button type="button" className="pp-link" onClick={() => setIsTimeModalOpen(true)} title="Time zone and trading sessions around the world"><Clock className="h-3.5 w-3.5" /><b className="pp-phone-off"><LiveClockText fallback="World clock" /></b><b className="pp-phone-only"><LiveClockText short fallback="Clock" /></b></button>
           <span className="hidden items-center gap-4 md:flex" title="Trading sessions open now, and how long they stay open">
-            {openSessions.map((s) => <span key={s.id} className="inline-flex items-center gap-1.5 whitespace-nowrap"><i className="pp-dot" />{s.name.replace(' Session', '')} <span className="opacity-75">{s.timeRemainingStr}</span></span>)}
+            {openSessions.map((s) => <span key={s.id} className="inline-flex items-center gap-1.5 whitespace-nowrap"><i className="pp-dot" />{s.name.replace(' Session', '')} <span className="pp-closes opacity-75">{s.timeRemainingStr}</span></span>)}
             {!openSessions.length && <span className="inline-flex items-center gap-1.5"><i className="pp-dot" data-off="" />Markets closed</span>}
           </span>
           <DailyPrayerBar />
@@ -341,7 +345,7 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Everything used now and then: sound, brightness, themes, backup */}
       <div className="pp-tools" hidden={!toolsOpen}>
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 flex-wrap">
-          <span className="md:hidden"><ModeSwitch /></span>
+          <span className="inline-flex items-center gap-2 md:hidden"><ModeSwitch /><RowSwitch active={activeTab} /></span>
           {/* Offline/Online Status */}
           <OfflineIndicator />
 

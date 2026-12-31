@@ -1,0 +1,110 @@
+/* "Prime Aurora", the standard look: night blue, one bright blue-to-violet gradient for the main action, electric cyan as highlight.
+   Every menu group has its own colour, and the frame of a page (icon, title, glow) takes the colour of its group. The colour scale comes from
+   src/utils/terminalThemes.ts. Nothing here moves or blurs by itself, so it costs no speed. */
+
+html[data-pp-theme='prime-aurora'] {
+  --font-sans: 'Prime Sans', 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: var(--font-sans);
+  --tracking-wide: 0em; --tracking-wider: 0em; --tracking-widest: .01em;
+  --radius-lg: 10px; --radius-xl: 12px; --radius-2xl: 16px; --radius-3xl: 20px; --radius-btn: 10px;
+  --pp-btn: linear-gradient(100deg, #1b6bf0, #5a4cff 55%, #9a3df0);
+  --pp-line: rgb(142 160 255 / .19);
+  --pp-glass: radial-gradient(90% 130% at 0% 0%, color-mix(in srgb, var(--pp-hue) 20%, transparent), transparent 58%), linear-gradient(160deg, rgb(70 92 190 / .22), rgb(16 22 58 / .5) 60%);
+  --pp-hue: #22d3ff; --pp-hue-2: #4f7dff;
+  --border-color: rgb(142 160 255 / .19) !important;
+  --bg-elevated: #192149 !important;
+  --shadow-surface: none; --glass-blur: none; --glass-blur-sm: none;
+  --pp-brand-bars: #2f7dff; --pp-brand-arrow: #35dcff;
+}
+html[data-pp-theme='prime-aurora'][data-pp-group='markets'], html[data-pp-theme='prime-aurora'] [data-g='markets'] { --pp-hue: #6b93ff; --pp-hue-2: #8f5cff; }
+html[data-pp-theme='prime-aurora'][data-pp-group='research'], html[data-pp-theme='prime-aurora'] [data-g='research'] { --pp-hue: #b884ff; --pp-hue-2: #ff5fb8; }
+html[data-pp-theme='prime-aurora'][data-pp-group='learning'], html[data-pp-theme='prime-aurora'] [data-g='learning'] { --pp-hue: #25e6a6; --pp-hue-2: #22d3ff; }
+html[data-pp-theme='prime-aurora'][data-pp-group='more'], html[data-pp-theme='prime-aurora'] [data-g='more'] { --pp-hue: #ffc845; --pp-hue-2: #ff7d5c; }
+html[data-pp-theme='prime-aurora'] [data-g='desk'] { --pp-hue: #22d3ff; --pp-hue-2: #4f7dff; }
+html[data-pp-theme='prime-aurora'][data-pp-group='owner'], html[data-pp-theme='prime-aurora'] [data-g='owner'] { --pp-hue: #ff6b96; --pp-hue-2: #a866ff; }
+
+/* The night sky behind everything: painted once, does not scroll or move */
+html[data-pp-theme='prime-aurora'] { background: var(--pp-theme-crust); }
+html[data-pp-theme='prime-aurora'] body { background: transparent !important; font-family: var(--font-sans); letter-spacing: 0; font-variant-numeric: tabular-nums; }
+html[data-pp-theme='prime-aurora'] body::before {
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(52% 58% at 20% 0%, color-mix(in srgb, var(--pp-hue) 34%, transparent), transparent 74%),
+    radial-gradient(48% 62% at 102% 14%, color-mix(in srgb, var(--pp-hue-2) 46%, transparent), transparent 72%),
+    radial-gradient(60% 60% at 70% 106%, rgb(20 214 190 / .24), transparent 72%),
+    radial-gradient(46% 56% at 14% 100%, rgb(140 66 255 / .3), transparent 72%),
+    var(--pp-theme-crust);
+}
+html[data-pp-theme='prime-aurora'] .prime-command-shell { background: none; }
+html[data-pp-theme='prime-aurora'] body [data-pp-stars], html[data-pp-theme='prime-aurora'] [data-pp-ambient], html[data-pp-theme='prime-aurora'] .prime-command-shell::before, html[data-pp-theme='prime-aurora'] .prime-command-shell::after,
+html[data-pp-theme='prime-aurora'] :is(#ppfx-spot, #ppfx-aurora-canvas, #ppfx-space, #ppfx-space-objects) { display: none !important; }
+
+/* Type: one family, sentence case, nothing smaller than readable */
+html[data-pp-theme='prime-aurora'] body :is(.font-military, .font-mono-code, .font-display, .font-mono, .font-sans, code, kbd):not([lang='ur'] *) { font-family: var(--font-sans); }
+html[data-pp-theme='prime-aurora'] body :is(pre, .monaco-editor, [data-code], textarea[spellcheck='false']) { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+html[data-pp-theme='prime-aurora'] body .uppercase { text-transform: none; }
+html[data-pp-theme='prime-aurora'] body .uppercase::first-letter { text-transform: uppercase; }
+html[data-pp-theme='prime-aurora'] body [class*='tracking-['] { letter-spacing: 0; }
+html[data-pp-theme='prime-aurora'] body :is(.text-\[6px\], .text-\[7px\], .text-\[7\.5px\], .text-\[8px\], .text-\[8\.5px\]) { font-size: 10.5px; }
+html[data-pp-theme='prime-aurora'] body :is(.text-\[9px\], .text-\[9\.5px\], .text-\[10px\], .text-\[10\.5px\]) { font-size: 11.5px; }
+html[data-pp-theme='prime-aurora'] body .text-\[11px\] { font-size: 12px; }
+html[data-pp-theme='prime-aurora'] body :is(.animate-bounce) { animation: none; }
+html[data-pp-theme='prime-aurora'] body .animate-ping { display: none; }
+html[data-pp-theme='prime-aurora'] body :is([class*='shadow-[0_0'], [class*='shadow-[inset']):not(button, a) { box-shadow: none; }
+
+/* Cards: tinted glass with a lit upper edge */
+html[data-pp-theme='prime-aurora'] .prime-command-shell :is(.prime-card, .prime-card-elevated, .prime-premium-card, .prime-glass-card, .prime-glass-surface, .prime-gradient-box, .prime-gold-accent-box, .prime-liquid-glass, .prime-data-glass) {
+  background: var(--pp-glass); border-color: var(--pp-line); border-radius: 16px; box-shadow: inset 0 1px 0 rgb(255 255 255 / .08), 0 14px 34px rgb(3 6 28 / .34); backdrop-filter: none;
+}
+html[data-pp-theme='prime-aurora'] .prime-command-shell :is(.prime-card, .prime-card-elevated, .prime-premium-card, .prime-glass-card, .prime-glass-surface, .prime-gradient-box, .prime-gold-accent-box, .prime-liquid-glass, .prime-data-glass, .prime-light-sweep, .prime-shimmer-top)::before,
+html[data-pp-theme='prime-aurora'] .prime-command-shell :is(.prime-card, .prime-card-elevated, .prime-premium-card, .prime-glass-card, .prime-glass-surface, .prime-gradient-box, .prime-gold-accent-box, .prime-liquid-glass, .prime-data-glass, .prime-light-sweep, .prime-shimmer-top)::after { display: none; }
+html[data-pp-theme='prime-aurora'] .prime-command-shell .prime-card-interactive:hover { transform: none; border-color: color-mix(in srgb, var(--pp-hue) 60%, transparent); box-shadow: inset 0 1px 0 rgb(255 255 255 / .1), 0 16px 38px color-mix(in srgb, var(--pp-hue) 16%, rgb(3 6 28 / .3)); }
+/* Panels written in the app's darkest colours become the same glass. Menus, pop-ups and sticky heads stay solid so that nothing shines through. */
+html[data-pp-theme='prime-aurora'] main :is([class^='bg-slate-9'], [class*=' bg-slate-9'], [class*='bg-[#0'], [class*='bg-[#10'], [class*='bg-[#11'], [class*='bg-[#12'], [class*='bg-[var(--bg'], .psychology-calm-card):not([class*='bg-[#00'], .fixed, .fixed *, .absolute, .sticky, dialog, dialog *, [role='dialog'], [role='dialog'] *, .pp-keep) { background-color: rgb(20 28 70 / .5) !important; }
+html[data-pp-theme='prime-aurora'] main :is(div, section, article, form, aside):is([class*='rounded-xl'], [class*='rounded-2xl'], [class*='rounded-3xl']):is([class^='bg-slate-9'], [class*=' bg-slate-9'], [class*='bg-[#0'], [class*='bg-[#10'], [class*='bg-[#11']):not(.fixed, .fixed *, .absolute, .sticky, dialog, dialog *, [role='dialog'], [role='dialog'] *, .pp-keep, [class*='bg-gradient'], [class*='bg-[radial']) { background-image: radial-gradient(80% 120% at 0% 0%, color-mix(in srgb, var(--pp-hue) 13%, transparent), transparent 62%); box-shadow: inset 0 1px 0 rgb(255 255 255 / .08); }
+html[data-pp-theme='prime-aurora'] main [class*='bg-gradient-to-']:is([class*='from-slate-9'], [class*='from-[#0'], [class*='from-[#1']):not(.fixed, .fixed *, .absolute, .sticky, dialog, dialog *, [role='dialog'], [role='dialog'] *, .pp-keep, .pointer-events-none, button, a) { background-image: linear-gradient(110deg, color-mix(in srgb, var(--pp-hue) 17%, transparent), transparent 46%, color-mix(in srgb, var(--pp-hue-2) 20%, transparent)); background-color: rgb(18 25 66 / .5); }
+html[data-pp-theme='prime-aurora'] main .bg-slate-800:is(.h-1, .h-1\.5, .h-2, .h-2\.5, .h-3, [class*='rounded-full']):not(button) { background-color: rgb(150 168 255 / .17) !important; }
+
+html[data-pp-theme='prime-aurora'] main thead:is(.sticky, .bg-slate-950, .bg-slate-900), html[data-pp-theme='prime-aurora'] main thead :is(tr, th):is([class*='bg-slate-9'], [class*='bg-[#']) { background-color: #131a42 !important; }
+
+/* The main action, everywhere the same */
+html[data-pp-theme='prime-aurora'] body .prime-btn-primary, html[data-pp-theme='prime-aurora'] body :is(button, a):is(.bg-blue-500, .bg-blue-600, .bg-blue-400, .bg-cyan-500, .bg-cyan-400, .bg-cyan-300, .bg-cyan-600, .bg-sky-500, .bg-sky-400, .bg-sky-300, .bg-teal-500, .bg-teal-400, .bg-violet-600, .bg-violet-500, .bg-violet-400, .bg-fuchsia-500, .bg-fuchsia-400, .bg-indigo-500, .from-teal-400, .from-teal-500, .from-cyan-300, .from-cyan-400, .from-cyan-500, .from-blue-500, .from-blue-600, .from-sky-400, .from-sky-500, .from-violet-500, .from-violet-600, .from-fuchsia-500, .from-indigo-500):not([class*='border-l-'], [data-brief], .pp-keep) {
+  background-color: transparent; background-image: var(--pp-btn); border-color: transparent; color: #fff; font-family: var(--font-sans); font-weight: 650; letter-spacing: 0; box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), 0 6px 18px rgb(77 76 255 / .32);
+}
+html[data-pp-theme='prime-aurora'] body .prime-btn-primary { border-radius: 10px; }
+html[data-pp-theme='prime-aurora'] body :is(.prime-btn-primary, button:is(.bg-blue-500, .bg-blue-600, .bg-blue-400, .bg-cyan-500, .bg-cyan-400, .bg-cyan-300, .bg-cyan-600, .bg-sky-500, .bg-sky-400, .bg-sky-300, .bg-teal-500, .bg-teal-400, .bg-violet-600, .bg-violet-500, .bg-violet-400, .bg-fuchsia-500, .bg-fuchsia-400, .bg-indigo-500, .from-teal-400, .from-teal-500, .from-cyan-300, .from-cyan-400, .from-cyan-500, .from-blue-500, .from-blue-600, .from-sky-400, .from-sky-500, .from-violet-500, .from-violet-600, .from-fuchsia-500, .from-indigo-500), a:is(.bg-blue-500, .bg-blue-600, .bg-blue-400, .bg-cyan-500, .bg-cyan-400, .bg-cyan-300, .bg-cyan-600, .bg-sky-500, .bg-sky-400, .bg-sky-300, .bg-teal-500, .bg-teal-400, .bg-violet-600, .bg-violet-500, .bg-violet-400, .bg-fuchsia-500, .bg-fuchsia-400, .bg-indigo-500, .from-teal-400, .from-teal-500, .from-cyan-300, .from-cyan-400, .from-cyan-500, .from-blue-500, .from-blue-600, .from-sky-400, .from-sky-500, .from-violet-500, .from-violet-600, .from-fuchsia-500, .from-indigo-500)):hover { transform: none; filter: brightness(1.12); }
+html[data-pp-theme='prime-aurora'] body :is(button, a):is(.bg-blue-500, .bg-blue-600, .bg-blue-400, .bg-cyan-500, .bg-cyan-400, .bg-cyan-300, .bg-cyan-600, .bg-sky-500, .bg-sky-400, .bg-sky-300, .bg-teal-500, .bg-teal-400, .bg-violet-600, .bg-violet-500, .bg-violet-400, .bg-fuchsia-500, .bg-fuchsia-400, .bg-indigo-500, .from-teal-400, .from-teal-500, .from-cyan-300, .from-cyan-400, .from-cyan-500, .from-blue-500, .from-blue-600, .from-sky-400, .from-sky-500, .from-violet-500, .from-violet-600, .from-fuchsia-500, .from-indigo-500):not(.pp-keep) :is(.text-slate-950, .text-black, svg:not([class*='text-'])) { color: #fff; }
+html[data-pp-theme='prime-aurora'] body .prime-btn-secondary { font-family: var(--font-sans); letter-spacing: 0; box-shadow: none; border-radius: 10px; }
+
+/* Buttons at the top right */
+html[data-pp-theme='prime-aurora'] .ppfx-global-float { gap: 6px; }
+html[data-pp-theme='prime-aurora'] .ppfx-global-float button[class*='rounded-xl'][class*='p-2'] { border-color: var(--pp-line); background: rgb(44 55 130 / .42); border-radius: 10px; }
+html[data-pp-theme='prime-aurora'] .ppfx-global-float button[class*='p-2']:hover { background: rgb(74 90 200 / .5); }
+html[data-pp-theme='prime-aurora'] #ppfx-netbar i { background: var(--pp-btn); box-shadow: none; }
+html[data-pp-theme='prime-aurora'] .ppfx-sbt-glow { animation: none; box-shadow: none !important; border-color: var(--pp-line); background-image: linear-gradient(90deg, rgb(255 190 60 / .16), rgb(13 17 46 / .7) 30% 70%, rgb(34 211 255 / .14)); }
+html[data-pp-theme='prime-aurora'] .ppfx-sbt-glow :is(::before, ::after) { display: none; }
+html[data-pp-theme='prime-aurora'] [data-testid='demo-banner'] button:last-child { background: var(--pp-btn); color: #fff; }
+
+/* The frame: menu and title bar in the colour of the open group */
+html[data-pp-theme='prime-aurora'] .pp-side { background: linear-gradient(180deg, rgb(17 24 62 / .72), rgb(9 12 34 / .8)); border-color: var(--pp-line); }
+html[data-pp-theme='prime-aurora'] .pp-top { background: rgb(10 14 40 / .5); }
+html[data-pp-theme='prime-aurora'] .pp-top::after { content: ''; position: absolute; inset: auto 0 -1px; height: 1px; background: linear-gradient(90deg, var(--pp-hue), var(--pp-hue-2) 38%, transparent 82%); }
+html[data-pp-theme='prime-aurora'] .pp-tabs { background: rgb(28 36 96 / .46); border-radius: 13px; }
+html[data-pp-theme='prime-aurora'] .pp-tabs button { border-radius: 9px; }
+html[data-pp-theme='prime-aurora'] .pp-tabs button[aria-selected='true'] { background: linear-gradient(100deg, color-mix(in srgb, var(--pp-hue) 34%, transparent), color-mix(in srgb, var(--pp-hue-2) 26%, transparent)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pp-hue) 45%, transparent); }
+html[data-pp-theme='prime-aurora'] .pp-tabs button[aria-selected='true'] svg { color: var(--pp-hue); }
+
+/* The older light looks: the dark star scene behind the page and panels with their own dark hex colours made dark text unreadable. */
+html[data-brightness-mode='bright']:not([data-pp-theme]) body [data-pp-stars],
+html[data-brightness-mode='bright']:not([data-pp-theme]) .prime-command-shell:is(*, *)::before,
+html[data-brightness-mode='bright']:not([data-pp-theme]) .prime-command-shell:is(*, *)::after { display: none !important; }
+html[data-brightness-mode='bright']:not([data-pp-theme]) .prime-command-shell { background: var(--bg); }
+html[data-brightness-mode='bright']:not([data-pp-theme]) body :is([class*='bg-[#0'], [class*='bg-[#10'], [class*='bg-[#11'], [class*='bg-[#12']):not([class*='bg-[#00'], [class*='hover:bg-[#'], .pp-keep) { background-color: var(--bg-surface); }
+html[data-brightness-mode='bright']:not([data-pp-theme]) body :is([class*='bg-gradient-to-'], [class*='bg-linear-to-']):is([class*='from-slate-9'], [class*='via-slate-9'], [class*='to-slate-9'], [class*='from-[#0'], [class*='via-[#0'], [class*='to-[#0'], [class*='from-[#1'], [class*='via-[#1'], [class*='to-[#1']):not(.pointer-events-none, .bg-clip-text, .ppfx-sbt-glow) { background-image: none; background-color: var(--bg-surface); }
+html[data-brightness-mode='bright']:not([data-pp-theme]) body :is(.text-amber-100, .text-amber-200, .text-amber-200\/80, .text-amber-200\/90) { color: #7a4a06; }
+html[data-brightness-mode='bright']:not([data-pp-theme]) body :is([class^='bg-slate-9'], [class*=' bg-slate-9'], .prime-gradient-box, .prime-premium-card):not(.fixed) { background-image: none; background-color: var(--bg-surface); }
+html[data-brightness-mode='bright']:not([data-pp-theme]) body :is([class^='bg-slate-8'], [class*=' bg-slate-8']) { background-color: color-mix(in srgb, var(--ink) 12%, var(--bg-surface)); }
+html[data-brightness-mode='bright']:not([data-pp-theme]) body .ppfx-sbt-glow { background-color: #0b1220; color: #e2e8f0; }
+html[data-brightness-mode='bright']:not([data-pp-theme]) main :is(h1, h2, h3, h4, .font-military).text-xl.text-white:not(button) { color: var(--ink) !important; }
+html[data-brightness-mode='bright']:not([data-pp-theme]) body .ppfx-sbt-glow :is(.text-amber-100, .text-amber-300) { color: #fde68a !important; }
+html[data-brightness-mode='bright']:not([data-pp-theme]) body .ppfx-sbt-glow .ppfx-marquee { color: #e2e8f0 !important; }
