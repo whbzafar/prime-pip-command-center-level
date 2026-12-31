@@ -7,6 +7,7 @@
 //   putcall   options bought for falling against rising prices (Cboe, daily)
 //   policy    how often US newspapers write about uncertain economic policy (Baker, Bloom and Davis, daily)
 //   crypto    mood of the crypto market (alternative.me, daily)
+//   listings  companies that are new on the US exchanges or about to come (Nasdaq); has no recipe, the builder shows it by itself
 // To add a source: add one function here. If no recipe knows the table, the builder shows it as a plain list by itself (give it `title`, `columns` and `rows`).
 // A source that forbids passing its data on (such as the SPDR gold fund's file) is not used.
 import fs from 'node:fs';
@@ -22,7 +23,8 @@ async function get(url, { as = 'json', tries = 3, ...o } = {}) {
     catch (e) { if (i >= tries) throw new Error(`${new URL(url).hostname}: ${e.message}`); await wait(1500 * i); }
   }
 }
-export const tickers = (source) => [...new Set([...source.matchAll(/ticker: *'([A-Z.-]+)'/g)].map((m) => m[1]))];
+/** The US companies of this terminal, read from its own lists. */
+export const tickers = (source) => [...new Set([...source.matchAll(/(?:ticker: *|\bus\()'([A-Z.-]+)'/g)].map((m) => m[1].replace('-', '.')))];
 
 /** Pure: only real purchases and sales on the open market. Grants, taxes paid in shares and options say nothing about what a manager thinks of the price. */
 export function insiderRow(symbol, rows, now, days = 90) {
@@ -46,13 +48,16 @@ export function shortRows(all) {
 async function shorts(list) {
   const j = await get('https://api.finra.org/data/group/otcMarket/name/consolidatedShortInterest', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ limit: 1000, dateRangeFilters: [{ fieldName: 'settlementDate', startDate: iso(Date.now() - 50 * DAY), endDate: iso(Date.now()) }], domainFilters: [{ fieldName: 'symbolCode', values: list.map((s) => s.replace('.', '')) }] }) });
-  const r = shortRows(Array.isArray(j) ? j : []); if (r.rows.length < 15) throw new Error(`only ${r.rows.length} shares answered`); return { source: 'FINRA, official short interest', maxAgeDays: 35, ...r };
+  const r = shortRows(Array.isArray(j) ? j : []); if (r.rows.length < Math.min(15, list.length * 0.6)) throw new Error(`only ${r.rows.length} shares answered`); return { source: 'FINRA, official short interest', maxAgeDays: 35, ...r };
 }
 /** Pure: gold in tonnes per country from the IMF's answer (series by country, observations by month). */
 export function goldRows(j) {
   const st = j?.data?.structures?.[0], country = st?.dimensions?.series?.find((x) => x.id === 'COUNTRY')?.values ?? [], months = (st?.dimensions?.observation?.[0]?.values ?? []).map((v) => String(v.value ?? v.id).replace(/^(\d{4})-M(\d{2})$/, '$1-$2')); const TONNE = 32_150.7466;
   const rows = Object.entries(j?.data?.dataSets?.[0]?.series ?? {}).flatMap(([k, v]) => { const l = Object.entries(v.observations).map(([i, o]) => [months[+i], Number(o[0]) / TONNE]).filter(([m, x]) => /^\d{4}-\d{2}$/.test(m) && Number.isFinite(x) && x > 0).sort((a, b) => a[0].localeCompare(b[0])); if (!l.length) return [];
-    const [at, now] = l.at(-1), back = (n) => { const d = new Date(`${at}-15T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() - n); const m = d.toISOString().slice(0, 7); const e = l.find((x) => x[0] === m); return e ? Math.round((now - e[1]) * 10) / 10 : null; };
+    
+    // Now and then a country is stored in the wrong unit for a month (Brazil, November 2026: a thousand times too much). Such a value is passed over.
+    const middle = l.map((x) => x[1]).sort((a, b) => a - b)[l.length >> 1]; const sane = l.filter((x) => x[1] < 9000 && x[1] < middle * 3 && x[1] > middle / 3); if (!sane.length) return [];
+    const [at, now] = sane.at(-1), back = (n) => { const d = new Date(`${at}-15T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() - n); const m = d.toISOString().slice(0, 7); const e = sane.find((x) => x[0] === m); return e ? Math.round((now - e[1]) * 10) / 10 : null; };
     return [{ country: country[+k.split(':')[0]]?.id, at, tonnes: Math.round(now * 10) / 10, quarter: back(3), year: back(12) }]; });
   const asOf = rows.map((r) => r.at).sort().at(-1); const limit = asOf && (() => { const d = new Date(`${asOf}-15T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() - 4); return d.toISOString().slice(0, 7); })();
   return { asOf, rows: rows.filter((r) => r.country && r.at >= limit).sort((a, b) => b.tonnes - a.tonnes) }; // countries that report late by more than four months are left out
@@ -74,11 +79,24 @@ export const policyRows = (csv, from) => csv.trim().split('\n').slice(1).flatMap
 async function policy() { const rows = policyRows(await get('https://www.policyuncertainty.com/media/All_Daily_Policy_Data.csv', { as: 'text' }) || '', iso(Date.now() - 1100 * DAY)); if (rows.length < 300) throw new Error('too few days'); return { source: 'Economic Policy Uncertainty, Baker, Bloom and Davis', asOf: rows.at(-1).date, maxAgeDays: 14, rows: rows.slice(-800) }; }
 async function crypto() { const j = await get('https://api.alternative.me/fng/?limit=400'); const rows = (j?.data ?? []).map((r) => ({ date: iso(Number(r.timestamp) * 1000), value: Number(r.value) })).filter((r) => r.value >= 0 && r.value <= 100).reverse(); if (rows.length < 30) throw new Error('too few days'); return { source: 'Crypto Fear & Greed Index, alternative.me', asOf: rows.at(-1).date, maxAgeDays: 4, rows }; }
 
+/** Pure: new and coming companies. Empty shells that only look for a company to buy (SPACs) are left out. */
+export function listingRows(j) {
+  const day = (s) => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s || ''); return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : null; }; const shell = /acquisition|\bSPAC\b|blank check|capital corp\b/i;
+  const one = (r, date, state) => ({ company: String(r.companyName || '').slice(0, 60), symbol: r.proposedTickerSymbol || null, date: day(date), price: r.proposedSharePrice ? String(r.proposedSharePrice) : null, size: num(r.dollarValueOfSharesOffered), state });
+  return [...(j?.data?.priced?.rows ?? []).map((r) => one(r, r.pricedDate, 'Listed')), ...(j?.data?.upcoming?.upcomingTable?.rows ?? []).map((r) => one(r, r.expectedPriceDate, 'Coming'))].filter((r) => r.company && r.date && !shell.test(r.company));
+}
+async function listings() {
+  const month = (n) => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); }; const rows = []; let read = 0;
+  for (const m of [month(-1), month(0), month(1)]) { const j = await get(`https://api.nasdaq.com/api/ipo/calendar?date=${m}`, { tries: 2 }).catch(() => null); if (j?.data) { read++; rows.push(...listingRows(j)); } }
+  if (read < 2) throw new Error('the calendar did not answer');
+  return { source: 'Nasdaq listing calendar', asOf: iso(Date.now()), maxAgeDays: 7, title: ['New companies on the exchange', 'اسٹاک ایکسچینج پر نئی کمپنیاں'], columns: [{ id: 'company', name: 'Company', kind: 'text' }, { id: 'symbol', name: 'Symbol', kind: 'text' }, { id: 'state', name: 'State', kind: 'text' }, { id: 'date', name: 'Day', kind: 'date' }, { id: 'price', name: 'Price ($)', kind: 'text' }, { id: 'size', name: 'Raised', kind: 'dollars' }], rows: rows.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 40) };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const file = process.argv[2] || 'out/builder.json'; const list = tickers(fs.readFileSync(new URL('../server/macro/sources/edgar.ts', import.meta.url), 'utf8')); let old = {};
+  const file = process.argv[2] || 'out/builder.json'; const list = tickers(['sources/edgar.ts', 'universe.ts'].map((f) => fs.readFileSync(new URL(`../server/macro/${f}`, import.meta.url), 'utf8')).join('\n')); let old = {};
   try { old = await get(`https://raw.githubusercontent.com/${REPO}/market-lab/builder.json`, { tries: 1 }) || {}; } catch { /* first run */ }
   const out = { version: 1, generatedAt: new Date().toISOString(), tables: {} };
-  for (const [id, fn] of Object.entries({ insiders, shorts, gold, putcall, policy, crypto })) {
+  for (const [id, fn] of Object.entries({ insiders, shorts, gold, putcall, policy, crypto, listings })) {
     const before = old.tables?.[id];
     try { out.tables[id] = { ok: true, at: new Date().toISOString(), ...await fn(list, before) }; console.log(`${id}: ok, ${out.tables[id].rows.length} rows, as of ${out.tables[id].asOf}`); }
     catch (e) { const error = String(e.message).slice(0, 200); console.log(`${id}: ${error}`); out.tables[id] = before?.rows ? { ...before, ok: false, error } : { ok: false, error }; }
