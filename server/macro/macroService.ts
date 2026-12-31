@@ -400,6 +400,8 @@ export function stopMacroScheduler(): void {
   timer = null;
 }
 
+/** Whether an indicator reads a title depends on the title alone, and the same few thousand come back every month: each is compared once. */
+const titleRead = new Map<string, boolean>();
 /** Calendar titles with a released value that no concept matched — for coverage audits. */
 export function unmatchedCalendarTitles(): Record<string, string[]> {
   const out: Record<string, Set<string>> = {};
@@ -407,7 +409,8 @@ export function unmatchedCalendarTitles(): Record<string, string[]> {
   const concepts = Object.keys(CONCEPTS);
   for (const e of getAllEvents()) {
     if (e.actual === null) continue;
-    const hit = concepts.some((c) => patternsFor(c, e.country).some((p) => eventMatches(e, p, CONCEPTS[c])));
+    const name = `${e.country}|${e.key}|${e.indicatorKey}`; let hit = titleRead.get(name);
+    if (hit === undefined) { hit = concepts.some((c) => patternsFor(c, e.country).some((p) => eventMatches(e, p, CONCEPTS[c]))); titleRead.set(name, hit); }
     if (!hit) (out[e.country] ||= new Set()).add(e.title);
   }
   return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, Array.from(v).sort()]));
