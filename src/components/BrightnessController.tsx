@@ -344,7 +344,7 @@ export const BrightnessController: React.FC<BrightnessControllerProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  const next = isBrightMode ? 'linear-obsidian' : 'nordic-glacier';
+                  const next = isBrightMode ? 'aurora' : 'nordic-glacier';
                   onThemeChange(next);
                   applyInterfaceTemplate(next, level);
                 }}
@@ -353,7 +353,7 @@ export const BrightnessController: React.FC<BrightnessControllerProps> = ({
                 {isBrightMode ? (
                   <>
                     <Moon className="w-3.5 h-3.5 text-indigo-400" />
-                    <span>Switch to Dark Mode (Linear Titanium)</span>
+                    <span>Switch to dark mode</span>
                   </>
                 ) : (
                   <>

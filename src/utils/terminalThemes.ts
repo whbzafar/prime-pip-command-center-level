@@ -211,6 +211,27 @@ export function chosenTheme(userId: string | null | undefined, store: Pick<Stora
   } catch { return DEFAULT_THEME; }
 }
 
+/** Looks that nobody had to pick: the terminal's own buttons (Restore, Generate, day and night) and old fallbacks saved them. */
+const OWN_LOOKS = ['liquid-glass-ui-kit', 'liquid-glass-neon', 'midnight', 'linear-obsidian'];
+export const LOOK_BEFORE = 'ppfx_look_before';
+const LOOK_SETTLED = 'ppfx_look_settled';
+
+/**
+ * Runs once per device: whoever still sits on one of those looks gets the standard look too, and the old one is kept for
+ * "Use the older look". A theme or template that somebody picked is never touched, and neither is anything picked afterwards.
+ */
+export function settleLook(userId: string | null | undefined, store: Pick<Storage, 'getItem' | 'setItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): void {
+  try {
+    if (!store || store.getItem(LOOK_SETTLED) || store.getItem(`prime:theme:${userId || 'guest'}`)) return;
+    const template = store.getItem('primepipfx_theme') || '';
+    store.setItem(LOOK_SETTLED, '1');
+    if (OWN_LOOKS.includes(store.getItem('primepipfx_restore_theme') || '')) store.setItem('primepipfx_restore_theme', 'aurora');
+    if (!OWN_LOOKS.includes(template)) return;
+    store.setItem(LOOK_BEFORE, template);
+    store.setItem('primepipfx_theme', 'aurora');
+  } catch { /* storage blocked */ }
+}
+
 /** The brightness control (60 to 160, 104 is normal) lifts or lowers the surfaces of a theme, never its text or signal colours. */
 export function withBrightness(t: TerminalTheme, brightness: number): TerminalTheme {
   const by = Math.max(-44, Math.min(56, brightness - 104)); if (!by) return t;

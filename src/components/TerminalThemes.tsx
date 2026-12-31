@@ -2,7 +2,8 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Palette, Check, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { getStoredUser } from '../utils/authClient';
-import { DEFAULT_THEME, ORIGINAL_LOOK, TERMINAL_THEMES, applyTerminalTheme, chosenTheme, mix } from '../utils/terminalThemes';
+import { DEFAULT_THEME, LOOK_BEFORE, ORIGINAL_LOOK, TERMINAL_THEMES, applyTerminalTheme, chosenTheme, mix, settleLook } from '../utils/terminalThemes';
+import { applyInterfaceTemplate } from '../data/interfaceTemplates';
 import './TerminalThemes.css';
 import './PrimePro.css';
 
@@ -15,7 +16,7 @@ const brightness = () => { const n = Number(localStorage.getItem('primepipfx_bri
 export function TerminalThemes() {
   const userId = getStoredUser()?.id;
   const key = 'prime:theme:' + (userId || 'guest');
-  const [id, setId] = useState(() => chosenTheme(userId));
+  const [id, setId] = useState(() => { settleLook(userId); return chosenTheme(userId); });
   const [show, open] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
 
@@ -38,6 +39,9 @@ export function TerminalThemes() {
     setId(next);
     try {
       localStorage.setItem(key, next || ORIGINAL_LOOK);
+      // The older look is the one this person had before the standard look came.
+      const before = next ? null : localStorage.getItem(LOOK_BEFORE);
+      if (before) { localStorage.removeItem(LOOK_BEFORE); applyInterfaceTemplate(before, brightness()); }
     } catch {}
   };
 

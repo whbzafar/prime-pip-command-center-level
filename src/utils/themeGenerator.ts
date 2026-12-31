@@ -27,7 +27,7 @@ export function getStoredRestoreTheme(): string {
       return saved;
     }
   } catch {}
-  return 'midnight';
+  return 'aurora';
 }
 
 /**
@@ -76,7 +76,7 @@ export function generateLiquidGlassTheme(): { themeId: string; previousThemeId: 
  * Restores the application to the previous theme prior to generating Liquid Glass UI
  */
 export function restorePreviousTheme(): { restoredThemeId: string } {
-  if (typeof document === 'undefined') return { restoredThemeId: 'midnight' };
+  if (typeof document === 'undefined') return { restoredThemeId: 'aurora' };
 
   const targetTheme = getStoredRestoreTheme();
 

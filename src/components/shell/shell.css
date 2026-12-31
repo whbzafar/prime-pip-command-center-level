@@ -83,7 +83,7 @@ html[data-pp-side='rail'] .pp-side-foot { justify-content: center; padding: 10px
 .pp-all-top h2 { font-size: 17px; font-weight: 600; white-space: nowrap; }
 .pp-all-search { flex: 1; max-width: 340px; margin-inline-start: auto; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg); color: var(--ink-muted); }
 .pp-all-search:focus-within { border-color: var(--accent); }
-.pp-all-search input { flex: 1; min-width: 0; background: transparent !important; border: 0; outline: 0; font-size: 14px; color: var(--ink); }
+html .pp-all-search input[type] { flex: 1; min-width: 0; min-height: 0; background: transparent !important; border: 0 !important; outline: 0; box-shadow: none !important; backdrop-filter: none !important; font-size: 14px; color: var(--ink) !important; }
 .pp-all-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 16px 20px 22px; }
 .pp-all-body section + section { margin-top: 20px; }
 .pp-all-body h3 { margin-bottom: 8px; font-size: 13px; font-weight: 500; color: var(--ink-muted); }
@@ -116,7 +116,7 @@ html[data-pp-side='rail'] .pp-side-foot { justify-content: center; padding: 10px
 .pp-search { position: relative; }
 .pp-search form { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 11px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg); color: var(--ink-muted); }
 .pp-search form:focus-within { border-color: var(--accent); }
-.pp-search input { flex: 1; min-width: 0; border: 0 !important; outline: 0 !important; box-shadow: none !important; background: transparent !important; font-size: 13.5px; color: var(--ink); }
+html .pp-search input[type] { flex: 1; min-width: 0; min-height: 0; border: 0 !important; outline: 0 !important; box-shadow: none !important; backdrop-filter: none !important; background: transparent !important; font-size: 13.5px; color: var(--ink) !important; }
 .pp-search-list { position: absolute; inset: calc(100% + 6px) 0 auto auto; z-index: 1200; width: min(380px, 90vw); padding: 5px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-surface); box-shadow: 0 16px 40px rgb(0 0 0 / .4); }
 .pp-search-list button { display: block; width: 100%; padding: 8px 10px; border-radius: 6px; text-align: left; font-size: 13.5px; cursor: pointer; color: var(--ink); }
 .pp-search-list button:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--accent) 14%, transparent); outline: 0; }

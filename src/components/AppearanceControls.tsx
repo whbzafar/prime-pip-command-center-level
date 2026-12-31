@@ -224,7 +224,7 @@ export const AppearanceControls: React.FC<{ isOpen: boolean; onClose: () => void
   isOpen,
   onClose,
 }) => {
-  const [theme, setTheme] = useState<string>(() => readStored('primepipfx_theme', 'liquid-glass-neon'));
+  const [theme, setTheme] = useState<string>(() => readStored('primepipfx_theme', 'aurora'));
   const [hoveredThemeId, setHoveredThemeId] = useState<string | null>(null);
   const [customThemes, setCustomThemes] = useState<InterfaceTemplate[]>(() => getStoredCustomThemes());
   const [brightness, setBrightness] = useState<number>(() => {
@@ -459,7 +459,7 @@ export const AppearanceControls: React.FC<{ isOpen: boolean; onClose: () => void
             <button
               type="button"
               onClick={() => {
-                setTheme('liquid-glass-ui-kit');
+                setTheme('aurora'); // = the standard look
                 setBrightness(104);
               }}
               className="text-[11px] font-mono-code px-2.5 py-1 rounded-lg bg-slate-900/80 hover:bg-slate-800 text-slate-300 border border-slate-700 flex items-center gap-1.5 transition cursor-pointer shrink-0 ml-2"
