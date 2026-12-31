@@ -742,7 +742,7 @@ export const DeveloperAdminPanel: React.FC<DeveloperAdminPanelProps> = ({ curren
           }`}
         >
           <Cpu className="w-4 h-4 text-emerald-400" />
-          PRO EVOLUTION COMMAND CENTER
+          Pro Evolution Engine
         </button>
       </div>
 
@@ -1893,7 +1893,7 @@ export const DeveloperAdminPanel: React.FC<DeveloperAdminPanelProps> = ({ curren
         </div>
       )}
 
-      {/* TAB 7: PRO EVOLUTION COMMAND CENTER */}
+      {/* TAB 7: Pro Evolution Engine */}
       {activeTab === 'EVOLUTION' && (
         <React.Suspense fallback={<p role="status">Opening operations…</p>}><ProEvolutionCommandCenter /></React.Suspense>
       )}

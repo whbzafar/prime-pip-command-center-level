@@ -65,7 +65,10 @@ html[data-pp-side='rail'] .pp-side-foot { justify-content: center; padding: 10px
 @media (max-width: 767px) {
   .pp-bar { min-height: 52px; gap: 8px; padding: 8px calc(var(--pp-float-w, 176px) + 6px) 8px 12px; }
   .pp-title h1 { font-size: 16px; white-space: normal; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-  .pp-status { padding: 4px 12px; gap: 2px 12px; font-size: 12.5px; }
+  .pp-status { padding: 4px 12px; gap: 2px 9px; font-size: 12.5px; }
+  .pp-status .pp-link { gap: 4px; padding: 0 4px; margin: 0 -4px; min-height: 32px; }
+  .pp-status > .pp-grow { display: none; }
+  .pp-status > #mobile-account-manage-btn { margin-inline-start: auto; }
   .pp-tools { padding: 8px 12px; }
   .pp-quick { display: flex; gap: 6px; overflow-x: auto; padding: 6px 12px 8px; border-top: 1px solid var(--border-color); scrollbar-width: none; }
   .pp-quick::-webkit-scrollbar { display: none; }

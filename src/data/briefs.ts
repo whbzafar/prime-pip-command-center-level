@@ -268,13 +268,23 @@ const MARKETS: Record<string, CategoryBrief> = {
 const RESEARCH: Record<string, CategoryBrief> = {
   MARKET_LAB: {
     name: ['Market Lab', 'مارکیٹ لیب'],
-    what: ['Seven tools with real market data. Each one answers one simple question before you trade.', 'اصل مارکیٹ ڈیٹا کے سات ٹولز۔ ہر ٹول ٹریڈ سے پہلے ایک آسان سوال کا جواب دیتا ہے۔'],
+    what: ['Tools with real market data. Each one answers one simple question before you trade.', 'اصل مارکیٹ ڈیٹا کے ٹولز۔ ہر ٹول ٹریڈ سے پہلے ایک آسان سوال کا جواب دیتا ہے۔'],
     how: [
       ['Choose a tool at the top. Under its name you see the question it answers.', 'اوپر سے ٹول چنیں۔ اس کے نام کے نیچے وہ سوال لکھا ہے جس کا وہ جواب دیتا ہے۔'],
       ['Each tool has its own Brief button with a short explanation.', 'ہر ٹول کا اپنا “Brief” بٹن ہے جس میں مختصر وضاحت ہے۔'],
       ['At the bottom you always see the source and when the data was collected.', 'نیچے ہمیشہ ذریعہ اور ڈیٹا لینے کا وقت لکھا ہوتا ہے۔'],
     ],
     why: [['Professional tools that normally cost money, free inside your terminal.', 'پروفیشنل ٹولز جو عام طور پر پیسوں سے ملتے ہیں، یہاں مفت ہیں۔'], ['If a source does not answer, the tool says so. It never shows invented numbers.', 'اگر ذریعہ جواب نہ دے تو ٹول صاف بتا دیتا ہے۔ یہ کبھی فرضی نمبر نہیں دکھاتا۔']],
+  },
+  'MARKET_LAB/auto': {
+    name: ['Built for today', 'آج کے لیے بنے ٹولز'],
+    what: ['Tools the terminal builds by itself. It checks the fresh data every ten minutes and shows only answers that are complete.', 'وہ ٹولز جو ٹرمینل خود بناتا ہے۔ یہ ہر دس منٹ بعد تازہ ڈیٹا دیکھتا ہے اور صرف مکمل جواب دکھاتا ہے۔'],
+    how: [
+      ['Choose a question on the left, for example “Gold check” or “Fear or calm”.', 'بائیں طرف سوال چنیں، مثلاً “Gold check” یا “Fear or calm”۔'],
+      ['Each tool has its own Brief, its source and the date of its data.', 'ہر ٹول کا اپنا Brief، ذریعہ اور ڈیٹا کی تاریخ ہے۔'],
+      ['Come back later: tools appear when new data arrives and leave when it gets too old.', 'بعد میں دوبارہ دیکھیں: نیا ڈیٹا آئے تو ٹول آ جاتا ہے، پرانا ہو جائے تو ہٹ جاتا ہے۔'],
+    ],
+    why: [['You get the answer to today’s questions without searching.', 'آج کے سوالوں کا جواب بغیر ڈھونڈے مل جاتا ہے۔'], ['Nothing old and nothing invented is shown.', 'نہ پرانا ڈیٹا دکھایا جاتا ہے نہ فرضی۔']],
   },
   'MARKET_LAB/surprise': {
     name: ['Surprise index', 'سرپرائز انڈیکس'],
@@ -433,6 +443,18 @@ const LEARNING: Record<string, CategoryBrief> = {
 };
 
 const MORE: Record<string, CategoryBrief> = {
+  'ADMIN/ENGINE': {
+    name: ['Pro Evolution Engine', 'پرو ایوولوشن انجن'],
+    what: ['It watches the terminal, finds what is missing and builds new tools by itself from real data.', 'یہ ٹرمینل پر نظر رکھتا ہے، کمی ڈھونڈتا ہے اور اصل ڈیٹا سے خود نئے ٹولز بناتا ہے۔'],
+    how: [
+      ['“Tool builder” shows what was built, what waits and why. You can switch any tool off.', '“Tool builder” دکھاتا ہے کہ کیا بنا، کیا انتظار میں ہے اور کیوں۔ آپ کوئی بھی ٹول بند کر سکتے ہیں۔'],
+      ['“Feature check” compares your terminal with the large ones and names the gaps.', '“Feature check” آپ کے ٹرمینل کا بڑے ٹرمینلز سے موازنہ کر کے کمی بتاتا ہے۔'],
+      ['“Health” and “Speed” show problems with data and with loading times.', '“Health” اور “Speed” ڈیٹا اور رفتار کے مسئلے دکھاتے ہیں۔'],
+      ['Press “Run scan” to start a check now.', 'ابھی جانچ شروع کرنے کے لیے “Run scan” دبائیں۔'],
+    ],
+    why: [['Members get new tools without any work from you.', 'آپ کی محنت کے بغیر ممبرز کو نئے ٹولز ملتے ہیں۔'], ['Old data never stays on the page.', 'پرانا ڈیٹا کبھی صفحے پر نہیں رہتا۔']],
+    note: ['It builds tables from checked data. It does not write or change the program itself.', 'یہ جانچے ہوئے ڈیٹا سے جدول بناتا ہے۔ یہ خود پروگرام نہیں لکھتا نہ بدلتا ہے۔'],
+  },
   COMMUNITY: {
     name: ['Contacts', 'رابطے'],
     what: ['Meet your classmates: chat, make groups, call and share files.', 'اپنے کلاس فیلوز سے ملیں: چیٹ، گروپ، کال اور فائل شیئر کریں۔'],
@@ -510,4 +532,7 @@ export function groupBrief(id: string): CategoryBrief {
     why: [k?.why ?? ['You see markets that belong together in one list.', 'ایک جیسی مارکیٹس ایک فہرست میں نظر آتی ہیں۔'], ['The group is rebuilt with every fresh calculation and leaves by itself when its data is too old.', 'گروپ ہر تازہ حساب کے ساتھ نیا بنتا ہے، اور ڈیٹا پرانا ہو جائے تو خود ہٹ جاتا ہے۔']],
   };
 }
-export const briefFor = (key: string): CategoryBrief | null => BRIEFS[key] ?? (key.startsWith('GROUP/') ? groupBrief(key.slice(6)) : null);
+/** Briefs that came with the tools the terminal has built by itself (key "AUTO/<id>"). */
+const made = new Map<string, CategoryBrief>();
+export const learnBriefs = (list: { id: string; brief: CategoryBrief }[]) => list.forEach((t) => made.set(`AUTO/${t.id}`, t.brief));
+export const briefFor = (key: string): CategoryBrief | null => BRIEFS[key] ?? made.get(key) ?? (key.startsWith('GROUP/') ? groupBrief(key.slice(6)) : null);

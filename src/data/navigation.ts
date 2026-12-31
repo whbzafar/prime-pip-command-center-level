@@ -26,7 +26,7 @@ export const NAV_CATEGORIES: NavCategory[] = [
   { id: 'BACKTESTING', name: 'Backtesting', desc: 'Practise on past charts, candle by candle.', group: 'markets', icon: PlayCircle, words: 'replay practice' },
   { id: 'FREEHAND_WORKSPACE', name: 'Freehand Canvas', desc: 'Draw and mark your setups freely.', group: 'markets', icon: PenTool, words: 'draw markup' },
   { id: 'META5_PREMIUM', name: 'MT5', desc: 'Open MT5 or MT4 inside the terminal.', group: 'markets', icon: Smartphone, words: 'metatrader mt4 broker' },
-  { id: 'MARKET_LAB', name: 'Market Lab', desc: 'Surprise index, best hours, gold compared, US pulse, bond auctions, earnings and stock screener.', group: 'research', icon: FlaskConical, words: 'surprise earnings screener vix gold silver insiders short interest' },
+  { id: 'MARKET_LAB', name: 'Market Lab', desc: 'Answers to the questions of the day, from real market data.', group: 'research', icon: FlaskConical, words: 'surprise earnings screener vix gold silver insiders short interest' },
   { id: 'RESEARCH', name: 'Academic Research', desc: 'Search scientific papers about markets and trading.', group: 'research', icon: Compass, words: 'papers studies' },
   { id: 'DAILY_DEV', name: 'Daily Development', desc: 'Daily habits, reviews and progress of your discipline.', group: 'research', icon: Award, words: 'habits review routine' },
   { id: 'CALMING_TOOLS', name: 'Trading Tool Suite', desc: 'Breathing, focus and calm before and after trading.', group: 'research', icon: Wind, words: 'calm breathing focus relax' },

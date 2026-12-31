@@ -1,5 +1,4 @@
 import { CategoryBriefButton } from '../shell/CategoryBrief';
-import { briefFor } from '../../data/briefs';
 import { adminData } from './adminData';
 import { fundamentalSymbol } from '../../utils/fundamentalSymbol';
 import { isUserAdmin, getCurrentUser } from '../../utils/authClient';
@@ -45,6 +44,8 @@ const TABS: Array<{ id: Tab; label: string; icon: React.ComponentType<{ classNam
   { id: 'SOURCES', label: 'Sources & Method', icon: ShieldCheck },
 ];
 
+/** Tabs with their own Brief. The others are groups of the same list and are explained in the Brief of Fundamentals. */
+const TOLD: Partial<Record<Tab, string>> = { RANKINGS: 'Top bullish / bearish', PAIRS: 'Pairs', PICKS: 'Top picks', INDIA: 'Indian market', PKNEWS: 'Pakistan news', CORRELATIONS: 'Correlations', JOBS: 'Update jobs' };
 const POLL_NORMAL = 60_000;
 const POLL_HOT = 20_000;
 
@@ -248,7 +249,7 @@ export const FundamentalAnalysisView: React.FC = () => {
         })}
       </div>
 
-      {briefFor(`FUNDAMENTAL_INDICATORS/${tab}`) && tab !== 'SENTIMENT' && <CategoryBriefButton id={`FUNDAMENTAL_INDICATORS/${tab}`} label={`Brief: ${briefFor(`FUNDAMENTAL_INDICATORS/${tab}`)!.name[0]}`} />}
+      {TOLD[tab] && <CategoryBriefButton id={`FUNDAMENTAL_INDICATORS/${tab}`} label={`Brief: ${TOLD[tab]}`} />}
 
       {!ov && (loading || error) && (
         <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-10 text-center">

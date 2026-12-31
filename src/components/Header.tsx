@@ -325,7 +325,7 @@ export const Header: React.FC<HeaderProps> = ({
           <span className="pp-grow" />
           {isLimitReached && <span className="inline-flex items-center gap-1.5 text-rose-400" title="Your own daily limit. Stop for today."><ShieldAlert className="h-3.5 w-3.5" />Daily trade limit reached</span>}
           {account && onOpenAccountManager && (
-            <button type="button" id="mobile-account-manage-btn" className="pp-link" onClick={onOpenAccountManager} title={`${account.accountName}: manage or switch account`}><Wallet className="h-3.5 w-3.5" /><span className="hidden xl:inline">{account.accountName}</span><b className="pp-phone-off">{formatCurrency(account.currentBalance, account.currency)}</b></button>
+            <button type="button" id="mobile-account-manage-btn" className="pp-link" onClick={onOpenAccountManager} title={`${account.accountName}: manage or switch account`}><Wallet className="h-3.5 w-3.5" /><span className="hidden 2xl:inline">{account.accountName}</span><b className="pp-phone-off">{formatCurrency(account.currentBalance, account.currency)}</b></button>
           )}
           {currentUser && (
             <button type="button" className="pp-link" onClick={onOpenProfile} title="Your profile">
@@ -333,8 +333,8 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="hidden max-w-[130px] truncate sm:inline">{currentUser.name || currentUser.username}</span>
             </button>
           )}
-          <button type="button" className="pp-link" onClick={() => setToolsOpen((v) => !v)} aria-expanded={toolsOpen} data-testid="header-tools-toggle" aria-label="Tools"><SlidersHorizontal className="h-3.5 w-3.5" /><span className="pp-phone-off">Tools</span><ChevronDown className={`h-3.5 w-3.5 transition-transform ${toolsOpen ? 'rotate-180' : ''}`} /></button>
-          {currentUser && onLogout && <button type="button" className="pp-link pp-phone-off" onClick={onLogout} title={`Sign out ${currentUser.username}`}><LogOut className="h-3.5 w-3.5" /><span className="hidden xl:inline">Sign out</span></button>}
+          <button type="button" className="pp-link" onClick={() => setToolsOpen((v) => !v)} aria-expanded={toolsOpen} data-testid="header-tools-toggle" aria-label="Tools"><SlidersHorizontal className="h-3.5 w-3.5" /><span className="pp-phone-off">Tools</span><ChevronDown className={`pp-phone-off h-3.5 w-3.5 transition-transform ${toolsOpen ? 'rotate-180' : ''}`} /></button>
+          {currentUser && onLogout && <button type="button" className="pp-link pp-phone-off" onClick={onLogout} title={`Sign out ${currentUser.username}`} aria-label="Sign out"><LogOut className="h-3.5 w-3.5" /><span className="hidden 2xl:inline">Sign out</span></button>}
           {!currentUser && onOpenLogin && <button type="button" className="pp-btn" data-main="" onClick={onOpenLogin}><LogIn className="h-3.5 w-3.5" />Sign in</button>}
         </div>
 

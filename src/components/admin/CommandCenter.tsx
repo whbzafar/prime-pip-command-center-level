@@ -1,15 +1,17 @@
 import React,{useState,useEffect,useRef} from 'react';
-import { Activity, RefreshCw, Radio, ScanLine } from 'lucide-react';
+import { Activity, RefreshCw, ScanLine } from 'lucide-react';
 import { getStoredToken } from '../../utils/authClient';
 import type { Research } from '../../../server/routes/proResearch';
 import type { Finding } from '../../../server/routes/commandCenter';
 import type { CapabilityRow } from '../../../server/routes/capabilities';
 import FeatureCheck from './FeatureCheck';
+import ToolBuilder,{type BuilderReport} from './ToolBuilder';
+import { CategoryBriefButton } from '../shell/CategoryBrief';
 import GeneratedMarkets from '../fundamentalAnalysis/GeneratedMarkets';
 
-type Result={performance:Pick<ReturnType<typeof import("../../../server/agent/core/primeSight").primeSight.report>,"visitors"|"areas"|"findings">;running:boolean;saveFailed:boolean;state:{lastScan:number;scans:number;research:Research[];problem?:string;findings:Finding[];features?:CapabilityRow[];history:{at:number;action:string;count:number;missing:number;issues:number;duration:number}[]}};
+type Result={builder?:BuilderReport;performance:Pick<ReturnType<typeof import("../../../server/agent/core/primeSight").primeSight.report>,"visitors"|"areas"|"findings">;running:boolean;saveFailed:boolean;state:{lastScan:number;scans:number;research:Research[];problem?:string;findings:Finding[];features?:CapabilityRow[];history:{at:number;action:string;count:number;missing:number;issues:number;duration:number}[]}};
 const date=(n:number)=>n?new Date(n).toLocaleString():'Awaiting first check';
-const sections=['Health','Speed','Feature check','Auto categories','Research','History'];
+const sections=['Tool builder','Health','Speed','Feature check','Market groups','Research','History'];
 const coverage=new Set(['Backtesting','Charting','Fundamentals','Yield curves','Sector breadth']);
 const card='rounded-2xl border border-slate-700/70 bg-slate-900/75 p-4';
 export function ProEvolutionCommandCenter(){
@@ -58,16 +60,16 @@ export function ProEvolutionCommandCenter(){
   const listed=(t:string)=>coverage.has(t)||!!st?.features?.some(f=>f.topic===t&&['works','old','ready'].includes(f.state));
   return <section className="rounded-3xl border border-cyan-500/25 bg-slate-950 p-3 sm:p-6 space-y-5 text-slate-100">
     <header className="flex flex-wrap items-center justify-between gap-3">
-      <div><div className="flex gap-2 items-center font-mono text-[10px] text-cyan-300 tracking-widest"><Radio size={14}/> ADMIN / OPERATIONS</div>
-        <h2 className="text-xl sm:text-2xl font-bold mt-2">Pro Evolution Command Center</h2>
-        <p className="text-xs text-slate-400 mt-1">Last scan · {date(st?.lastScan||0)} · Scheduled every 10 minutes</p></div>
+      <div><div className="flex flex-wrap items-center gap-3"><h2 className="text-xl font-bold">Pro Evolution Engine</h2><CategoryBriefButton id="ADMIN/ENGINE"/></div>
+        <p className="text-xs text-slate-400 mt-1">It looks for gaps, builds what the data allows, and takes away what is too old. Last scan {date(st?.lastScan||0)}, every ten minutes.</p></div>
       <button type="button" disabled={waiting} onClick={()=>{working(true);restart(x=>x+1)}} className="rounded-xl bg-cyan-300 text-slate-950 font-semibold text-sm px-4 py-3 flex items-center gap-2 disabled:opacity-60"><RefreshCw size={15} className={waiting?'animate-spin':''}/>{waiting?'Scanning…':'Run scan'}</button>
     </header>
     {(issue||st?.problem||result?.saveFailed)&&<p role="alert" className="text-amber-300">{issue?'Status unavailable. Retrying automatically. ':''}{st?.problem} {result?.saveFailed?'History is in memory only.':''}</p>}
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-      {[['Markets checked',h?.count],['Scores missing',h?.missing],['Findings',h?.issues],['Research feeds',st?.research.length?st.research.filter(f=>!f.issue&&f.success).length+' / '+st.research.length:undefined]].map(([label,v])=><div key={label} className={card}><div className="text-xs text-slate-400">{label}</div><div className="font-mono text-xl mt-1">{v??'—'}</div></div>)}
+      {[['Tools built',result?.builder?.at?result.builder.board.filter(b=>b.state==='live').length+' of '+result.builder.checked+' ideas':undefined],['Features here',st?.features?st.features.filter(f=>!['buildable','licence'].includes(f.state)).length+' of '+st.features.length:undefined],['Findings',h?.issues],['Research feeds',st?.research.length?st.research.filter(f=>!f.issue&&f.success).length+' / '+st.research.length:undefined]].map(([label,v])=><div key={label} className={card}><div className="text-xs text-slate-400">{label}</div><div className="font-mono text-xl mt-1">{v??'—'}</div></div>)}
     </div>
     <div className="flex flex-wrap gap-2">{sections.map(x=><button type="button" key={x} aria-pressed={x===tab} onClick={()=>select(x)} className={'rounded-xl px-3 py-2 text-sm '+(x===tab?'bg-cyan-300/15 text-cyan-200 ring-1 ring-cyan-500':'bg-slate-900 text-slate-300')}>{x}</button>)}</div>
+    {tab==='Tool builder'&&<ToolBuilder report={result?.builder} onChange={builder=>set(r=>r&&{...r,builder})}/>}
     {tab==='Health'&&<div className="space-y-2">
       <p className="text-xs text-slate-400">Due feeds retry independently. Missing scores stay unavailable. Research never executes downloaded code.</p>
       {!h?<p role="status">Waiting for the first completed scan…</p>:!st?.findings.length?<p>No gaps detected by this scan.</p>:st.findings.map(x=><details key={x.id} className={card}>
@@ -85,7 +87,7 @@ export function ProEvolutionCommandCenter(){
         {result.performance.areas.slice().sort((a,b)=>b.avgMs-a.avgMs).map(x=><div key={x.name} className="py-2 text-sm border-b border-slate-800"><b>{x.name}</b> · {x.avgMs} ms average · {x.calls} requests · {x.failed} failed · {x.unanswered} interrupted</div>)}
       </div></div>}
     {tab==='Feature check'&&<FeatureCheck rows={st?.features}/>}
-    {tab==='Auto categories'&&<GeneratedMarkets/>}
+    {tab==='Market groups'&&<GeneratedMarkets/>}
     {tab==='Research'&&<div className="space-y-3">
        <div className={card}><h3 className="flex gap-2 items-center"><ScanLine size={18}/> Capability comparison</h3>
        <p className="text-xs text-slate-400 my-2">Public release notes checked every three hours. Keyword matches are leads for review against the feature list, not proof of a missing product.</p>

@@ -6,6 +6,7 @@ import { UNIVERSE } from './macro/universe.js';
 import { STOCKS } from './macro/sources/edgar.js';
 import { getYahoo, refreshSnapshot, snapshotMeta, type YahooRec } from './macro/sources/snapshot.js';
 import type { Company } from '../src/components/marketLab/screener.js';
+import type { Lab } from '../src/components/marketLab/lab.js';
 
 /**
  * MARKET LAB — the server only hands out a file that GitHub's machines have prepared (scripts/collect-market-lab.mjs), so opening the
@@ -32,13 +33,17 @@ export function companyRow(u: { symbol: string; name: string; sector: string; re
   return { symbol: u.symbol, name: u.name, sector: u.sector, region: u.region, currency: r.currency, price: price ?? null, year: r1(r.change1y), pe: r1(positive(r.sd.trailingPE)), ahead: r1(positive(r.sd.forwardPE)), sales: r1(r.fd.revenueGrowth, 100), profit: r1(r.fd.earningsGrowth, 100),
     margin: r1(r.fd.profitMargins, 100), roe: r1(r.fd.returnOnEquity, 100), debt: r1(r.fd.debtToEquity), dividend: r1(r.sd.dividendYield, 100), upside: target && price && n >= 3 ? r1(target / price - 1, 100) : null, analysts: n };
 }
-let companies: { of: string; body: string } | null = null;
+let companies: { of: string; body: string; rows: Company[] } | null = null;
 function companyList(): string | null {
   const meta = snapshotMeta(); if (!meta) return null; if (companies?.of === meta.generatedAt) return companies.body;
   const list = [...STOCKS.map((s) => ({ symbol: s.ticker, name: s.name, sector: s.sector, region: 'US' })), ...UNIVERSE.map((u) => ({ symbol: u.s, name: u.name, sector: u.sector, region: u.region as string }))];
   const seen = new Set<string>(); const rows = list.flatMap((u) => { const r = getYahoo(u.symbol); if (!r || seen.has(u.symbol)) return []; seen.add(u.symbol); return [companyRow(u, r)]; });
-  companies = { of: meta.generatedAt, body: JSON.stringify({ ok: true, at: meta.generatedAt, source: 'Yahoo Finance company statements, collected every six hours', rows }) }; return companies.body;
+  companies = { of: meta.generatedAt, rows, body: JSON.stringify({ ok: true, at: meta.generatedAt, source: 'Yahoo Finance company statements, collected every six hours', rows }) }; return companies.body;
 }
+/** The companies of the screener for the tool builder. */
+export function companyRows(): { at: string; rows: Company[] } | null { return companyList() && companies ? { at: companies.of, rows: companies.rows } : null; }
+/** The collected file itself, for the tool builder. */
+export async function labFile(): Promise<Lab | null> { await labParts(); return text ? JSON.parse(text) as Lab : null; }
 /** For the feature check: how old each part of the file is. Asks for a newer file when that is due, without keeping anybody waiting. */
 export async function labParts(): Promise<typeof parts> { if (!text) await load(); else if (Date.now() - asked > ASK_EVERY) void load(); return parts; }
 export function registerMarketLabRoutes(app: Express): void {

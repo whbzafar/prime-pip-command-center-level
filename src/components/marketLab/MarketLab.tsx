@@ -1,17 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Activity, CalendarClock, Clock3, Gavel, Gauge, RefreshCw, Scale, ScanSearch } from 'lucide-react';
+import { Activity, CalendarClock, Clock3, Gavel, Gauge, RefreshCw, Scale, ScanSearch, Wand2 } from 'lucide-react';
 import { fetchJsonSafe, peekJson } from '../fundamentalAnalysis/ui';
 import { getStoredToken } from '../../utils/authClient';
 import { sbtFeed } from '../../utils/sbtMarket';
 import { CategoryBriefButton } from '../shell/CategoryBrief';
 import { onTool, takeTool } from '../../utils/openTool';
+import AutoTools from './AutoTools';
 import Screener from './Screener';
 import type { Company } from './screener';
 import { Balance, GROWTH, HourBars, INFLATION, LineChart, Spark } from './charts';
 import { ageHours, byDay, capOf, demand, earlier, eps, liveliest, localHours, money, periodOf, placeOf, termOf, widestGap, type Earning, type Lab, type SurpriseRow } from './lab';
 
-type Tool = 'surprise' | 'hours' | 'ratios' | 'pulse' | 'auctions' | 'earnings' | 'screener';
+type Tool = 'auto' | 'surprise' | 'hours' | 'ratios' | 'pulse' | 'auctions' | 'earnings' | 'screener';
 const TOOLS: { id: Tool; name: string; icon: typeof Activity; question: string }[] = [
+  { id: 'auto', name: 'Built for today', icon: Wand2, question: 'Tools the terminal builds by itself from today’s data.' },
   { id: 'surprise', name: 'Surprise index', icon: Gauge, question: 'Whose economic news has been better or worse than expected?' },
   { id: 'hours', name: 'Best hours', icon: Clock3, question: 'When does this market really move, and how much is left today?' },
   { id: 'ratios', name: 'Gold compared', icon: Scale, question: 'Is gold expensive or cheap against silver, copper, oil and shares?' },
@@ -159,15 +161,15 @@ const Earnings: React.FC<{ part: Lab['parts']['earnings'] }> = ({ part }) => {
 
 const Companies: React.FC = () => { const { data, error } = useJson<{ at: string; source: string; rows: Company[] }>('/api/market-lab/companies', 15 * 60_000); return data ? <Screener {...data} /> : <Missing what="The company list" error={error} />; };
 
-/** MARKET LAB — seven questions traders ask every day, answered with public data only. */
+/** MARKET LAB — questions traders ask every day, answered with public data only. The first tab holds the tools the terminal builds by itself. */
 export default function MarketLab() {
-  const [tool, setTool] = useState<Tool>(() => (takeTool('MARKET_LAB', TOOL_IDS) as Tool | null) ?? 'surprise'); useEffect(() => onTool('MARKET_LAB', TOOL_IDS, (t) => setTool(t as Tool)), []); const { data, error, load } = useJson<Lab>('/api/market-lab', 10 * 60_000); const p = data?.parts; const now = useMemo(() => TOOLS.find((t) => t.id === tool)!, [tool]); const none = { ok: false, error: error || undefined };
+  const [tool, setTool] = useState<Tool>(() => (takeTool('MARKET_LAB', TOOL_IDS) as Tool | null) ?? 'auto'); useEffect(() => onTool('MARKET_LAB', TOOL_IDS, (t) => setTool(t as Tool)), []); const { data, error, load } = useJson<Lab>('/api/market-lab', 10 * 60_000); const p = data?.parts; const now = useMemo(() => TOOLS.find((t) => t.id === tool)!, [tool]); const none = { ok: false, error: error || undefined };
   return (
     <div className="space-y-4" data-testid="market-lab">
       <div className="pp-tabs" role="tablist" aria-label="Tools">{TOOLS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tool === t.id} onClick={() => setTool(t.id)}><t.icon className="h-4 w-4" />{t.name}</button>)}</div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5"><p className="text-sm text-slate-200">{now.question}</p><CategoryBriefButton id={`MARKET_LAB/${tool}`} label={`Brief: ${now.name}`} /><span className="flex-1" />
         <button type="button" onClick={() => void load()} className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:text-white"><RefreshCw className="h-3.5 w-3.5" />Refresh</button></div>
-      {tool === 'surprise' ? <Surprise /> : tool === 'screener' ? <Companies /> : !data && !error ? <Missing what="This page" /> : tool === 'hours' ? <Hours part={p?.hours ?? none} /> : tool === 'pulse' ? <Pulse part={p?.pulse ?? none} vix={p?.vix ?? none} /> : tool === 'auctions' ? <Auctions part={p?.auctions ?? none} /> : tool === 'ratios' ? <Ratios part={p?.ratios ?? none} /> : <Earnings part={p?.earnings ?? none} />}
+      {tool === 'auto' ? <AutoTools /> : tool === 'surprise' ? <Surprise /> : tool === 'screener' ? <Companies /> : !data && !error ? <Missing what="This page" /> : tool === 'hours' ? <Hours part={p?.hours ?? none} /> : tool === 'pulse' ? <Pulse part={p?.pulse ?? none} vix={p?.vix ?? none} /> : tool === 'auctions' ? <Auctions part={p?.auctions ?? none} /> : tool === 'ratios' ? <Ratios part={p?.ratios ?? none} /> : <Earnings part={p?.earnings ?? none} />}
     </div>
   );
 }

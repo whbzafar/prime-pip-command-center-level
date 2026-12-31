@@ -4,18 +4,22 @@
  * A gap names its reason: a free official source exists (it can be built), or the data needs a paid licence (then nothing is imitated).
  */
 export type CapabilityState = 'works' | 'old' | 'down' | 'waiting' | 'ready' | 'buildable' | 'licence';
-export interface CapabilityRow { id: string; name: string; elsewhere: string; tab?: string; state: CapabilityState; at: number | null; detail: string; topic?: string }
+export interface CapabilityRow { id: string; name: string; elsewhere: string; tab?: string; state: CapabilityState; at: number | null; detail: string; topic?: string; tool?: string }
 export interface CapabilityInput {
   sources: { id: string; status: string; lastSuccess: string | null; lastError: string | null }[];
   lab: Record<string, { ok: boolean; at: number }>;
   surprise: number; calendarAt: number; levelsAgeMin: number | null; gexAt: number;
+  /** Tools the builder has made: the date of their data, or why they are not there. */
+  auto?: Record<string, { at: number | null; reason: string | null }>;
 }
 type Reading = { at: number | null; error?: string | null; waiting?: boolean };
-type Item = { id: string; name: string; elsewhere: string; tab?: string; topic?: string } & ({ hours: number; read: (i: CapabilityInput) => Reading } | { ready: string } | { buildable: string } | { licence: string });
+type Item = { id: string; name: string; elsewhere: string; tab?: string; topic?: string; tool?: string } & ({ hours: number; read: (i: CapabilityInput) => Reading } | { ready: string } | { buildable: string } | { licence: string });
 
 const source = (id: string) => (i: CapabilityInput): Reading => { const s = i.sources.find((x) => x.id === id); const at = s?.lastSuccess ? Date.parse(s.lastSuccess) : NaN; return { at: Number.isFinite(at) ? at : null, error: s?.lastError, waiting: !s || (!s.lastSuccess && !s.lastError) }; };
 const lab = (part: string) => (i: CapabilityInput): Reading => { const p = i.lab[part]; return { at: p?.at || null, error: p && !p.ok ? 'The last collection of this part failed; the earlier values are shown with their date' : null, waiting: !p }; };
 const at = (f: (i: CapabilityInput) => number) => (i: CapabilityInput): Reading => ({ at: f(i) || null, waiting: !f(i) });
+
+const built = (id: string) => (i: CapabilityInput): Reading => { const t = i.auto?.[id]; return { at: t?.at ?? null, error: t?.reason, waiting: !t || (!t.at && /first time|not loaded/i.test(t.reason ?? '')) }; };
 
 export const CAPABILITIES: Item[] = [
   { id: 'calendar', name: 'Economic calendar with results', elsewhere: 'TradingView, Bloomberg', tab: 'FUNDAMENTAL_CALENDAR', hours: 2, read: at((i) => i.calendarAt) },
@@ -38,10 +42,14 @@ export const CAPABILITIES: Item[] = [
   { id: 'replay', name: 'Backtesting with bar replay', elsewhere: 'TradingView, Forex Tester', tab: 'BACKTESTING', topic: 'Backtesting', ready: 'Page with archived candles' },
   { id: 'journal', name: 'Trade journal and performance', elsewhere: 'Myfxbook', tab: 'JOURNAL', topic: 'Portfolio attribution', ready: 'Works with the trader’s own entries' },
   { id: 'risk', name: 'Lot size and risk limits', elsewhere: 'broker platforms', tab: 'LOT_SIZE', ready: 'Calculator' },
-  { id: 'insiders', name: 'Trades of company insiders', elsewhere: 'Koyfin', topic: 'Filing comparisons', buildable: 'The US regulator SEC publishes every insider trade (Form 4) free of charge.' },
-  { id: 'shorts', name: 'Short interest in shares', elsewhere: 'Koyfin', buildable: 'FINRA publishes short interest twice a month free of charge.' },
-  { id: 'goldstock', name: 'Gold held by funds and central banks', elsewhere: 'Bloomberg', buildable: 'Fund providers and the IMF publish their holdings free of charge.' },
-  { id: 'depth', name: 'Order book depth and footprint', elsewhere: 'ATAS, Bookmap', topic: 'Order book depth', licence: 'Exchanges sell this data. For crypto it would be free.' },
+  { id: 'insiders', name: 'Trades of company insiders', elsewhere: 'Koyfin', tab: 'MARKET_LAB', tool: 'insiders', topic: 'Filing comparisons', hours: 8 * 24, read: built('insiders') },
+  { id: 'shorts', name: 'Short interest in shares', elsewhere: 'Koyfin', tab: 'MARKET_LAB', tool: 'shorted', hours: 36 * 24, read: built('shorted') },
+  { id: 'goldstock', name: 'Gold held by central banks', elsewhere: 'Bloomberg', tab: 'MARKET_LAB', tool: 'centralgold', hours: 150 * 24, read: built('centralgold') },
+  { id: 'mood', name: 'Fear gauges of several markets', elsewhere: 'Koyfin, MacroMicro', tab: 'MARKET_LAB', tool: 'fear', hours: 12 * 24, read: built('fear') },
+  { id: 'dividends', name: 'Calendar of dividend days', elsewhere: 'TradingView, Koyfin', buildable: 'Exchanges publish the ex-dividend days of their companies free of charge.' },
+  { id: 'cryptodepth', name: 'Order book of large coins', elsewhere: 'TradingView, Bookmap', buildable: 'Crypto exchanges publish their order books free of charge.' },
+  { id: 'goldfunds', name: 'Gold held by funds, day by day', elsewhere: 'Bloomberg', licence: 'The largest fund forbids passing its file on without written permission.' },
+  { id: 'depth', name: 'Order book depth and footprint of futures', elsewhere: 'ATAS, Bookmap', topic: 'Order book depth', licence: 'Exchanges sell this data.' },
   { id: 'calls', name: 'Transcripts of earnings calls', elsewhere: 'Koyfin, AlphaSense', topic: 'Earnings transcripts', licence: 'The texts belong to publishers and need a licence.' },
   { id: 'forecasts', name: 'Price forecasts of banks', elsewhere: 'Bloomberg, LSEG Workspace', licence: 'Banks sell their forecasts to clients.' },
   { id: 'squawk', name: 'Spoken live news', elsewhere: 'professional news services', licence: 'News agencies sell this service by subscription.' },
@@ -51,7 +59,7 @@ export const CAPABILITIES: Item[] = [
 export function capabilityBoard(input: CapabilityInput, now = Date.now()): CapabilityRow[] {
   const rank: Record<CapabilityState, number> = { down: 0, old: 1, buildable: 2, waiting: 3, licence: 4, works: 5, ready: 6 };
   return CAPABILITIES.map((c): CapabilityRow => {
-    const row = { id: c.id, name: c.name, elsewhere: c.elsewhere, ...(c.tab ? { tab: c.tab } : {}), ...(c.topic ? { topic: c.topic } : {}) };
+    const row = { id: c.id, name: c.name, elsewhere: c.elsewhere, ...(c.tab ? { tab: c.tab } : {}), ...(c.topic ? { topic: c.topic } : {}), ...(c.tool ? { tool: c.tool } : {}) };
     if ('ready' in c) return { ...row, state: 'ready', at: null, detail: c.ready }; if ('buildable' in c) return { ...row, state: 'buildable', at: null, detail: c.buildable }; if ('licence' in c) return { ...row, state: 'licence', at: null, detail: c.licence };
     const r = c.read(input); if (!r.at) return { ...row, state: r.waiting ? 'waiting' : 'down', at: null, detail: r.waiting ? 'Not read yet since the last start' : String(r.error || 'No answer from the source').slice(0, 140) };
     const old = now - r.at > c.hours * 3_600_000; return { ...row, state: old ? 'old' : 'works', at: r.at, detail: old ? `Older than the ${c.hours} hours this data may be${r.error ? `. ${String(r.error).slice(0, 100)}` : ''}` : r.error ? String(r.error).slice(0, 140) : 'Data read and young enough' };

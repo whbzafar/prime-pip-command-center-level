@@ -231,7 +231,7 @@ export const DailyPrayerBar: React.FC = () => {
   const chip = (
     <button type="button" className="pp-link" onClick={toggleCollapsed} aria-expanded={!isCollapsed} data-testid="prayer-toggle" title={`Prayer times for ${settings.cityName}. ${totalPrayedToday} of 5 prayed today.`}>
       <Moon className="h-3.5 w-3.5" />
-      {schedule?.nextPrayer ? <span><b>{schedule.nextPrayer.name}</b> in {schedule.nextPrayer.timeRemainingStr}</span> : <span>Prayer times</span>}
+      {schedule?.nextPrayer ? <span><b>{schedule.nextPrayer.name}</b> <span className="pp-phone-off">in </span>{schedule.nextPrayer.timeRemainingStr}</span> : <span>Prayer times</span>}
       <span className="hidden opacity-75 sm:inline">{totalPrayedToday}/5</span>
     </button>
   );

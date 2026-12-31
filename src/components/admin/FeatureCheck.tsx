@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowUpRight, Check, Clipboard } from 'lucide-react';
+import { openAutoTool } from '../../utils/openTool';
 import type { CapabilityRow, CapabilityState } from '../../../server/routes/capabilities';
 
 const LOOK: Record<CapabilityState, { label: string; tone: string }> = {
@@ -24,7 +25,7 @@ export default function FeatureCheck({ rows }: { rows?: CapabilityRow[] }) {
       {!list.length ? <p className="text-sm text-slate-300">{g.none}</p> : <ul className="grid gap-2 md:grid-cols-2">{list.map((r) => <li key={r.id} className="flex flex-col rounded-2xl border border-slate-700/70 bg-slate-900/75 p-3 text-sm">
         <span className="flex items-baseline justify-between gap-2"><b>{r.name}</b><span className={`shrink-0 text-xs ${LOOK[r.state].tone}`}>{LOOK[r.state].label}</span></span>
         <span className="mt-1 text-xs text-slate-300">{r.at ? `${age(r.at)} · ` : ''}{r.detail}</span><span className="mt-0.5 text-xs text-slate-400">{r.elsewhere === 'only here' ? 'Only in this terminal' : `Also in: ${r.elsewhere}`}</span>
-        {r.tab && <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('primepipfx_navigate_tab', { detail: { tab: r.tab } }))} className="mt-2 inline-flex w-fit cursor-pointer items-center gap-1 text-xs text-cyan-200 hover:underline">Open <ArrowUpRight size={13} /></button>}
+        {r.tab && <button type="button" onClick={() => (r.tool ? openAutoTool(r.tool) : window.dispatchEvent(new CustomEvent('primepipfx_navigate_tab', { detail: { tab: r.tab } })))} className="mt-2 inline-flex w-fit cursor-pointer items-center gap-1 text-xs text-cyan-200 hover:underline">Open <ArrowUpRight size={13} /></button>}
         {r.state === 'buildable' && <button type="button" onClick={() => { void navigator.clipboard?.writeText(buildRequest(r)).then(() => setCopied(r.id)).catch(() => undefined); }} className="mt-2 inline-flex w-fit cursor-pointer items-center gap-1 text-xs text-cyan-200 hover:underline">{copied === r.id ? <Check size={13} /> : <Clipboard size={13} />}{copied === r.id ? 'Copied, send it to your developer' : 'Copy the build request'}</button>}
       </li>)}</ul>}</section>; })}
   </div>;

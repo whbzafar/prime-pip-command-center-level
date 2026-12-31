@@ -17,6 +17,7 @@ describe('every category has a Brief', () => {
     const views = ids('src/components/FundamentalIndicators.tsx', 'const SECTIONS', '\n];'); expect(views.length).toBeGreaterThanOrEqual(7);
     for (const v of views) expect(briefFor(`FUNDAMENTAL_INDICATORS/${v}`), `Fundamental view ${v} has no Brief`).toBeTruthy();
   });
+  it('covers the tabs inside Fundamentals that show a Brief', () => { const part = readFileSync('src/components/fundamentalAnalysis/FundamentalAnalysisView.tsx', 'utf8').match(/const TOLD[^{]*\{([^}]*)\}/)![1]; const tabs = [...part.matchAll(/([A-Z]+):/g)].map((m) => m[1]); expect(tabs.length).toBeGreaterThanOrEqual(7); for (const t of tabs) expect(briefFor(`FUNDAMENTAL_INDICATORS/${t}`), t).toBeTruthy(); });
   it('is written in both languages, short and complete', () => {
     for (const [key, b] of Object.entries(BRIEFS)) {
       expect(b.how.length, key).toBeGreaterThanOrEqual(2); expect(b.why.length, key).toBeGreaterThanOrEqual(1);

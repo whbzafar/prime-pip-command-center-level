@@ -15,3 +15,9 @@ export function onTool(category: string, known: readonly string[], open: (tool: 
   const on = (e: Event) => { const d = (e as CustomEvent).detail; if (d?.category === category && known.includes(d.tool)) { takeTool(category, known); open(d.tool); } };
   window.addEventListener(TOOL_EVENT, on); return () => window.removeEventListener(TOOL_EVENT, on);
 }
+/** Opens one of the tools the terminal has built by itself (Market Lab, "Built for today"). */
+export function openAutoTool(id: string) {
+  try { sessionStorage.setItem(slot('AUTO'), id); } catch { /* storage blocked */ }
+  openTool('MARKET_LAB/auto', (tab) => window.dispatchEvent(new CustomEvent('primepipfx_navigate_tab', { detail: { tab } })));
+  window.dispatchEvent(new CustomEvent(TOOL_EVENT, { detail: { category: 'AUTO', tool: id } }));
+}

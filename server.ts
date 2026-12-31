@@ -243,6 +243,7 @@ import { cotRouter, verifyCftcDatasetAtBoot } from "./server/cotService.js";
 import { registerGexRoutes } from "./server/gexService.js";
 import { registerIndiaRoutes } from "./server/indiaFundamentals.js";
 import { registerMarketLabRoutes } from "./server/marketLab.js";
+import { registerBuilderRoutes } from "./server/evolution/index.js";
 import { registerIndiaBiasRoutes } from "./server/indiaBias.js";
 import { registerJobRoutes, defineJob, trackJob } from "./server/jobsRegistry.js";
 import newsCalendarRouter from "./server/routes/newsCalendarRoutes.js";
@@ -7560,7 +7561,7 @@ app.get('/api/fundamental-intelligence/test-suite', async (_req, res) => {
 app.use('/api/cot', cotRouter);
 registerGexRoutes(app);
 registerJobRoutes(app);
-registerIndiaRoutes(app); registerIndiaBiasRoutes(app); registerMarketLabRoutes(app);
+registerIndiaRoutes(app); registerIndiaBiasRoutes(app); registerMarketLabRoutes(app); registerBuilderRoutes(app);
 
 // Real-Time Live News Headlines & TradingView Calendar Feeds
 app.use('/api', newsCalendarRouter);
