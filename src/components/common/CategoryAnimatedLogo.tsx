@@ -14,6 +14,7 @@ import {
   Award,
   Wind,
   Compass,
+  FlaskConical,
   PenTool,
   Users,
   MessageSquare,
@@ -40,6 +41,7 @@ export type CategoryLogoType =
   | 'DAILY_DEV'
   | 'CALMING_TOOLS'
   | 'BLACK_HOLE'
+  | 'MARKET_LAB'
   | 'RESEARCH'
   | 'FREEHAND_WORKSPACE'
   | 'COMMUNITY'
@@ -186,6 +188,10 @@ const LOGO_CONFIGS: Record<
     ringColor: 'border-teal-400/40',
     name: 'CALMING SUITE',
     sub: 'RESET & REGULATION',
+  },
+  MARKET_LAB: {
+    icon: FlaskConical, gradient: 'from-cyan-300 via-sky-400 to-blue-500', borderGlow: 'shadow-cyan-400/30',
+    accentColor: 'text-cyan-200', ringColor: 'border-cyan-400/40', name: 'MARKET LAB', sub: 'REAL DATA TOOLS',
   },
   BLACK_HOLE: {
     icon: Compass, gradient: 'from-amber-200 via-indigo-300 to-blue-500', borderGlow: 'shadow-indigo-400/30',

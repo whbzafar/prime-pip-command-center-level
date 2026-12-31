@@ -1,0 +1,29 @@
+name: market-lab
+# Collects the data of the Market Lab category from public sources and publishes one small file to the `market-lab` branch.
+on:
+  schedule:
+    - cron: '23 */2 * * *'
+  push:
+    branches: [main]
+    paths: ['scripts/collect-market-lab.mjs', '.github/workflows/market-lab.yml']
+  workflow_dispatch: {}
+permissions:
+  contents: write
+concurrency: { group: market-lab, cancel-in-progress: false }
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/collect-market-lab.mjs out/market-lab.json
+      - name: Publish snapshot branch
+        run: |
+          cd out
+          git init -q -b market-lab
+          git config user.name "lab-bot"; git config user.email "bot@users.noreply.github.com"
+          git add market-lab.json
+          git commit -qm "market lab snapshot $(date -u +%FT%TZ)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" market-lab

@@ -3,11 +3,13 @@ import { Activity, RefreshCw, Radio, ScanLine } from 'lucide-react';
 import { getStoredToken } from '../../utils/authClient';
 import type { Research } from '../../../server/routes/proResearch';
 import type { Finding } from '../../../server/routes/commandCenter';
+import type { CapabilityRow } from '../../../server/routes/capabilities';
+import FeatureCheck from './FeatureCheck';
 import GeneratedMarkets from '../fundamentalAnalysis/GeneratedMarkets';
 
-type Result={performance:Pick<ReturnType<typeof import("../../../server/agent/core/primeSight").primeSight.report>,"visitors"|"areas"|"findings">;running:boolean;saveFailed:boolean;state:{lastScan:number;scans:number;research:Research[];problem?:string;findings:Finding[];history:{at:number;action:string;count:number;missing:number;issues:number;duration:number}[]}};
+type Result={performance:Pick<ReturnType<typeof import("../../../server/agent/core/primeSight").primeSight.report>,"visitors"|"areas"|"findings">;running:boolean;saveFailed:boolean;state:{lastScan:number;scans:number;research:Research[];problem?:string;findings:Finding[];features?:CapabilityRow[];history:{at:number;action:string;count:number;missing:number;issues:number;duration:number}[]}};
 const date=(n:number)=>n?new Date(n).toLocaleString():'Awaiting first check';
-const sections=['Health','Speed','Auto categories','Research','History'];
+const sections=['Health','Speed','Feature check','Auto categories','Research','History'];
 const coverage=new Set(['Backtesting','Charting','Fundamentals','Yield curves','Sector breadth']);
 const card='rounded-2xl border border-slate-700/70 bg-slate-900/75 p-4';
 export function ProEvolutionCommandCenter(){
@@ -53,6 +55,7 @@ export function ProEvolutionCommandCenter(){
   const waiting=!!result?.running||busy;
   const references=st?.research.flatMap(f=>f.releases)||[];
   const topics=[...new Set<string>(references.flatMap(x=>x.topics))];
+  const listed=(t:string)=>coverage.has(t)||!!st?.features?.some(f=>f.topic===t&&['works','old','ready'].includes(f.state));
   return <section className="rounded-3xl border border-cyan-500/25 bg-slate-950 p-3 sm:p-6 space-y-5 text-slate-100">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div><div className="flex gap-2 items-center font-mono text-[10px] text-cyan-300 tracking-widest"><Radio size={14}/> ADMIN / OPERATIONS</div>
@@ -81,11 +84,12 @@ export function ProEvolutionCommandCenter(){
         {!result.performance.areas.length&&<p>Waiting for request samples.</p>}
         {result.performance.areas.slice().sort((a,b)=>b.avgMs-a.avgMs).map(x=><div key={x.name} className="py-2 text-sm border-b border-slate-800"><b>{x.name}</b> · {x.avgMs} ms average · {x.calls} requests · {x.failed} failed · {x.unanswered} interrupted</div>)}
       </div></div>}
+    {tab==='Feature check'&&<FeatureCheck rows={st?.features}/>}
     {tab==='Auto categories'&&<GeneratedMarkets/>}
     {tab==='Research'&&<div className="space-y-3">
        <div className={card}><h3 className="flex gap-2 items-center"><ScanLine size={18}/> Capability comparison</h3>
        <p className="text-xs text-slate-400 my-2">Public release notes checked every three hours. Keyword matches are leads for review against the feature list, not proof of a missing product.</p>
-       {topics.length?topics.map(t=><details key={t} className="py-2 text-sm border-t border-slate-800"><summary className="cursor-pointer">{t} · {coverage.has(t)?'Listed in terminal':'Review opportunity'}</summary>
+       {topics.length?topics.map(t=><details key={t} className="py-2 text-sm border-t border-slate-800"><summary className="cursor-pointer">{t} · {listed(t)?'Listed in terminal':'Review opportunity'}</summary>
          {references.filter(x=>x.topics.includes(t)).map(x=><p className="text-xs text-slate-300 mt-1" key={x.url}>{x.source} · {x.title} · {x.published.slice(0,10)}</p>)}</details>):<p>No matching release topics yet.</p>}</div>
        <div className="grid gap-3 md:grid-cols-2">{st?.research.map(f=><article key={f.source} className={card}><h4 className="font-bold">{f.source}</h4><p className="text-xs text-slate-400 my-2">Last success · {date(f.success)}</p>
          {f.issue&&<p className="text-amber-300 text-xs">{f.issue} · Any entries shown are cached.</p>}

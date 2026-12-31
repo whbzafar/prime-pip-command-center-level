@@ -4,11 +4,16 @@ import { Router, type RequestHandler } from 'express';
 import { getShared, setShared, durableEnabled, durableStatus } from '../durableStore.js';
 import { getSnapshot, unmatchedCalendarTitles } from '../macro/macroService.js';
 import { getSourceHealth } from '../macro/sources/http.js';
+import { calendarLastFetch, getAllEvents } from '../macro/sources/tvCalendar.js';
+import { surpriseBoard } from '../macro/surprise.js';
+import { labParts } from '../marketLab.js';
+import { gexFor } from '../gexService.js';
+import { capabilityBoard, type CapabilityRow } from './capabilities.js';
 
 export type Severity = 'critical' | 'warning' | 'info';
 export interface Finding { id: string; severity: Severity; area: string; title: string; detail: string; evidence?: string[]; fix: string }
 
-interface Scan { lastScan:number; scans:number; research:Research[]; findings:Finding[];
+interface Scan { lastScan:number; scans:number; research:Research[]; findings:Finding[]; features?:CapabilityRow[];
   history:Array<{at:number;duration:number;count:number;missing:number;issues:number;action:string}>; problem?:string }
 const empty=():Scan=>({lastScan:0,scans:0,research:[],findings:[],history:[]});
 const KEY='pro_evolution_v1';
@@ -85,10 +90,16 @@ async function scan(){
   const findings=[...audit.issues,...detectGaps({sources:getSourceHealth(),assets,
     snapshotAgeMin:ageMin(snap?.generatedAt),unmatched:unmatchedCalendarTitles(),levelsAgeMin,storageMode:durableStatus().mode})];
   findings.sort((a,b)=>['critical','warning','info'].indexOf(a.severity)-['critical','warning','info'].indexOf(b.severity));
+  // Every feature is tried once per scan; a source that does not answer within five seconds counts as not read.
+  const soon=<T,>(p:Promise<T>,none:T)=>Promise.race([p.catch(()=>none),new Promise<T>(ok=>setTimeout(ok,5000,none).unref())]);
+  const [lab,gexAt]=await Promise.all([soon(labParts(),{}),soon(gexFor('GOLD').then(g=>g.fetchedAt),0)]);
+  const calendarAt=calendarLastFetch();
+  const surprise=calendarAt?surpriseBoard(getAllEvents()).rows.filter(r=>r.growth!==null).length:0;
+  const features=capabilityBoard({sources:getSourceHealth(),lab,surprise,calendarAt,levelsAgeMin,gexAt});
   // getSnapshot schedules only due sources with per-provider backoff. Never force a global refetch.
   const at=Date.now();
   const action=due?'Checked public releases and market feeds':'Checked market feeds';
-  state={lastScan:at,scans:prev.scans+1,research:feeds,findings,
+  state={lastScan:at,scans:prev.scans+1,research:feeds,findings,features,
     history:[{at,action,count:assets.length,missing:audit.missing,issues:findings.length,duration:at-start},...prev.history].slice(0,48)};
   if(durableEnabled&&!durableStatus().retryAt){
     try{await setShared(KEY,state);saveFailed=!!durableStatus().lastError}catch{saveFailed=true}

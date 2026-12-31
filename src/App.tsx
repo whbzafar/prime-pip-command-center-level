@@ -116,6 +116,7 @@ const FreehandWorkspace = React.lazy(() => import('./components/FreehandWorkspac
 const CommunityChat = React.lazy(() => import('./components/CommunityChat').then((m) => ({ default: m.CommunityChat })));
 const BookSessionView = React.lazy(() => import('./components/BookSessionView').then((m) => ({ default: m.BookSessionView })));
 const BlackHole = React.lazy(() => import('./components/observatory/BlackHole'));
+const MarketLab = React.lazy(() => import('./components/marketLab/MarketLab'));
 const TradingResearchCenter = React.lazy(() => import('./components/TradingResearchCenter').then((m) => ({ default: m.TradingResearchCenter })));
 
 const CalmingSuiteMaster = React.lazy(() => import('./components/calming/CalmingSuiteMaster').then((m) => ({ default: m.CalmingSuiteMaster })));
@@ -1545,6 +1546,7 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'MARKET_LAB' && <MarketLab />}
         {activeTab === 'BLACK_HOLE' && <BlackHole key={currentUser?.id} owner={currentUser?.id} trades={trades} steps={skyTrail.current.owner===currentUser?.id?skyTrail.current.steps:[]} />}
         {activeTab === 'RESEARCH' && (
           <TradingResearchCenter />

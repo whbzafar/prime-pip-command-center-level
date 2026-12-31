@@ -27,6 +27,7 @@ export const ALLOWED_DEMO_CATEGORIES: string[] = [
   'EVOLUTION',
   'ACCOUNTS',
   'BLACK_HOLE',
+  'MARKET_LAB',
   'RESEARCH',
   'FREEHAND_WORKSPACE',
   'PRO_LEARNING',
@@ -248,6 +249,11 @@ export const CATEGORY_SUMMARIES: Record<string, CategorySummary> = {
       'Post-loss emotional reset timer (5-minute cool-down protocol)',
       'Focus-enhancing audio and ambient frequency generators',
     ],
+  },
+  MARKET_LAB: {
+    id: 'MARKET_LAB', name: '29. Market Lab', shortDesc: 'Seven tools with real public data for your daily decisions.',
+    overview: 'See whose economic news beats the forecasts, when each market really moves, whether gold is expensive, how the US economy is doing, how bond auctions went and who reports next.',
+    keyFeatures: ['Economic surprise index for nine currencies', 'Usual move per hour and range used today', 'GDPNow, recession signal, dollar liquidity and VIX curve', 'Treasury auctions with demand compared to usual', 'Gold against silver, copper, oil and shares', 'Earnings calendar with forecasts and results', 'Stock screener with your own limits'],
   },
   BLACK_HOLE: {
     id: 'BLACK_HOLE', name: '28. Black Hole', shortDesc: 'Explore space and time.',
