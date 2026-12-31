@@ -1,0 +1,4 @@
+name: probe-sources
+on: { push: { branches: ['perf/measure'] } }
+permissions: { contents: read }
+jobs: { probe: { runs-on: ubuntu-latest, timeout-minutes: 8, steps: [ { uses: actions/checkout@v4 }, { uses: actions/setup-node@v4, with: { node-version: 22 } }, { run: node probe.mjs } ] } }
