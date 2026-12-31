@@ -107,18 +107,21 @@ quantEdgeRouter.get('/trades/:symbol', async (req: Request, res: Response) => {
   } catch (e: any) { res.status(503).json({ ok: false, error: String(e?.message || 'Unavailable') }); }
 });
 
+const FRESH = 15 * 60_000, SHOWN = 2 * 3_600_000;
+async function renew(): Promise<void> {
+  const cached = await redisCmd(['GET', 'ppfx:quantedge:v1']).catch(() => null);
+  const parsed = cached ? JSON.parse(cached) : null;
+  if (parsed && Date.now() - Date.parse(parsed.generatedAt) < FRESH) { mem = { at: Date.parse(parsed.generatedAt), body: parsed }; return; }
+  const body = await build();
+  if (body.rows.some((r: any) => !r.error)) { mem = { at: Date.now(), body }; await redisCmd(['SET', 'ppfx:quantedge:v1', JSON.stringify(body), 'EX', 3600]).catch(() => null); }
+}
 quantEdgeRouter.get('/', async (_req: Request, res: Response) => {
   try {
-    if (!mem || Date.now() - mem.at > 15 * 60_000) {
-      const cached = await redisCmd(['GET', 'ppfx:quantedge:v1']).catch(() => null);
-      const parsed = cached ? JSON.parse(cached) : null;
-      if (parsed && Date.now() - Date.parse(parsed.generatedAt) < 15 * 60_000) mem = { at: Date.parse(parsed.generatedAt), body: parsed };
-      else {
-        building = building || build().finally(() => { building = null; });
-        const body = await building;
-        if (body.rows.some((r: any) => !r.error)) { mem = { at: Date.now(), body }; await redisCmd(['SET', 'ppfx:quantedge:v1', JSON.stringify(body), 'EX', 3600]).catch(() => null); }
-        else if (!mem) return res.status(503).json({ ok: false, error: 'Price history is not reachable right now — try again in a minute.' });
-      }
+    if (!mem || Date.now() - mem.at > FRESH) {
+      building = building || renew().finally(() => { building = null; });
+      // The last result carries its own time and is shown at once; the new calculation (up to 20 seconds) runs behind it.
+      if (mem && Date.now() - mem.at < SHOWN) building.catch(() => undefined); else await building;
+      if (!mem) return res.status(503).json({ ok: false, error: 'Price history is not reachable right now — try again in a minute.' });
     }
     res.setHeader('Cache-Control', 'public, s-maxage=600, stale-while-revalidate=1800');
     res.json(mem!.body);
