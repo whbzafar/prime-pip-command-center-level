@@ -903,6 +903,9 @@ export const boostHexBrightness = (hex: string, boostPercent: number): string =>
   return adjustColorLuminance(hex, 100 + boostPercent);
 };
 
+/** The template the person has. While the standard look is on, <html data-theme> carries that look's own name, so ask here instead. */
+export const savedTemplateId = (): string => { try { return localStorage.getItem('primepipfx_theme') || 'aurora'; } catch { return 'aurora'; } };
+
 export const applyInterfaceTemplate = (templateOrId: string | InterfaceTemplate, brightness = 104): void => {
   if (typeof document === 'undefined') return;
 

@@ -1341,7 +1341,7 @@ export const BacktestingReplayPro: React.FC<BacktestingReplayProProps> = ({
             <button
               onClick={handleExecuteTrade}
               disabled={!currentCandle}
-              className={`w-full py-2.5 rounded-xl font-military font-bold text-xs tracking-wider uppercase transition cursor-pointer shadow-lg disabled:opacity-40 flex items-center justify-center gap-2 ${
+              className={`pp-keep w-full py-2.5 rounded-xl font-military font-bold text-xs tracking-wider uppercase transition cursor-pointer shadow-lg disabled:opacity-40 flex items-center justify-center gap-2 ${
                 orderDirection === 'BUY'
                   ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20'
                   : 'bg-rose-500 hover:bg-rose-400 text-slate-950 shadow-rose-500/20'

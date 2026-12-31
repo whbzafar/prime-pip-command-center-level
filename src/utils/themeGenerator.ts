@@ -1,4 +1,4 @@
-import { applyInterfaceTemplate, getTemplateById } from '../data/interfaceTemplates';
+import { applyInterfaceTemplate, savedTemplateId, getTemplateById } from '../data/interfaceTemplates';
 import {
   applyLiquidGlassConfig,
   resetLiquidGlassConfig,
@@ -13,7 +13,7 @@ export const LIQUID_GLASS_THEME_ID = 'liquid-glass-ui-kit';
  */
 export function isLiquidGlassThemeActive(): boolean {
   if (typeof document === 'undefined') return false;
-  const current = document.documentElement.dataset.theme;
+  const current = savedTemplateId();
   return current === LIQUID_GLASS_THEME_ID || current === 'liquid-glass-neon';
 }
 
@@ -40,7 +40,7 @@ export function generateLiquidGlassTheme(): { themeId: string; previousThemeId: 
     return { themeId: LIQUID_GLASS_THEME_ID, previousThemeId: 'midnight' };
   }
 
-  const currentTheme = document.documentElement.dataset.theme || 'midnight';
+  const currentTheme = savedTemplateId();
   let previousThemeId = currentTheme;
 
   // Only remember previous if it wasn't already liquid glass

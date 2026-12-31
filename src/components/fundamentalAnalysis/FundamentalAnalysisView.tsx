@@ -1,3 +1,5 @@
+import { CategoryBriefButton } from '../shell/CategoryBrief';
+import { briefFor } from '../../data/briefs';
 import { adminData } from './adminData';
 import { fundamentalSymbol } from '../../utils/fundamentalSymbol';
 import { isUserAdmin, getCurrentUser } from '../../utils/authClient';
@@ -53,8 +55,8 @@ export const FundamentalAnalysisView: React.FC = () => {
   const [loading, setLoading] = useState(() => !peekJson('/api/macro/overview'));
   const [refreshing, setRefreshing] = useState(false);
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
-  const [tab, setTab] = useState<Tab>(() => { try { const v = sessionStorage.getItem('ppfx:fa-subtab'); if (v === 'INDIA' || v === 'JOBS') { sessionStorage.removeItem('ppfx:fa-subtab'); return v; } if (sessionStorage.getItem('ppfx:india-focus')) return 'INDIA'; } catch { /* ignore */ } return 'FOREX'; });
-  useEffect(() => { const on = (e: any) => { const t = e?.detail?.tab; if (t === 'INDIA' || t === 'JOBS') setTab(t); }; const ind = () => setTab('INDIA'); window.addEventListener('ppfx:fa-subtab', on); window.addEventListener('ppfx:india-open', ind); return () => { window.removeEventListener('ppfx:fa-subtab', on); window.removeEventListener('ppfx:india-open', ind); }; }, []);
+  const [tab, setTab] = useState<Tab>(() => { try { const v = sessionStorage.getItem('ppfx:fa-subtab'); if (v && TABS.some((x) => x.id === v)) { sessionStorage.removeItem('ppfx:fa-subtab'); return v as Tab; } if (sessionStorage.getItem('ppfx:india-focus')) return 'INDIA'; } catch { /* ignore */ } return 'FOREX'; });
+  useEffect(() => { const on = (e: any) => { const t = e?.detail?.tab; if (TABS.some((x) => x.id === t)) { try { sessionStorage.removeItem('ppfx:fa-subtab'); } catch { /* storage blocked */ } setTab(t); } }; const ind = () => setTab('INDIA'); window.addEventListener('ppfx:fa-subtab', on); window.addEventListener('ppfx:india-open', ind); return () => { window.removeEventListener('ppfx:fa-subtab', on); window.removeEventListener('ppfx:india-open', ind); }; }, []);
   const [selected, setSelected] = useState<Record<string, string>>({ FOREX: 'USD', COMMODITIES: 'XAU', INDICES: 'US500', STOCKS: 'AAPL', CRYPTO: 'BTC' });
   const [detail, setDetail] = useState<{ asset: AssetResult; mirrors: Record<string, AssetResult>; institutional?: any } | null>(null);
   const [alerts, setAlerts] = useState<ReleaseEvent[]>([]);
@@ -245,6 +247,8 @@ export const FundamentalAnalysisView: React.FC = () => {
           );
         })}
       </div>
+
+      {briefFor(`FUNDAMENTAL_INDICATORS/${tab}`) && tab !== 'SENTIMENT' && <CategoryBriefButton id={`FUNDAMENTAL_INDICATORS/${tab}`} label={`Brief: ${briefFor(`FUNDAMENTAL_INDICATORS/${tab}`)!.name[0]}`} />}
 
       {!ov && (loading || error) && (
         <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-10 text-center">

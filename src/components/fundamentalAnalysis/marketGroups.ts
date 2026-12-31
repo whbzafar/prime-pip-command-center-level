@@ -2,6 +2,9 @@ import type { AssetResult } from './types';
 
 export type Reading = Pick<AssetResult,'symbol'|'name'|'score'|'confidence'|'updatedAt'|'assetClass'|'summary'|'meta'|'topDrivers'>;
 export type Group = { id:string; title:string; rows:Reading[]; positive:number; negative:number };
+const PLACES: Record<string,string> = {PK:'Pakistan',US:'United States',EU:'Europe',ASIA:'Asia',GLOBAL:'Global'};
+/** "STOCKS" and "PK" are codes; people read "Stocks" and "Pakistan". */
+export const groupTitle = (raw:string) => PLACES[raw] || (/^[A-Z]{4,}$/.test(raw) ? raw[0]+raw.slice(1).toLowerCase() : raw);
 export const validTime = (iso: string, now:number) => {
   const age = now - Date.parse(iso);
   return age >= -60_000 && age <= 15 * 60_000;
@@ -24,7 +27,7 @@ export function marketGroups(assets:Reading[], now:number) {
       const title=value.trim();
       const id=kind+' · '+title;
       let g=groups.get(id);
-      if(!g){g={id,title,rows:[],positive:0,negative:0};groups.set(id,g)}
+      if(!g){g={id,title:groupTitle(title),rows:[],positive:0,negative:0};groups.set(id,g)}
       g.rows.push(a);
       if(a.score!>0)g.positive++;
       if(a.score!<0)g.negative++;

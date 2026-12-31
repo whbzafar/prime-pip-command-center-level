@@ -342,7 +342,7 @@ export const FundamentalNotificationBanner: React.FC<FundamentalNotificationBann
         {/* Top Iridescent Accent Line */}
         <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-emerald-400 via-cyan-400 to-rose-400 opacity-90" />
 
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
           {/* Left Title Block with Surprise Notification Icon */}
           <div className="flex items-center gap-3">
             <div className="relative shrink-0">

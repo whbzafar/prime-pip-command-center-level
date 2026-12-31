@@ -126,14 +126,14 @@ export function calculateNextTradeReadiness(
   // Determine readiness status & factual reasons (Items 10, 11)
   const reasons: string[] = [];
   let status: ReadinessStatus = 'GREEN';
-  let headline = 'ALLOWED BY YOUR CURRENT TRADING RULES';
+  let headline = 'Allowed by your current trading rules';
   let recommendation =
     'Follow your trading plan, execute your entry checklist, and strictly honor your stop loss.';
 
   // Check RED conditions (Hard boundaries)
   if (isTradeLimitReached) {
     status = 'RED';
-    headline = 'DAILY TRADE LIMIT REACHED';
+    headline = 'Daily trade limit reached';
     reasons.push(
       `You have completed ${tradesToday} of ${maxDailyTrades} maximum allowed trades for today.`
     );
@@ -142,7 +142,7 @@ export function calculateNextTradeReadiness(
 
   if (isDailyLossLimitReached) {
     status = 'RED';
-    headline = 'DAILY LOSS LIMIT REACHED';
+    headline = 'Daily loss limit reached';
     reasons.push(
       `Realized loss today is -$${dailyLossDollars.toLocaleString()} against your maximum threshold of -$${dailyLossLimitDollars.toLocaleString()}.`
     );
@@ -152,7 +152,7 @@ export function calculateNextTradeReadiness(
 
   if (isConsecutiveLossReached) {
     status = 'RED';
-    headline = 'CONSECUTIVE LOSS LIMIT REACHED';
+    headline = 'Consecutive loss limit reached';
     reasons.push(
       `You have logged ${consecutiveLosses} consecutive losses (your configured limit is ${maxConsecutiveLosses}).`
     );
@@ -165,7 +165,7 @@ export function calculateNextTradeReadiness(
     currentIntention === 'IMPULSIVE'
   ) {
     status = 'RED';
-    headline = 'HIGH-RISK INTENTION DETECTED';
+    headline = 'High-risk intention detected';
     reasons.push(
       `Trade intention marked as ${currentIntention}. Impulsive or revenge executions violate core discipline.`
     );
@@ -177,7 +177,7 @@ export function calculateNextTradeReadiness(
   if (status !== 'RED') {
     if (tradesRemainingToday === 1 && tradesToday > 0) {
       status = 'YELLOW';
-      headline = 'CAUTION - REVIEW YOUR PLAN';
+      headline = 'Caution - review your plan';
       reasons.push(
         `Trade 1 of ${maxDailyTrades} completed. You have exactly 1 trade execution remaining today.`
       );
@@ -187,7 +187,7 @@ export function calculateNextTradeReadiness(
 
     if (consecutiveLosses === 1 && maxConsecutiveLosses > 1) {
       status = 'YELLOW';
-      headline = 'CAUTION - REVIEW YOUR PLAN';
+      headline = 'Caution - review your plan';
       reasons.push(
         'Previous trade closed at a loss. Ensure this trade is fully planned and not an impulsive reaction.'
       );
@@ -200,7 +200,7 @@ export function calculateNextTradeReadiness(
       ['FEARFUL', 'ANGRY', 'GREEDY', 'STRESSED', 'TIRED'].includes(recentEmotion)
     ) {
       status = 'YELLOW';
-      headline = 'CAUTION - ELEVATED EMOTIONAL STATE';
+      headline = 'Caution - elevated emotional state';
       reasons.push(`Current psychological check-in is logged as ${recentEmotion}.`);
       recommendation =
         'REDUCE RISK: Psychological state is elevated. Consider trading at 0.5% risk or stepping away.';
@@ -208,14 +208,14 @@ export function calculateNextTradeReadiness(
 
     if (ruleViolationsToday > 0) {
       status = 'YELLOW';
-      headline = 'CAUTION - RULE VIOLATION LOGGED TODAY';
+      headline = 'Caution - rule violation logged today';
       reasons.push(`${ruleViolationsToday} rule breach(es) detected in today\'s sessions.`);
       recommendation = 'Re-read your trading rules before placing any new order.';
     }
 
     if (currentDrawdownPercent >= maxDrawdownLimit * 0.75) {
       status = 'YELLOW';
-      headline = 'CAUTION - DRAWDOWN APPROACHING GUARDRAIL';
+      headline = 'Caution - drawdown approaching guardrail';
       reasons.push(
         `Current drawdown is ${currentDrawdownPercent}% (${(
           (currentDrawdownPercent / maxDrawdownLimit) *
@@ -303,10 +303,10 @@ export function calculateNextTradeReadiness(
   recommendedRiskPercent = balance ? Number((recommendedRiskDollars*100/balance).toFixed(3)) : 0;
   if (recommendedRiskDollars === 0 || capital <= 0 || (funded && ((account.phaseStartedOn && account.phaseStartedOn > pakistanTodayStr) || (account.phaseDeadline && account.phaseDeadline < pakistanTodayStr)))) {
     if (status !== 'RED') {
-      headline = capital <= 0 || overallRoom <= 0 ? 'ACCOUNT LOSS LIMIT REACHED' :
-        remainingDailyRiskDollars <= 0 ? 'DAILY RISK BUDGET USED' :
-        funded && account.phaseStartedOn && account.phaseStartedOn > pakistanTodayStr ? 'PHASE HAS NOT STARTED' :
-        funded && account.phaseDeadline && account.phaseDeadline < pakistanTodayStr ? 'PHASE DEADLINE PASSED' : 'NO RISK AVAILABLE';
+      headline = capital <= 0 || overallRoom <= 0 ? 'Account loss limit reached' :
+        remainingDailyRiskDollars <= 0 ? 'Daily risk budget used' :
+        funded && account.phaseStartedOn && account.phaseStartedOn > pakistanTodayStr ? 'Phase has not started' :
+        funded && account.phaseDeadline && account.phaseDeadline < pakistanTodayStr ? 'Phase deadline passed' : 'No risk available';
       recommendation = 'Pause and review this account’s limits before opening another position.';
       reasons.unshift(headline);
     }

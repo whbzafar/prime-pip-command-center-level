@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig, Plugin} from 'vite';
+import { sentenceCaseLabels } from './vite.sentence-case';
 
 // LINT.IfChange(aistudio_media_plugin)
 function aistudioMediaPlugin(): Plugin {
@@ -122,6 +123,7 @@ export default defineConfig(() => {
     }}}},
     define: { __PPFX_BUILD__: JSON.stringify(BUILD_ID) },
     plugins: [
+      sentenceCaseLabels(),
       react(),
       tailwindcss(),
       aistudioMediaPlugin(),

@@ -11,6 +11,10 @@ export type UpdateKind = 'new' | 'improved' | 'fixed';
 export interface UpdateEntry { id: string; date: string; kind: UpdateKind; title: string; detail: string; tab?: string; audience?: 'owner' }
 
 export const UPDATES: UpdateEntry[] = [
+  { id: 'professional-look', date: '2026-12-31', kind: 'improved', title: 'A calm, professional look',
+    detail: 'One clear design for every page: a side menu with all categories in groups, one slim title bar instead of nine rows, one font and one main colour. Green and red now only mean gain and loss. Your own theme stays if you had chosen one; the palette button changes the look or brings back the older one.' },
+  { id: 'brief-everywhere', date: '2026-12-31', kind: 'new', title: 'Brief: every category explained in English and Urdu', tab: 'MARKET_LAB',
+    detail: 'Press Brief beside the title of any category and choose English or اردو. You read in simple words what it is for, how to use it and what you gain. The tools inside Market Lab and Fundamental Indicators have their own Brief, and so has every group the terminal makes by itself.' },
   { id: 'accounts-on-server', date: '2026-12-31', kind: 'fixed', title: 'Student accounts live only on your server', tab: 'ADMIN', audience: 'owner',
     detail: 'New students are saved on your server and nowhere else. If creating an account fails, the panel now says so instead of reporting success. Existing accounts and passwords are unchanged.' },
   { id: 'feature-check', date: '2026-12-31', kind: 'new', title: 'Pro Evolution: feature check', tab: 'ADMIN', audience: 'owner',

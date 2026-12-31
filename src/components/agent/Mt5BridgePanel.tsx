@@ -93,7 +93,7 @@ export const Mt5BridgePanel: React.FC = () => {
               <div className="flex flex-wrap items-end gap-2 text-xs">
                 {(['symbol', 'lots', 'sl', 'tp'] as const).map((k) => <label key={k} className="flex flex-col gap-0.5 text-slate-400">{k === 'sl' ? 'Stop loss *' : k === 'tp' ? 'Take profit' : k[0].toUpperCase() + k.slice(1)}<input value={(ord as any)[k]} onChange={(e) => setOrd({ ...ord, [k]: e.target.value })} className="w-24 rounded border border-white/15 bg-slate-900 px-2 py-1 text-white" /></label>)}
                 <select value={ord.side} onChange={(e) => setOrd({ ...ord, side: e.target.value })} className="rounded border border-white/15 bg-slate-900 px-2 py-1"><option value="buy">Buy</option><option value="sell">Sell</option></select>
-                <button onClick={place} className={`rounded-lg px-4 py-1.5 font-bold ${ord.side === 'buy' ? 'bg-emerald-500 text-black' : 'bg-rose-500 text-white'}`}>{ord.side === 'buy' ? 'Buy' : 'Sell'} {ord.lots} {ord.symbol}</button>
+                <button onClick={place} className={`pp-keep rounded-lg px-4 py-1.5 font-bold ${ord.side === 'buy' ? 'bg-emerald-500 text-black' : 'bg-rose-500 text-white'}`}>{ord.side === 'buy' ? 'Buy' : 'Sell'} {ord.lots} {ord.symbol}</button>
               </div>
             </div>
           )}

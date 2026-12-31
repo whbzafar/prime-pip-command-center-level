@@ -1,10 +1,11 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 const CotReportModule=lazy(()=>import('./cot/CotReportModule').then(m=>({default:m.CotReportModule})));
 const SentimentBoard=lazy(()=>import('./fundamentalAnalysis/SentimentBoard').then(m=>({default:m.SentimentBoard})));
-import { LiquidGlassThemeToggle } from './LiquidGlassThemeToggle';
 import { ShieldAlert, Activity, Layers, Gauge, Orbit, FlaskConical, Radar } from 'lucide-react';
 const ScenarioLab=lazy(()=>import('./ScenarioLab'));
 const FinancialUniverse=lazy(()=>import('./FinancialUniverse').then(m=>({default:m.FinancialUniverse})));
+import { CategoryBriefButton } from './shell/CategoryBrief';
+import { onTool, takeTool } from '../utils/openTool';
 import { FundamentalAnalysisView } from './fundamentalAnalysis/FundamentalAnalysisView';
 
 export type FundamentalDashboardTab = 'EXPLORER' | 'ANALYSIS' | 'SEVERITY_REPORT' | 'SENTIMENT' | 'GEX' | 'UNIVERSE' | 'SCENARIO' | 'INDIA' | 'GUIDE' | 'JOBS';
@@ -13,16 +14,20 @@ const GeneratedMarkets=lazy(()=>import('./fundamentalAnalysis/GeneratedMarkets')
 const GexRadar = lazy(() => import('./gex/GexRadar'));
 export const FI_TAB_KEY = 'ppfx:fi-tab';
 
-const SECTIONS: Array<{ id: FiTab; title: string; caption: string; icon: React.ComponentType<{ className?: string }>; activeBox: string; activeIcon: string; bar: string }> = [
-  { id: 'ANALYSIS', title: 'Fundamentals', caption: 'Bullish / bearish scores for every market', icon: Gauge, activeBox: 'bg-gradient-to-br from-emerald-500/15 to-transparent border-emerald-400/60 shadow-emerald-500/10', activeIcon: 'bg-emerald-500 text-slate-950', bar: 'bg-emerald-400' },
-  { id: 'SEVERITY_REPORT', title: 'CFTC COT Report', caption: 'COT positioning only — not the full picture', icon: ShieldAlert, activeBox: 'bg-gradient-to-br from-cyan-500/15 to-transparent border-cyan-400/60 shadow-cyan-500/10', activeIcon: 'bg-cyan-500 text-slate-950', bar: 'bg-cyan-400' },
-  { id: 'SENTIMENT', title: 'Sentiment', caption: 'Where the retail crowd is positioned', icon: Activity, activeBox: 'bg-gradient-to-br from-blue-500/15 to-transparent border-blue-400/60 shadow-blue-500/10', activeIcon: 'bg-blue-500 text-slate-950', bar: 'bg-blue-400' },
-  { id: 'GEX', title: 'GEX Radar', caption: 'Options dealer gamma: flip, walls, regime', icon: Radar, activeBox: 'bg-gradient-to-br from-violet-500/15 to-transparent border-violet-400/60 shadow-violet-500/10', activeIcon: 'bg-violet-500 text-slate-950', bar: 'bg-violet-400' },
-  { id: 'UNIVERSE', title: 'Financial Universe', caption: 'Explore assets by market', icon: Orbit, activeBox: 'bg-gradient-to-br from-amber-400/15 to-transparent border-amber-300/60 shadow-amber-400/10', activeIcon: 'bg-amber-400 text-slate-950', bar: 'bg-amber-300' },
-  { id: 'SCENARIO', title: 'Scenario Lab', caption: '8 currencies · Rates & yields', icon: FlaskConical, activeBox: 'bg-gradient-to-br from-fuchsia-500/15 to-transparent border-fuchsia-400/60 shadow-fuchsia-500/10', activeIcon: 'bg-fuchsia-500 text-slate-950', bar: 'bg-fuchsia-400' },
-  { id:'EXPLORER', title:'Market Explorer', caption:'Automatic groups by sector, region and driver', icon: Layers, activeBox:'bg-cyan-400/10 border-cyan-400/60', activeIcon:'bg-cyan-300 text-slate-950', bar:'bg-cyan-300' },
+const SECTIONS: Array<{ id: FiTab; title: string; caption: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'ANALYSIS', title: 'Fundamentals', caption: 'Bullish / bearish scores for every market', icon: Gauge },
+  { id: 'SEVERITY_REPORT', title: 'CFTC COT Report', caption: 'COT positioning only — not the full picture', icon: ShieldAlert },
+  { id: 'SENTIMENT', title: 'Sentiment', caption: 'Where the retail crowd is positioned', icon: Activity },
+  { id: 'GEX', title: 'GEX Radar', caption: 'Options dealer gamma: flip, walls, regime', icon: Radar },
+  { id: 'UNIVERSE', title: 'Financial Universe', caption: 'Explore assets by market', icon: Orbit },
+  { id: 'SCENARIO', title: 'Scenario Lab', caption: '8 currencies · Rates & yields', icon: FlaskConical },
+  { id:'EXPLORER', title:'Market Explorer', caption:'Automatic groups by sector, region and driver', icon: Layers },
 ];
-const readStart = (): FiTab => { try { const v = sessionStorage.getItem(FI_TAB_KEY); if (v) { sessionStorage.removeItem(FI_TAB_KEY); if (SECTIONS.some((x) => x.id === v)) return v as FiTab; } } catch { /* ignore */ } return 'ANALYSIS'; };
+const VIEWS = SECTIONS.map((x) => x.id);
+/** Tabs inside "Fundamentals" that search and the Brief can open directly. */
+const INSIDE = ['RANKINGS', 'PAIRS', 'PICKS', 'INDIA', 'PKNEWS', 'CORRELATIONS', 'JOBS'];
+const openInside = (tab: string) => { try { sessionStorage.setItem('ppfx:fa-subtab', tab); } catch { /* storage blocked */ } window.dispatchEvent(new CustomEvent('ppfx:fa-subtab', { detail: { tab } })); };
+const readStart = (): FiTab => { const asked = takeTool('FUNDAMENTAL_INDICATORS', [...VIEWS, ...INSIDE]); if (asked && INSIDE.includes(asked)) { openInside(asked); return 'ANALYSIS'; } if (asked) return asked as FiTab; try { const v = sessionStorage.getItem(FI_TAB_KEY); if (v) { sessionStorage.removeItem(FI_TAB_KEY); if (SECTIONS.some((x) => x.id === v)) return v as FiTab; } } catch { /* ignore */ } return 'ANALYSIS'; };
 
 export interface FundamentalIndicatorsProps {
   currentUser?: any;
@@ -33,6 +38,7 @@ export interface FundamentalIndicatorsProps {
 export const FundamentalIndicators: React.FC<FundamentalIndicatorsProps> = () => {
   const [activeTab, setActiveTab] = useState<FiTab>(readStart);
 
+  useEffect(() => onTool('FUNDAMENTAL_INDICATORS', [...VIEWS, ...INSIDE], (v) => { if (INSIDE.includes(v)) { openInside(v); setActiveTab('ANALYSIS'); } else setActiveTab(v as FiTab); }), []);
   // External tab navigation listener (e.g. from PreTradePlan or Dashboard shortcuts)
   useEffect(() => {
     const handleOpenTabEvent = (e: any) => {
@@ -64,50 +70,14 @@ export const FundamentalIndicators: React.FC<FundamentalIndicatorsProps> = () =>
 
   return (
     <div className="w-full max-w-7xl mx-auto space-y-6 pb-12 animate-in fade-in duration-200">
-      {/* Category Command Header */}
-      <div className="bg-slate-950/90 border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-5 backdrop-blur-xl">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/80 pb-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-500/20 to-blue-600/20 border border-cyan-500/40 flex items-center justify-center text-cyan-400 shadow-lg shadow-cyan-500/10">
-              <Layers className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-mono-code font-bold px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 tracking-wider uppercase">
-                  MARKET INTELLIGENCE
-                </span>
-
-              </div>
-              <h1 className="text-xl sm:text-2xl font-military font-bold text-slate-100 tracking-wide mt-1 flex items-center gap-2">
-                <span>FUNDAMENTAL INDICATORS</span>
-              </h1>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <LiquidGlassThemeToggle variant="compact" />
-          </div>
+      {/* The title and the Brief of the whole category stand in the top bar; here are its views. */}
+      <div className="space-y-3">
+        <div role="tablist" aria-label="Fundamentals sections" className="pp-tabs">
+          {SECTIONS.map((t) => { const Icon = t.icon; return (
+            <button key={t.id} type="button" role="tab" aria-selected={activeTab === t.id} data-testid={`fi-tab-${t.id}`} title={t.caption} onClick={() => setActiveTab(t.id)}><Icon className="h-4 w-4" />{t.title}</button>
+          ); })}
         </div>
-
-        {/* Four sub-categories */}
-        <div role="tablist" aria-label="Fundamentals sections" className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-2.5 pt-1">
-          {SECTIONS.map((t) => {
-            const on = activeTab === t.id; const Icon = t.icon;
-            return (
-              <button key={t.id} type="button" role="tab" aria-selected={on} data-testid={`fi-tab-${t.id}`} onClick={() => setActiveTab(t.id)}
-                className={`group relative overflow-hidden text-left rounded-2xl border px-3.5 py-3 transition-all duration-200 cursor-pointer ${on ? `${t.activeBox} shadow-lg` : 'bg-slate-900/50 border-slate-800 hover:border-slate-600 hover:bg-slate-900/80'}`}>
-                <div className="flex items-center gap-3">
-                  <span className={`grid place-items-center w-9 h-9 shrink-0 rounded-xl transition-colors ${on ? t.activeIcon : 'bg-slate-800 text-slate-400 group-hover:text-slate-200'}`}><Icon className="w-[18px] h-[18px]" /></span>
-                  <span className="min-w-0">
-                    <span className="block font-military font-bold text-[13px] sm:text-sm tracking-wide text-white truncate">{t.title}</span>
-                    <span className="block text-[11px] text-slate-400 leading-snug line-clamp-2">{t.caption}</span>
-                  </span>
-                </div>
-                <span className={`absolute inset-x-0 bottom-0 h-0.5 transition-opacity ${on ? 'opacity-100' : 'opacity-0'} ${t.bar}`} />
-              </button>
-            );
-          })}
-        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5"><p className="text-sm text-slate-300">{SECTIONS.find((x) => x.id === activeTab)?.caption}</p><CategoryBriefButton id={`FUNDAMENTAL_INDICATORS/${activeTab}`} label={`Brief: ${SECTIONS.find((x) => x.id === activeTab)?.title}`} /></div>
       </div>
 
       <Suspense fallback={<p role="status">Opening market view…</p>}>

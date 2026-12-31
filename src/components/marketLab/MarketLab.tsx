@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Activity, CalendarClock, Clock3, FlaskConical, Gavel, Gauge, RefreshCw, Scale, ScanSearch } from 'lucide-react';
+import { Activity, CalendarClock, Clock3, Gavel, Gauge, RefreshCw, Scale, ScanSearch } from 'lucide-react';
 import { fetchJsonSafe, peekJson } from '../fundamentalAnalysis/ui';
 import { getStoredToken } from '../../utils/authClient';
 import { sbtFeed } from '../../utils/sbtMarket';
+import { CategoryBriefButton } from '../shell/CategoryBrief';
+import { onTool, takeTool } from '../../utils/openTool';
 import Screener from './Screener';
 import type { Company } from './screener';
 import { Balance, GROWTH, HourBars, INFLATION, LineChart, Spark } from './charts';
@@ -18,6 +20,7 @@ const TOOLS: { id: Tool; name: string; icon: typeof Activity; question: string }
   { id: 'earnings', name: 'Earnings', icon: CalendarClock, question: 'Which big companies report next, and who beat the forecast?' },
   { id: 'screener', name: 'Stock screener', icon: ScanSearch, question: 'Which companies fit what you are looking for?' },
 ];
+const TOOL_IDS = TOOLS.map((t) => t.id);
 const card = 'rounded-2xl border border-slate-800 bg-[#0b1220] p-4';
 const day = (t: number | string) => new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' });
 const stamp = (t: number | string) => new Date(t).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -158,12 +161,12 @@ const Companies: React.FC = () => { const { data, error } = useJson<{ at: string
 
 /** MARKET LAB — seven questions traders ask every day, answered with public data only. */
 export default function MarketLab() {
-  const [tool, setTool] = useState<Tool>('surprise'); const { data, error, load } = useJson<Lab>('/api/market-lab', 10 * 60_000); const p = data?.parts; const now = useMemo(() => TOOLS.find((t) => t.id === tool)!, [tool]); const none = { ok: false, error: error || undefined };
+  const [tool, setTool] = useState<Tool>(() => (takeTool('MARKET_LAB', TOOL_IDS) as Tool | null) ?? 'surprise'); useEffect(() => onTool('MARKET_LAB', TOOL_IDS, (t) => setTool(t as Tool)), []); const { data, error, load } = useJson<Lab>('/api/market-lab', 10 * 60_000); const p = data?.parts; const now = useMemo(() => TOOLS.find((t) => t.id === tool)!, [tool]); const none = { ok: false, error: error || undefined };
   return (
     <div className="space-y-4" data-testid="market-lab">
-      <header className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="flex items-center gap-2 text-xl font-black text-slate-50"><FlaskConical className="h-5 w-5 text-cyan-300" />Market Lab</h2><p className="mt-0.5 text-sm text-slate-300">{now.question}</p></div>
-        <button type="button" onClick={() => void load()} className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:text-white"><RefreshCw className="h-3.5 w-3.5" />Refresh</button></header>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 2xl:grid-cols-7" role="tablist" aria-label="Tools">{TOOLS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tool === t.id} onClick={() => setTool(t.id)} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm font-bold ${tool === t.id ? 'border-cyan-300 bg-cyan-300/10 text-slate-50' : 'border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-600'}`}><t.icon className="h-4 w-4 shrink-0 text-cyan-300" />{t.name}</button>)}</div>
+      <div className="pp-tabs" role="tablist" aria-label="Tools">{TOOLS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tool === t.id} onClick={() => setTool(t.id)}><t.icon className="h-4 w-4" />{t.name}</button>)}</div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5"><p className="text-sm text-slate-200">{now.question}</p><CategoryBriefButton id={`MARKET_LAB/${tool}`} label={`Brief: ${now.name}`} /><span className="flex-1" />
+        <button type="button" onClick={() => void load()} className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:text-white"><RefreshCw className="h-3.5 w-3.5" />Refresh</button></div>
       {tool === 'surprise' ? <Surprise /> : tool === 'screener' ? <Companies /> : !data && !error ? <Missing what="This page" /> : tool === 'hours' ? <Hours part={p?.hours ?? none} /> : tool === 'pulse' ? <Pulse part={p?.pulse ?? none} vix={p?.vix ?? none} /> : tool === 'auctions' ? <Auctions part={p?.auctions ?? none} /> : tool === 'ratios' ? <Ratios part={p?.ratios ?? none} /> : <Earnings part={p?.earnings ?? none} />}
     </div>
   );
