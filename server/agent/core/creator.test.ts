@@ -1,7 +1,7 @@
 import http from 'node:http';
 import express from 'express';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { lookAt, ownPicture, pictureRecipe, readRecipe, TOOLS, wantsPicture, writeRecipe } from './creator';
+import { handOver, lookAt, ownPicture, pictureRecipe, readRecipe, TOOLS, wantsPicture, writeRecipe } from './creator';
 import { mountCreator } from './creatorRoutes';
 
 const good = 'TITLE: **Gold card**\nSUMMARY: A card.\n```js\nconst c = P.canvas(100, 100);\nawait P.save("a.png", c);\n```';
@@ -20,6 +20,10 @@ describe('writing, repairing, changing', () => {
   it('a repair hands over the program and the findings', async () => { const t = team([good]); await writeRecipe({ request: 'a card', base: { title: 'Old', summary: '', code: 'await P.save("old.png", c)', model: 'm' }, findings: ['text runs over the edge'] }, { team: t }); expect(t.asked[0].job).toBe('improve'); expect(t.asked[0].req.prompt).toMatch(/old\.png[\s\S]*text runs over the edge/); });
   it('gives up after three useless answers, in plain words', async () => { await expect(writeRecipe({ request: 'x' }, { team: team(['a', 'b', 'c']) })).rejects.toThrow(/No model wrote a working program/); });
   it('looks with another company’s model and keeps the marks in range', async () => { const t = team([{ score: 12, fits: true, problems: ['', 'title is cut off'] }]); const l = await lookAt('a card', '', 'abc', { team: t, writer: { title: '', summary: '', code: '', model: 'm', maker: 'Acme' } }); expect(l).toMatchObject({ score: 10, problems: ['title is cut off'] }); expect(t.asked[0].o.avoid).toEqual(['Acme']); expect(t.asked[0].req.images).toEqual(['abc']); });
+});
+describe('what is handed over', () => {
+  it.each([['a thunderstorm, 20 seconds', /sound file made/], ['a voice-over in Urdu', /spoken words/], ['a film with a spoken voice', /MP4/], ['a GIF of rain', /GIF/], ['a 3D racing car', /GLB and STL/], ['a one-page comic', /P\.bubble/], ['YouTube thumbnail: Gold', /1280x720/], ['a QR code card', /^$/]])('%s', (q, w) => expect(handOver(q)).toMatch(w));
+  it('stands next to the wish', async () => { const t = team([good]); await writeRecipe({ request: 'a thunder sound' }, { team: t }); expect(t.asked[0].req.prompt).toMatch(/a thunder sound\n\nHand over one sound file/); });
 });
 describe('pictures', () => {
   it.each([['a realistic photo of an eagle over snowy mountains', true], ['oil painting of a sea', true], ['photo collage with the text "Eid Mubarak"', false], ['poster with a photo of gold', false], ['a business card', false]])('%s', (q, w) => expect(wantsPicture(q)).toBe(w));

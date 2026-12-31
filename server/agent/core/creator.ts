@@ -64,9 +64,18 @@ export function readRecipe(text: string): Omit<Recipe, 'model'> {
 interface Tools { team: Pick<ModelTeam, 'ask'>; say?: (name: string, detail: string) => void; signal?: AbortSignal }
 export interface Order { request: string; /** The program to repair or to change. */ base?: Recipe; /** What was measured or seen. */ findings?: string[]; /** What the person wants different. */ wish?: string }
 
+/** What to hand over for the common kinds of wishes. Small models forget it when it only stands in the long guide. */
+export function handOver(request: string): string {
+  const t = request.toLowerCase(), film = /\b(?:video|film|movie|reel|short|clip|animated|animation|intro)\b/.test(t);
+  if (/\bgif\b/.test(t)) return 'Hand over one GIF.'; if (film) return 'Hand over one MP4 film with sound (P.audio, and P.speak when words are spoken).';
+  if (/\b(?:voice|narration|speech|podcast|audio ?book|dialogue|read (?:this|it))\b/.test(t)) return 'Hand over one sound file with the spoken words (P.voice for one voice, P.speak with P.mix and P.wav for several voices or music). No film and no picture.'; if (/\b(?:sounds?|sfx|ringtone|thunder\w*|noise|ambience|bell|jingle)\b/.test(t)) return 'Hand over one sound file made with P.audio and P.wav. No film and no picture.';
+  if (/\b(?:3d|stl|glb|3d[- ]print\w*)\b/.test(t)) return 'Hand over the object as GLB and STL, and one P.studio picture.'; if (/\bcomic|manga\b/.test(t)) return 'Hand over one page as PNG and PDF: panels from P.grid, a P.picture for each panel, words in P.bubble.';
+  if (/\bthumbnail\b/.test(t)) return 'Hand over one PNG of 1280x720: one strong P.picture as background, at most 6 very large words, nothing else.'; if (/\blogo\b/.test(t)) return 'Hand over an SVG and a PNG of 1024x1024 with an original mark.'; return '';
+}
+
 export async function writeRecipe(o: Order, t: Tools): Promise<Recipe> {
   const say = t.say ?? (() => undefined); let bad = ''; let writer: string[] = [];
-  const job = o.base && !o.wish ? 'improve' : 'code'; const parts = o.base ? [`THE PERSON ASKED FOR\n${o.request}`, `THE PRESENT PROGRAM\n\`\`\`js\n${o.base.code}\n\`\`\``, o.wish ? `CHANGE IT LIKE THIS, and keep everything else as it is\n${o.wish}` : `IT WAS RUN AND CHECKED. THIS MUST BE CORRECTED\n${(o.findings ?? []).map((f) => `- ${f}`).join('\n')}\nCorrect the causes, keep what is good, and hand over the complete corrected program.`] : [`MAKE THIS\n${o.request}`];
+  const job = o.base && !o.wish ? 'improve' : 'code'; const parts = o.base ? [`THE PERSON ASKED FOR\n${o.request}`, `THE PRESENT PROGRAM\n\`\`\`js\n${o.base.code}\n\`\`\``, o.wish ? `CHANGE IT LIKE THIS, and keep everything else as it is\n${o.wish}` : `IT WAS RUN AND CHECKED. THIS MUST BE CORRECTED\n${(o.findings ?? []).map((f) => `- ${f}`).join('\n')}\nCorrect the causes, keep what is good, and hand over the complete corrected program.`] : [`MAKE THIS\n${o.request}`, ...(handOver(o.request) ? [handOver(o.request)] : [])];
   for (let n = 0; n < 3; n++) {
     const r = await t.team.ask(job, { system: TOOLS, temperature: o.base && !o.wish ? 0.25 : 0.6, prompt: `${parts.join('\n\n')}${bad ? `\n\nYour last answer could not be used: ${bad}. Write it again, complete.` : ''}\n\n${FORMAT}` }, { signal: t.signal, ...(writer.length ? { not: writer } : {}) });
     try { const x = readRecipe(r.text); say(o.wish ? 'Changed the program' : o.base ? 'Corrected the program' : 'Wrote the program', `${x.code.split('\n').length} lines`); return { ...x, title: o.base && x.title === 'Creation' ? o.base.title : x.title, summary: x.summary || o.base?.summary || '', model: r.model, maker: r.maker }; } catch (e: any) { bad = String(e?.message || e); say('Not usable yet', bad); if (n) writer = [...writer, r.model]; }
