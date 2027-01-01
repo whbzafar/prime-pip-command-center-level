@@ -1,0 +1,21 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const job = vi.hoisted(() => ({ run: null as null | ((w: any, order: any) => Promise<any>) }));
+vi.mock('./maker/creator', () => ({ create: (o: any, w: any) => job.run!(w, o), store: async () => ({ saved: { 'a.mp4': '1' }, failed: [] }) }));
+import { askMainScreen, changeIt, forPerson, mainScreen, showBetter, showIt, stopIt } from './mainScreen';
+
+const made = (title: string, versions: number): any => ({ id: 'x', program: { title, summary: '', code: '' }, files: [{ name: 'a.mp4' }], checks: [], left: [], look: null, signed: false, versions, ms: 1 }); const rest = () => new Promise((r) => setTimeout(r, 20));
+let typing = false; beforeEach(() => { typing = false; (globalThis as any).document = { get activeElement() { return typing ? { tagName: 'INPUT', closest: () => null } : null; }, querySelectorAll: () => [] }; forPerson('', false); forPerson('ali', false); });
+
+describe('the main screen', () => {
+  it('opens the first good version at once and never swaps it while somebody is looking', async () => {
+    const one = made('First', 1), two = made('Second', 2); let go: () => void = () => {}; const told: any[] = []; job.run = async (w) => { w.draft(one); await new Promise<void>((r) => { go = r; }); w.draft(two); return { ...two }; };
+    expect(askMainScreen('make a video about patience', (e) => told.push(e))).toMatch(/making your video/); await rest(); expect(mainScreen.get()).toMatchObject({ state: 'working', open: true, made: { program: { title: 'First' } } }); expect(askMainScreen('make a video about gold')).toMatch(/still making/);
+    go(); await rest(); expect(mainScreen.get()).toMatchObject({ state: 'ready', open: true, made: { program: { title: 'First' } }, better: { program: { title: 'Second' } } }); expect(told).toEqual([expect.objectContaining({ ok: true, title: 'Second' })]); showBetter(); expect(mainScreen.get()).toMatchObject({ made: { program: { title: 'Second' } }, better: null });
+  });
+  it('the same version judged again is not offered as a better one', async () => { const one = made('First', 1); job.run = async (w) => { w.draft(one); return { ...one, versions: 2, look: { score: 8 } }; }; askMainScreen('make a video about patience'); await rest(); expect(mainScreen.get()).toMatchObject({ state: 'ready', better: null, made: { look: { score: 8 } } }); });
+  it('waits behind a button while somebody is typing, and shows the newest when closed and opened again', async () => { typing = true; const one = made('First', 1), two = made('Second', 2); job.run = async (w) => { w.draft(one); return two; }; askMainScreen('make a poster about patience'); await rest(); expect(mainScreen.get()).toMatchObject({ state: 'ready', open: false, made: { program: { title: 'Second' } } }); showIt(true); expect(mainScreen.get()!.open).toBe(true); });
+  it('a change that fails keeps what was there and says why', async () => { const one = made('First', 1); job.run = async () => one; askMainScreen('make a card: happy birthday to Ali Raza from all of us, birthday card'); await rest(); job.run = async () => { throw new Error('Too busy.'); }; changeIt('blue'); await rest(); expect(mainScreen.get()).toMatchObject({ state: 'ready', error: 'Too busy.', made: { program: { title: 'First' } } }); });
+  it('stops, and nothing of one person is left for the next', async () => { job.run = (w) => new Promise((_, no) => w.signal.addEventListener('abort', () => no(new Error('Stopped.')))); askMainScreen('make a video about patience'); await rest(); stopIt(); await rest(); expect(mainScreen.get()).toBeNull(); job.run = async () => made('Mine', 1); askMainScreen('make a video about patience'); await rest(); expect(mainScreen.get()).not.toBeNull(); forPerson('sana', false); expect(mainScreen.get()).toBeNull(); expect(mainScreen.earlier()).toEqual([]); forPerson('', false); expect(askMainScreen('make a video about patience')).toMatch(/subscription/); });
+  it('asks back when nothing is said about the content, and answers Urdu in Urdu', () => { expect(askMainScreen('make a video')).toMatch(/be about/); expect(askMainScreen('ویڈیو بنا دو')).toMatch(/کیا دکھانا/); expect(askMainScreen('what is a stop loss')).toBeNull(); expect(mainScreen.get()).toBeNull(); });
+});
