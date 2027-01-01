@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, X } from 'lucide-react';
-import { again, changeIt, mainScreen, putAway, showEarlier, showIt, stopIt, type Work } from '../../utils/mainScreen';
+import { again, changeIt, mainScreen, putAway, showBetter, showEarlier, showIt, stopIt, type Work } from '../../utils/mainScreen';
 import type { Made } from '../../utils/maker/creator';
 import { extOf } from '../../utils/maker/check';
 import { bytes, KIND, Preview, useUrls } from './MadeFiles';
@@ -13,14 +13,14 @@ const Ticker: React.FC<{ since: number }> = ({ since }) => { const [, tick] = us
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const Panel: React.FC<{ w: Work; m: Made }> = ({ w, m }) => {
-  const box = useRef<HTMLDivElement>(null), back = useRef<Element | null>(null); const urls = useUrls(m.files); const [at, setAt] = useState(0), [wish, setWish] = useState(''); useEffect(() => { setAt(0); setWish(''); }, [m]);
+  const box = useRef<HTMLDivElement>(null), back = useRef<Element | null>(null); const urls = useUrls(m.files); const [at, setAt] = useState(0), [wish, setWish] = useState(''); useEffect(() => { setAt(0); setWish(''); }, [m.files]);
   useEffect(() => { back.current = document.activeElement; box.current?.focus(); return () => (back.current as HTMLElement | null)?.focus?.(); }, []); const busy = w.state === 'working'; const i = Math.min(at, m.files.length - 1), f = m.files[i]; const pic = /^(?:glb|stl)$/.test(extOf(f.name)) ? m.files.findIndex((x) => /^(?:png|jpe?g)$/.test(extOf(x.name))) : -1; const others = mainScreen.earlier();
   const keys = (e: React.KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); showIt(false); } if (e.key === 'Tab') { const l = [...box.current!.querySelectorAll<HTMLElement>('button:not(:disabled),a[href],input,video,audio,iframe')]; if (!l.length) return; const end = e.shiftKey ? l[0] : l[l.length - 1]; if (document.activeElement === end || document.activeElement === box.current && e.shiftKey) { e.preventDefault(); (e.shiftKey ? l[l.length - 1] : l[0]).focus(); } } };
   return <div className="pms pms-veil" onMouseDown={(e) => { if (e.target === e.currentTarget) showIt(false); }}>
     <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="pms-title" className="pms-panel" data-testid="main-screen-result" onKeyDown={keys}>
       <header className="pms-head"><div><h2 id="pms-title" dir="auto">{m.program.title}</h2>{m.program.summary && <p dir="auto">{m.program.summary}</p>}</div><button type="button" className="pms-x" aria-label="Close" onClick={() => showIt(false)}><X size={18} aria-hidden /></button></header>
       <div className="pms-body">
-        {busy && <p className="pms-note" role="status">This version is ready. Prime is still improving it, and the better one appears here by itself.</p>}{w.error && <p className="pms-warn" role="alert">{w.error}</p>}
+        {w.better ? <p className="pms-better" role="status"><span>A better version is ready.</span><button type="button" className="pms-go" onClick={showBetter}>Show it</button></p> : busy && <p className="pms-note" role="status">You can use this version now. Prime is looking at it and may still improve it.</p>}{w.error && <p className="pms-warn" role="alert">{w.error}</p>}
         <Preview f={f} url={urls[i]} stand={pic >= 0 ? urls[pic] : undefined} />
         <ul className="pms-files">{m.files.map((x, k) => <li key={x.name} data-on={k === i}><button type="button" aria-pressed={k === i} onClick={() => setAt(k)}><b>{x.name}</b><small>{KIND[extOf(x.name)] ?? 'File'}, {bytes(x.data.length)}</small></button><a className="pms-b pms-go" href={urls[k]} download={x.name} data-testid="main-screen-download"><Download size={15} aria-hidden />Download</a></li>)}</ul>
         {m.left.length > 0 && <p className="pms-warn">Not perfect yet: {m.left.slice(0, 2).join(' ')}</p>}

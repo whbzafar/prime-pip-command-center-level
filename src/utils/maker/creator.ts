@@ -10,7 +10,7 @@ export interface Program { title: string; summary: string; code: string }
 export interface Look { score: number; fits: boolean; problems: string[] }
 export interface Made { id: string; program: Program; files: MadeFile[]; checks: FileCheck[]; /** What is still not right. Shown, never hidden. */ left: string[]; look: Look | null; signed: boolean; versions: number; ms: number }
 export interface Step { name: string; detail: string }
-export interface Watch { place: () => HTMLElement | null; step: (steps: Step[], now: string) => void; signal: AbortSignal; /** Each version that can already be used, while the next one is being made. */ draft?: (m: Made) => void; kept: Map<string, { data: ArrayBuffer; mime: string; signed?: boolean }> }
+export interface Watch { place: () => HTMLElement | null; step: (steps: Step[], now: string) => void; signal: AbortSignal; /** How often a good version may be improved. */ polish?: number; /** Each version that can already be used, while the next one is being made. */ draft?: (m: Made) => void; kept: Map<string, { data: ArrayBuffer; mime: string; signed?: boolean }> }
 interface Server { state: 'working' | 'ready' | 'failed'; doing: string; steps: Step[]; recipe?: Program; look: Look | null; problem: string | null; id: string }
 
 const BASE = '/api/agent/core/create';
@@ -36,7 +36,7 @@ export async function create(order: { request: string } | { id: string; wish: st
     const made: Made = { id, program, files: out.files, checks: out.checks, left: bad, look: null, signed: out.signed, versions, ms: 0 }; const late = Date.now() - began > TIME; if (made.files.length && !bad.length) w.draft?.({ ...made, ms: Date.now() - began });
     if (bad.length) { if (!best || better(made, best)) best = made; const o = bad.find(outside); if (o && !out.files.length) throw new Error(o); if (o || ++repairs > REPAIRS || late) break; s = await settle(await call(`/${id}/next`, { problems: bad })); continue; }
     if (out.look.length && !photo(program) && !late) { const l = await settle(await call(`/${id}/next`, { look: base64(out.look[0]), moments: out.moments })); made.look = l.look; }
-    if (!best || better(made, best)) best = made; const l = made.look; if (!l || (goodEnough(l.score, polish) && l.fits) || !l.problems.length || polish >= POLISH || Date.now() - began > TIME) break;
+    if (!best || better(made, best)) best = made; const l = made.look; if (!l || (goodEnough(l.score, polish) && l.fits) || !l.problems.length || polish >= (w.polish ?? POLISH) || Date.now() - began > TIME) break;
     polish++; try { s = await settle(await call(`/${id}/next`, { problems: [`An art director gave it ${l.score} of 10${l.fits ? '' : ' and says it does not show what was asked for'}:`, ...l.problems] })); } catch (e) { stopped(); own.push({ name: 'Kept the best version', detail: String((e as Error).message) }); break; }
   }
   if (!best || !best.files.length) throw new Error(best?.left[0] ? `It could not be finished: ${best.left[0]}` : 'Nothing was made. Say it in other words and try again.'); return { ...best, versions, ms: Date.now() - began };

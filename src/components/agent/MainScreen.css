@@ -6,6 +6,7 @@
 .pms-card{position:fixed;z-index:9994;left:16px;bottom:76px;width:292px;border-radius:16px;padding:12px;box-shadow:0 18px 44px #0009}
 @media(min-width:768px){.pms-card{left:calc(var(--pp-side-w,0px) + 16px)}}
 .pms-stage{height:150px;border-radius:10px;overflow:hidden;background:#050a15;border:1px solid #1f2d4b;margin-bottom:10px}
+.pms-stage:empty{height:0;margin:0;border:0}
 .pms-card h3{font-size:14px;font-weight:700;margin:0;color:var(--t)}.pms-card p{margin:2px 0 0;color:var(--m);font-size:12.5px;overflow-wrap:anywhere}.pms-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.pms-row>button{flex:1}
 .pms-veil{position:fixed;inset:0;z-index:10020;background:#030814d6;display:grid;place-items:center;padding:16px}
 .pms-panel{width:min(1080px,100%);max-height:calc(100dvh - 32px);border-radius:20px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 30px 80px #000b}
@@ -13,5 +14,6 @@
 .pms-body{overflow:auto;padding:16px 18px;display:grid;gap:14px;overscroll-behavior:contain}.pms-body img,.pms-body video{max-height:min(560px,58dvh)!important}
 .pms-files{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0;padding:0}.pms-files li{display:flex;align-items:center;gap:8px;border:1px solid var(--l);border-radius:12px;padding:6px 6px 6px 12px;max-width:100%}.pms-files li[data-on=true]{border-color:var(--a)}.pms .pms-files button{background:none;border:0;padding:4px 0;display:block;text-align:left;min-width:0}.pms-files b{display:block;font-size:13px;max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pms-files small{color:var(--m);font-weight:400}
 .pms-foot{border-top:1px solid var(--l);padding:12px 18px;display:flex;gap:8px;flex-wrap:wrap}.pms-foot input{flex:1;min-width:190px;background:#070d1a;border:1px solid #3c517e;border-radius:10px;padding:10px 12px;color:var(--t);font:400 16px/1.3 inherit;font-family:inherit}.pms-foot input::placeholder{color:#8495b8}
+.pms-better{margin:0;display:flex;align-items:center;justify-content:space-between;gap:12px;background:#0d3040;border:1px solid #1f7f96;border-radius:12px;padding:8px 8px 8px 14px}
 .pms-note{margin:0;color:var(--m);font-size:13px}.pms-warn{margin:0;background:#3a2a0c;border:1px solid #7b5a17;color:#ffe3a3;border-radius:12px;padding:10px 12px;font-size:13px}
 @media(max-width:767px){.pms-card{left:12px;width:min(292px,calc(100vw - 92px));bottom:calc(84px + env(safe-area-inset-bottom))}.pms-stage{height:120px}.pms-veil{padding:0}.pms-panel{max-height:100dvh;height:100dvh;border-radius:0;border:0}}
