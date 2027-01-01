@@ -136,7 +136,8 @@ function schedule(force=false){
 let timer:NodeJS.Timeout|undefined;
 export function startCommandCenter(){
   if(timer)return;
-  setTimeout(()=>schedule(),45000).unref();
+  // Right after a restart every source is being read at once and looks slow. Three minutes later the first scan sees how it really is.
+  setTimeout(()=>schedule(),180000).unref();
   timer=setInterval(()=>schedule(),10*60000);
   timer.unref();
 }

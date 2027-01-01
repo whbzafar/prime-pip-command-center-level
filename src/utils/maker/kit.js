@@ -1,7 +1,7 @@
 /* The tools a program written by Prime works with. This file runs inside a closed frame: no access to the site, no network.
    What needs the outside (a photo, a voice, a font, writing a video) is asked from the page around it, which decides. */
 (() => {
-  const open = new Map(); let last = 0; const problems = [], checks = [], saved = [], looks = [], canvases = []; let moving = 0;
+  const open = new Map(); let last = 0; const problems = [], checks = [], saved = [], looks = [], canvases = []; let moving = 0, moments = false;
   /* A loop that never ends would hang the frame. Each loop looks at the clock now and then; the clock starts anew whenever something was handed over. */
   let beat = performance.now(), turns = 0; const LONG = 12000; const tick = () => { if ((++turns & 1023) === 0 && performance.now() - beat > LONG) { beat = performance.now(); throw new Error('A loop ran for 12 seconds without coming to an end'); } };
   function guard(code) {
@@ -84,6 +84,18 @@
       } ctx.beginPath(); ctx.roundRect(bx, by, wide, tall, r); ctx.fill(); ctx.restore();
       P.text(ctx, text, { x: bx + pad, y: by + pad, w: wide - 2 * pad + 1, h: m.height + 2, size: m.size, min: m.size * 0.9, font, weight, color, align: 'center', valign: 'middle', line: o.line || 1.18, rtl: o.rtl }); return { x: bx, y: by, w: wide, h: tall, bottom: by + tall };
     },
+    /** A whole comic panel in one box: the bubbles get their own space above the picture, so they never cover a face. bubbles: [{ text, side: 'left' | 'right' }]. */
+    panel(ctx, box, img, o = {}) {
+      const { x, y, w, h } = box, list = (o.bubbles || []).slice(0, 3), font = o.font || 'sans-serif', size = o.size || clamp(Math.min(w * 0.046, h * 0.08), 24, 38), pad = size * 0.55, edge = o.border || '#151515'; const capFont = o.captionFont || font; ctx.save(); P.round(ctx, x, y, w, h, o.radius ?? 10); ctx.clip();
+      const was = moving, probe = document.createElement('canvas'); probe.width = ctx.canvas.width; probe.height = ctx.canvas.height; const pc = probe.getContext('2d'); let cap = 0; moving = 1; if (o.caption) cap = P.text(pc, o.caption, { x: 0, y: 0, w: w - 4 * pad, size: size * 0.95, font: capFont, weight: 600 }).height + 1.4 * pad;
+      /* where the bubbles go: the second one starts a little lower, as in a real comic */
+      const many = list.length > 1, bw = many ? w * 0.47 : w * 0.78; let low = y + pad; const spots = list.map((b, i) => { const right = b.side === 'right' || (!b.side && i % 2 === 1); const top = many ? y + pad + (i ? size * 0.9 * i : 0) : y + pad; const r = P.bubble(pc, b.text, { x: right ? x + w - bw - pad : x + pad, y: top, w: bw, size, font, weight: o.weight || 600, side: right ? 'right' : 'left' }); low = Math.max(low, r.bottom); return { b, right, top, r }; }); moving = was;
+      const band = list.length ? Math.min(h * 0.5, low - y + size * 0.55) : 0, top = y + band, tall = h - band - cap; const s = document.createElement('canvas'); s.width = 24; s.height = 24; const g = s.getContext('2d'); g.drawImage(img, 0, 0, img.width, img.height * 0.12, 0, 0, 24, 24); const d = g.getImageData(0, 0, 24, 24).data; let c = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) c[k] += d[i + k] / 576; c = c.map((v) => Math.round(v)); const col = (a) => 'rgba(' + c.join(',') + ',' + a + ')';
+      ctx.fillStyle = col(1); ctx.fillRect(x, y, w, h); P.cover(ctx, img, x, top, w, tall, { fx: o.fx, fy: o.fy ?? 0.25, zoom: o.zoom }); if (band) { const f = ctx.createLinearGradient(0, top - 1, 0, top + tall * 0.16); f.addColorStop(0, col(1)); f.addColorStop(1, col(0)); ctx.fillStyle = f; ctx.fillRect(x, top - 1, w, tall * 0.16 + 1); }
+      for (const { b, right, top: t, r } of spots) P.bubble(ctx, b.text, { x: right ? x + w - bw - pad : x + pad, y: t, w: bw, size, font, weight: o.weight || 600, side: right ? 'right' : 'left', fill: b.fill, color: b.color, tail: [r.x + r.w * (right ? 0.4 : 0.6), Math.max(r.bottom + size * 0.9, top + tall * 0.07)] });
+      if (cap) { ctx.fillStyle = o.captionFill || '#fffdf5'; ctx.fillRect(x, y + h - cap, w, cap); ctx.fillStyle = edge; ctx.fillRect(x, y + h - cap, w, Math.max(2, size * 0.08)); P.text(ctx, o.caption, { x: x + 2 * pad, y: y + h - cap + 0.75 * pad, w: w - 4 * pad, h: cap - 1.2 * pad, size: size * 0.95, font: capFont, weight: 600, color: o.captionColor || '#1a1a1a', valign: 'middle' }); }
+      ctx.restore(); ctx.save(); ctx.strokeStyle = edge; ctx.lineWidth = o.line || Math.max(3, size * 0.14); P.round(ctx, x, y, w, h, o.radius ?? 10).stroke(); ctx.restore(); return { x, y: top, w, h: tall };
+    },
     /** Draws a picture so that it fills the box without being stretched. */
     cover(ctx, img, x, y, w, h, o = {}) { const iw = img.width, ih = img.height, k = Math.max(w / iw, h / ih) * (o.zoom || 1), sw = w / k, sh = h / k; ctx.save(); if (o.radius) { P.round(ctx, x, y, w, h, o.radius); ctx.clip(); } ctx.drawImage(img, clamp((iw - sw) * (o.fx ?? 0.5), 0, Math.max(0, iw - sw)), clamp((ih - sh) * (o.fy ?? 0.5), 0, Math.max(0, ih - sh)), Math.min(sw, iw), Math.min(sh, ih), x, y, w, h); ctx.restore(); },
     /** A photo or painting made from a description. */
@@ -162,7 +174,7 @@
   async function reel(w, h, n, fps, o, take) {
     const c = P.canvas(w, h), g = c.getContext('2d', { willReadFrequently: true }); const picks = [0.12, 0.4, 0.68, 0.94].map((q) => Math.min(n - 1, Math.floor(q * n))); const sheet = document.createElement('canvas'), k = Math.min(1, 480 / Math.max(w, h)); sheet.width = Math.round(w * k) * 2; sheet.height = Math.round(h * k) * 2; const sg = sheet.getContext('2d'); let first = null, moved = false; const seenWords = []; moving++;
     try { for (let i = 0; i < n; i++) { g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.filter = 'none'; g.shadowBlur = 0; g.shadowColor = 'transparent'; g.clearRect(0, 0, w, h); const p = picks.indexOf(i), was = moving; if (p >= 0) { written.delete(c); moving = 0; } try { await o.draw(g, i / fps, i, i / Math.max(1, n - 1)); } finally { moving = was; } g.setTransform(1, 0, 0, 1, 0, 0); if (p >= 0) seenWords.push(read(c)); if (p >= 0) { sg.drawImage(c, (p % 2) * (sheet.width / 2), (p >> 1) * (sheet.height / 2), sheet.width / 2, sheet.height / 2); const s = document.createElement('canvas'); s.width = s.height = 32; const q = s.getContext('2d', { willReadFrequently: true }); q.drawImage(c, 0, 0, 32, 32); const d = q.getImageData(0, 0, 32, 32).data; if (first) { let e = 0; for (let z = 0; z < d.length; z++) e += Math.abs(d[z] - first[z]); if (e / d.length > 0.25) moved = true; } first ||= d; } await take(c, g, i); } } finally { moving--; }
-    checks.push({ name: 'it really moves', ok: moved, detail: n + ' pictures at ' + fps + ' a second' }); if (!moved) trouble('The animation does not move: all pictures look the same. Use t (seconds) in draw(ctx, t).'); inspect(sheet, 'the animation'); readable(seenWords, 'the animation'); looks.unshift(sheet);
+    checks.push({ name: 'it really moves', ok: moved, detail: n + ' pictures at ' + fps + ' a second' }); if (!moved) trouble('The animation does not move: all pictures look the same. Use t (seconds) in draw(ctx, t).'); inspect(sheet, 'the animation'); readable(seenWords, 'the animation'); looks.unshift(sheet); moments = true;
   }
   addEventListener('message', async (e) => {
     const d = e.data; if (e.source !== parent || !d || d.maker !== 1) return;
@@ -170,7 +182,7 @@
     if (d.type !== 'run') return; let failed = null;
     try { const Fn = Object.getPrototypeOf(async function () {}).constructor; let run; try { run = new Fn('P', '__tick', '"use strict";\n' + guard(d.code)); } catch { run = new Fn('P', '__tick', '"use strict";\n' + d.code); } beat = performance.now(); await run(P, tick); } catch (x) { const at = /<anonymous>:(\d+):/.exec(String(x && x.stack)); const line = at ? Number(at[1]) - 3 : 0; failed = String((x && x.message) || x) + (line > 0 ? ' (line ' + line + ': ' + String(d.code.split('\n')[line - 1] || '').trim().slice(0, 140) + ')' : ''); trouble('The program stopped: ' + failed); }
     if (!saved.length) { const c = canvases[canvases.length - 1]; if (!failed && c) await P.save('picture.png', c).catch((x) => trouble(x.message)); else if (!failed) trouble('The program saved no file. Call P.save(name, data) or one of the other saving tools.'); }
-    const look = []; for (const c of looks.slice(0, 3)) { const b = await (await blobOf(c, 'image/jpeg', 0.85)).arrayBuffer(); look.push(b); } parent.postMessage({ maker: 1, type: 'end', failed, problems, checks: checks.slice(0, 40), look }, '*', look);
+    const look = []; for (const c of looks.slice(0, 3)) { const b = await (await blobOf(c, 'image/jpeg', 0.85)).arrayBuffer(); look.push(b); } parent.postMessage({ maker: 1, type: 'end', failed, problems, checks: checks.slice(0, 40), look, moments }, '*', look);
   });
   tell('ready', {});
 })();

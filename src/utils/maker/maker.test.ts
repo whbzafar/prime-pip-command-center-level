@@ -4,7 +4,7 @@ import { writeMp4, vpcC } from './mp4';
 import { hear, writeWav } from './wav';
 import { checkBytes, csvRows, type MadeFile } from './check';
 import { forgetPause, pictureProblem, PUBLIC_PAUSE, takePicture } from './pictures';
-import { better } from './creator';
+import { better, goodEnough } from './creator';
 import { speechParts } from './desk';
 
 const file = (name: string, data: string | Uint8Array): MadeFile => ({ name, type: '', data: typeof data === 'string' ? new TextEncoder().encode(data) : data });
@@ -45,5 +45,6 @@ describe('photo-quality pictures', () => {
 describe('choosing and speaking', () => {
   const v = (left: string[], score: number | null, files = [1]) => ({ left, files, look: score === null ? null : { score, fits: true, problems: [] } });
   it('a version that works beats a prettier one with mistakes', () => { expect(better(v([], 5), v(['x'], 9))).toBe(true); expect(better(v(['x'], 9), v([], 5))).toBe(false); expect(better(v([], 6), v([], 8))).toBe(false); expect(better(v([], null, []), v(['x'], null))).toBe(false); });
+  it('the first version is held to a higher mark than a polished one', () => { expect([goodEnough(8, 0), goodEnough(9, 0), goodEnough(8, 1), goodEnough(7, 1)]).toEqual([false, true, true, false]); });
   it('long texts are spoken in parts that lose nothing', () => { const t = Array.from({ length: 60 }, (_, i) => `Sentence number ${i} is here.`).join(' '); const p = speechParts(t, 200); expect(p.every((x) => x.length <= 200)).toBe(true); expect(p.join(' ')).toBe(t); expect(speechParts('word '.repeat(100).trim(), 50).join(' ')).toBe('word '.repeat(100).trim()); });
 });

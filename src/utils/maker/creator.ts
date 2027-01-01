@@ -14,7 +14,9 @@ export interface Watch { place: () => HTMLElement | null; step: (steps: Step[], 
 interface Server { state: 'working' | 'ready' | 'failed'; doing: string; steps: Step[]; recipe?: Program; look: Look | null; problem: string | null; id: string }
 
 const BASE = '/api/agent/core/create';
-export const GOOD = 7.5; const REPAIRS = 4, POLISH = 2, TIME = 9 * 60_000;
+/** Good enough to hand over. The first version is held to a higher mark, because one more round usually makes a visible difference. */
+export const goodEnough = (score: number, polished: number) => score >= (polished ? 7.5 : 8.6);
+const REPAIRS = 4, POLISH = 2, TIME = 9 * 60_000;
 async function call(url: string, body?: unknown): Promise<any> { const r = await fetch(BASE + url, { method: body === undefined ? 'GET' : 'POST', credentials: 'include', headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(40_000) }).catch(() => null); if (!r) throw new Error('The connection was interrupted.'); const j = await r.json().catch(() => null); if (!j) throw new Error('The server did not answer. Try again in a moment.'); if (!j.ok) throw new Error(j.error || 'That did not work.'); return j; }
 const base64 = (b: ArrayBuffer) => { const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); };
 
@@ -33,8 +35,8 @@ export async function create(order: { request: string } | { id: string; wish: st
     const out: Outcome = await runProgram(program.code, { place, signal: w.signal, note: show, kept: w.kept }); stopped(); const bad = out.problems; const good = out.checks.filter((c) => c.ok).length; own.push({ name: `Version ${versions} ${bad.length ? 'has mistakes' : 'works'}`, detail: bad.length ? bad[0] : `${good} checks passed in ${(out.ms / 1000).toFixed(0)} s` }); show();
     const made: Made = { id, program, files: out.files, checks: out.checks, left: bad, look: null, signed: out.signed, versions, ms: 0 }; const late = Date.now() - began > TIME;
     if (bad.length) { if (!best || better(made, best)) best = made; const o = bad.find(outside); if (o && !out.files.length) throw new Error(o); if (o || ++repairs > REPAIRS || late) break; s = await settle(await call(`/${id}/next`, { problems: bad })); continue; }
-    if (out.look.length && !photo(program) && !late) { const l = await settle(await call(`/${id}/next`, { look: base64(out.look[0]) })); made.look = l.look; }
-    if (!best || better(made, best)) best = made; const l = made.look; if (!l || (l.score >= GOOD && l.fits) || !l.problems.length || polish >= POLISH || Date.now() - began > TIME) break;
+    if (out.look.length && !photo(program) && !late) { const l = await settle(await call(`/${id}/next`, { look: base64(out.look[0]), moments: out.moments })); made.look = l.look; }
+    if (!best || better(made, best)) best = made; const l = made.look; if (!l || (goodEnough(l.score, polish) && l.fits) || !l.problems.length || polish >= POLISH || Date.now() - began > TIME) break;
     polish++; try { s = await settle(await call(`/${id}/next`, { problems: [`An art director gave it ${l.score} of 10${l.fits ? '' : ' and says it does not show what was asked for'}:`, ...l.problems] })); } catch (e) { stopped(); own.push({ name: 'Kept the best version', detail: String((e as Error).message) }); break; }
   }
   if (!best || !best.files.length) throw new Error(best?.left[0] ? `It could not be finished: ${best.left[0]}` : 'Nothing was made. Say it in other words and try again.'); return { ...best, versions, ms: Date.now() - began };
