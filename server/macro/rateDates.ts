@@ -22,6 +22,12 @@ export const DECISION_DATES: Record<string, OfficialDates> = {
   CHF: { url: 'https://www.snb.ch/en/services-events/digital-services/event-schedule', dates: [...days(2027, '03-18 06-24 09-23 12-16'), '2028-03-23'] },
 };
 
+/**
+ * Unscheduled decisions that the decision archive leaves out. Without them two cuts would look like one larger cut.
+ * CHF: target range lowered by a full point to 0.5–1.5% on 20 Nov 2008 (snb.ch, press release pre_20081120).
+ */
+export const MISSED_DECISIONS: Record<string, Array<{ date: string; rate: number }>> = { CHF: [{ date: '2008-11-20', rate: 1 }] };
+
 const PFEI = 'https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf';
 /** United States: the government's yearly schedule of its principal economic indicators. */
 export const US_DATES: Record<string, OfficialDates> = {

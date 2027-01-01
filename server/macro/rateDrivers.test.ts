@@ -123,4 +123,8 @@ describe('what moves rates', () => {
     expect(biggest(r)).toEqual({ since: '2019', hike: { step: 0.75, date: '2022-06-15' }, cut: { step: -1, date: '2020-03-15' } });
     expect(biggest([])).toBeNull();
   });
+  it('does not take two Swiss cuts of 2008 for one', () => {
+    const rows = [['2008-03-13', 2.75], ['2008-10-08', 2.5], ['2008-11-06', 2], ['2008-12-11', 0.5], ['2022-09-22', 1.25]].map(([date, rate]) => ({ date: String(date), rate: Number(rate) }));
+    expect(rateDrivers('CHF', [], none, rows, now)!.record!.cut).toEqual({ step: -1, date: '2008-11-20' });
+  });
 });

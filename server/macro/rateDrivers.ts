@@ -6,7 +6,7 @@
  * rateDriverList.ts is worked out from the live calendar, so dates, frequency and results keep themselves up to date.
  */
 import { RATE_LISTS, type Driver, type Gauge, type RateList } from './rateDriverList.js';
-import { DECISION_DATES, US_DATES } from './rateDates.js';
+import { DECISION_DATES, MISSED_DECISIONS, US_DATES } from './rateDates.js';
 import type { TvEvent } from './sources/tvCalendar.js';
 
 const DAY = 86_400_000;
@@ -191,8 +191,8 @@ function gauge(g: Gauge, list: RateList, events: TvEvent[], now: number): GaugeR
 
 export interface RateRow { date: string; rate: number }
 /** The largest single steps in the stored decision history of this bank. */
-export function biggest(rows: RateRow[]): { since: string; hike: { step: number; date: string } | null; cut: { step: number; date: string } | null } | null {
-  const r = [...rows].sort((a, b) => a.date.localeCompare(b.date)); if (r.length < 5) return null;
+export function biggest(rows: RateRow[], missed: RateRow[] = []): { since: string; hike: { step: number; date: string } | null; cut: { step: number; date: string } | null } | null {
+  const have = new Set(rows.map((x) => x.date)), r = (rows.length < 5 ? [] : [...rows, ...missed.filter((m) => !have.has(m.date) && rows.some((x) => x.date < m.date))]).sort((a, b) => a.date.localeCompare(b.date)); if (!r.length) return null;
   let hike: { step: number; date: string } | null = null, cut: { step: number; date: string } | null = null;
   for (let i = 1; i < r.length; i++) {
     const step = Math.round((r[i].rate - r[i - 1].rate) * 1000) / 1000;
@@ -213,7 +213,7 @@ export function rateDrivers(code: string, events: TvEvent[], yields: { tenor: st
   return {
     code, bank: list.bank, year: Number(localDay(now, list.country).slice(0, 4)), today: localDay(now, list.country), decision, rows,
     normal: normal.length >= 60 ? { bp: mean(normal), n: normal.length, tenor: yields.tenor, source: yields.source } : null,
-    gauges: list.gauges.map((g) => gauge(g, list, own, now)).filter((g): g is GaugeRow => !!g), shocks: list.shocks, record: biggest(history),
+    gauges: list.gauges.map((g) => gauge(g, list, own, now)).filter((g): g is GaugeRow => !!g), shocks: list.shocks, record: biggest(history, MISSED_DECISIONS[code]),
     sources: [{ name: 'TradingView calendar', url: 'https://www.tradingview.com/economic-calendar/' }, { name: `${list.bank} meeting dates`, url: DECISION_DATES[code].url }, ...(code === 'USD' ? [{ name: 'US government release schedule', url: US_DATES.jobs.url }] : [])],
   };
 }
