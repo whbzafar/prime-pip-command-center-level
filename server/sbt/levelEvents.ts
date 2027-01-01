@@ -11,7 +11,7 @@
 import { updateGates,lines,plan,priority,contextText,type Context,type Frame } from './position.js'
 export interface Zone { pd?:number; top: number; bottom: number; modelReady: boolean }
 export interface Sig { pd?:number; digits?:number; pip?:number; time: number; dir: 1 | -1; level: 1 | 2; price: number; stop: number; target: number; zoneTop: number; zoneBottom: number; models: string[] }
-export interface PairState { context?:Context; digits?:number; trend?:number; barData?:LevelEvent["liveBar"]; suppressLong?:boolean;
+export interface PairState { context?:Context & Partial<Record<'Weekly'|'Daily'|'H4',{panelDir?:number}>>; digits?:number; trend?:number; barData?:LevelEvent["liveBar"]; suppressLong?:boolean;
   symbol: string; display: string; market: string; side: 1 | -1; score: number;
   ok: boolean; error?: string; lastCandle?: number; lastClose?: number; lastHigh?: number; lastLow?: number; pip?: number; stale?: boolean;
   dir?: -1 | 0 | 1; level1?: Zone | null; level2?: Zone | null; level1Done?: boolean; inTrade?: boolean;
@@ -36,8 +36,24 @@ export function fmtP(x: number | undefined, pip?: number) {
 }
 
 /** Only approach from the valid side of the zone, and distinguish a tradeable H1 close from an intrabar touch. */
-export function liveLevelEvent(pair: PairState, level: 1 | 2, zone: Zone, bar: NonNullable<LevelEvent['liveBar']>, now: number): LevelEvent | null {
+export function liveLevelEvent(pair: PairState, level: 1 | 2, zone: Zone, bar: NonNullable<LevelEvent['liveBar']>, now: number, observe = true): LevelEvent | null {
   const { top, bottom } = zone;
+  // A touched structure is informational. Never promote a wick to an entry.
+  if (observe && level === 2 && pair.ok && !pair.stale && (pair.dir === 1 || pair.dir === -1)
+    && [top,bottom,bar.high,bar.low,bar.close].every(Number.isFinite) && top >= bottom
+    && bar.high >= bottom && bar.low <= top && bar.high >= bar.close && bar.low <= bar.close
+    && bar.time === Math.floor(now / H1) * H1 && pair.lastCandle === bar.time - H1) {
+    const label = (dir?:number) => dir === 1 ? 'Bullish' : dir === -1 ? 'Bearish' : dir === 0 ? 'Neutral' : 'Unavailable';
+    const contextLabel = [...(['Weekly','Daily','H4'] as const).map(k => k+' '+label(pair.context?.[k]?.panelDir ?? pair.context?.[k]?.dir)), 'H1 '+label(pair.trend)].join(' · ');
+    const title = pair.display+' reached H1 Level 2';
+    return {
+      id: [pair.symbol,'TOUCHED',pair.dir,2,bottom,top,bar.time].join('-'),
+      kind:'TOUCHED', frame:'H1', symbol:pair.symbol, display:pair.display, side:0, level:2, time:now, title,
+      contextLabel, text:'H1 Level 2 touched · '+fmtP(bottom,pair.pip)+'–'+fmtP(top,pair.pip)
+        +'. Last closed candles: '+contextLabel+'. No entry confirmed.',
+      speech:title+'. '+contextLabel, price:bar.close, zoneTop:top, zoneBottom:bottom, liveBar:bar, digits:pair.digits, pip:pair.pip,
+    };
+  }
   if(level===1&&pair.side===1&&pair.level2&&bar.low<=pair.level2.top&&bar.high>=pair.level2.bottom)return null
   if(pair.digits!==undefined&&(!zone.pd||!permits(pair.context,pair.side,bar.high,bar.low)||(pair.suppressLong&&level===1&&pair.side===1)))return null
   if (!pair.ok || pair.stale || pair.inTrade || pair.dir !== pair.side || !Number.isFinite(bar.close)) return null;
