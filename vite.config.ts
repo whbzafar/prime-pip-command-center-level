@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig, Plugin} from 'vite';
 import { sentenceCaseLabels } from './vite.sentence-case';
+import { terminalMap } from './vite.terminal-map';
 
 // LINT.IfChange(aistudio_media_plugin)
 function aistudioMediaPlugin(): Plugin {
@@ -124,6 +125,7 @@ export default defineConfig(() => {
     define: { __PPFX_BUILD__: JSON.stringify(BUILD_ID) },
     plugins: [
       sentenceCaseLabels(),
+      terminalMap(__dirname),
       react(),
       tailwindcss(),
       aistudioMediaPlugin(),

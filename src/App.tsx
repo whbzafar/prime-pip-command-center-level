@@ -432,7 +432,8 @@ export default function App() {
   const handleSelectTab = useCallback(
     (tab: MainNavTab | string) => {
       if (['PERFORMANCE','REPORTS','WALLET','SIGNALS'].includes(tab)) return false;
-      if (isAdminOnly(tab) && !isUserAdmin(currentUser)) { setAdminNotice(tab); return false; }
+      // Prime Agent is the admin's alone: for everybody else nothing happens at all, no window and no message.
+      if (isAdminOnly(tab) && !isUserAdmin(currentUser)) { if (tab === 'ADMIN') setAdminNotice(tab); return false; }
       if (isCategoryLockedInDemo(tab, isDemoMode, currentUser)) {
         const isAdminTab = tab === 'ADMIN';
         const summary = CATEGORY_SUMMARIES[tab] || {
@@ -1880,7 +1881,7 @@ export default function App() {
       )}
 
       {/* Locked Category Demo Guard Modal with Category Summary and Subscription Prompt */}
-      {adminNotice && <AdminOnlyNotice tab={adminNotice} onClose={closeAdminNotice} />}
+      {adminNotice && <AdminOnlyNotice onClose={closeAdminNotice} />}
       {lockedCategoryModal && (
         <LockedCategoryModal
           summary={lockedCategoryModal}

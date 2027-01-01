@@ -63,7 +63,7 @@ export default function PrimeWorkspace({request,owner,close}:{request:StudioRequ
   };
   return <section className={page==='projects'?'pa-workspace pa-projects':'pa-workspace'} role="dialog" aria-label={'Prime · '+titles[page]} onKeyDown={e=>{if(e.key==='Escape')close();}}>
     <header>{page!=='tools'?<button aria-label="All tools" onClick={()=>setPage('tools')}><ArrowLeft/></button>:<Sparkles/>}
-      <div><small>PRIME AGENT</small><h2>{titles[page]}</h2></div><button aria-label="Close tools" onClick={close}><X/></button>
+      <div><small>{owner ? 'PRIME AGENT' : 'ASK PRIME'}</small><h2>{titles[page]}</h2></div><button aria-label="Close tools" onClick={close}><X/></button>
     </header>
     <div className="pa-body" key={page}>
       <Suspense fallback={<p role="status">Opening…</p>}>

@@ -115,6 +115,13 @@ export async function lookAt(request: string, summary: string, jpeg: string, t: 
   const j = r.json as { score: number; fits: boolean; problems: string[] }; return { score: Math.max(0, Math.min(10, Number(j.score) || 0)), fits: j.fits !== false, problems: (j.problems || []).map((p) => String(p).trim()).filter(Boolean).slice(0, 6), model: r.model };
 }
 
+/** Wishes of members that are not carried out, with the reason in plain words. Empty when it is fine. */
+export function unfit(t: string): string {
+  if (/\b(?:nudes?|naked|topless|nsfw|porn\w*|erotic\w*|hentai|lingerie|sexy|sexual|gore|beheading|self[- ]harm|suicide)\b/i.test(t)) return 'Prime does not make things of this kind.';
+  if (/\b(?:fake|forged?|duplicate|jaali|naqli)\b.{0,60}\b(?:payouts?|payments?|receipts?|statements?|invoices?|certificates?|cards?|cnic|passports?|licen[cs]es?|screenshots?|profits?|results?|proofs?|documents?|degrees?|balances?)\b|\b(?:payout|payment|profit|withdrawal|bank) (?:proof|screenshot|receipt|statement)s?\b|\b(?:cnic|passport|driving licen[cs]e|bank ?note|currency note)s?\b/i.test(t)) return 'Prime does not make proofs, documents or money that could be taken for real ones.';
+  return '';
+}
+
 /** Only a picture is wanted, no words or layout on it: then no program has to be written. */
 const PICTURE = /\b(?:photo(?:graph|s|realistic)?|realistic (?:image|picture|scene|portrait)|painting|watercolou?r|oil paint\w*|portrait|landscape|wallpaper|illustration|artwork|concept art|digital art|anime|sketch of|pencil drawing|tasveer|tasweer|image of|picture of)\b|تصویر/i;
 const LAYOUT = /\b(?:logo|poster|flyer|banner|thumbnail|card|certificate|invitation|brochure|menu|infographic|chart|diagram|map|comic|post|story|cover|calendar|label|sticker|icon|qr|text|title|quote|words?|saying|says|gif|video|animat\w*|pdf|slides?|collage|pattern|3d model|stl|glb|svg|edit|my photo|this photo)\b|["“”]/i;
@@ -125,7 +132,7 @@ const BRIEF: Schema = { type: 'object', required: ['prompt', 'title', 'refuse'],
 export async function pictureRecipe(request: string, t: Tools): Promise<Recipe> {
   const [w, h] = shapeOf(request); let prompt = request.replace(/^\s*(?:please\s+)?(?:make|create|generate|draw|paint|design|show|give)\s+(?:me\s+)?/i, '').trim(), title = prompt.slice(0, 60), model = 'none';
   const r = await t.team.ask('quick', { schema: BRIEF, temperature: 0.7, prompt: `Someone wants this picture:\n${request.slice(0, 700)}\n\nWrite the description for an image model, in English, 40 to 80 words: the subject with concrete details, what it does, the place, the light, the colours, the mood, the camera and lens for a photo or the technique for a painting. Keep every detail the person gave. No words, letters or logos in the picture. title: a short name in the person's language. refuse: empty, or one plain sentence why not, when it asks for nudity or sexual content, for gore, for a known film or cartoon character, or for a real, named person shown in a realistic way.` }, { signal: t.signal }).catch(() => null);
-  if (r) { const j = r.json as any; if (String(j.refuse || '').trim().length > 3) throw new Error(String(j.refuse).trim()); prompt = String(j.prompt || prompt); title = String(j.title || title); model = r.model; } t.say?.('Described the picture', prompt.slice(0, 160));
+  if (r) { const j = r.json as any; if (String(j.refuse || '').trim().length > 3) throw Object.assign(new Error(String(j.refuse).trim()), { refused: true }); prompt = String(j.prompt || prompt); title = String(j.title || title); model = r.model; } t.say?.('Described the picture', prompt.slice(0, 160));
   const name = title.replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'picture';
   return { title, summary: prompt.slice(0, 280), model, code: `const img = await P.picture(${JSON.stringify(prompt)}, { w: ${w}, h: ${h} });\nconst c = P.canvas(img.width, img.height);\nc.getContext('2d').drawImage(img, 0, 0);\nawait P.save(${JSON.stringify(`${name}.jpg`)}, c);` };
 }

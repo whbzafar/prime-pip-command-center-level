@@ -1,6 +1,8 @@
 import { defineConfig } from 'vitest/config';
+import { terminalMap } from './vite.terminal-map';
 
 export default defineConfig({
+  plugins: [terminalMap()],
   test: {
     globals: true,
     environment: 'node',

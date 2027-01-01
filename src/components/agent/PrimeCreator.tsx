@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { create, pictureService, store, type Made, type Step } from '../../utils/maker/creator';
-import { extOf, isText, type MadeFile } from '../../utils/maker/check';
+import { extOf } from '../../utils/maker/check';
+import { bytes, KIND, Preview, useUrls } from './MadeFiles';
 
 /**
  * PRIME CREATOR — say what you want and get the finished file. Prime writes a program for it, runs it here in a closed frame, checks every file,
@@ -14,17 +15,8 @@ const IDEAS: Record<string, string[]> = {
   '3D and making': ['A 3D racing car in red', 'A twisted vase to print in 3D, 12 cm high', 'A phone stand to print in 3D with a bull on the front', 'A floor plan for a small house with 3 rooms'],
   'Files and data': ['A calendar file with my lessons every Monday and Thursday at 5 pm Karachi time for January 2027', 'A QR code card for https://primepipfx.site', 'A printable crossword with ten forex words and the solution', 'An e-book (EPUB) with five short stories about patience'],
 };
-const KIND: Record<string, string> = { png: 'Picture', jpg: 'Picture', jpeg: 'Picture', webp: 'Picture', gif: 'Animated GIF', svg: 'Vector picture', pdf: 'PDF', mp4: 'Video', webm: 'Video', mp3: 'Sound', wav: 'Sound', mid: 'MIDI notes', glb: '3D object', stl: '3D print', zip: 'Archive', epub: 'E-book', ics: 'Calendar', csv: 'Table', vcf: 'Contact', html: 'Web page', dxf: 'Cutting plan', srt: 'Subtitles' };
-const bytes = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 const clock = (ms: number) => { const s = Math.round(ms / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
 
-function useUrls(files: MadeFile[]) { const urls = useMemo(() => files.map((f) => URL.createObjectURL(new Blob([f.data as BlobPart], { type: f.type }))), [files]); useEffect(() => () => urls.forEach((u) => URL.revokeObjectURL(u)), [urls]); return urls; }
-const Preview: React.FC<{ f: MadeFile; url: string; stand?: string }> = ({ f, url, stand }) => {
-  const e = extOf(f.name), box = 'mx-auto max-h-[560px] max-w-full rounded-xl';
-  if (/^(?:png|jpe?g|webp|gif|svg)$/.test(e)) return <img src={url} alt={f.name} className={box} data-testid="pc-image" />; if (/^(?:mp4|webm)$/.test(e)) return <video src={url} controls playsInline className={`${box} bg-black`} data-testid="pc-video" />; if (/^(?:mp3|wav)$/.test(e)) return <audio src={url} controls className="w-full" data-testid="pc-audio" />;
-  if (e === 'pdf') return <iframe title={f.name} src={url} className="h-[560px] w-full rounded-xl bg-white" />; if (stand) return <figure><img src={stand} alt={`Picture of ${f.name}`} className={box} /><figcaption className="mt-1 text-center text-xs text-slate-400">Picture of the object. Download {f.name} to use it.</figcaption></figure>;
-  if (isText(e)) return <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap rounded-xl bg-black/40 p-3 text-xs text-slate-200">{new TextDecoder().decode(f.data).slice(0, 6000)}</pre>; return <p className="rounded-xl bg-black/30 p-6 text-center text-sm text-slate-300">{KIND[e] ?? 'File'}: {f.name}. Download it to open it.</p>;
-};
 
 const Result: React.FC<{ m: Made; busy: boolean; notes: string[]; onChange: (wish: string) => void; onAgain: () => void }> = ({ m, busy, notes, onChange, onAgain }) => {
   const urls = useUrls(m.files); const [at, setAt] = useState(0); const [wish, setWish] = useState(''); useEffect(() => { setAt(0); setWish(''); }, [m]); const i = Math.min(at, m.files.length - 1), f = m.files[i]; const passed = m.checks.filter((c) => c.ok).length; const three = /^(?:glb|stl)$/.test(extOf(f.name)); const pic = three ? m.files.findIndex((x) => /^(?:png|jpe?g)$/.test(extOf(x.name))) : -1;

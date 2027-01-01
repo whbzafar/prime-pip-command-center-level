@@ -54,6 +54,10 @@ import { probeHost } from './netDiagnose.js';
 
 /** AION core API. Staff-only for administration; members may ask the agent and see skills they are allowed to use. */
 export const coreRouter = Router();
+/** What the members' own Prime button needs. Everything else of Prime Agent answers to the admin only, whatever the single function checks itself. */
+const MEMBER_DOORS = /^\/core\/(?:ask|council|team\/start|operator\/[^/]+(?:\/(?:stop|steer|save|approve))?|artifacts(?:\/[^/]+(?:\/file)?)?|courses?(?:\/.*)?|teach\/.+|create(?:\/[0-9a-f]{8}-[0-9a-f-]{27}(?:\/(?:next|stop))?)?|companion\/(?:claim|next|result\/[^/]+))\/?$/i;
+export const memberMayAsk = (path: string) => !/^\/core(?:\/|$)/i.test(path) || MEMBER_DOORS.test(path);
+coreRouter.use((req, res, next) => { if (memberMayAsk(req.path)) return next(); deps.requireStaff(req, res).then((ok) => { if (ok) next(); }, () => { if (!res.headersSent) res.status(403).json({ ok: false, error: 'Only the administrator can do this.' }); }); });
 type Deps = { requireStaff: (req: any, res: any) => Promise<boolean>; requireMember: (req: any, res: any) => Promise<boolean>; getAi: () => any | null };
 let deps: Deps = { requireStaff: async () => false, requireMember: async () => false, getAi: () => null };
 let booted = false;
@@ -472,7 +476,7 @@ const operatorHelpers: OperatorHelpers = {
 const { operator, role } = mountOperator(coreRouter, operatorHelpers);
 /* ── Prime Drive: Prime sees the owner's screen and uses the mouse and keyboard (owner only; the computer asks and enforces the rules) ── */
 mountModels(coreRouter, { router: () => aion().router, team: () => pro().team, keys, staff: async (q, s) => (await staffUser(q, s)) || '', member, isStaff: isStaffReq, limited, fail: (s, e, c) => fail(s, e, c), googleReady: () => !!deps.getAi() });
-mountCreator(coreRouter, { team: () => pro().team, keys, artifacts: () => aion().artifacts, staff: async (q, s) => (await staffUser(q, s)) || '', limited, fail: (s, e, c) => fail(s, e, c), ready: () => modelReady() });
+mountCreator(coreRouter, { team: () => pro().team, keys, artifacts: () => aion().artifacts, staff: async (q, s) => (await staffUser(q, s)) || '', member, isStaff: isStaffReq, limited, fail: (s, e, c) => fail(s, e, c), ready: () => modelReady() });
 const drive = mountDrive(coreRouter, {
   staffMember: staffUser, limited, fail, router: () => (modelReady(true) ? aion().router : null),
   devices: async (u) => (await companion().view(u)).map((d) => ({ id: d.id, name: d.name, online: d.online, capabilities: d.capabilities })),

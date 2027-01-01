@@ -11,6 +11,12 @@ export type UpdateKind = 'new' | 'improved' | 'fixed';
 export interface UpdateEntry { id: string; date: string; kind: UpdateKind; title: string; detail: string; tab?: string; audience?: 'owner' }
 
 export const UPDATES: UpdateEntry[] = [
+  { id: 'prime-main-screen', date: '2027-01-01', kind: 'new', title: 'Ask Prime for a video, and it opens on your screen',
+    detail: 'Press the Prime button and ask for a video, a picture, a poster, a comic, a card, a GIF, a sound or a voice-over. Prime makes it in the background while you go on working. When it is finished it opens on your main screen, and you can download it or say what should be different.' },
+  { id: 'prime-knows-terminal', date: '2027-01-01', kind: 'improved', title: 'Prime knows the whole terminal',
+    detail: 'Ask Prime about any category, tab or button: what it is for, how to use it and where it is. Say “open the surprise index” or “GEX radar kholo” and he takes you there. He learns about every new part of the terminal by himself.' },
+  { id: 'prime-agent-closed', date: '2027-01-01', kind: 'improved', title: 'Prime Agent is closed for everybody else', tab: 'PRIME_AGENT', audience: 'owner',
+    detail: 'Students do not see the Prime Agent category, a click or link to it does nothing, and its functions on the server answer to you only. To you, Prime also explains the Admin Panel, the Data Audit and Sources & Method, with the live state of every source.' },
   { id: 'prime-creator', date: '2027-01-01', kind: 'new', title: 'Prime Creator: say it, and the file is made', tab: 'PRIME_AGENT', audience: 'owner',
     detail: 'It stands at the top of Prime Agent. Ask for a photo, a comic, a film with a spoken voice, a GIF, a sound, a 3D object, a floor plan, a card, a crossword or a calendar file. Prime makes the file, checks it, looks at the result and improves it. You can download the first version while it works, and then say what should be different.' },
   { id: 'evolution-keeps-history', date: '2027-01-01', kind: 'fixed', title: 'Pro Evolution Engine saves its history again', tab: 'ADMIN', audience: 'owner',

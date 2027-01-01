@@ -10,6 +10,7 @@ import { mountModels } from './modelRoutes.js';
 import { ModelRouter, type ModelAdapter } from './modelRouter.js';
 import { MODULES } from './mission.js';
 import { MemKv } from './persist.js';
+import { memberMayAsk } from './routes.js';
 import { aiKey, freeModels, setAiKeys } from '../aiKeys.js';
 
 /** What a member may do, and what stays with the owner, tested through the real routes. */
@@ -56,6 +57,11 @@ describe('what stays with the admin', () => {
     expect((await call('sana', 'POST', '/operator/start', { goal: 'Open my computer', useComputer: true })).s).toBe(403); const s = await call('sana', 'GET', '/operator/status'); expect(s.j.tools.map((t: any) => t.name)).not.toContain('see_terminal');
   });
   it('shows the admin which modules are ready, and leaves out what is not connected', async () => { const r = await call('owner', 'GET', '/mission'); expect(r.s).toBe(200); expect(r.j.modules.map((m: any) => m.id)).toEqual(MODULES.map((m) => m.id)); const ready = (x: string) => r.j.modules.find((m: any) => m.id === x).ready; expect([ready('web'), ready('market'), ready('create'), ready('files'), ready('screen'), ready('journal')]).toEqual([true, true, true, false, false, false]); });
+});
+
+describe('the door of Prime Agent', () => {
+  it('lets members through to what their own Prime button needs', () => { const id = '11111111-1111-4111-8111-111111111111'; for (const p of ['/core/ask', '/core/council', '/core/team/start', `/core/operator/${id}`, `/core/operator/${id}/stop`, `/core/artifacts/${id}/file`, '/core/courses', '/core/course/ingest', '/core/teach/start', '/core/create', '/core/create/', `/core/create/${id}`, `/core/create/${id}/next`, `/core/create/${id}/stop`, '/core/companion/next', '/assist', '/tts', '/me/state']) expect([p, memberMayAsk(p)]).toEqual([p, true]); });
+  it('is shut for everything else, also for what is added later', () => { const id = '11111111-1111-4111-8111-111111111111'; for (const p of ['/core/team', '/core/models', '/core/mission', '/core/mission/start', '/core/sight', '/core/build', '/core/media/video', '/core/media/image', '/core/warm', '/core/genesis', '/core/gentools', '/core/packages', '/core/memory/list', '/core/discover', '/core/jobs', '/core/learning', '/core/improve/propose', '/core/strategy/write', '/core/show/status', '/core/route', '/core/create/from-rule', '/core/create/from-course', '/core/creations', '/core/create/picture', '/core/create/pictures', `/core/create/${id}/file`, '/core/companion/devices', '/core/companion/command', '/core/drive/start', '/CORE/Memory/list', '/core/something-new', '/core']) expect([p, memberMayAsk(p)]).toEqual([p, false]); });
 });
 
 describe('fair use', () => {
