@@ -76,8 +76,12 @@ export function policyBoard(events:TvEvent[],archive:Archive|undefined,now:numbe
    const stale=!current||waiting||conflict||now-Date.parse(current.date)>(id==='snb'?115:84)*day
    const forecast=!stale&&upcoming&&iso(upcoming.timestamp)===next&&valid(upcoming.forecast)?upcoming.forecast:null
    function factor(key:string){
-     const e=local.find(x=>x.key===key&&x.timestamp<=now&&now-x.timestamp<(id==='rbnz'?125:70)*day&&valid(x.actual))
-     if(e&&local.some(x=>x.key===key&&x.timestamp===e.timestamp&&valid(x.actual)&&x.actual!==e.actual))return null
+     // The calendar strips “s.a.” from normalized keys. Headline CPI and
+     // seasonally adjusted CPI are separate series even at the same timestamp.
+     const matches=local.filter(x=>x.key===key&&x.timestamp<=now&&now-x.timestamp<(id==='rbnz'?125:70)*day&&valid(x.actual))
+     const adjusted=(x:TvEvent)=>/\s+s\.?a\.?$/i.test(x.title?.trim()||'')
+     const e=matches.find(x=>!adjusted(x))??(key==='unemployment rate'?matches[0]:undefined)
+     if(e&&matches.some(x=>x.timestamp===e.timestamp&&adjusted(x)===adjusted(e)&&x.actual!==e.actual))return null
      return e?{date:iso(e.timestamp),value:e.actual!,previous:valid(e.previous)?e.previous:null}:null
    }
    return {code,name,label,url,watch,rows,next,scheduleConflict,forecast,stale,conflict,waiting,
