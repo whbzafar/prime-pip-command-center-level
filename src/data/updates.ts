@@ -11,6 +11,14 @@ export type UpdateKind = 'new' | 'improved' | 'fixed';
 export interface UpdateEntry { id: string; date: string; kind: UpdateKind; title: string; detail: string; tab?: string; audience?: 'owner' }
 
 export const UPDATES: UpdateEntry[] = [
+  { id: 'prime-creator', date: '2027-01-01', kind: 'new', title: 'Prime Creator: say it, and the file is made', tab: 'PRIME_AGENT', audience: 'owner',
+    detail: 'It stands at the top of Prime Agent. Ask for a photo, a comic, a film with a spoken voice, a GIF, a sound, a 3D object, a floor plan, a card, a crossword or a calendar file. Prime makes the file, checks it, looks at the result and improves it. You can download the first version while it works, and then say what should be different.' },
+  { id: 'evolution-keeps-history', date: '2027-01-01', kind: 'fixed', title: 'Pro Evolution Engine saves its history again', tab: 'ADMIN', audience: 'owner',
+    detail: 'The free cloud store had reached its monthly limit, so the history was only kept in memory. It is now saved on your own server and goes on after a restart.' },
+  { id: 'market-lab-fresher', date: '2027-01-01', kind: 'improved', title: 'Market Lab data is renewed more often', tab: 'MARKET_LAB',
+    detail: 'The data is now collected many times a day instead of once or twice. Every tool still shows its source and its date.' },
+  { id: 'update-now-works', date: '2027-01-01', kind: 'improved', title: '“Update now” always brings the new version',
+    detail: 'The terminal first stores the new version completely and only then offers it. So the update also works when the server is slow at that moment.' },
   { id: 'built-for-today', date: '2026-12-31', kind: 'new', title: 'Built for today: tools that make themselves', tab: 'MARKET_LAB',
     detail: 'Market Lab opens with answers built from today’s data: what helps or weighs on gold, where score and news agree, which central banks buy gold, how nervous the markets are, what managers do with their own shares, which shares are sold short and more. Each has a source, a date and a Brief in English and Urdu.' },
   { id: 'evolution-builder', date: '2026-12-31', kind: 'new', title: 'Pro Evolution Engine builds tools by itself', tab: 'ADMIN', audience: 'owner',
