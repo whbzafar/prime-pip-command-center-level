@@ -3,7 +3,7 @@ import { GifMaker, lzw, palette } from './gif';
 import { writeMp4, vpcC } from './mp4';
 import { hear, writeWav } from './wav';
 import { checkBytes, csvRows, type MadeFile } from './check';
-import { forgetPause, pictureProblem, PUBLIC_PAUSE, takePicture } from './pictures';
+import { forgetPause, oneScene, pictureProblem, PUBLIC_PAUSE, takePicture } from './pictures';
 import { better, goodEnough } from './creator';
 import { speechParts } from './desk';
 
@@ -40,6 +40,7 @@ describe('photo-quality pictures', () => {
   const jpg = () => new Response(new Uint8Array(5000), { headers: { 'content-type': 'image/jpeg' } }), none = () => new Response('{}', { status: 404 });
   it('asks the owner’s own service first', async () => { forgetPause(); const asked: string[] = []; const p = await takePicture('a tree', 1024, 1024, { fetch: (async (u: string) => { asked.push(u); return jpg(); }) as any }); expect(p.from).toBe('own'); expect(asked).toEqual(['/api/agent/core/create/picture']); });
   it('keeps the pause of the public service and follows its "try later"', async () => { forgetPause(); let t = 0; const waits: number[] = []; let n = 0; const o = { now: () => t, wait: async (ms: number) => { waits.push(ms); t += ms; }, fetch: (async (u: string) => (u.startsWith('/api') ? none() : ++n === 2 ? new Response('', { status: 402, headers: { 'retry-after': '20' } }) : jpg())) as any }; expect((await takePicture('a tree', 1920, 1080, o)).from).toBe('public'); await takePicture('a house', 512, 512, o); expect(waits).toEqual([PUBLIC_PAUSE, 21_000]); });
+  it('asks for one scene instead of a comic page', () => { const r = oneScene('Comic book style panel of a calm trader at a desk, comic art.'); expect(r).not.toMatch(/comic|panel/i); expect(r).toMatch(/calm trader at a desk[\s\S]*One single scene/); expect(oneScene('a gold coin on velvet')).toBe('a gold coin on velvet'); expect(oneScene('a control panel in a cockpit')).toContain('scene in a cockpit'); });
   it('refuses what is never made here', async () => { expect(pictureProblem('a nude woman')).toMatch(/does not make/); await expect(takePicture('nsfw', 512, 512)).rejects.toThrow(/does not make/); expect(pictureProblem('a gold mine at sunset')).toBe(''); });
 });
 describe('choosing and speaking', () => {
