@@ -191,6 +191,12 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
     checkQuote(feed, bar, now);
   };
 
+  const replayCurrentQuotes = () => {
+    const now=Date.now();
+    for(const [feed,{bar,receivedAt}] of quotes)
+      if(now-receivedAt <= MAX_QUOTE_AGE_MS) checkQuote(feed,bar,now);
+  };
+
   const subscribe = () => {
     const feeds = [...new Set(pairs.filter(pair => pair.ok && !pair.stale && (pair.level1 || pair.level2 || pair.context?.H4))
       .map(pair => sbtFeed(pair.symbol)))].sort();
@@ -218,6 +224,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
     const fresh = new Set(batch.fresh);
     for (const event of batch.events) record(event, fresh.has(event.id) && Date.now() - event.time < H1);
     subscribe();
+    replayCurrentQuotes();
     publish();
     return true;
   };
@@ -273,6 +280,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
       status('refreshed');
       oracleMarkets.set(next.symbol, hour);
       subscribe();
+      replayCurrentQuotes();
       // A multi-hour gap cannot prove that levels changed on this last candle.
       if (current.lastCandle === hour - 2 * H1) {
         for (const event of diffEvents({ [next.symbol]: current }, [next])) record(event, true);

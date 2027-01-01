@@ -322,6 +322,10 @@ function oneAtATime<T>(fn: () => Promise<T>): Promise<T> {
     try{return await Promise.race([fn(),new Promise<T>((_,reject)=>{timer=setTimeout(()=>reject(Error('The scan took too long')),150000)})])}
     finally{clearTimeout(timer)}
   }
+  // The hourly GitHub job has three bounded consumers and a dedicated worker pool.
+  // Keep hosted API and Oracle memory limits unchanged.
+  if (process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_WORKFLOW === 'SBT H1 levels (hourly)'
+      && process.env.PPFX_PINE_WORKERS === '3') return guarded();
   const next = chain.then(guarded, guarded);
   chain = next.catch(() => undefined);
   return next;
@@ -421,7 +425,7 @@ async function evaluateH1(symbol: string, bar: number, deadline = Infinity, exec
       loadSbtBars(symbol, 'h1', bar, session ? Math.max(H1_BARS, SESSION_H1) : H1_BARS),
       loadSbtBars(symbol, 'd1', bar, 600).catch(() => [] as Bar[]),
       loadSbtBars(symbol, 'w1', bar, 500).catch(() => [] as Bar[]),
-      loadSbtBars(symbol, 'mn1', bar, 120).catch(() => [] as Bar[]),
+      structurePanel(script.src) ? Promise.resolve([] as Bar[]) : loadSbtBars(symbol, 'mn1', bar, 120).catch(() => [] as Bar[]),
     ]);
   } catch (err: any) { return { ok: false, symbol, error: `No price data: ${err?.message || err}`, code: 'no_data' } satisfies SbtFail; }
   console.log(`[SBT] ${symbol} data ready in ${Date.now() - t0} ms · h1 ${h1.length} d1 ${d1.length} w1 ${w1.length} mn ${mn.length}`);
