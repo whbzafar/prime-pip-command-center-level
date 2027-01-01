@@ -56,24 +56,33 @@ export function policyBoard(events:TvEvent[],archive:Archive|undefined,now:numbe
    for(const row of archive?.series[id]||[])history.set(row.date,row.rate)
    const recent=decisions.filter(e=>e.timestamp<=now&&valid(e.actual))
    const latest=recent[0],meta=archive?.calendar[id]
-   const conflict=!!latest&&history.has(iso(latest.timestamp))&&history.get(iso(latest.timestamp))!==latest.actual
+   const latestDate=latest?iso(latest.timestamp):''
+   const archiveLatest=Array.from(history.keys()).sort().at(-1)
+   const sameDayConflict=!!latest&&recent.some(e=>iso(e.timestamp)===latestDate&&e.actual!==latest.actual)
+   const archiveConflict=!!latest&&history.has(latestDate)&&history.get(latestDate)!==latest.actual
    for(const e of [...recent].reverse())history.set(iso(e.timestamp),e.actual!)
    const rows=Array.from(history,([date,rate])=>({date,rate})).sort((a,b)=>b.date.localeCompare(a.date))
    const current=rows[0]
+   // Older disagreements cannot invalidate a later decision. A newer release supersedes an old archive.
+   const conflict=!!current&&((current.date===latestDate&&(sameDayConflict||archiveConflict))||
+     (!!meta&&archiveLatest===current.date&&meta.rate!==current.rate))
    const upcoming=decisions.filter(e=>e.timestamp>now&&e.actual==null).at(-1)
    const options=[upcoming?.timestamp,meta?.next].filter((t):t is number=>!!t&&t>now&&t-now<150*day)
-   const next=options.length?iso(Math.min(...options)):null
+   const dates=new Set(options.map(iso))
+   const scheduleConflict=dates.size>1
+   const next=dates.size===1?iso(options[0]):null
    const waiting=decisions.some(e=>e.actual==null&&e.timestamp<=now&&(!current||iso(e.timestamp)>current.date))||
      (!!meta?.next&&meta.next<=now&&(!current||iso(meta.next)>current.date))
    const stale=!current||waiting||conflict||now-Date.parse(current.date)>(id==='snb'?115:84)*day
    const forecast=!stale&&upcoming&&iso(upcoming.timestamp)===next&&valid(upcoming.forecast)?upcoming.forecast:null
    function factor(key:string){
      const e=local.find(x=>x.key===key&&x.timestamp<=now&&now-x.timestamp<(id==='rbnz'?125:70)*day&&valid(x.actual))
+     if(e&&local.some(x=>x.key===key&&x.timestamp===e.timestamp&&valid(x.actual)&&x.actual!==e.actual))return null
      return e?{date:iso(e.timestamp),value:e.actual!,previous:valid(e.previous)?e.previous:null}:null
    }
-   return {code,name,label,url,watch,rows,next,forecast,stale,conflict,waiting,
+   return {code,name,label,url,watch,rows,next,scheduleConflict,forecast,stale,conflict,waiting,
      low:meta&&meta.rate===current?.rate&&!stale?meta.low:null,
-     counts:pattern(rows),pce:code==='USD'?factor('pce price index yoy'):null,core:factor('core inflation rate yoy'),cpi:factor('inflation rate yoy'),jobs:factor('unemployment rate')}
+     counts:pattern(rows),pce:code==='USD'?factor('pce price index yoy'):null,corePce:code==='USD'?factor('core pce price index yoy'):null,core:factor('core inflation rate yoy'),cpi:factor('inflation rate yoy'),jobs:factor('unemployment rate')}
  })
 }
 function initial():Archive|undefined{
