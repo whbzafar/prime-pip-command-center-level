@@ -118,3 +118,36 @@ it('moves to a different stale market after a timeout, with one worker at a time
     vi.useRealTimers();
   }
 });
+
+it('reports an early H1 L2 wick once in Announcements without treating it as a confirmed entry',async()=>{
+  vi.useFakeTimers();
+  try {
+    vi.resetModules();
+    const live=await import('./liveLevels');
+    const h=3600000, bar=Date.UTC(2026,11,11,14);
+    vi.setSystemTime(bar+10000);
+    const send=vi.fn();
+    live.selectStrategy('test-panel');
+    live.startLiveLevels(send,async()=>null);
+    const frame=(dir:number)=>({dir,time:bar-h,shift:false,level1:null,level2:null});
+    const pair={symbol:'EURUSD',display:'EUR/USD',market:'forex',side:-1 as const,score:-1,ok:true,
+      lastCandle:bar-h,dir:1 as const,trend:1,digits:5,level2:{top:1.06,bottom:1.05,modelReady:false},
+      context:{Weekly:frame(-1),Daily:frame(-1),H4:frame(1)}};
+    live.acceptPublishedLevels({strategyVersion:'test-panel',generatedAt:new Date().toISOString(),bar,
+      brokerInputs:live.BROKER_H1_SOURCE,pairs:[pair],fresh:[],events:[]});
+    const tick=feeds.subscribe.mock.calls.at(-1)![1];
+    const wick={time:bar,open:1.07,low:1.06,high:1.08,close:1.07,volume:1};
+    tick('FOREXCOM:EURUSD',[{...wick,time:bar-h}]);
+    tick('FOREXCOM:EURUSD',[{...wick,low:1.065}]);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(live.getLiveLevels()?.events).toEqual([]);
+    tick('FOREXCOM:EURUSD',[wick]);tick('FOREXCOM:EURUSD',[wick]);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(live.getLiveLevels()?.events).toEqual([expect.objectContaining({
+      kind:'TOUCHED',frame:'H1',level:2,side:0,feed:'FOREXCOM:EURUSD',
+      contextLabel:'Weekly Bearish · Daily Bearish · H4 Bullish · H1 Bullish'
+    })]);
+    expect(send).not.toHaveBeenCalled();
+    expect(live.currentH1Notices()).toEqual([]);
+  } finally { vi.useRealTimers(); }
+});

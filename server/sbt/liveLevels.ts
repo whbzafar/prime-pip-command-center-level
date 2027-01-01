@@ -163,9 +163,16 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
     watch(pair,bar.close,now)
     for (const [level, zone] of [[1, pair.level1], [2, pair.level2]] as const) {
       if (!zone) continue;
-      const event = liveLevelEvent(pair, level, zone, bar, now);
+      let event = liveLevelEvent(pair, level, zone, bar, now);
       if (!event) continue;
-      record(event, true);
+      // Level 2 observations belong in Announcements, independent of external trade delivery.
+      if (level === 2 && event.kind === 'TOUCHED') {
+        record(event, false);
+        // Preserve existing, separately gated end-of-hour WhatsApp behaviour.
+        if (now < hour + H1 - NOTICE_WINDOW_MS) continue;
+        event = liveLevelEvent(pair, level, zone, bar, now, false);
+        if (!event || event.kind !== 'TOUCHED') continue;
+      } else record(event, true);
       if (event.kind !== 'TOUCHED' || now < hour + H1 - NOTICE_WINDOW_MS) continue;
       const id = [feed, level, hour].join(':');
       if (notices.has(id)) continue;
@@ -182,6 +189,12 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
     if (!bar) return;
     quotes.set(feed, { bar, receivedAt: now });
     checkQuote(feed, bar, now);
+  };
+
+  const replayCurrentQuotes = () => {
+    const now=Date.now();
+    for(const [feed,{bar,receivedAt}] of quotes)
+      if(now-receivedAt <= MAX_QUOTE_AGE_MS) checkQuote(feed,bar,now);
   };
 
   const subscribe = () => {
@@ -211,6 +224,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
     const fresh = new Set(batch.fresh);
     for (const event of batch.events) record(event, fresh.has(event.id) && Date.now() - event.time < H1);
     subscribe();
+    replayCurrentQuotes();
     publish();
     return true;
   };
@@ -266,6 +280,7 @@ export function startLiveLevels(deliver: (events: LevelEvent[]) => void, loadPub
       status('refreshed');
       oracleMarkets.set(next.symbol, hour);
       subscribe();
+      replayCurrentQuotes();
       // A multi-hour gap cannot prove that levels changed on this last candle.
       if (current.lastCandle === hour - 2 * H1) {
         for (const event of diffEvents({ [next.symbol]: current }, [next])) record(event, true);

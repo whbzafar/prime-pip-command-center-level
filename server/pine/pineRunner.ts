@@ -1,3 +1,4 @@
+import {structurePanel,panelFrames} from './structurePanel.js';
 import { chartQueue } from './chartQueue.js';
 import path from 'path';
 import { availableParallelism, freemem, totalmem } from 'node:os';
@@ -33,7 +34,7 @@ async function prepareCached(engine: any, source: string) {
   const k = sourceKey(source);
   const hit = preparedCache.get(k);
   if (hit) return hit;
-  const prepared = await engine.prepare(pineCompat(source), 'srv');
+  const prepared = await engine.prepare(pineCompat(structurePanel(source)?.chart ?? source), 'srv');
   preparedCache.set(k, prepared);
   if (preparedCache.size > 8) preparedCache.delete(preparedCache.keys().next().value as string);
   return prepared;
@@ -110,7 +111,9 @@ export function recordNeeds(source: string, symbol: string, need: SeriesNeed[]) 
   for (const n of need) { const t = { symbol: String(n.symbol).toUpperCase() === String(symbol).toUpperCase() ? '$SYM' : String(n.symbol), timeframe: n.timeframe, range: n.range }; if (!cur.some((c) => c.symbol === t.symbol && c.timeframe === t.timeframe)) cur.push(t); }
   needHints.set(k, cur);
 }
-export function needsFor(source:string) {
+export function needsFor(source:string, timeframe='', inputs:Record<string,any>={}) {
+  const panel = structurePanel(source);
+  if(panel && !panel.scanner) return panelFrames(timeframe,inputs).map(({tf})=>({symbol:'$SYM',timeframe:tf,range:{limit:inputs.mtfBars||500}} as SeriesNeed));
   const hints = [...(needHints.get(sourceKey(source)) || [])];
   // On cold start there is no previous run. Only hint literal, same-market
   // requests. Dynamic requests still use the engine's normal discovery path.
@@ -131,6 +134,7 @@ export async function prepareScript(source: string, instanceId: string) {
 }
 export async function prepareDisplaySchema(source:string) {
   const { token: _token, ...schema } = await prepareCached(await newEngine(), source);
+  if (structurePanel(source)) schema.inputs = schema.inputs.filter((x:any)=>!/^ppSeries\d+$/.test(x.key));
   return schema;
 }
 async function compileSettings(source:string,_instanceId:string,k:string){
@@ -170,6 +174,32 @@ export async function runScriptInProcess(input: RunInput): Promise<RunOutput> {
   const cached = resultCache.get(cacheKey);
   if (cached && Date.now() - cached.at < RESULT_TTL) return { ...cached.out, ms: Date.now() - t0 };
 
+  const panel = structurePanel(input.source);
+  let executionInputs = input.inputs;
+  if (panel) {
+    const values = {...input.inputs};
+    for (let i=0;i<12;i++) values['ppSeries'+i]=0;
+    if (panel.scanner) values.statusMode='Hide';
+    const frames=panelFrames(input.market.timeframe,values);
+    const limit=Math.max(300,Math.min(5000,Number(values.mtfBars)||500));
+    const symbol=input.market.symbol.replace(/^[^:]+:/,'');
+    for(const {tf} of frames){
+      if (!Object.hasOwn(supplied,seriesKey(symbol,tf)))
+        need.set(tf,{symbol,timeframe:tf,range:{limit}});
+    }
+    if(need.size) return {ok:true,need:[...need.values()],ms:Date.now()-t0};
+    for(const {tf,index} of frames){
+      const history=cleanBars(supplied[seriesKey(symbol,tf)]).slice(-limit);
+      if(!history.length) { warnings.push(tf+' structure unavailable'); continue; }
+      const out=await runScriptInProcess({source:panel.tiny,market:{...input.market,timeframe:tf},
+        bars:history,inputs:{mssN:values.mssN??2}});
+      const direction=Number(out.model?.tables?.[0]?.cells?.[0]?.[0]?.text);
+      if(out.ok && [-1,0,1].includes(direction)) values['ppSeries'+index]=direction;
+      else warnings.push(tf+' structure unavailable');
+    }
+    executionInputs=values;
+  }
+
   const fetchSeries = async (symbol: string, timeframe: string, range: any) => {
     const key = seriesKey(symbol, timeframe);
     const rows = supplied[key];
@@ -202,7 +232,7 @@ export async function runScriptInProcess(input: RunInput): Promise<RunOutput> {
           bars,
           getBars: () => bars,
           fetchSeries,
-          inputs: input.inputs,
+          inputs: executionInputs,
           props: input.props,
           mode: 'static',
           historyState: 'complete',

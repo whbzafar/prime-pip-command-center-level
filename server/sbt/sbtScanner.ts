@@ -1,3 +1,4 @@
+import {structurePanel} from '../pine/structurePanel.js';
 /**
  * SBT LEVEL SCANNER — runs the owner's private "Prime Pip SBT" strategy on the server, on closed
  * H1 candles, and reports when price has reached Level 1 / Level 2 with a completed model
@@ -321,6 +322,10 @@ function oneAtATime<T>(fn: () => Promise<T>): Promise<T> {
     try{return await Promise.race([fn(),new Promise<T>((_,reject)=>{timer=setTimeout(()=>reject(Error('The scan took too long')),150000)})])}
     finally{clearTimeout(timer)}
   }
+  // The hourly GitHub job has three bounded consumers and a dedicated worker pool.
+  // Keep hosted API and Oracle memory limits unchanged.
+  if (process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_WORKFLOW === 'SBT H1 levels (hourly)'
+      && process.env.PPFX_PINE_WORKERS === '3') return guarded();
   const next = chain.then(guarded, guarded);
   chain = next.catch(() => undefined);
   return next;
@@ -419,8 +424,8 @@ async function evaluateH1(symbol: string, bar: number, deadline = Infinity, exec
     [h1, d1, w1, mn] = await Promise.all([
       loadSbtBars(symbol, 'h1', bar, session ? Math.max(H1_BARS, SESSION_H1) : H1_BARS),
       loadSbtBars(symbol, 'd1', bar, 600).catch(() => [] as Bar[]),
-      loadSbtBars(symbol, 'w1', bar, 300).catch(() => [] as Bar[]),
-      loadSbtBars(symbol, 'mn1', bar, 120).catch(() => [] as Bar[]),
+      loadSbtBars(symbol, 'w1', bar, 500).catch(() => [] as Bar[]),
+      structurePanel(script.src) ? Promise.resolve([] as Bar[]) : loadSbtBars(symbol, 'mn1', bar, 120).catch(() => [] as Bar[]),
     ]);
   } catch (err: any) { return { ok: false, symbol, error: `No price data: ${err?.message || err}`, code: 'no_data' } satisfies SbtFail; }
   console.log(`[SBT] ${symbol} data ready in ${Date.now() - t0} ms · h1 ${h1.length} d1 ${d1.length} w1 ${w1.length} mn ${mn.length}`);
@@ -460,6 +465,7 @@ async function evaluateH1(symbol: string, bar: number, deadline = Infinity, exec
   if (!out.ok || !out.model || out.need?.length) return { ok: false, symbol, error: 'The strategy did not finish on this pair.', code: 'run_failed' } satisfies SbtFail;
   async function context(){
     const frames:Context={}
+    const panel = structurePanel(script!.src)
     const session=BROKER_SESSION.has(String(e!.market))
     for(const [name,tf,history,unit] of [['H4','240',h4,'h4'],['Daily','D',d1,'d1'],['Weekly','W',w1,'w1']] as const){
       const boundary=session?sessionAggregate([{time:bar,open:1,high:1,low:1,close:1,volume:0}],unit)[0].time:
@@ -472,7 +478,14 @@ async function evaluateH1(symbol: string, bar: number, deadline = Infinity, exec
       if(!state||state.lastCandle!==bars.at(-1)?.time)continue
       const close=bars.at(-1)!.close,previousClose=bars.at(-2)!.close
       const beyond=(z:SbtZone|null,v:number)=>z&&(state.trend<0?v>z.top:v<z.bottom)
-      frames[name]={time:state.lastCandle,dir:state.trend,close,previousClose,
+      // Keep the trade gates on full structure. The alert columns mirror the chart's lightweight panel.
+      let panelDir:number|undefined
+      if(panel){
+        const compact=await execute({source:panel.tiny,market:{...market,timeframe:tf},bars:bars.slice(-500),inputs:{mssN:2}})
+        const value=Number(compact.model?.tables?.[0]?.cells?.[0]?.[0]?.text)
+        if(compact.ok && [-1,0,1].includes(value))panelDir=value
+      }
+      frames[name]={...{panelDir},time:state.lastCandle,dir:state.trend,close,previousClose,
         level1:beyond(state.level1,close)?null:state.level1,
         level2:beyond(state.level2,close)&&beyond(state.level2,previousClose)?null:state.level2,shift:state.shift}
     }

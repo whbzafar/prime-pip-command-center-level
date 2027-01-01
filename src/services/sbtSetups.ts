@@ -246,7 +246,7 @@ function applyLevels(j: any) {
     const seen = new Set(read<string[]>(K_EVSEEN, []));
     const first = seenRaw === null;
     const nowT = Date.now();
-    const fresh = events.filter(e => !seen.has(e.id) && !first && nowT - e.time < EVENT_RING_MS);
+    const fresh = events.filter(e => !seen.has(e.id) && !first && nowT - e.time < (e.kind==='TOUCHED' && e.level===2 ? 60_000 : EVENT_RING_MS));
     for (const e of events) seen.add(e.id);
     write(K_EVSEEN, [...seen].slice(-600));
     // The alert list shows setups that are active now (activation events), never an old log.
@@ -260,7 +260,7 @@ function applyLevels(j: any) {
       const popups = fresh.map(e => ({ ...e, heads: e.kind === 'APPROACHING' || e.kind === 'TOUCHED', now: e.kind === 'TOUCHED' }));
       window.dispatchEvent(new CustomEvent('ppfx:level-alert', { detail: popups }));
     }
-    set({ status: 'ready', pairs, alerts, events, marketOpen: j.marketOpen !== false, updatedAt: Date.now(), unseen: state.unseen + fresh.filter((e) => e.kind === 'ACTIVATED').length });
+    set({ status: 'ready', pairs, alerts, events, marketOpen: j.marketOpen !== false, updatedAt: Date.now(), unseen: state.unseen + fresh.filter((e) => e.kind === 'ACTIVATED' || (e.kind==='TOUCHED' && e.level===2)).length });
 }
 
 let retry: ReturnType<typeof setTimeout> | undefined;
@@ -289,11 +289,11 @@ async function cycle() {
   } finally { busy = false; }
 }
 
+let connected = false;
 function schedule() {
   if (timer) clearTimeout(timer);
-  // The hourly engine publishes shortly after each H1 close; looking once a minute while the app is open
-  // costs nothing (the answer is a small cached file) and speaks the new events within about a minute.
-  timer = setTimeout(async () => { if (typeof document === 'undefined' || document.visibilityState !== 'hidden') await cycle(); schedule(); }, 60_000);
+  // Keep the fallback short only while the live stream is disconnected.
+  timer = setTimeout(async () => { if (typeof document === 'undefined' || document.visibilityState !== 'hidden') await cycle(); schedule(); }, connected ? 60_000 : 12_000);
 }
 
 // ── Stage 1: "price is approaching a level" heads-up (while the app is open) ──────────────────────────────
@@ -385,6 +385,8 @@ export function startLevelAlerts() {
   try { localStorage.removeItem(K_LOG); localStorage.removeItem(K_SEEN); } catch { /* storage blocked */ }
   if ('EventSource' in window) {
     const stream = new EventSource('/api/sbt/levels/live');
+    stream.onopen = () => { connected=true; schedule(); };
+    stream.onerror = () => { if(connected){connected=false; schedule();} };
     stream.onmessage = ({ data }) => {
       try { applyLevels(JSON.parse(data)); } catch { /* reconnect or poll if a frame is incomplete */ }
     };

@@ -172,7 +172,7 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
       readyResults.learn(recipe, String(user.id));
     }
     const series = isSbt(s) && b.brokerFeed && /^TRADINGVIEW:/i.test(b.market?.symbol)
-      ? await brokerContext(b.brokerFeed, ticker, needsFor(s.source), b.series || {})
+      ? await brokerContext(b.brokerFeed, ticker, needsFor(s.source,b.market?.timeframe,b.inputs||{}), b.series || {})
       : b.series;
     if (lifetime.signal.aborted) return;
     const tContext = Date.now();

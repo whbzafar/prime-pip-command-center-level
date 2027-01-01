@@ -14,7 +14,7 @@ import { LevelAlertsPanel } from '../sbt/LevelAlerts';
 type Sub = 'UPCOMING' | 'READY' | 'DEACTIVATED' | 'LOCKED' | 'LOG';
 const ago = (t: number) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`; };
 const KIND: Record<string, { label: string; cls: string }> = {
-  APPROACHING: { label: 'APPROACHING', cls: 'bg-cyan-400 text-cyan-950' }, TOUCHED: { label: 'AT LEVEL', cls: 'bg-amber-400 text-amber-950' },
+  APPROACHING: { label: 'APPROACHING', cls: 'bg-cyan-400 text-cyan-950' }, TOUCHED: { label: 'TOUCHED', cls: 'bg-amber-400 text-amber-950' },
   ACTIVATED: { label: 'CONFIRMED', cls: 'bg-emerald-400 text-emerald-950' }, READY: { label: 'MODEL READY', cls: 'bg-cyan-400 text-cyan-950' },
   DEACTIVATED: { label: 'DEACTIVATED', cls: 'bg-slate-500 text-white' }, TRADE_CLOSED: { label: 'CLOSED', cls: 'bg-slate-600 text-slate-100' },
   MARKET_OPEN: { label: 'MARKET', cls: 'bg-emerald-500 text-emerald-950' }, MARKET_CLOSED: { label: 'MARKET', cls: 'bg-slate-700 text-slate-200' },
@@ -93,12 +93,15 @@ export const TradeBoard: React.FC<{ onOpen: (s: string,tf?:'5'|'60') => void }> 
   const locked = st.pairs.filter(p => p.state !== 'ok' || (!p.watching && !p.hit) || (p.inTrade && !p.hit));
   const upcomingEvents = events.filter(e => {
     if (!['APPROACHING', 'TOUCHED', 'READY'].includes(e.kind) || Date.now() - e.time >= 3_600_000) return false;
+    if (e.kind === 'TOUCHED' && e.level === 2 && e.side === 0)
+      return e.liveBar?.time === Math.floor(Date.now()/3600000)*3600000 &&
+        st.pairs.some(p=>p.symbol===e.symbol && p.state==='ok');
     const pair = upcoming.find(p => p.symbol === e.symbol && p.side === e.side);
     const zone = e.level === 1 ? pair?.level1 : pair?.level2;
     return zone?.top === e.zoneTop && zone?.bottom === e.zoneBottom;
   });
   if (st.status === 'not_configured') return <LevelAlertsPanel dense onOpen={onOpen} />;
-  const SUBS: [Sub, string, number][] = [['UPCOMING', 'Upcoming', upcoming.length], ['READY', 'Ready', ready.length], ['DEACTIVATED', 'Deactivated', deact.length], ['LOCKED', 'Locked', locked.length], ['LOG', 'Log', events.length]];
+  const SUBS: [Sub, string, number][] = [['UPCOMING', 'Upcoming', upcoming.length + upcomingEvents.filter(e=>e.side===0).length], ['READY', 'Ready', ready.length], ['DEACTIVATED', 'Deactivated', deact.length], ['LOCKED', 'Locked', locked.length], ['LOG', 'Log', events.length]];
   return (
     <div className="space-y-2.5" data-testid="trade-board">
       <div className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 ${muted ? 'border-rose-500/40 bg-rose-500/[0.07]' : 'border-emerald-500/30 bg-emerald-500/[0.05]'}`}>
@@ -125,7 +128,7 @@ export const TradeBoard: React.FC<{ onOpen: (s: string,tf?:'5'|'60') => void }> 
         <div className="text-[10.5px] text-slate-400 flex items-center gap-1"><Clock className="w-3 h-3" />Active zones awaiting H1 confirmation.</div>
         {upcomingEvents.slice(0, 8).map(e => <EventRow key={e.id} e={e} onOpen={onOpen} />)}
         {upcoming.map((p) => <UpcomingRow key={p.symbol} p={p} onOpen={onOpen} />)}
-        {!upcoming.length && st.pairs.some(p=>p.state==='ok') && <div className="text-[12px] text-slate-500 py-4 text-center">{st.status === 'ready' ? 'No upcoming setup right now.' : 'Checking the top pairs…'}</div>}
+        {!upcoming.length && !upcomingEvents.length && st.pairs.some(p=>p.state==='ok') && <div className="text-[12px] text-slate-500 py-4 text-center">{st.status === 'ready' ? 'No upcoming setup right now.' : 'Checking the top pairs…'}</div>}
       </>)}
       {sub === 'READY' && (<>
         <div className="text-[10.5px] text-slate-500">Confirmed H1 or M5 setup. Entry is the confirmation close.</div>
