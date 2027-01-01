@@ -10,10 +10,16 @@ const wait = (ms: number, off?: AbortSignal) => new Promise<void>((ok, no) => { 
 const NEVER = /\b(?:nude|naked|topless|nsfw|porn\w*|erotic\w*|hentai|lingerie|sex(?:y|ual)?|gore|beheading|dead bod(?:y|ies)|suicide|self[- ]harm)\b/i;
 export const pictureProblem = (p: string) => (NEVER.test(p) ? 'Prime does not make pictures of this kind.' : '');
 
+/** "Comic" makes the picture services paint a whole page of little pictures. One scene is wanted, so that is what is asked for. */
+export function oneScene(p: string): string {
+  if (!/\b(?:comics?|manga|graphic novel|panels?|story ?board|collage|split[- ]?screen)\b/i.test(p)) return p;
+  const t = p.replace(/\b(?:comics?|manga|graphic novel)(?:[- ]?(?:books?|strips?|pages?|panels?|art|style|illustration|drawing))*\b/gi, 'detailed ink and colour illustration').replace(/\b(?:story ?board|collage|split[- ]?screen)\b/gi, 'scene').replace(/\bpanels?\b/gi, 'scene').replace(/\b(detailed ink and colour illustration)(?:,? (?:of )?(?:a )?\1)+/gi, '$1'); return `${t.replace(/[\s.]+$/, '')}. One single scene seen by one camera, a full undivided picture, no frames, no speech bubbles, no words.`;
+}
+
 let nextAt = 0; let line: Promise<unknown> = Promise.resolve();
 export const PUBLIC_PAUSE = 46_000;
 export interface PictureTools { fetch?: typeof fetch; note?: (t: string) => void; signal?: AbortSignal; wait?: typeof wait; now?: () => number }
-export function takePicture(prompt: string, w: number, h: number, o: PictureTools = {}): Promise<Picture> { const bad = pictureProblem(prompt); if (bad) return Promise.reject(new Error(bad)); const run = () => make(prompt, w, h, o); const p = line.then(run, run); line = p.catch(() => undefined); return p; }
+export function takePicture(prompt: string, w: number, h: number, o: PictureTools = {}): Promise<Picture> { const bad = pictureProblem(prompt); if (bad) return Promise.reject(new Error(bad)); const run = () => make(oneScene(prompt), w, h, o); const p = line.then(run, run); line = p.catch(() => undefined); return p; }
 
 async function make(prompt: string, w: number, h: number, o: PictureTools): Promise<Picture> {
   const get = o.fetch ?? fetch, rest = o.wait ?? wait, now = o.now ?? Date.now, note = o.note ?? (() => undefined); const until = (ms: number) => AbortSignal.any([AbortSignal.timeout(ms), ...(o.signal ? [o.signal] : [])]);
