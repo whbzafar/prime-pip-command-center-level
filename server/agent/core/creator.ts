@@ -30,7 +30,7 @@ await P.svg('logo.svg',code,w,h) checks, draws and saves a vector file and retur
 await P.save('name.ext',canvas|string|bytes). Text kinds: svg html csv json ics vcf srt md txt dxf kml gpx xml geojson sql py js css gcode scad.
 await P.pdf('name.pdf',[canvas,...],{size:'a4'|[mm,mm]}) one page per canvas (A4 = 1240x1754 or 1754x1240). await P.zip('name.zip'|'book.epub',{'path/file':data}).
 await P.gif('name.gif',{w,h,seconds,fps,draw(ctx,t,i,p){…}}) and await P.video('name.mp4',{w,h,seconds,fps:30,audio:sound,draw(ctx,t,i,p){…}}): draw paints the WHOLE frame for time t in seconds (p runs 0..1); prepare fonts, pictures and sound before. GIF up to 640 px and 6 s, video up to 90 s.
-SOUND: const s=await P.audio(seconds,ac=>{…build Web Audio nodes ending in ac.destination…}); P.hiss(ac,'white'|'pink'|'brown',seconds) noise source (rain, wind, thunder, engines); P.env(param,[[t,v],…],startAt); P.reverb(ac,seconds,decay). const v=await P.speak(text,{lang:'en-US'|'ur-PK'|'hi-IN'|…,voice:'female'|'male'}) → natural speech with v.duration; await P.mix([{sound,at,gain,loop}],seconds); await P.wav('x.wav',sound); await P.voice('x.mp3',text,{lang,voice}) saves speech as MP3; await P.midi('x.mid',{bpm,tracks:[{program,drums,notes:[{note,beat,length,velocity}]}]}).
+SOUND: const s=await P.audio(seconds,ac=>{…build Web Audio nodes ending in ac.destination…}); P.hiss(ac,'white'|'pink'|'brown',seconds) noise source (rain, wind, thunder, engines); P.env(param,[[t,v],…],startAt); const rev=P.reverb(ac,seconds,decay); src.connect(rev); rev.connect(ac.destination). const v=await P.speak(text,{lang:'en-US'|'ur-PK'|'hi-IN'|…,voice:'female'|'male'}) → natural speech with v.duration; await P.mix([{sound,at,gain,loop}],seconds); await P.wav('x.wav',sound); await P.voice('x.mp3',text,{lang,voice}) saves speech as MP3; await P.midi('x.mid',{bpm,tracks:[{program,drums,notes:[{note,beat,length,velocity}]}]}).
 3D: const T=await P.three(); build a T.Group of meshes in millimetres, y up; await P.glb('x.glb',obj); await P.stl('x.stl',obj); const pic=await P.studio(obj,{w,h,background,angle,lift}) → canvas: photographs the object in good light, whole and centred. For a film of it turning: const st=await P.stage(obj,{w,h,background}); then draw(ctx,t,i,p){st.draw(ctx,p*6.283,0.3)}. await P.shot(scene,camera,w,h) → canvas for a whole scene with your own lights and background.
 P.random(seed)() repeatable random; P.noise(x,y,z) smooth noise -1..1; P.check(name,ok,detail) your own test of the content; P.note(text) progress.
 
@@ -53,6 +53,23 @@ SUMMARY: one sentence about what was made
 \`\`\`js
 the complete program
 \`\`\``;
+
+/** For corrections of a long program: only what changes. That takes seconds instead of minutes. */
+export const CHANGES = `ANSWER ONLY WITH THE CHANGES, one or more blocks exactly like this, nothing else:
+<<<<<<< OLD
+lines copied exactly from the present program, enough of them to be found only once
+=======
+the lines that replace them
+>>>>>>> NEW`;
+/** Puts the changes into the program. Differences in spaces at the ends of lines are forgiven, anything unclear is refused. */
+export function applyChanges(code: string, text: string): string {
+  const blocks = [...String(text || '').replace(/\r/g, '').matchAll(/^<{5,}[^\n]*\n([\s\S]*?)\n?^={5,}[^\n]*\n([\s\S]*?)\n?^>{5,}[^\n]*$/gm)].map((m) => [m[1], m[2]]); if (!blocks.length) throw new Error('no changes were given'); let lines = code.split('\n');
+  for (const [old, now] of blocks) {
+    const want = old.split('\n').map((l) => l.trim()); while (want.length && !want[0]) want.shift(); while (want.length && !want[want.length - 1]) want.pop(); if (!want.length) throw new Error('a change does not say where it belongs'); const at: number[] = []; for (let i = 0; i + want.length <= lines.length; i++) if (want.every((l, k) => lines[i + k].trim() === l)) at.push(i);
+    if (at.length !== 1) throw new Error(at.length ? `"${want[0].slice(0, 60)}" stands in the program ${at.length} times` : `"${want[0].slice(0, 60)}" does not stand in the program`); lines = [...lines.slice(0, at[0]), ...now.split('\n'), ...lines.slice(at[0] + want.length)];
+  }
+  const next = lines.join('\n'); if (next === code) throw new Error('nothing was changed'); return next;
+}
 
 export function readRecipe(text: string): Omit<Recipe, 'model'> {
   const t = String(text || '').replace(/\r/g, ''); const m = /```(?:js|javascript|JS|JavaScript)?[ \t]*\n([\s\S]*?)(?:\n```|$)/.exec(t); if (!m || m[1].trim().length < 20) throw new Error('the answer has no program');
@@ -78,6 +95,11 @@ export function handOver(request: string): string {
 export async function writeRecipe(o: Order, t: Tools): Promise<Recipe> {
   const say = t.say ?? (() => undefined); let bad = ''; let writer: string[] = [];
   const job = o.base && !o.wish ? 'improve' : 'code'; const parts = o.base ? [`THE PERSON ASKED FOR\n${o.request}`, `THE PRESENT PROGRAM\n\`\`\`js\n${o.base.code}\n\`\`\``, o.wish ? `CHANGE IT LIKE THIS, and keep everything else as it is\n${o.wish}` : `IT WAS RUN AND CHECKED. THIS MUST BE CORRECTED\n${(o.findings ?? []).map((f) => `- ${f}`).join('\n')}\nCorrect the causes, keep what is good, and hand over the complete corrected program.`] : [`MAKE THIS\n${o.request}`, ...(handOver(o.request) ? [handOver(o.request)] : [])];
+  // A long program is corrected in place first. When that does not work out, the complete program is asked for.
+  if (o.base && o.base.code.split('\n').length > 60) try {
+    const r = await t.team.ask(job, { system: TOOLS, temperature: 0.2, prompt: `${[parts[0], parts[1], o.wish ? parts[2] : `IT WAS RUN AND CHECKED. THIS MUST BE CORRECTED\n${(o.findings ?? []).map((f) => `- ${f}`).join('\n')}\nCorrect the causes and keep what is good.`].join('\n\n')}\n\n${CHANGES}` }, { signal: t.signal });
+    const code = applyChanges(o.base.code, r.text); readRecipe(`\`\`\`js\n${code}\n\`\`\``); const n = [...r.text.matchAll(/^={5,}/gm)].length; say(o.wish ? 'Changed the program' : 'Corrected the program', `${n} place${n === 1 ? '' : 's'}`); return { ...o.base, code, model: r.model, maker: r.maker };
+  } catch (e: any) { if (t.signal?.aborted) throw e; say('Writing it anew', String(e?.message || e).slice(0, 120)); }
   for (let n = 0; n < 3; n++) {
     const r = await t.team.ask(job, { system: TOOLS, temperature: o.base && !o.wish ? 0.25 : 0.6, prompt: `${parts.join('\n\n')}${bad ? `\n\nYour last answer could not be used: ${bad}. Write it again, complete.` : ''}\n\n${FORMAT}` }, { signal: t.signal, ...(writer.length ? { not: writer } : {}) });
     try { const x = readRecipe(r.text); say(o.wish ? 'Changed the program' : o.base ? 'Corrected the program' : 'Wrote the program', `${x.code.split('\n').length} lines`); return { ...x, title: o.base && x.title === 'Creation' ? o.base.title : x.title, summary: x.summary || o.base?.summary || '', model: r.model, maker: r.maker }; } catch (e: any) { bad = String(e?.message || e); say('Not usable yet', bad); if (n) writer = [...writer, r.model]; }
