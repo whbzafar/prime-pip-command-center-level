@@ -1,7 +1,7 @@
 import http from 'node:http';
 import express from 'express';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { handOver, lookAt, ownPicture, pictureRecipe, readRecipe, TOOLS, wantsPicture, writeRecipe } from './creator';
+import { applyChanges, handOver, lookAt, ownPicture, pictureRecipe, readRecipe, TOOLS, wantsPicture, writeRecipe } from './creator';
 import { mountCreator } from './creatorRoutes';
 
 const good = 'TITLE: **Gold card**\nSUMMARY: A card.\n```js\nconst c = P.canvas(100, 100);\nawait P.save("a.png", c);\n```';
@@ -20,9 +20,18 @@ describe('writing, repairing, changing', () => {
   it('a repair hands over the program and the findings', async () => { const t = team([good]); await writeRecipe({ request: 'a card', base: { title: 'Old', summary: '', code: 'await P.save("old.png", c)', model: 'm' }, findings: ['text runs over the edge'] }, { team: t }); expect(t.asked[0].job).toBe('improve'); expect(t.asked[0].req.prompt).toMatch(/old\.png[\s\S]*text runs over the edge/); });
   it('gives up after three useless answers, in plain words', async () => { await expect(writeRecipe({ request: 'x' }, { team: team(['a', 'b', 'c']) })).rejects.toThrow(/No model wrote a working program/); });
   it('looks with another company’s model and keeps the marks in range', async () => { const t = team([{ score: 12, fits: true, problems: ['', 'title is cut off'] }]); const l = await lookAt('a card', '', 'abc', { team: t, writer: { title: '', summary: '', code: '', model: 'm', maker: 'Acme' } }); expect(l).toMatchObject({ score: 10, problems: ['title is cut off'] }); expect(t.asked[0].o.avoid).toEqual(['Acme']); expect(t.asked[0].req.images).toEqual(['abc']); });
+  it('is told when the picture shows four moments of a film', async () => { const t = team([{ score: 8, fits: true, problems: [] }, { score: 8, fits: true, problems: [] }]); await lookAt('a gif', '', 'abc', { team: t, moments: true }); await lookAt('a card', '', 'abc', { team: t }); expect(t.asked[0].req.prompt).toContain('That grid is not part of the work'); expect(t.asked[1].req.prompt).not.toContain('grid'); });
+});
+describe('changing a long program', () => {
+  const long = ['const c = P.canvas(900, 900);', ...Array.from({ length: 70 }, (_, i) => `const a${i} = ${i};`), '  const size = 13;  ', 'await P.save("a.png", c);'].join('\n'); const base = { title: 'Plan', summary: 's', code: long, model: 'm' }; const change = (a: string, b: string) => `<<<<<<< OLD\n${a}\n=======\n${b}\n>>>>>>> NEW`;
+  it('puts several changes in the right places', () => { const r = applyChanges(long, `${change('const size = 13;', '  const size = 20;')}\n\n${change('const a3 = 3;\nconst a4 = 4;', 'const a3 = 33;')}`); expect(r).toContain('  const size = 20;\nawait'); expect(r).toContain('const a3 = 33;\nconst a5'); expect(r.split('\n')).toHaveLength(72); });
+  it('can take lines out', () => expect(applyChanges('a\nb\nc', '<<<<<<< OLD\nb\n=======\n>>>>>>> NEW')).toMatch(/^a\n+c$/));
+  it('refuses what is not there, what is there twice, and no change at all', () => { expect(() => applyChanges(long, change('nope', 'x'))).toThrow('does not stand'); expect(() => applyChanges('a\na', change('a', 'b'))).toThrow('2 times'); expect(() => applyChanges(long, 'Sure!')).toThrow('no changes'); expect(() => applyChanges('a', change('a', 'a'))).toThrow('nothing was changed'); });
+  it('asks for the changes only, and takes them', async () => { const t = team([change('const size = 13;', 'const size = 20;')]); const r = await writeRecipe({ request: 'a plan', base, findings: ['text too small'] }, { team: t }); expect(r).toMatchObject({ title: 'Plan', model: 'm1' }); expect(r.code).toContain('size = 20'); expect(t.asked).toHaveLength(1); expect(t.asked[0].req.prompt).toMatch(/text too small[\s\S]*OLD/); });
+  it('asks for the whole program when a change does not fit or breaks it', async () => { for (const bad of [change('nope', 'x'), change('const size = 13;', 'const size = (;')]) { const t = team([bad, good]); const r = await writeRecipe({ request: 'a plan', base, findings: ['x'] }, { team: t }); expect(r.title).toBe('Gold card'); expect(t.asked).toHaveLength(2); } });
 });
 describe('what is handed over', () => {
-  it.each([['a thunderstorm, 20 seconds', /sound file made/], ['a voice-over in Urdu', /spoken words/], ['a film with a spoken voice', /MP4/], ['a GIF of rain', /GIF/], ['a 3D racing car', /GLB and STL/], ['a one-page comic', /P\.bubble/], ['YouTube thumbnail: Gold', /1280x720/], ['a QR code card', /^$/]])('%s', (q, w) => expect(handOver(q)).toMatch(w));
+  it.each([['a thunderstorm, 20 seconds', /sound file made/], ['a voice-over in Urdu', /spoken words/], ['a film with a spoken voice', /MP4/], ['a GIF of rain', /GIF/], ['a 3D racing car', /GLB and STL/], ['a one-page comic', /P\.panel/], ['a comic with speech bubbles and an animated look', /P\.panel/], ['a poster with speech bubbles', /^$/], ['YouTube thumbnail: Gold', /1280x720/], ['a QR code card', /^$/]])('%s', (q, w) => expect(handOver(q)).toMatch(w));
   it('stands next to the wish', async () => { const t = team([good]); await writeRecipe({ request: 'a thunder sound' }, { team: t }); expect(t.asked[0].req.prompt).toMatch(/a thunder sound\n\nHand over one sound file/); });
 });
 describe('pictures', () => {
