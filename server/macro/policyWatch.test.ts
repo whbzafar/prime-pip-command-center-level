@@ -27,3 +27,14 @@ it('counts subsequent decisions only after matching moves, skipping long gaps',(
 it('rejects malformed archives',()=>{
  expect(()=>parseArchive('bad',{},now)).toThrow()
 })
+
+it('separates concurrent Canadian headline and seasonally adjusted CPI, rejecting genuine contradictions',()=>{
+ const rate=event('CA','interest rate',2.75)
+ const headline={...event('CA','inflation rate yoy',2.4),title:'Inflation Rate YoY'}
+ const adjusted={...headline,title:'Inflation Rate YoY s.a',actual:2.48}
+ for(const events of [[headline,adjusted],[adjusted,headline]]){
+   expect(policyBoard([rate,...events],undefined,now)[4].cpi?.value).toBe(2.4)
+ }
+ expect(policyBoard([rate,headline,{...headline,actual:2.5}],undefined,now)[4].cpi).toBeNull()
+ expect(policyBoard([rate,adjusted],undefined,now)[4].cpi).toBeNull()
+})
