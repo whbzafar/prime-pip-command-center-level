@@ -122,6 +122,11 @@ if (typeof window !== 'undefined' && process.env.NODE_ENV === 'production') {
       const j = await fetch('/version.json', { cache: 'no-store', signal:AbortSignal.timeout(10000) }).then((r) => (r.ok ? r.json() : null));
       if (j?.build && mine && j.build !== mine) {
         shown = true;
+        // The new version is stored on this device before it is offered (an older helper in the browser does not answer; then go on after a while).
+        await new Promise<void>((ok) => {
+          const helper = navigator.serviceWorker?.controller; if (!helper) return ok();
+          const line = new MessageChannel(); line.port1.onmessage = () => ok(); setTimeout(ok, 15_000); helper.postMessage({ type: 'ppfx-prepare' }, [line.port2]);
+        });
         const bar = document.createElement('div');
         bar.setAttribute('role', 'status');
         bar.style.cssText = 'position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:2147483647;display:flex;gap:12px;align-items:center;padding:10px 14px 10px 16px;border-radius:14px;background:linear-gradient(135deg,#0b1220,#0f1b33);border:1px solid rgba(34,211,238,.45);box-shadow:0 12px 40px rgba(0,0,0,.55);font:600 13px system-ui,sans-serif;color:#e2e8f0';

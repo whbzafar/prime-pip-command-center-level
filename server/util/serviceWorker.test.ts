@@ -13,7 +13,8 @@ function browser() {
   const ctx = { self: { addEventListener: (n: string, f: any) => (on[n] = f), skipWaiting() {}, clients: { claim() {} }, location: { origin: ORIGIN }, registration: {} }, caches, fetch: (r: any) => { net.asked.push(key(r)); return net.answer(key(r)); }, URL, Response, Headers, Request, AbortSignal, setTimeout, Date, Promise, Map, console };
   vm.runInNewContext(fs.readFileSync(path.join(process.cwd(), 'public/sw.js'), 'utf8'), ctx);
   const ask = (url: string, init: { accept?: string; mode?: string; method?: string; cache?: string } = {}) => { let given: Promise<Response> | undefined; const later: Promise<any>[] = []; on.fetch({ request: { url: ORIGIN + url, method: init.method ?? 'GET', mode: init.mode ?? 'cors', cache: init.cache ?? 'default', headers: new Headers({ Accept: init.accept ?? '*/*' }) }, respondWith: (p: any) => (given = Promise.resolve(p)), waitUntil: (p: any) => later.push(p) }); return { given, later }; };
-  return { ask, net, open };
+  const prepare = async () => { const later: Promise<any>[] = []; const said: any[] = []; on.message({ data: { type: 'ppfx-prepare' }, ports: [{ postMessage: (v: any) => said.push(v) }], waitUntil: (p: Promise<any>) => later.push(p) }); await Promise.all(later); return said[0]; };
+  return { ask, net, open, prepare };
 }
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'Content-Type': 'application/json' } });
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(1_800_000_000_000); }); afterEach(() => vi.useRealTimers());
@@ -47,5 +48,11 @@ describe('service worker: the terminal opens although the server is busy', () =>
     b.net.answer = () => new Promise(() => {}); let got = ''; void b.ask('/', { mode: 'navigate' }).given!.then(async (r) => (got = await r.text())); await vi.advanceTimersByTimeAsync(1400); expect(got).toBe(''); await vi.advanceTimersByTimeAsync(300); expect(got).toContain('aaaaaaaa');
     got = ''; void b.ask('/', { mode: 'navigate', cache: 'no-cache' }).given!.then(async (r) => (got = await r.text())); await vi.advanceTimersByTimeAsync(3300); expect(got).toBe(''); await vi.advanceTimersByTimeAsync(400); expect(got).toContain('aaaaaaaa'); // “Update now”
   });
+  it('stores a new version completely before it is offered, so a slow server cannot bring the old one back', async () => {
+    const b = browser(); await (await b.open('primepipfx-shell-v4-index-aaaaaaaa.js')).put('/', page('aaaaaaaa')); const js = () => new Response('x', { headers: { 'Content-Type': 'text/javascript' } });
+    b.net.answer = async (u) => (u.endsWith('version.json') ? json({ build: 'b', shell: ['/assets/index-bbbbbbbb.js', '/assets/more-cccccccc.js'] }) : u.includes('/assets/') ? js() : page('bbbbbbbb')); expect(await b.prepare()).toBe(true);
+    b.net.answer = () => new Promise(() => {}); let got = ''; void b.ask('/', { mode: 'navigate', cache: 'no-cache' }).given!.then(async (r) => (got = await r.text())); await vi.advanceTimersByTimeAsync(3600); expect(got).toContain('bbbbbbbb');
+  });
+  it('says so when the new version cannot be stored yet', async () => { const b = browser(); b.net.answer = async () => json({}, 503); expect(await b.prepare()).toBe(false); });
   it('waits for the server when nothing is saved yet', async () => { const b = browser(); let free: (r: Response) => void = () => {}; b.net.answer = (u) => (u.endsWith('version.json') ? Promise.resolve(json({}, 503)) : new Promise((r) => (free = r))); let got = ''; void b.ask('/', { mode: 'navigate' }).given!.then(async (r) => (got = await r.text())); await vi.advanceTimersByTimeAsync(3000); expect(got).toBe(''); free(page('cccccccc')); await vi.advanceTimersByTimeAsync(10); expect(got).toContain('cccccccc'); });
 });

@@ -187,6 +187,8 @@ export const PrimeAgent: React.FC = () => {
         <p className="mt-1 text-sm text-slate-400">Teach a setup. The agent turns it into a strict rule, asks what is missing, and tests it on real XAUUSD history. It never invents data, never trades live, and tells you when a result is not trustworthy.</p>
       </div>
 
+      <PrimeCreator />
+
       <div className="flex gap-2">
         <button onClick={() => setTab('agent')} className={`rounded-full px-4 py-1.5 text-sm ${tab === 'agent' ? 'bg-cyan-500 font-semibold text-black' : 'border border-white/15 text-slate-300'}`}>Agent (teach · exam · act)</button>
         <button onClick={() => setTab('lab')} className={`rounded-full px-4 py-1.5 text-sm ${tab === 'lab' ? 'bg-cyan-500 font-semibold text-black' : 'border border-white/15 text-slate-300'}`}>Rule lab (backtest)</button>
@@ -211,7 +213,6 @@ export const PrimeAgent: React.FC = () => {
       <TeachingStudio />
       <CourseStudio />
       <PrimeAsk />
-      <PrimeCreator />
       <PrimeBuilder />
       <PrimeDrive />
       <PrimeComputer />

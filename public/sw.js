@@ -111,6 +111,14 @@ self.addEventListener('activate', event => {
   event.waitUntil(Promise.all([caches.delete('prime-connection-v1'),self.clients.claim()]));
 });
 
+// The page has noticed a new version and is about to offer it. It is stored completely first, so "Update now" opens it even
+// when the server is slow at that moment; otherwise the reload would bring the old saved terminal again.
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'ppfx-prepare') return;
+  const ready = checkedPage('/').then(({ response, entry }) => (entry ? commitShell(entry, response) : false)).catch(() => false);
+  event.waitUntil(ready.then(ok => event.ports?.[0]?.postMessage(ok)));
+});
+
 self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET') return;
