@@ -143,6 +143,8 @@ const MARKETS: Record<string, CategoryBrief> = {
       ['Press a currency to open its central bank.', 'کسی کرنسی پر دبائیں تو اس کا مرکزی بینک کھل جاتا ہے۔'],
       ['Switch between “Policy rates” and “Yields”.', '“Policy rates” اور “Yields” کے درمیان بدلیں۔'],
       ['Read “What moves the policy rate?” and the short Urdu summary.', '“What moves the policy rate?” اور مختصر اردو خلاصہ پڑھیں۔'],
+      ['In the box “Before the … rate decision” see every report that comes out before the next decision: the date, how often a year, on which days, and how strongly it counts.', '“Before the … rate decision” والے خانے میں اگلے فیصلے سے پہلے آنے والی ہر رپورٹ دیکھیں: تاریخ، سال میں کتنی بار، کن دنوں میں، اور اس کا اثر کتنا ہے۔'],
+      ['Press “Full year” for all twelve months, or “What moves rates” to see which readings push rates up or down, also in extreme cases.', 'پورے بارہ مہینوں کے لیے “Full year” دبائیں۔ “What moves rates” دکھاتا ہے کہ کون سے اعداد شرح کو اوپر یا نیچے دھکیلتے ہیں، شدید صورت میں بھی۔'],
     ],
     why: [['Interest rates move currencies more than anything else. Here you see them all together.', 'شرح سود کرنسیوں کو سب سے زیادہ ہلاتی ہے۔ یہاں سب ایک ساتھ نظر آتی ہیں۔'], ['You are never surprised by a central bank date.', 'مرکزی بینک کی تاریخ آپ کو کبھی اچانک نہیں پکڑتی۔']],
   },

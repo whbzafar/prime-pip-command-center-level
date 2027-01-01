@@ -11,6 +11,8 @@ export type UpdateKind = 'new' | 'improved' | 'fixed';
 export interface UpdateEntry { id: string; date: string; kind: UpdateKind; title: string; detail: string; tab?: string; audience?: 'owner' }
 
 export const UPDATES: UpdateEntry[] = [
+  { id: 'rate-decision-indicators', date: '2027-01-01', kind: 'new', title: 'What comes out before every rate decision', tab: 'FUNDAMENTAL_INDICATORS',
+    detail: 'Open the Scenario Lab and choose one of the eight currencies. A new box lists the reports that lead up to the next rate decision, in the order they appear: how often a year, on which days, the last result and how strongly each one counts. “Full year” shows all twelve months, and “What moves rates” shows which readings push rates up or down, also in extreme cases.' },
   { id: 'prime-main-screen', date: '2027-01-01', kind: 'new', title: 'Ask Prime for a video, and it opens on your screen',
     detail: 'Press the Prime button and ask for a video, a picture, a poster, a comic, a card, a GIF, a sound or a voice-over. Prime makes it in the background while you go on working. When it is finished it opens on your main screen, and you can download it or say what should be different.' },
   { id: 'prime-knows-terminal', date: '2027-01-01', kind: 'improved', title: 'Prime knows the whole terminal',

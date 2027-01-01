@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react'
 import {FedPanel,useOdds,type Odds} from './FedPanel'
 import type {loadPolicy} from '../../server/macro/policyWatch'
 import './policyWatch.css'
+import {RateDrivers} from './RateDrivers'
 
 type Board=Awaited<ReturnType<typeof loadPolicy>>&{calendarAt:number}
 type Bank=Board['banks'][number]
@@ -165,7 +166,7 @@ function Details({b,o,cached,partial}:{b:Bank;cached:boolean;partial:boolean;key
  {[inflationBenchmark(b).metric,b.jobs].map((x,i)=><p key={i}>{i?'Unemployment':inflationBenchmark(b).unit+' inflation YoY'} · {x?<><b>{pct(x.value)}</b>{x.previous!==null?' vs '+pct(x.previous):''} <small>· {when(x.date)}</small><br/>
  {x.previous!==null&&x.value!==x.previous?(i?x.value>x.previous?'Rising unemployment can support a cut.':'A tighter labour market can reduce pressure to cut.':x.value>x.previous?'Rising inflation can favour higher rates.':'Cooling inflation can give room to ease.'):''}</>:'Recent data unavailable'}</p>)}
  <p>Also watch · {b.watch}.</p>
- </div><History bank={b}/></div>
+ </div><div><History bank={b}/><RateDrivers code={b.code}/></div></div>
 }
 const validValue=(x:unknown)=>typeof x==='number'&&Number.isFinite(x)&&x>=-5&&x<=30
 const validDate=(s:string)=>Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s
