@@ -1,10 +1,12 @@
 import {mars} from '../macro/mars.js'
 import {bondHistory} from '../macro/bondHistory.js';
 import {loadPolicy} from '../macro/policyWatch.js';
+import {rateDrivers,type RateDrivers} from '../macro/rateDrivers.js';
+import {getYield,yieldSourceOf} from '../macro/sources/yields.js';
 import {calendarLastFetch,getAllEvents} from '../macro/sources/tvCalendar.js';
 import {meetingOdds} from '../macro/meetingOdds.js';
 import {fedRates} from '../macro/fedRates.js';
-import { latestCurve } from '../macro/sources/fred.js';
+import { getCachedFred, latestCurve } from '../macro/sources/fred.js';
 import { issuerLink } from '../macro/sources/issuerReports.js';
 import { fundamentalSymbol } from '../../src/utils/fundamentalSymbol.js';
 import { assetBrief, pairBrief } from '../macro/brief.js';
@@ -142,6 +144,26 @@ macroRouter.get('/policy-watch',async (_req:Request,res:Response)=>{
     res.setHeader('Cache-Control','private, max-age=30')
     res.json({ok:true,data:{...data,calendarAt}})
   }catch{res.status(503).json({ok:false,error:'Rates temporarily unavailable'})}
+});
+
+/** GET /api/macro/rate-drivers/USD — what comes out before the next rate decision, how often, how much it counts, and what could move the rate. */
+const driverCache=new Map<string,{at:number;events:unknown;data:RateDrivers}>()
+macroRouter.get('/rate-drivers/:currency',async (req:Request,res:Response)=>{
+  const code=String(req.params.currency).toUpperCase()
+  try{
+    void getSnapshot().catch(()=>{})
+    const events=getAllEvents(),now=Date.now(),old=driverCache.get(code)
+    res.setHeader('Cache-Control','private, max-age=60')
+    if(old&&old.events===events&&now-old.at<600000)return res.json({ok:true,data:{...old.data,calendarAt:calendarLastFetch()}})
+    if(!events.length)return res.status(503).json({ok:false,error:'The calendar is still loading'})
+    const two=code==='USD'?getCachedFred('DGS2'):getYield(code,'2Y'),tenor=two.length>=60?'2-year':'10-year'
+    const rows=tenor==='2-year'?two:code==='USD'?getCachedFred('DGS10'):getYield(code,'10Y')
+    const bank=(await loadPolicy(getAllEvents)).banks.find(b=>b.code===code)
+    const data=rateDrivers(code,events,{tenor,source:code==='USD'?'US Treasury':yieldSourceOf(code),rows},bank?.rows||[],now)
+    if(!data)return res.status(400).json({ok:false,error:'Unknown currency'})
+    driverCache.set(code,{at:now,events,data})
+    return res.json({ok:true,data:{...data,calendarAt:calendarLastFetch()}})
+  }catch(e){console.warn('[Rate drivers]',(e as Error)?.message);return res.status(503).json({ok:false,error:'Rate indicators are not available right now'})}
 });
 
 macroRouter.get('/fed-rates', async (_req:Request,res:Response)=>{

@@ -24,7 +24,7 @@ const store = new Map<string, SeriesPoint[]>(); // `${CCY}_${tenor}`
 const origin = new Map<string, string>();
 let lastRun = 0;
 const TTL = 3 * 60 * 60 * 1000;
-const DAYS = 200;
+const DAYS = 400; // over a year, so that the move on release days can be measured (rateDrivers.ts)
 
 export const yieldSourceOf = (ccy: string): string => origin.get(ccy) || '';
 export function getYield(ccy: string, tenor: Tenor): SeriesPoint[] { return store.get(`${ccy}_${tenor}`) || []; }
