@@ -1,0 +1,9 @@
+/** Sound as a WAV file (16 bit). Quiet work is brought up to a normal loudness; nothing is ever clipped. */
+export function writeWav(channels: Float32Array[], rate: number): Uint8Array {
+  const n = channels[0]?.length ?? 0, c = channels.length; if (!n) throw new Error('The sound is empty.'); let peak = 0; for (const ch of channels) for (let i = 0; i < n; i++) { const v = Math.abs(ch[i]); if (v > peak) peak = v; }
+  const gain = peak > 0 ? 0.89 / peak : 1; const out = new DataView(new ArrayBuffer(44 + n * c * 2)); const s = (at: number, t: string) => [...t].forEach((x, i) => out.setUint8(at + i, x.charCodeAt(0)));
+  s(0, 'RIFF'); out.setUint32(4, 36 + n * c * 2, true); s(8, 'WAVEfmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, c, true); out.setUint32(24, rate, true); out.setUint32(28, rate * c * 2, true); out.setUint16(32, c * 2, true); out.setUint16(34, 16, true); s(36, 'data'); out.setUint32(40, n * c * 2, true);
+  for (let i = 0, at = 44; i < n; i++) for (let k = 0; k < c; k++, at += 2) out.setInt16(at, Math.max(-1, Math.min(1, channels[k][i] * gain)) * 32767, true); return new Uint8Array(out.buffer);
+}
+/** What can be heard in it: how long, how loud, and whether it is silent or cut off hard. */
+export function hear(channels: Float32Array[], rate: number) { const d = channels[0] ?? new Float32Array(0); let peak = 0, sum = 0, loud = 0; const win = Math.max(1, Math.round(rate / 10)); let part = 0; for (let i = 0; i < d.length; i++) { const v = Math.abs(d[i]); if (v > peak) peak = v; sum += v * v; part += v * v; if ((i + 1) % win === 0) { if (Math.sqrt(part / win) > 0.002) loud++; part = 0; } } return { seconds: d.length / rate, peak, rms: Math.sqrt(sum / Math.max(1, d.length)), heard: loud / Math.max(1, Math.floor(d.length / win)) }; }

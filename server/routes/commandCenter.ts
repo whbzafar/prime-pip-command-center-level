@@ -1,7 +1,9 @@
 import { primeSight } from '../agent/core/primeSight.js';
 import { research, type Research } from './proResearch.js';
 import { Router, type RequestHandler } from 'express';
-import { getShared, setShared, durableEnabled, durableStatus } from '../durableStore.js';
+import { getShared, setShared, durableEnabled, durableStatus, mountedData } from '../durableStore.js';
+import fs from 'node:fs';
+import { ensureDataDir, getDataFilePath, safeReadJsonFile } from '../dataPath.js';
 import { getSnapshot, unmatchedCalendarTitles } from '../macro/macroService.js';
 import { getSourceHealth } from '../macro/sources/http.js';
 import { calendarLastFetch, getAllEvents } from '../macro/sources/tvCalendar.js';
@@ -18,6 +20,8 @@ interface Scan { lastScan:number; scans:number; research:Research[]; findings:Fi
   history:Array<{at:number;duration:number;count:number;missing:number;issues:number;action:string}>; problem?:string }
 const empty=():Scan=>({lastScan:0,scans:0,research:[],findings:[],history:[]});
 const KEY='pro_evolution_v1';
+/** On a server with a permanent disk the history lives in this file; other hosts keep it in the shared store. */
+const FILE='pro_evolution.json';
 const REPO=process.env.GITHUB_REPOSITORY || 'whbzafar/prime-pip-command-center-level';
 const ageMin=(iso?:string)=>Number.isFinite(Date.parse(iso||'')) ? Math.round((Date.now()-Date.parse(iso!))/60000) : null;
 /** Pure: turn the app's measured state into findings. Exported for tests. */
@@ -60,8 +64,24 @@ let reading:Promise<Scan>|undefined;
 let running:Promise<void>|undefined;
 let lastTry=0;
 let saveFailed=false;
+/** A file that is damaged or from another version counts as not there. */
+export function savedScan(x:unknown):Scan|null{
+  const s=x as Scan|null;
+  return s&&Number.isFinite(s.lastScan)&&Number.isFinite(s.scans)&&[s.research,s.findings,s.history].every(Array.isArray)?s:null;
+}
+/** Says whether THIS history was kept; a problem of another part of the store (the monthly limit of the cloud copy) is not ours. */
+async function keep(s:Scan):Promise<boolean>{
+  if(mountedData)try{
+    // Written beside it and then swapped in, so a restart in the middle never leaves half a file.
+    ensureDataDir();const file=getDataFilePath(FILE);
+    fs.writeFileSync(file+'.new',JSON.stringify(s));fs.renameSync(file+'.new',file);return true;
+  }catch{return false}
+  if(!durableEnabled||durableStatus().retryAt)return false;
+  try{await setShared(KEY,s);return !durableStatus().lastError}catch{return false}
+}
 async function current(){
   if(state)return state;
+  if(mountedData){const own=savedScan(safeReadJsonFile<unknown>(FILE,null));if(own)return state=own}
   if(!durableEnabled)return state=empty();
   reading??=getShared<Scan>(KEY,empty(),0).then(x=>state=x||empty()).finally(()=>{reading=undefined});
   return reading;
@@ -106,9 +126,7 @@ async function scan(){
   const action=(due?'Checked public releases and market feeds':'Checked market feeds')+(built.length?`, built ${live} of ${built.length} tools`:'');
   state={lastScan:at,scans:prev.scans+1,research:feeds,findings,features,
     history:[{at,action,count:assets.length,missing:audit.missing,issues:findings.length,duration:at-start},...prev.history].slice(0,48)};
-  if(durableEnabled&&!durableStatus().retryAt){
-    try{await setShared(KEY,state);saveFailed=!!durableStatus().lastError}catch{saveFailed=true}
-  }else saveFailed=true;
+  saveFailed=!(await keep(state));
 }
 function schedule(force=false){
   if(running||Date.now()-lastTry<60000||(!force&&state&&Date.now()-state.lastScan<300000))return;

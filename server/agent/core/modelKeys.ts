@@ -31,6 +31,8 @@ export class ModelKeys {
   /** Server settings plus the keys added on the page. */
   settings = (): Record<string, string | undefined> => { const out = { ...this.env }; for (const p of PROVIDERS) { const k = this.saved[p.id]?.key; if (k && p.keyEnv) out[p.keyEnv] = k; } return out; };
   /** Where a provider's key comes from, without the key. */
+  /** For the server alone: a key saved on the page for a service that is no language model. */
+  own(provider: string): string | undefined { return this.saved[provider]?.key; }
   source(provider: string): 'page' | 'server' | null { if (this.saved[provider]) return 'page'; const p = PROVIDERS.find((x) => x.id === provider); return p?.keyEnv && this.env[p.keyEnv] ? 'server' : null; }
 }
 /** Shape check only, so a wrong paste is caught before it is sent anywhere. */

@@ -13,6 +13,11 @@ describe('Ask Prime routing', () => {
     ['delete old files in my downloads folder', 'computer'], ['open the file notes.txt on my laptop', 'computer'],
     ['write a pine script indicator for EMA cross', 'trading'], ['make an MT5 EA that trails stops', 'trading'],
     ['Write a 60-second short: why beginners lose money in gold', 'work'], ['write the script for my next YouTube video', 'work'], ['Write a 90-day plan to grow my YouTube channel', 'work'], ['translate this post into Urdu', 'work'], ['mujhe ek trading plan bana do', 'work'], ['check my code for bugs', 'work'], ['write a complaint letter to my bank', 'document', 'pdf'],
+    // the list the live site was tested with on 1 January 2027: these went to the wrong place before
+    ['make a 3D racing game', 'build'], ['create a QR code for my website', 'create'], ['make a 6 panel comic about a patient trader', 'create'], ['create a mind map about risk management', 'create'], ['make a voice over for my intro: welcome to PrimePipFX', 'create'],
+    ['make a GIF of a bouncing gold coin', 'create'], ['make a realistic thunder sound', 'create'], ['create a floor plan for a 5 marla house', 'create'], ['design a t-shirt with a bull', 'create'], ['make a business card for a trading teacher', 'create'],
+    ['create a realistic photo of an eagle over snowy mountains', 'create'], ['make an animated website for my academy', 'build'], ['make an animated logo intro', 'video'], ['create an app icon', 'image'], ['make a video about my app', 'video'], ['make a poster for my game', 'image'],
+    ['write a comic script about patience', 'work'], ['what is a QR code?', 'answer'], ['make a wedding invitation card in Urdu', 'create'], ['create a printable crossword about forex words', 'create'], ['make a video game about gold mining', 'build'], ['make a certificate for my students', 'create'],
     ['What is a stop loss?', 'answer'], ['how does inflation affect gold?', 'answer'], ['sona kyun barhta hai', 'answer'],
   ];
   for (const [q, want, fmt] of cases) it(`${q} → ${want}${fmt ? ` (${fmt})` : ''}`, () => { const r = routeByRules(q); expect(r.intent).toBe(want); if (fmt) expect(r.format).toBe(fmt); });

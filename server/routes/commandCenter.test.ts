@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { detectGaps } from './commandCenter';
+import { detectGaps, savedScan } from './commandCenter';
 
 const base = { sources: [], assets: [], snapshotAgeMin: 10, unmatched: {}, levelsAgeMin: 30, storageMode: 'redis' };
 describe('command center gap detection', () => {
@@ -16,4 +16,10 @@ describe('command center gap detection', () => {
     const f = detectGaps({ ...base, assets: [{ symbol: 'AAPL', name: 'Apple', assetClass: 'STOCKS', score: null, confidence: 0 }, { symbol: 'NZD', name: 'NZD', assetClass: 'FOREX', score: 5, confidence: 40 }] });
     expect(f).toHaveLength(1); expect(f[0].evidence).toHaveLength(1);
   });
+});
+
+describe('the history the engine keeps on the server', () => {
+  const ok = { lastScan: 5, scans: 2, research: [], findings: [], history: [] };
+  it('is taken over when it is whole', () => expect(savedScan(ok)).toBe(ok));
+  it('is ignored when it is missing or damaged', () => { for (const x of [null, undefined, 'x', {}, { ...ok, history: null }, { ...ok, scans: 'two' }]) expect(savedScan(x)).toBeNull(); });
 });

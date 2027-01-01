@@ -6,14 +6,14 @@ import React, { useEffect, useRef, useState } from 'react';
 
 /**
  * ASK PRIME — one box for anything. The server works out what is wanted and the right engine does it:
- * apps/websites/games → Prime Builder · 3D, video, image, music → Prime Media · documents made here · your computer →
+ * apps/websites/games → Prime Builder · pictures, print, films, GIFs, sounds, voices, 3D and every other file → Prime Creator · music → Prime Media · documents made here · your computer →
  * My Computer (plan shown first) · Pine/MQL5 → the Agent chat · questions answered (cross-checked when 2+ providers exist)
  * and, when a tool would put the answer to work, that tool is built too.
  */
 const j = (url: string, method = 'GET', body?: unknown) => fetch(url, { method, credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined }).then(async (r) => { try { return await r.json(); } catch { return { ok: false, error: `HTTP ${r.status}` }; } });
-const handOff = (detail: Record<string, unknown>) => { window.dispatchEvent(new CustomEvent('prime-ask', { detail })); setTimeout(() => document.querySelector(`[data-testid="${detail.target === 'builder' ? 'prime-builder' : detail.target === 'media' ? 'prime-media' : 'prime-computer'}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120); };
+const handOff = (detail: Record<string, unknown>) => { window.dispatchEvent(new CustomEvent('prime-ask', { detail })); setTimeout(() => document.querySelector(`[data-testid="${detail.target === 'builder' ? 'prime-builder' : detail.target === 'media' ? 'prime-media' : detail.target === 'creator' ? 'prime-creator' : 'prime-computer'}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120); };
 const toExpert = (text: string) => window.dispatchEvent(new CustomEvent('ppfx-prime-work', { detail: text }));
-const LABEL: Record<string, string> = { work: 'An expert works on it in Prime’s Team',  math: 'Calculating', build: 'Building it in Prime Builder', model: 'Making a 3D model in Prime Media', video: 'Making a video in Prime Media', image: 'Designing an image in Prime Media', music: 'Composing music in Prime Media', song: 'Writing and singing a song in Prime Media', document: 'Writing the document', computer: 'Preparing steps for your computer', trading: 'Trading code', answer: 'Answering' };
+const LABEL: Record<string, string> = { work: 'An expert works on it in Prime’s Team',  math: 'Calculating', build: 'Building it in Prime Builder', create: 'Making it in Prime Creator', model: 'Making the 3D object in Prime Creator', video: 'Making the film in Prime Creator', image: 'Making the picture in Prime Creator', music: 'Composing music in Prime Media', song: 'Writing and singing a song in Prime Media', document: 'Writing the document', computer: 'Preparing steps for your computer', trading: 'Trading code', answer: 'Answering' };
 const AGREE: Record<string, [string, string]> = { agree: ['bg-emerald-500/20 text-emerald-300', 'checked by a second AI provider: they agree'], reconciled: ['bg-sky-500/20 text-sky-300', 'two providers disagreed; corrected answer shown'], single_model: ['bg-slate-500/20 text-slate-300', 'one AI model answered (not cross-checked)'] };
 const autoKey = 'prime-ask-autobuild';
 
@@ -51,7 +51,8 @@ export const PrimeAsk: React.FC = () => {
     const q = text.trim(); if (q.length < 2 || busy) return; setBusy(true); setErr(''); setRoute(null); setAnswer(null); setDoc(null); setMath(null);
     const r = await j('/api/agent/core/route', 'POST', { text: q }); if (!r.ok) { setBusy(false); setErr(r.error || 'Could not understand that.'); return; } const rt = r.route; setRoute(rt);
     if (rt.intent === 'build') { handOff({ target: 'builder', text: q, autostart: true }); setBusy(false); return; }
-    if (['model', 'video', 'image', 'music'].includes(rt.intent)) { handOff({ target: 'media', mode: rt.intent, text: q, autostart: true, vocals: !!rt.vocals }); setBusy(false); return; }
+    if (['create', 'model', 'video', 'image'].includes(rt.intent)) { handOff({ target: 'creator', text: q, autostart: true }); setBusy(false); return; }
+    if (rt.intent === 'music') { handOff({ target: 'media', mode: rt.intent, text: q, autostart: true, vocals: !!rt.vocals }); setBusy(false); return; }
     if (rt.intent === 'work') { toExpert(q); setBusy(false); return; }
     if (rt.intent === 'computer') { handOff({ target: 'computer', text: q }); setBusy(false); return; }
     if (rt.intent === 'trading') { setBusy(false); return; }
@@ -67,7 +68,7 @@ export const PrimeAsk: React.FC = () => {
   return (
     <section className="rounded-2xl border border-amber-300/30 bg-gradient-to-br from-amber-400/[0.08] via-fuchsia-500/[0.04] to-cyan-500/[0.06] p-4" data-testid="prime-ask">
       <label htmlFor="ask-text" className="mb-1 block text-lg font-bold text-amber-100">Ask Prime anything</label>
-      <p className="mb-2 text-xs text-slate-400">Ask a question, or say what to make: an app, website, game, 3D object, video, image, music, a PDF/Word/PowerPoint/Excel file, or a task on your computer.</p>
+      <p className="mb-2 text-xs text-slate-400">Ask a question, or say what to make: a photo, poster, comic, film, GIF, voice-over, sound, 3D object, app, website, game, song, PDF, Word, PowerPoint or Excel file, or a task on your computer.</p>
       <div className="flex flex-col gap-2 sm:flex-row">
         <textarea id="ask-text" data-testid="ask-input" rows={2} className="flex-1 rounded-xl border border-white/10 bg-black/30 p-3 text-sm" maxLength={8000} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void go(); } }} placeholder="e.g. “How do I size a gold position with 1% risk?” · “Make a YouTube thumbnail: Gold breaks 2700” · “Build a trading journal app”" />
         <button type="button" data-testid="ask-go" disabled={busy || text.trim().length < 2} onClick={go} className="rounded-xl bg-amber-400 px-6 py-2 font-bold text-black disabled:opacity-50">{busy ? 'Working…' : 'Go'}</button>

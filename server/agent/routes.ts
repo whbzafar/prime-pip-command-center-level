@@ -230,7 +230,7 @@ agentRouter.post('/tts', express.json({ limit: '20kb' }), async (req: Request, r
   const text = String(req.body?.text || '').replace(/\s+/g, ' ').trim().slice(0, 900);
   const lang = String(req.body?.lang || 'en-US').slice(0, 10);
   if (!text) return res.status(400).json({ ok: false, error: 'No text.' });
-  const out = await agentSpeech(text, lang);
+  const out = await agentSpeech(text, lang, req.body?.voice === 'male' ? 'male' : 'female');
   if (!out) return res.status(502).json({ ok: false, error: 'Voice service unavailable right now.' });
   res.setHeader('Content-Type', 'audio/mpeg'); res.setHeader('X-Voice', out.engine); res.setHeader('Cache-Control', 'no-store');
   res.end(out.audio);
