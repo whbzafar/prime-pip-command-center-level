@@ -18,6 +18,8 @@ import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { CATEGORY_SUMMARIES } from '../../data/categorySummaries';
 import { findCategory } from '../../utils/primeGuide';
+import { getStoredUser } from '../../utils/authClient';
+import { makeWish } from '../../utils/makeWish';
 import { creatorIntent } from '../../utils/creatorIntent';
 import { startMusic, stopMusic } from '../../utils/primeMusic';
 import './PrimeWorkspace.css';
@@ -192,6 +194,34 @@ export default function GuestPrime() {
         return;
       }
     }
+    // Prime knows the whole terminal and explains every part of it. He opens parts for members with a subscription only.
+    let about = '';
+    if (!shared) {
+      const wish = makeWish(t);
+      if (wish) {
+        const told = `For members with an active subscription I make a ${wish.what} like this in the background and open it on their main screen. Here I can explain the terminal, teach you and build small projects.`;
+        set(''); detail(''); respond('');
+        chat((old) => [...old, t, told]);
+        return told;
+      }
+      wait(true);
+      try {
+        const k = await import('../../utils/terminalKnowledge');
+        const person = getStoredUser();
+        const target = k.openTarget(t);
+        const words = k.privateLine(t, person) || (target && await k.planOpening(target, person).then((open) => open?.())) || await k.answerDirectly(t, person);
+        if (words) {
+          const told = words.replace(/\*\*/g, '');
+          set(''); detail(''); respond('');
+          chat((old) => [...old, t, told]);
+          return told;
+        }
+        const facts = await k.terminalFacts(t, person);
+        if (facts) about = k.withFacts(facts, person);
+      } catch { /* not loaded: the answer comes without it */ } finally {
+        wait(false);
+      }
+    }
     if (/\b(admin(istrator)?|owner panel|developer panel)\b/i.test(t)) {
       respond('Administrator tools are private.');
       return;
@@ -243,7 +273,7 @@ export default function GuestPrime() {
           return;
         }
       }
-      const match = findCategory(t);
+      const match = about ? null : findCategory(t);
       if (match && entries.some(([k]) => k === match)) {
         detail(match);
         return;
@@ -259,6 +289,7 @@ export default function GuestPrime() {
       language:languagePrompt(),
       dialogue: thread.slice(-10).join('\n').slice(-6000),
       question: t,
+      terminal: about || undefined,
       document: text ? shared?.data : undefined,
     });
     chat((old) => [...old, shared ? t + ' · ' + shared.name : t]);
@@ -293,7 +324,7 @@ export default function GuestPrime() {
       <button
         type="button"
         onClick={() => show(true)}
-        aria-label="Ask Prime Agent"
+        aria-label="Ask Prime"
         className="prime-launcher" style={{zIndex:2147483600}}
       ><Mic size={20} fill="currentColor"/></button>
     ) : (

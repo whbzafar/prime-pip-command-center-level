@@ -3,6 +3,7 @@ type Call={name:string;args?:Record<string,unknown>}
 const groups:[RegExp,string][]=[
   [/indicator|pine|strategy|backtest|replay|mql|mt5|bot/i,'build_indicator build_bot make_rule preview_indicator run_backtest compare_backtests export_tradingview'],
   [/chart|tradingview|candl|forex|xau|btc|usd|market/i,'edit_pro_chart show_chart open_tradingview show_patterns terminal_action market_brief trade_setup'],
+  [/video|film|reel|animation|\bgif|picture|photo|image|poster|logo|thumbnail|comic|card|certificate|invitation|infographic|sound effect|voice.?over|\bqr\b|tasveer|ویڈیو|تصویر/i,'make_for_main_screen'],
   [/draw|sketch|pencil|move|resize|edit|layer|here|canvas/i,'live_edit look_closely draw_freehand edit_pro_chart'],
   [/course|teach|lesson|screen|learn|remember/i,'look_closely search_memory save_lesson remember open_studio'],
   [/website|app\b|code|build|game|video|music|studio/i,'build_app write_code open_studio play_music'],

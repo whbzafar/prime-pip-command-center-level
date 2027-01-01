@@ -15,6 +15,7 @@ import './PrimeDock.css';
 import { liveSession, LIVE_VOICES, STARTERS, type Attachment, type Handlers, type Snapshot } from '../../utils/liveSession';
 import { ACCEPT, MAX_FILES, readAttachment } from '../../utils/chatFiles';
 import type { MainNavTab } from '../Header';
+import { forPerson, mainScreen } from '../../utils/mainScreen';
 
 /**
  * Prime Agent · REALTIME panel. The call itself lives in liveSession (app-wide), so leaving this page,
@@ -205,7 +206,7 @@ const LiveDockInner: React.FC<{ hidden?: boolean; onOpen?: () => void; role: 'ow
     </React.Suspense>,document.body);
   if (hidden) return studio || null;
   if (!open || locked) return createPortal(
-    <button ref={launcher} type="button" className="prime-launcher" data-testid="agent-launcher" aria-label="Ask Prime Agent" title="Ask Prime Agent" aria-expanded={false}
+    <button ref={launcher} type="button" className="prime-launcher" data-testid="agent-launcher" aria-label={role === 'owner' ? 'Ask Prime Agent' : 'Ask Prime'} title={role === 'owner' ? 'Ask Prime Agent' : 'Ask Prime'} aria-expanded={false}
       onClick={() => {
         if (locked) { onLocked?.(); return; }
         setOpen(true);
@@ -299,4 +300,10 @@ export function PrimeStarters({busy,ask}:{busy:boolean;ask:(q:string)=>void}){
  })}</div>
 }
 
-export const LiveDock: React.FC<React.ComponentProps<typeof LiveDockInner>> = props => <><LiveDockInner {...props}/>{!props.locked && props.userId && <React.Fragment key={props.userId}><DeviceSession owner={props.role==="owner"} ask={text=>{if(liveSession.snap.thinking||liveSession.snap.managing)return "Prime is busy. Try again when the current answer finishes.";liveSession.sendText(text);return "Sent to Ask Prime. Check the chat for the answer."}}/></React.Fragment>}</>;
+/** What Prime makes opens on the main screen, whatever page is open. Loaded when there is something to show. */
+const MainScreen = React.lazy(() => import('./MainScreen'));
+const OnMainScreen: React.FC<{ person: string; owner: boolean }> = ({ person, owner }) => {
+  useEffect(() => { forPerson(person, owner); }, [person, owner]); useEffect(() => () => forPerson('', false), []);
+  const on = React.useSyncExternalStore(mainScreen.subscribe, () => !!mainScreen.get(), () => false); return on ? <React.Suspense fallback={null}><MainScreen/></React.Suspense> : null;
+};
+export const LiveDock: React.FC<React.ComponentProps<typeof LiveDockInner>> = props => <><LiveDockInner {...props}/><OnMainScreen person={props.locked ? '' : props.userId || ''} owner={props.role === 'owner'}/>{!props.locked && props.userId && <React.Fragment key={props.userId}><DeviceSession owner={props.role==="owner"} ask={text=>{if(liveSession.snap.thinking||liveSession.snap.managing)return "Prime is busy. Try again when the current answer finishes.";liveSession.sendText(text);return "Sent to Ask Prime. Check the chat for the answer."}}/></React.Fragment>}</>;

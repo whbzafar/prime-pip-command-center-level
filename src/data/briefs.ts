@@ -535,4 +535,6 @@ export function groupBrief(id: string): CategoryBrief {
 /** Briefs that came with the tools the terminal has built by itself (key "AUTO/<id>"). */
 const made = new Map<string, CategoryBrief>();
 export const learnBriefs = (list: { id: string; brief: CategoryBrief }[]) => list.forEach((t) => made.set(`AUTO/${t.id}`, t.brief));
+/** Tools the terminal has built by itself, as far as they were loaded. */
+export const builtTools = (): [string, CategoryBrief][] => [...made];
 export const briefFor = (key: string): CategoryBrief | null => BRIEFS[key] ?? made.get(key) ?? (key.startsWith('GROUP/') ? groupBrief(key.slice(6)) : null);
