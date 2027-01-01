@@ -2,7 +2,7 @@ import React,{useEffect,useState} from 'react'
 interface Rate{date:string;effective:number;low:number;high:number}
 type Snapshot={checked:number;delayed:boolean;rates:Rate[]}
 const pct=(x:number)=>x.toFixed(2)+'%'
-export function FedPanel({odds}:{odds?:Odds|null}){
+export function FedPanel({odds,version=0}:{odds?:Odds|null;version?:number}){
  const [snapshot,update]=useState<Snapshot>()
  const [error,fail]=useState(false)
  useEffect(()=>{
@@ -12,17 +12,17 @@ export function FedPanel({odds}:{odds?:Odds|null}){
      if(document.hidden||busy)return
      busy=true
      try{
-       const r=await fetch('/api/macro/fed-rates',{signal:controller.signal,cache:'no-store'})
+       const r=await fetch('/api/macro/fed-rates',{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]),cache:'no-store'})
        const j=await r.json()
        if(!r.ok||!j.data?.rates?.length)throw Error()
-       update(j.data);fail(false)
+       if(!controller.signal.aborted){update(j.data);fail(false)}
      }catch{if(!controller.signal.aborted)fail(true)}finally{busy=false}
    }
    void load()
    const t=setInterval(load,60000)
-   document.addEventListener('visibilitychange',load)
-   return ()=>{clearInterval(t);controller.abort();document.removeEventListener('visibilitychange',load)}
- },[])
+   window.addEventListener('online',load);document.addEventListener('visibilitychange',load)
+   return ()=>{clearInterval(t);controller.abort();window.removeEventListener('online',load);document.removeEventListener('visibilitychange',load)}
+ },[version])
  const [current,previous]=snapshot?.rates||[]
  const move=previous?Math.round((current.effective-previous.effective)*100):null
  return <section className="rounded-2xl bg-slate-950/90 border border-cyan-500/30 p-5 space-y-4 text-slate-200">
@@ -54,8 +54,8 @@ export function useOdds(version:number){
    }
    void check()
    const timer=setInterval(check,60000)
-   document.addEventListener('visibilitychange',check)
-   return ()=>{controller.abort();clearInterval(timer);document.removeEventListener('visibilitychange',check)}
+   window.addEventListener('online',check);document.addEventListener('visibilitychange',check)
+   return ()=>{controller.abort();clearInterval(timer);window.removeEventListener('online',check);document.removeEventListener('visibilitychange',check)}
  },[version])
  return odds
 }
