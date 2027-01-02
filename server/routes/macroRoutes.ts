@@ -154,7 +154,7 @@ macroRouter.get('/rate-drivers/:currency',async (req:Request,res:Response)=>{
     void getSnapshot().catch(()=>{})
     const events=getAllEvents(),now=Date.now(),old=driverCache.get(code)
     res.setHeader('Cache-Control','private, max-age=60')
-    if(old&&old.events===events&&now-old.at<600000)return res.json({ok:true,data:{...old.data,calendarAt:calendarLastFetch()}})
+    if(old&&old.events===events&&now-old.at<60000)return res.json({ok:true,data:{...old.data,calendarAt:calendarLastFetch()}})
     if(!events.length)return res.status(503).json({ok:false,error:'The calendar is still loading'})
     const two=code==='USD'?getCachedFred('DGS2'):getYield(code,'2Y'),tenor=two.length>=60?'2-year':'10-year'
     const rows=tenor==='2-year'?two:code==='USD'?getCachedFred('DGS10'):getYield(code,'10Y')

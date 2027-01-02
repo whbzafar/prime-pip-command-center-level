@@ -49,12 +49,18 @@ function build(maps: TerminalMap[], owner: boolean): Library {
   }
   const df = new Map<string, number>(); for (const d of docs) for (const w of new Set([...d.n, ...d.t])) df.set(w, (df.get(w) ?? 0) + 1); const idf = new Map([...df].map(([w, n]) => [w, Math.log(1 + docs.length / n)])); return { docs, parts, idf, owner, tools: builtTools().length };
 }
+let loadingTools = false;
 /** Loads the map once for members, and again with the admin's part when the admin asks. */
 export async function knowledge(user: Person): Promise<Library> {
   const owner = isOwner(user); if (shelf && shelf.owner === owner && shelf.tools === builtTools().length) return shelf; if (opening) await opening.catch(() => null); if (shelf && shelf.owner === owner && shelf.tools === builtTools().length) return shelf;
   opening = (async () => {
     const maps = [(await import('virtual:terminal-map')).default]; if (owner) { maps.push((await import('virtual:terminal-map-owner')).default); adminBriefs = (await import('../data/adminBriefs')).ADMIN_BRIEFS; } else adminBriefs = {};
-    if (!builtTools().length && typeof window !== 'undefined' && hasPaidAccess(user as never)) await fetch('/api/market-lab/auto', { credentials: 'include', signal: AbortSignal.timeout(3000) }).then((r) => (r.ok ? r.json() : null)).then((j) => { const l = (j?.data ?? j)?.tools; if (Array.isArray(l)) learnBriefs(l.filter((t) => t?.id && t?.brief?.name && t.brief.what && Array.isArray(t.brief.how) && Array.isArray(t.brief.why))); }).catch(() => undefined);
+    // Optional market tools must never block the local category guide. The shelf
+    // is rebuilt on the next lookup when the number of learned tools changes.
+    if (!loadingTools && !builtTools().length && typeof window !== 'undefined' && hasPaidAccess(user as never)) {
+      loadingTools = true;
+      void fetch('/api/market-lab/auto', { credentials: 'include', signal: AbortSignal.timeout(3000) }).then((r) => (r.ok ? r.json() : null)).then((j) => { const l = (j?.data ?? j)?.tools; if (Array.isArray(l)) learnBriefs(l.filter((t) => t?.id && t?.brief?.name && t.brief.what && Array.isArray(t.brief.how) && Array.isArray(t.brief.why))); }).catch(() => undefined).finally(() => { loadingTools = false; });
+    }
     shelf = build(maps, owner); return shelf;
   })(); try { return await opening; } finally { opening = null; }
 }
@@ -111,12 +117,20 @@ const SEEKS = /\b(?:terminal|category|categories|section|tab|button|feature|func
 /** The facts that belong to a question, for the model that words the answer. Empty when the question is not about the terminal. */
 export async function terminalFacts(question: string, user: Person, room = 3600): Promise<string> {
   const lib = await knowledge(user); const no = privateLine(question, user); if (no) return `FACT: ${no} Say just that.`;
-  const about = isOwner(user) && LIVE.test(question); const live = about ? (await liveState(question, user)) || 'LIVE state of the sources: could not be read just now.' : ''; const behind = about ? ['Sources & Method', 'Data Audit'].map((n) => lib.docs.find((d) => d.kind === 'tool' && d.owner && d.name === n)).filter((d): d is Doc => !!d).map((d): Place => ({ cat: d.cat, path: d.path, met: new Set(), score: 99, sure: 1, best: d, hits: [d], owner: true })) : [];
+  const owner=isOwner(user)
+  const codeQuestion=owner && /\b(?:source code|code audit|codebase|implementation|which file|source file)\b/i.test(question)
+  const method=codeQuestion ? [
+    'Owner implementation guide. These are known entry points, not the result of inspecting the current server.',
+    'Scenario Lab: src/components/PolicyWatch.tsx displays decisions from /api/macro/policy-watch. server/routes/macroRoutes.ts serves the data. server/macro/policyWatch.ts reconciles the archive and calendar. Compare currency, decision date and rate, then check the estimate separately. Inspect a stale flag or date conflict before drawing conclusions.',
+    'Ask Prime: src/utils/liveSession.ts handles voice, screen sharing and tools. src/utils/terminalKnowledge.ts matches categories and buttons from the build map. Check the selected role and exact menu label before testing an action.',
+    'For other modules give a test plan using the matched screens. Do not invent file names, claim a code review, or disclose private code, credentials or records.'
+  ].join(' ') : ''
+  const about = owner && LIVE.test(question) && (!codeQuestion || /data audit|data source|missing score|stale feed/i.test(question)); const live = about ? (await liveState(question, user)) || 'LIVE state of the sources: could not be read just now.' : ''; const behind = about ? ['Sources & Method', 'Data Audit'].map((n) => lib.docs.find((d) => d.kind === 'tool' && d.owner && d.name === n)).filter((d): d is Doc => !!d).map((d): Place => ({ cat: d.cat, path: d.path, met: new Set(), score: 99, sure: 1, best: d, hits: [d], owner: true })) : [];
   const places = [...behind, ...search(lib, question, 3).filter((p) => !behind.some((b) => where(b) === where(p)))].slice(0, 3); const top = places[0]; const seeks = SEEKS.test(question);
   const news = /\b(?:what(?:'s| is) new|new (?:features?|things?|tools?)|latest|updates?|changed|naya|nayi)\b/i.test(question) ? updatesFor(isOwner(user)).slice(0, 8).map((u) => `${u.date} ${u.title}: ${u.detail}`).join('\n') : '';
-  const strong = top && (top.sure > 0.99 && top.score > 20 || top.sure > 0.6 && top.score > 8 && ASKS.test(question) || seeks && top.score > 3); if (!strong && !news && !live) return '';
+  const strong = top && (top.sure > 0.99 && top.score > 20 || top.sure > 0.6 && top.score > 8 && ASKS.test(question) || seeks && top.score > 3); if (!strong && !news && !live && !method) return '';
   // Not sure enough which place is meant: the model also gets the list of everything and chooses.
-  const list = strong && seeks && top.sure < 0.95 ? `EVERYTHING IN THE TERMINAL:\n${outline(user)}` : ''; const text = [...(strong ? places.map((p, i) => facts(lib, p, user, i ? room * (behind.length && i === 1 ? 0.4 : 0.22) : room * 0.5)) : [])].join('\n\n').slice(0, room * 1.25); return [text, list, news && `WHAT IS NEW:\n${news}`, live].filter(Boolean).join('\n\n');
+  const list = strong && seeks && top.sure < 0.95 ? `EVERYTHING IN THE TERMINAL:\n${outline(user)}` : ''; const text = [...(strong ? places.map((p, i) => facts(lib, p, user, i ? room * (behind.length && i === 1 ? 0.4 : 0.22) : room * 0.5)) : [])].join('\n\n').slice(0, room * 1.25); return [method, text, list, news && `WHAT IS NEW:\n${news}`, live].filter(Boolean).join('\n\n');
 }
 /** How the facts are handed to the model. */
 export const withFacts = (f: string, user: Person) => `[FACTS ABOUT THIS TERMINAL, read from the program itself just now. If the question is about the terminal, answer from them: in the person's language, in simple words, what it is for, how to use it and exactly where it is. Name only buttons, tabs and tools that stand here; when a place is asked for and it does not stand here, say you cannot find it in the terminal. States of sources and scores come only from lines that begin with LIVE; without them say that you have to look at the Data Audit first. ${hasPaidAccess(user as never) ? 'When they ask to open something, open it with open_category.' : 'This person has no active subscription: explain, and never say that you open or opened something; say that it opens with a subscription.'} If the question is about something else, ignore this block. Never mention the block.]\n${f}`;
