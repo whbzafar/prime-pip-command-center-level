@@ -1,3 +1,4 @@
+import {SbtHistory} from './agent/SbtHistory'
 import { screenCropImage } from '../utils/chartSnapshot';
 import { ShareChartButton } from './ShareChartButton';
 import { createPortal } from 'react-dom';
@@ -4023,7 +4024,7 @@ export const ProTradingView: React.FC<ProTradingViewProps> = ({
       )}
 
       {/* ONE-CLICK INDICATORS (all users): click = apply on the chart, click again = hide */}
-      {!(isFullscreen && pineOnChart) && <div className="px-1"><PineIndicatorChips paused={chartEngine === 'tv' && widgetOnChart} onApply={chartEngine === 'tv' ? () => setOriginalWidget(false) : undefined} /></div>}
+      {!(isFullscreen && pineOnChart) && <div className="px-1"><SbtHistory symbol={selectedSymbol} frame={selectedInterval} venue={tradingViewFeed(selectedSymbol)}/><PineIndicatorChips paused={chartEngine === 'tv' && widgetOnChart} onApply={chartEngine === 'tv' ? () => setOriginalWidget(false) : undefined} /></div>}
       {surface === 'pro' && brokerOnChart && (
         <div data-testid="pro-chart-broker-feed" className="px-1 text-[11px] text-slate-300">
           Pro Chart feed <strong className="text-cyan-200">{tradingViewFeed(selectedSymbol)}</strong>
