@@ -17,8 +17,25 @@ async function second(router: ModelRouter, req: ModelRequest, a: RouteResult): P
 }
 
 export async function crossCheck(router: ModelRouter, req: ModelRequest): Promise<BrainAnswer> {
-  const t0 = Date.now(); const a = await router.route(req); const b = await second(router, req, a);
-  if (!b) return { text: a.text, json: a.json, agreement: 'single_model', models: [a.model], issues: ['only one model is configured, so this answer was not independently checked'], ms: Date.now() - t0 };
+  const t0 = Date.now()
+  const candidates=router.candidates(req)
+  const primary=candidates[0]
+  const alternate=candidates.find(c=>c.provider!==primary.provider)
+  let a:RouteResult, b:RouteResult|null
+  if(alternate) {
+    // Partition by provider so automatic failover cannot count a model twice.
+    const [left,right]=await Promise.allSettled([
+      router.route({...req,only:candidates.filter(c=>c.provider===primary.provider).map(c=>c.id)}),
+      router.route({...req,excludeProviders:[...(req.excludeProviders||[]),primary.provider]})
+    ])
+    if(left.status==='rejected' && right.status==='rejected')throw left.reason
+    a=left.status==='fulfilled'?left.value:(right as PromiseFulfilledResult<RouteResult>).value
+    b=left.status==='fulfilled' && right.status==='fulfilled'?right.value:null
+  }else{
+    a=await router.route(req)
+    b=await second(router,req,a)
+  }
+  if (!b) return { text: a.text, json: a.json, agreement: 'single_model', models: [a.model], issues: ['only one model answered, so this answer was not independently checked'], ms: Date.now() - t0 };
   if (req.schema && a.json !== undefined && norm(a.json) === norm(b.json)) return { text: a.text, json: a.json, agreement: 'agree', models: [a.model, b.model], issues: [], ms: Date.now() - t0 };
   const judgeReq: ModelRequest = { difficulty: 'hard', schema: JUDGE as any, system: 'You compare two independent answers to the same question. Decide whether they agree on every substantive point (facts, numbers, conclusions, code behaviour). If they disagree, work out which parts are correct and write one corrected answer. List each concrete error you found. Output JSON {"agree":boolean,"issues":string[],"answer":string}.', prompt: `QUESTION:\n${req.system ? `${req.system}\n` : ''}${req.prompt}\n\nANSWER A:\n${a.text}\n\nANSWER B:\n${b.text}` };
   let j: RouteResult | null = null; try { j = await router.route({ ...judgeReq, exclude: [a.model, b.model] }); } catch { try { j = await router.route(judgeReq); } catch { j = null; } }
