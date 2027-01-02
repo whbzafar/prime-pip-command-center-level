@@ -4,7 +4,7 @@ import './rateDrivers.css'
 
 /** The box under “Decision history” in the Scenario Lab: what comes out before a rate decision, when, how much it counts, and what could move the rate. */
 type Board=Data&{calendarAt:number}
-const kept=new Map<string,Board>()
+const kept=new Map<string,{data:Board;at:number}>()
 const at=(d:string)=>new Date(d+'T00:00:00Z')
 const show=(d:string,o:Intl.DateTimeFormatOptions)=>at(d).toLocaleDateString('en-GB',{...o,timeZone:'UTC'})
 const short=(d:string)=>show(d,{day:'numeric',month:'short'})
@@ -35,20 +35,20 @@ function Release({r,normal,today}:{r:DriverRow;normal:Data['normal'];today:strin
  <p>{r.why}</p>
  <p className="rd-last">{l?<>Last <b>{l.text}</b> on {short(l.day)}{l.expected?', expected '+l.expected:''}{l.before?', before '+l.before:''}</>:'The result is not part of the free data feed.'}</p>
  </div>
- <div className="rd-side"><Impact n={r.impact}/><span className="rd-fine">Higher = rates {r.sign>0?'▲':'▼'}</span>
- {l&&l.push!==0&&<span className={'rd-fine '+(l.push>0?'rd-up':'rd-down')}>{l.push>0?'Last one: up ▲':'Last one: down ▼'}</span>}
+ <div className="rd-side"><Impact n={r.impact}/><span className="rd-fine">Higher reading → rates may go {r.sign>0?'▲':'▼'}</span>
+ {l&&l.push!==0&&<span className={'rd-fine '+(l.push>0?'rd-up':'rd-down')}>{l.push>0?'Latest suggests higher rates':'Latest suggests lower rates'}</span>}
  {r.moved&&normal&&<span className="rd-fine" title={'Average move of the '+normal.tenor+' government bond yield on the last '+r.moved.n+' release days. Average of all days: '+normal.bp+' bp.'}>Yield moved {r.moved.bp} bp</span>}</div>
  </li>
 }
 function Releases({d}:{d:Board}){
  const [rest,more]=useState(false),{before,after}=splitRows(d),n=d.decision.next
  return <>
- <p>{before.length?<><b>{before.length} {before.length===1?'release comes':'releases come'} out</b> before the next decision, in this order. Times are on your clock.</>:'Nothing on this list comes out before the next decision.'}</p>
+ <p>{!n?'Decision date pending. Reports are listed by expected date.':before.length?<><b>{before.length} {before.length===1?'release comes':'releases come'} out</b> by the next decision date. Times are local.</>:'Nothing on this list comes out before the next decision.'}</p>
  <ol className="rd-list">{before.map(r=><Release key={r.id} r={r} normal={d.normal} today={d.today}/>)}
  <li className="rd-decision"><strong>{d.bank} decides</strong><span>{n?full(n.date)+(n.at?', '+yourTime(n):''):'Date pending'}</span><small>{d.decision.perYear} decisions a year</small></li>
  {rest&&after.map(r=><Release key={r.id} r={r} normal={d.normal} today={d.today}/>)}</ol>
  {after.length>0&&<button aria-expanded={rest} onClick={()=>more(!rest)}>{rest?'Hide what comes after the decision':'Show '+after.length+(after.length===1?' release':' releases')+' after the decision'}</button>}
- <p className="rd-fine rd-note">“Last one” shows which way the latest result pointed, compared with the forecast or, without one, with the figure before it.{d.normal&&<> “Yield moved” shows how far the {d.normal.tenor} government bond yield really went, on average, on the release days of the past year. On a normal day it moves {d.normal.bp} basis points. Other news of the same day is included.</>}</p>
+ <p className="rd-fine rd-note">“Latest” shows which way the latest result pointed, compared with the forecast or, without one, with the figure before it.{d.normal&&<> One basis point (bp) is 0.01 percentage points. “Yield moved” shows how far the {d.normal.tenor} government bond yield really went, on average, on the release days of the past year. On a normal day it moves {d.normal.bp} basis points. Other news of the same day is included.</>}</p>
  </>
 }
 function Year({d}:{d:Board}){
@@ -61,13 +61,13 @@ function Year({d}:{d:Board}){
  <p className="rd-legend"><span className="rd-set">12</span> fixed date <span className="rd-done">12</span> published <span className="rd-usual">12</span> not fixed yet, day of last year</p>
  </>
 }
-const leans=['Strong push to cuts','Leans to cuts','Calm','Leans to hikes','Strong push to hikes']
-const points=(n:number)=>Math.abs(n)+(Math.abs(n)===1?' point':' points')
+const leans=['Strong case for lower rates','Supports lower rates','No clear signal','Supports higher rates','Strong case for higher rates']
+const points=(n:number)=>Math.abs(n)+(Math.abs(n)===1?' percentage point':' percentage points')
 function Moves({d}:{d:Board}){
  const up=d.gauges.filter(g=>g.lean>0).length,down=d.gauges.filter(g=>g.lean<0).length,r=d.record
  return <>
- <p>Right now <b className="rd-up">{up} {up===1?'reading speaks':'readings speak'} for higher rates</b>, <b className="rd-down">{down} for lower rates</b> and {d.gauges.length-up-down} {d.gauges.length-up-down===1?'is':'are'} calm.</p>
- <div className="rd-head" aria-hidden="true"><span>Big cuts</span><span>Cuts</span><span>Calm</span><span>Hikes</span><span>Big hikes</span></div>
+ {d.gauges.length?<p><b className="rd-up">{up} supporting higher rates</b> · <b className="rd-down">{down} supporting lower rates</b> · {d.gauges.length-up-down} unclear. Each report counts once. The scale shows how strongly it points in either direction. It cannot tell us the size or chance of a rate change.</p>:<p>No recent readings available. The examples below explain what to look for.</p>}
+ <div className="rd-head" aria-hidden="true"><span>Lower</span><span></span><span>Unclear</span><span></span><span>Higher</span></div>
  {d.gauges.map(g=><div key={g.id} className="rd-gauge" role="img" aria-label={g.name+' '+g.now+'. '+leans[g.lean+2]}>
  <div><strong>{g.name} <small>{short(g.day)}</small></strong><span><b>{g.now}</b> <em className={g.lean>0?'rd-up':g.lean<0?'rd-down':''}>{leans[g.lean+2]}</em></span></div>
  <div className="rd-track" data-half={g.hike===null}><i style={{left:g.place+'%'}}/></div>
@@ -76,47 +76,50 @@ function Moves({d}:{d:Board}){
  </div>)}
  <div className="rd-shocks">{[true,false].map(u=><section key={String(u)}><h5 className={u?'rd-up':'rd-down'}>{u?'▲ What could push rates up':'▼ What could pull rates down'}</h5>
  <ul>{d.shocks.filter(s=>s.up===u).map(s=><li key={s.what}>{s.what}<small>First seen in: {s.watch}</small></li>)}</ul></section>)}</div>
- {r&&(r.hike||r.cut)&&<p><b>How hard it can get.</b> Largest single steps of the {d.bank} since {r.since}: {r.hike&&<>up {points(r.hike.step)} ({show(r.hike.date,{day:'numeric',month:'short',year:'numeric'})})</>}{r.hike&&r.cut&&', '}{r.cut&&<>down {points(r.cut.step)} ({show(r.cut.date,{day:'numeric',month:'short',year:'numeric'})})</>}.</p>}
- <p className="rd-fine">The limits on the scales are our guide lines, taken from the bank’s inflation goal and from past cycles. Central banks have no fixed trigger, and this is not a forecast.</p>
+ {r&&(r.hike||r.cut)&&<p><b>Largest past changes.</b> The biggest changes in a single decision by {d.bank} since {r.since}: {r.hike&&<>up {points(r.hike.step)} ({show(r.hike.date,{day:'numeric',month:'short',year:'numeric'})})</>}{r.hike&&r.cut&&', '}{r.cut&&<>down {points(r.cut.step)} ({show(r.cut.date,{day:'numeric',month:'short',year:'numeric'})})</>}.</p>}
+ <p className="rd-fine">The limits on the scales are rough guides, taken from the bank’s inflation goal and from past cycles. Central banks have no fixed trigger, and this is not a forecast.</p>
  </>
 }
 const ur=(s:string)=>'\u2066'+s+'\u2069'
 const urDay=(d:string)=>at(d).toLocaleDateString('ur-PK',{day:'numeric',month:'long',timeZone:'UTC'})
 export function urduLines(d:Pick<Data,'rows'|'decision'|'gauges'>):string[]{
  const {before}=splitRows(d),n=d.decision.next,up=d.gauges.filter(g=>g.lean>0).length,down=d.gauges.filter(g=>g.lean<0).length
- const big=before.filter(r=>r.impact===3).slice(0,4)
+ const big=before.filter(r=>r.next&&r.impact===3).slice(0,4)
  return [
  n?`شرح سود کا اگلا فیصلہ ${urDay(n.date)} کو ہے۔ اس سے پہلے اس فہرست کی ${before.length} رپورٹیں آئیں گی۔`:'اگلے فیصلے کی تاریخ ابھی معلوم نہیں۔',
  ...(big.length?[`سب سے زیادہ اثر والی رپورٹیں: ${big.map(r=>ur(r.name)+' ('+urDay(r.next!.date)+')').join('، ')}۔`]:[]),
  `اس وقت ${up} اشارے شرح بڑھنے کی طرف اور ${down} اشارے شرح کم ہونے کی طرف ہیں۔ یہ وضاحت ہے، پیش گوئی نہیں۔`,
  ]
 }
-const views=[['order','Release order'],['year','Full year'],['moves','What moves rates']] as const
-export function RateDrivers({code}:{code:string;key?:string}){
- const [d,set]=useState<Board|undefined>(()=>kept.get(code)),[failed,fail]=useState(false),[view,go]=useState<(typeof views)[number][0]>('order')
+const views=[['moves','Why rates change'],['order','Upcoming reports'],['year','Year calendar']] as const
+export function RateDrivers({code,version=0}:{code:string;version?:number;key?:string}){
+ const [d,set]=useState<Board|undefined>(()=>{const old=kept.get(code);return old&&Date.now()-old.at<60000?old.data:undefined}),[failed,fail]=useState(false),[view,go]=useState<(typeof views)[number][0]>('moves')
  useEffect(()=>{
    const stop=new AbortController()
+   let busy=false
    async function load(){
-     if(document.hidden)return
+     if(document.hidden||busy||stop.signal.aborted)return
+     busy=true
      try{
-       const r=await fetch('/api/macro/rate-drivers/'+code,{signal:AbortSignal.any([stop.signal,AbortSignal.timeout(20000)])}),j=await r.json()
-       if(!r.ok||j.data?.code!==code||!Array.isArray(j.data.rows))throw Error()
-       if(!stop.signal.aborted){kept.set(code,j.data);set(j.data);fail(false)}
-     }catch{if(!stop.signal.aborted)fail(true)}
+       const r=await fetch('/api/macro/rate-drivers/'+code,{cache:'no-store',signal:AbortSignal.any([stop.signal,AbortSignal.timeout(20000)])}),j=await r.json()
+       if(!r.ok||j.data?.code!==code||!j.data.decision||!j.data.today||![j.data.rows,j.data.gauges,j.data.sources,j.data.shocks,j.data.decision.year].every(Array.isArray))throw Error()
+       if(!stop.signal.aborted){kept.set(code,{data:j.data,at:Date.now()});set(j.data);fail(false)}
+     }catch{if(!stop.signal.aborted)fail(true)}finally{busy=false}
    }
    void load()
-   const timer=setInterval(load,300000)
+   const timer=setInterval(load,60000)
+   window.addEventListener('online',load)
    document.addEventListener('visibilitychange',load)
-   return ()=>{stop.abort();clearInterval(timer);document.removeEventListener('visibilitychange',load)}
- },[code])
+   return ()=>{stop.abort();clearInterval(timer);window.removeEventListener('online',load);document.removeEventListener('visibilitychange',load)}
+ },[code,version])
  return <section className="rd" aria-label={'Rate indicators '+code}>
  <div className="rd-title"><h4>Before the {code} rate decision</h4>{d?.decision.next&&<span>Next decision <b>{full(d.decision.next.date)}</b></span>}</div>
  <div className="rd-tabs">{views.map(([id,label])=><button key={id} aria-pressed={view===id} onClick={()=>go(id)}>{label}</button>)}</div>
- {!d?<p role="status">{failed?'The indicators could not be loaded. They are tried again every five minutes.':'Loading the release calendar…'}</p>:<>
- {(failed||!d.calendarAt||Date.now()-d.calendarAt>3600000)&&<p role="status">The live calendar did not answer. You see the last saved state.</p>}
+ {!d?<p role="status">{failed?'The indicators could not be loaded. They are tried again every minute while visible.':'Loading the release calendar…'}</p>:<>
+ {(failed||!d.calendarAt||Date.now()-d.calendarAt>1800000)&&<p role="status">Refresh delayed. Check the dates before using these readings.</p>}
  {view==='order'?<Releases d={d}/>:view==='year'?<Year d={d}/>:<Moves d={d}/>}
  <div className="rd-urdu" lang="ur" dir="rtl">{urduLines(d).map((t,i)=><p key={i}>{t}</p>)}</div>
- <p className="rd-fine">Sources: {d.sources.map((s,i)=><React.Fragment key={s.url}>{i?', ':''}<a href={s.url} target="_blank" rel="noreferrer">{s.name}</a></React.Fragment>)}. Updates itself every five minutes.</p>
+ <p className="rd-fine">Sources: {d.sources.map((s,i)=><React.Fragment key={s.url}>{i?', ':''}<a href={s.url} target="_blank" rel="noreferrer">{s.name}</a></React.Fragment>)}. Checks for updates every minute while visible.</p>
  </>}
  </section>
 }

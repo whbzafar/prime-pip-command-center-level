@@ -24,8 +24,8 @@ export default function BondHistory({code,version}:{code:string;version:number;k
        busy=false;if(!ctl.signal.aborted)timer=window.setTimeout(read,delay)
      }
    }
-   void read();document.addEventListener('visibilitychange',read)
-   return ()=>{ctl.abort();window.clearTimeout(timer);document.removeEventListener('visibilitychange',read)}
+   void read();window.addEventListener('online',read);document.addEventListener('visibilitychange',read)
+   return ()=>{ctl.abort();window.clearTimeout(timer);window.removeEventListener('online',read);document.removeEventListener('visibilitychange',read)}
  },[code,version])
  if(!data)return <p role="status">{failed?'Yield service unavailable. Retrying automatically.':'Checking yields…'}</p>
  const {two,ten,source,spread}=data
@@ -45,15 +45,15 @@ export default function BondHistory({code,version}:{code:string;version:number;k
  {[ten,two].map((q,i)=><div key={i} className="pw-note"><small>{i?'2-year':'10-year'}</small>
  {q?<><h3>{pct(q.value)}</h3><small>{q.date} · {source}{late(q.date)?' · Older observation':''}</small></>:i===0?<><h3>{pct(end.value)}</h3><small>Monthly benchmark · {month(end.date)} · Daily unavailable</small></>:<p>Daily quote unavailable</p>}</div>)}
  {two&&ten&&spread===null&&<p role="status">The two dates differ. No spread is shown until both maturities have the same observation date.</p>}
- {spread!==null&&<p>10Y minus 2Y · <b>{spread} bp</b> on {ten?.date}. {spread<0?'The curve is inverted.':spread===0?'The curve is flat.':'Longer bonds yield more.'}</p>}
- <p>A rising 2-year yield can reflect expectations of tighter policy. It cannot establish the probability of a specific meeting outcome.</p>
+ {spread!==null&&<p>{spread===0?'Both bonds have the same yield.':<>The {spread>0?'10-year':'2-year'} yield was <b>{Math.abs(spread)/100} percentage points higher</b> on {ten?.date}.</>}</p>}
+ <p>A rising 2-year yield can reflect expectations of higher central bank rates. It cannot establish the probability of a specific meeting outcome.</p>
  <p>Short yields tend to reflect the expected policy path. Longer yields also reflect inflation, bond supply and compensation for holding longer maturities.</p>
  {code==='EUR'&&<p>Daily data covers AAA euro-area issuers. The ECB chart averages daily AAA yields by month. The separate OECD archive covers a broader aggregate, including pre-euro history.</p>}
  </div>
  <div className="pw-history"><h4>10-year benchmark · Monthly</h4>
  {data.archive&&<button onClick={()=>{choose(!archive);point(-1);span(0)}}>{archive?'Show ECB AAA':'Open OECD archive · 1970–Jan 2026'}</button>}
  <div className="pw-line">{[1,5,10,50,0].map(n=><button key={n} aria-pressed={n===years} onClick={()=>{span(n);point(-1)}}>{n?n+'Y':'All'}</button>)}</div>
- <p><b>{month(selected.date)} · {pct(selected.value)}</b> · {Math.round((selected.value-start.value)*100)} bp from start</p>
+ <p><b>{month(selected.date)} · {pct(selected.value)}</b> · {Math.round((selected.value-start.value)*100)} basis points from start (100 = 1 percentage point)</p>
  <svg role="img" aria-label={code+' 10-year yield, monthly percent'} viewBox="0 0 700 220">
  {[...new Set([min,(max+min)/2,max])].map(v=><g key={v}><text x={0} y={y(v)+6} fill="#bad4ef" fontSize={17}>{v.toFixed(2)}%</text><path d={'M68 '+y(v)+'H685'} stroke="#91b1ce50" strokeDasharray="5 4"/></g>)}
  <path d={rows.map((r,i)=>(!i||Date.parse(r.date)-Date.parse(rows[i-1].date)>32*86400000?'M':'L')+x(r.date)+' '+y(r.value)).join(' ')} stroke="#53e8d5" strokeWidth={3} fill="none"/>
