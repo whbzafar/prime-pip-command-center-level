@@ -12,7 +12,7 @@ import { Router, type Request, type Response } from 'express';
 import crypto from 'crypto';
 import webpush from 'web-push';
 import { redisCmd } from '../durableStore.js';
-import { rawStrategySource } from '../sbt/sbtScanner.js';
+import { rawStrategySource, sbtVersion } from '../sbt/sbtScanner.js';
 import { verifyGithubOidc } from '../sbt/githubOidc.js';
 import {readBoardMarkets,readDelivery,marketEnabled} from '../whatsappPreferences.js'
 import {confirmed} from '../sbt/position.js'
@@ -196,5 +196,5 @@ levelPushRouter.post('/sbt/source', async (req: Request, res: Response) => {
   const src = await rawStrategySource();
   if (!src) return res.status(503).json({ ok: false, error: 'Strategy not loaded' });
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ ok: true, source: src, strategyVersion:src.match(/strategy\s*\(\s*"([^"]+)"/)?.[1] });
+  res.json({ ok: true, source: src, strategyVersion:sbtVersion(src) });
 });

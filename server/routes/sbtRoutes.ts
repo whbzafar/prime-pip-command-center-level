@@ -7,7 +7,7 @@
  * edge for everyone: the strategy runs once per pair per hour, however many people are online.
  */
 import { Router, type Request, type Response } from 'express';
-import { H1, currentBar, instrument, resetSbtCache, sbtStatus, scanSymbol, type SbtFail } from '../sbt/sbtScanner.js';
+import { H1, currentBar, instrument, sbtVersion, resetSbtCache, sbtStatus, scanSymbol, type SbtFail } from '../sbt/sbtScanner.js';
 import { selectStrategy } from '../sbt/liveLevels.js';
 import { prepareScript, prewarmPine } from '../pine/pineRunner.js';
 import { structurePanel } from '../pine/structurePanel.js';
@@ -55,7 +55,7 @@ sbtRouter.get('/status', async (_req: Request, res: Response) => {
  */
 export async function uploadStrategy(req: Request, res: Response) {
   const source = String(req.body?.source || '').replace(/\r\n/g, '\n');
-  // Chart-only releases have no trade state. Leave the H1 strategy and its revision intact.
+  // Compile every consumer before replacing the private revision.
   if (/^indicator\(".*SBT/m.test(source)) {
     const panel=structurePanel(source);
     if (!panel?.exact || source.length>1500000) return res.status(400).json({ok:false,error:'Unsupported SBT panel.'});
@@ -64,7 +64,18 @@ export async function uploadStrategy(req: Request, res: Response) {
       const version=(source.match(/^indicator\("([^"]+)"/m)?.[1] || 'SBT').slice(0,65)+' '+(source.match(/^\/\/ (v\d+\.\d+):/m)?.[1] || 'Chart');
       await prepareScript(source,id);
       await prepareScript(panel.tiny,id+'_structure');
-      await upsertScript({id,source,name:version,published:false},(req as any).currentUser?.username || 'admin');
+      const unified=sbtVersion(source)===version && version.endsWith(' v6.16');
+      if(unified){
+        const observed=instrument(source);
+        if(!observed)return res.status(400).json({ok:false,error:'Missing active levels.'});
+        await prepareScript(observed,id+'_observer');
+      }
+      await upsertScript({id,source,name:version,published:false},(req as any).currentUser?.username || 'admin',unified);
+      if(unified){
+        resetSbtCache();
+        selectStrategy(version);
+        return res.json({ok:true,version,levelsOnly:true});
+      }
       return res.json({ok:true,chartOnly:true,version});
     } catch { return res.status(500).json({ok:false,error:'Private chart update failed.'}); }
   }

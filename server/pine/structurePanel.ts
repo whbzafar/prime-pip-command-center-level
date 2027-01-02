@@ -12,14 +12,16 @@ export function structurePanel(source:string) {
   const start=source.indexOf('\nf_trendTF() =>');
   const end=source.indexOf('\nvar array<string> mtfTf =',start);
   const requests=source.indexOf('\nvar array<int> mtfT =',end);
-  const last=source.indexOf('\n',source.indexOf('request.security(syminfo.tickerid, tf, f_trendTF()',requests));
+  const firstCall=source.indexOf('request.security(syminfo.tickerid, tf, f_trendTF()',requests);
+  // 6.16 branches between higher and lower intervals. Consume both calls.
+  const last=firstCall<0 ? -1 : source.indexOf('\n',source.lastIndexOf('request.security(syminfo.tickerid, tf, f_trendTF()'));
   if(start>0 && end>start && requests>end && last>requests && /^indicator\(".*SBT/m.test(source)){
     const columns=frames.map((_,i)=>'ppSeries'+i);
     const chart=source.slice(0,start)+source.slice(end,requests)+'\n'+
       columns.map(k=>k+' = input.int(0, "Internal structure")').join('\n')+
       '\nvar array<int> mtfT = array.from('+columns.join(', ')+')'+source.slice(last);
     const tiny=source.slice(0,end)+'\nppDirection = f_trendTF()\nvar table ppResult = table.new(position.top_right, 1, 1)\nif barstate.islast\n    table.cell(ppResult, 0, 0, str.tostring(ppDirection))';
-    return {chart,tiny,scanner:false,exact:true};
+    return {chart,tiny,scanner:source.includes('PPFXOUT#'),exact:true};
   }
   if (!source.includes('ppInterval0 = tfMN') || !source.includes('ppSeries11 = request.security')) return;
   const routine = source.match(/^f_mtfTrend\(\) =>.*(?:\n(?:[ \t].*|$))*/m)?.[0];
