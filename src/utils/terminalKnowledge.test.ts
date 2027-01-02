@@ -45,3 +45,11 @@ describe('explains to everybody, opens for subscribers', () => {
   it.each([['open the surprise index', 'surprise index'], ['please take me to the stock screener', 'stock screener'], ['lot size kholo', 'lot size'], ['gex radar dikha do', 'gex radar'], ['ڈیش بورڈ کھولو', 'ڈیش بورڈ']])('hears the wish to open: %s', (t, n) => { expect(openTarget(t)).toBe(n); });
   it.each(['do not open the journal', 'open a buy trade on gold', 'what is open interest', 'close the chart', 'open https://x.com'])('does not open for: %s', (t) => { expect(openTarget(t)).toBeNull(); });
 });
+
+it('lists the public menu for release questions without injecting terminal notes into world news', async()=>{
+  const {publicChanges}=await import('./terminalKnowledge');
+  expect(publicChanges('What new categories were added?')).toContain('Current categories');
+  expect(publicChanges('What new categories were added?').split('Current categories').at(-1)).not.toMatch(/Admin Panel|Audit Logs/i);
+  expect(publicChanges('What is the latest on Iran?')).toBe('');
+  expect(await terminalFacts('latest earthquake in Japan',STUDENT)).not.toContain('WHAT IS NEW');
+});

@@ -49,18 +49,31 @@ function build(maps: TerminalMap[], owner: boolean): Library {
   }
   const df = new Map<string, number>(); for (const d of docs) for (const w of new Set([...d.n, ...d.t])) df.set(w, (df.get(w) ?? 0) + 1); const idf = new Map([...df].map(([w, n]) => [w, Math.log(1 + docs.length / n)])); return { docs, parts, idf, owner, tools: builtTools().length };
 }
-let loadingTools = false;
+let loadingTools = false, nextToolCheck = 0;
+function refreshPublicTools(user:Person){
+  if(loadingTools||Date.now()<nextToolCheck||typeof window==='undefined'||typeof fetch==='undefined'||!hasPaidAccess(user as never))return;
+  loadingTools=true;
+  nextToolCheck=Date.now()+60000;
+  void fetch('/api/market-lab/auto',{credentials:'include',cache:'no-store',signal:AbortSignal.timeout(3000)})
+    .then(r=>r.ok?r.json():null).then(j=>{
+      const items=(j?.data??j)?.tools;
+      if(!Array.isArray(items))return;
+      const usable=items.filter(t=>t?.id&&Array.isArray(t?.brief?.name)&&Array.isArray(t.brief.what)&&Array.isArray(t.brief.how)&&Array.isArray(t.brief.why));
+      if(usable.length){learnBriefs(usable);shelf=null}
+    }).catch(()=>undefined).finally(()=>{loadingTools=false});
+}
+export function publicChanges(question:string){
+  if(!/\b(?:new|latest|added|recent|changed|updates?|naya|nayi)\b/i.test(question)||!/\b(?:categor(?:y|ies)|terminal|primepipfx|tools?|features?|this app)\b/i.test(question))return '';
+  const releases=updatesFor(false).slice(0,4).map(u=>u.date+' · '+u.title+' — '+u.detail);
+  const tools=builtTools().slice(-4).map(([,b])=>b.name[0]).join(', ');
+  return ['Recent public release notes',...releases,tools?'Available in Market Lab · '+tools:'','Current categories',NAV_CATEGORIES.filter(c=>!c.owner&&!ADMIN_CATS.has(c.id)).map(c=>c.name).join(', ')].filter(Boolean).join('\n');
+}
 /** Loads the map once for members, and again with the admin's part when the admin asks. */
 export async function knowledge(user: Person): Promise<Library> {
+  refreshPublicTools(user);
   const owner = isOwner(user); if (shelf && shelf.owner === owner && shelf.tools === builtTools().length) return shelf; if (opening) await opening.catch(() => null); if (shelf && shelf.owner === owner && shelf.tools === builtTools().length) return shelf;
   opening = (async () => {
     const maps = [(await import('virtual:terminal-map')).default]; if (owner) { maps.push((await import('virtual:terminal-map-owner')).default); adminBriefs = (await import('../data/adminBriefs')).ADMIN_BRIEFS; } else adminBriefs = {};
-    // Optional market tools must never block the local category guide. The shelf
-    // is rebuilt on the next lookup when the number of learned tools changes.
-    if (!loadingTools && !builtTools().length && typeof window !== 'undefined' && hasPaidAccess(user as never)) {
-      loadingTools = true;
-      void fetch('/api/market-lab/auto', { credentials: 'include', signal: AbortSignal.timeout(3000) }).then((r) => (r.ok ? r.json() : null)).then((j) => { const l = (j?.data ?? j)?.tools; if (Array.isArray(l)) learnBriefs(l.filter((t) => t?.id && t?.brief?.name && t.brief.what && Array.isArray(t.brief.how) && Array.isArray(t.brief.why))); }).catch(() => undefined).finally(() => { loadingTools = false; });
-    }
     shelf = build(maps, owner); return shelf;
   })(); try { return await opening; } finally { opening = null; }
 }
@@ -127,7 +140,7 @@ export async function terminalFacts(question: string, user: Person, room = 3600)
   ].join(' ') : ''
   const about = owner && LIVE.test(question) && (!codeQuestion || /data audit|data source|missing score|stale feed/i.test(question)); const live = about ? (await liveState(question, user)) || 'LIVE state of the sources: could not be read just now.' : ''; const behind = about ? ['Sources & Method', 'Data Audit'].map((n) => lib.docs.find((d) => d.kind === 'tool' && d.owner && d.name === n)).filter((d): d is Doc => !!d).map((d): Place => ({ cat: d.cat, path: d.path, met: new Set(), score: 99, sure: 1, best: d, hits: [d], owner: true })) : [];
   const places = [...behind, ...search(lib, question, 3).filter((p) => !behind.some((b) => where(b) === where(p)))].slice(0, 3); const top = places[0]; const seeks = SEEKS.test(question);
-  const news = /\b(?:what(?:'s| is) new|new (?:features?|things?|tools?)|latest|updates?|changed|naya|nayi)\b/i.test(question) ? updatesFor(isOwner(user)).slice(0, 8).map((u) => `${u.date} ${u.title}: ${u.detail}`).join('\n') : '';
+  const news = /\b(?:here|app|terminal|platform|categor(?:y|ies)|primepipfx|features?|tools?)\b/i.test(question) && /\b(?:what(?:'s| is) new|new (?:features?|things?|tools?)|latest|updates?|changed|naya|nayi)\b/i.test(question) ? updatesFor(isOwner(user)).slice(0, 8).map((u) => `${u.date} ${u.title}: ${u.detail}`).join('\n') : '';
   const strong = top && (top.sure > 0.99 && top.score > 20 || top.sure > 0.6 && top.score > 8 && ASKS.test(question) || seeks && top.score > 3); if (!strong && !news && !live && !method) return '';
   // Not sure enough which place is meant: the model also gets the list of everything and chooses.
   const list = strong && seeks && top.sure < 0.95 ? `EVERYTHING IN THE TERMINAL:\n${outline(user)}` : ''; const text = [...(strong ? places.map((p, i) => facts(lib, p, user, i ? room * (behind.length && i === 1 ? 0.4 : 0.22) : room * 0.5)) : [])].join('\n\n').slice(0, room * 1.25); return [method, text, list, news && `WHAT IS NEW:\n${news}`, live].filter(Boolean).join('\n\n');

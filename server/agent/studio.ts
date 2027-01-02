@@ -1,3 +1,5 @@
+import { lookupService } from './worldLookup.js';
+import { publicQuestion } from '../../src/utils/primeQuestions.js';
 import { aiKey, freeModels } from './aiKeys.js';
 import express, { Router, type Request, type Response } from 'express';
 import { privateListGet, privateListUpdate } from '../durableStore.js';
@@ -259,6 +261,17 @@ studioRouter.post('/coach', express.json({ limit: '1mb' }), async (req, res) => 
 export const LIVE_MODELS = ['gemini-3.1-flash-live-preview', 'gemini-3.8-live', 'gemini-2.5-flash-native-audio-preview-12-2025'];
 const geminiKey = () => process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.VITE_GEMINI_API_KEY || process.env.API_KEY || process.env.GOOGLE_GENAI_API_KEY || '';
 let liveRr = 0; // spread voice sessions across every configured key
+const lookupWorld=lookupService(async (...args)=>(await import('./core/teamData.js')).webSearch(...args));
+studioRouter.post('/world',express.json({limit:'4kb'}),async(req,res)=>{
+  res.setHeader('Cache-Control','private, no-store');
+  if(!deps||!(await (req.body?.role==='student'?deps.requireMember(req,res):deps.requireStaff(req,res))))return;
+  const q=publicQuestion(req.body?.question);
+  if(!q)return res.status(400).json({ok:false,error:'Ask a short public question without personal or account details.'});
+  if(limited('world:'+who(req),10))return res.status(429).json({ok:false,error:'Please wait a minute before checking more sources.'});
+  try{return res.json({ok:true,...await lookupWorld(deps.getAi(),q)})}
+  catch{return res.status(503).json({ok:false,error:'I couldn’t verify this from public sources just now. Please try again shortly.'})}
+});
+
 studioRouter.post('/live/token', express.json({ limit: '5kb' }), async (req, res) => {
   // Staff get the owner agent; subscribed students get the student agent (fewer starts per minute).
   const student = req.body?.role === 'student';
