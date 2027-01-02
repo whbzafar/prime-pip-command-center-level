@@ -11,6 +11,12 @@ export type UpdateKind = 'new' | 'improved' | 'fixed';
 export interface UpdateEntry { id: string; date: string; kind: UpdateKind; title: string; detail: string; tab?: string; audience?: 'owner' }
 
 export const UPDATES: UpdateEntry[] = [
+  { id: 'sbt-instant', date: '2027-01-03', kind: 'improved', title: 'SBT levels are on the chart at once', tab: 'PRO_TRADING',
+    detail: 'A chart that somebody has opened before shows its SBT levels straight away, and the newest candle is added a moment later. Gold and the pairs you open most are prepared for every new candle. On a pair nobody has opened yet, the levels come first and the other time frames of the panel follow.' },
+  { id: 'faster-terminal', date: '2027-01-03', kind: 'improved', title: 'The whole terminal opens faster',
+    detail: 'Categories are loaded quietly in the background, the ones you use most first, so a click opens them without waiting, also after an update. Long calculations no longer slow down the pages, prices and sign-in of everybody else, and charts show their last candles immediately while newer ones arrive.' },
+  { id: 'engine-at-once', date: '2027-01-03', kind: 'improved', title: 'The engine answers as soon as you give it a task', tab: 'ADMIN', audience: 'owner',
+    detail: 'Press “Run scan” and the result of everything the server measures is there at once. Level alerts, Market Lab, options and the tool builder are checked at the same time, and each one shows its own time. Prime Builder lets you try the first working version while the tests are still running.' },
   { id: 'rate-decision-indicators', date: '2027-01-01', kind: 'new', title: 'What comes out before every rate decision', tab: 'FUNDAMENTAL_INDICATORS',
     detail: 'Open the Scenario Lab and choose one of the eight currencies. A new box lists the reports that lead up to the next rate decision, in the order they appear: how often a year, on which days, the last result and how strongly each one counts. “Full year” shows all twelve months, and “What moves rates” shows which readings push rates up or down, also in extreme cases.' },
   { id: 'prime-main-screen', date: '2027-01-01', kind: 'new', title: 'Ask Prime for a video, and it opens on your screen',

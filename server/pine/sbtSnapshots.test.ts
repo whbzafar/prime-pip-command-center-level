@@ -47,6 +47,13 @@ describe('ready SBT results', () => {
     t.tick(15 * MIN); expect(t.api.find(SRC, '15', gold, t.candles('15'))).toBeTruthy();
     t.tick(15 * MIN); expect(t.api.find(SRC, '15', gold, t.candles('15'))).toBeNull();
   });
+  it('also prepares the higher timeframes of other pairs people really open, and keeps what a chart has just calculated', async () => {
+    const t = setup(); const euro: Recipe = { feed: 'FOREXCOM:EURUSD', ticker: 'EURUSD', inputs: {}, props: {} };
+    t.api.learn(euro, 'u1', '240'); t.api.learn(euro, 'u2', '1'); expect(await prepareAll(t.api)).toEqual(['240']); expect(t.api.find(SRC, '240', euro, t.candles('240'))).toBeTruthy();
+    t.api.remember(SRC, '15', euro, t.candles('15'), { own: true }); expect(t.api.find(SRC, '15', euro, t.candles('15'))?.model).toEqual({ own: true });
+    t.api.remember(SRC, '15', { ...euro, feed: 'user:7|FOREXCOM:EURUSD' }, t.candles('15'), { mine: true }); expect(t.api.find(SRC, '15', euro, t.candles('15'))?.model).toEqual({ own: true });
+    t.tick(3 * 86_400_000 + H); expect(await prepareAll(t.api)).toEqual([]); // nobody has looked at it for three days
+  });
   it('never mixes scripts, settings, feeds or pairs', async () => {
     const t = setup(); t.api.learn(gold, 'u1'); await prepareAll(t.api);
     const b = t.candles('60');

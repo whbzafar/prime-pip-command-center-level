@@ -21,7 +21,7 @@ const fileUrl = (id?: string) => (id ? `/api/agent/core/artifacts/${id}/file` : 
 export const PrimeBuilder: React.FC = () => {
   const [open, setOpen] = useState(false); const [text, setText] = useState(''); const [change, setChange] = useState('');
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [id, setId] = useState(''); const [steps, setSteps] = useState<any[]>([]); const [res, setRes] = useState<any>(null);
-  const [brain, setBrain] = useState<any>(null); const [learn, setLearn] = useState<any>(null); const timer = useRef<any>(null);
+  const [now, setNow] = useState(''); const [draft, setDraft] = useState<{ n: number; title: string; bundled: string } | null>(null); const [brain, setBrain] = useState<any>(null); const [learn, setLearn] = useState<any>(null); const timer = useRef<any>(null);
   useEffect(() => { if (open && !brain) void j('/api/agent/core/brain/status').then((r) => r.ok && setBrain(r)); }, [open, brain]);
   useEffect(() => { if (open) void j('/api/agent/core/learning').then((r) => r.ok && setLearn(r)); }, [open, res]);
   useEffect(() => () => clearInterval(timer.current), []);
@@ -35,14 +35,15 @@ export const PrimeBuilder: React.FC = () => {
     return()=>window.removeEventListener('message',report)
   },[])
   const poll = (bid: string) => {
-    clearInterval(timer.current);
+    clearInterval(timer.current); let has = 0, asking = false;
     timer.current = setInterval(async () => {
-      const r = await j(`/api/agent/core/build/${bid}`); if (!r.ok) { clearInterval(timer.current); setBusy(false); setErr(r.error || 'Lost track of the build.'); return; }
-      setSteps(r.steps || []); if (r.state !== 'running') { clearInterval(timer.current); setBusy(false); if (r.state === 'done') setRes(r.result); else setErr(r.error || 'The build failed.'); }
-    }, 1500);
+      if (asking) return; asking = true;
+      const r = await j(`/api/agent/core/build/${bid}?draft=${has}`).finally(() => { asking = false; }); if (!r.ok) { clearInterval(timer.current); setBusy(false); setErr(r.error || 'Lost track of the build.'); return; }
+      setSteps(r.steps || []); setNow(r.now || ''); if (r.draft) { has = r.draft.n; setDraft(r.draft); } if (r.state !== 'running') { clearInterval(timer.current); setBusy(false); if (r.state === 'done') setRes(r.result); else setErr(r.error || 'The build failed.'); }
+    }, 700);
   };
   const start = async (request: string, baseBuildId?: string) => {
-    failed(false);setErr(''); setRes(null); setSteps([]); setBusy(true);
+    failed(false);setErr(''); setRes(null); setSteps([]); setNow(''); setDraft(null); setBusy(true);
     const r = await j('/api/agent/core/build', 'POST', { request, baseBuildId }); if (!r.ok) { setBusy(false); setErr(r.error || 'Could not start the build.'); return; }
     setId(r.buildId); poll(r.buildId);
   };
@@ -64,7 +65,13 @@ export const PrimeBuilder: React.FC = () => {
           <div className="flex flex-wrap gap-2">{EXAMPLES.map((x) => <button key={x} type="button" className="rounded-full border border-white/10 px-3 py-1 text-xs text-slate-300 hover:border-amber-300/50" onClick={() => setText(x)}>{x.length > 46 ? `${x.slice(0, 44)}…` : x}</button>)}</div>
           <button type="button" data-testid="pb-build" disabled={busy || text.trim().length < 4} onClick={() => start(text.trim())} className="rounded-xl bg-amber-400 px-5 py-2 font-bold text-black disabled:opacity-50">{busy ? 'Building…' : 'Build it'}</button>
           {err && <p className="rounded-lg bg-rose-500/15 p-2 text-sm text-rose-200" role="alert" data-testid="pb-error">{err}</p>}
-          {steps.length > 0 && <ol className="space-y-1 text-sm" data-testid="pb-steps">{steps.map((s, i) => <li key={i} className="text-slate-300"><span className="text-emerald-300">✓</span> <b>{s.name}</b> — {s.detail}</li>)}{busy && <li className="text-sky-300">… working</li>}</ol>}
+          {(busy || steps.length > 0) && <ol className="space-y-1 text-sm" data-testid="pb-steps">{steps.map((s, i) => <li key={i} className="text-slate-300"><span className="text-emerald-300">✓</span> <b>{s.name}</b> — {s.detail}</li>)}{busy && <li className="text-sky-300">… {now || 'working'}</li>}</ol>}
+          {busy && draft && !res && (
+            <div className="space-y-2" data-testid="pb-draft">
+              <p className="text-sm"><b>{draft.title}</b> <span className="text-slate-300">is ready to try{draft.n > 1 ? `, improved ${draft.n - 1} time${draft.n > 2 ? 's' : ''}` : ''}. The tests are still running and may replace it with a better version.</span></p>
+              <iframe key={draft.n} title={`First version of ${draft.title}`} sandbox="allow-scripts allow-forms" srcDoc={previewHtml(draft.bundled)} className="h-[460px] w-full rounded-xl border border-white/10 bg-white" />
+            </div>
+          )}
           {res && (
             <div className="space-y-3" data-testid="pb-result">
               <div className="flex flex-wrap items-center gap-2">

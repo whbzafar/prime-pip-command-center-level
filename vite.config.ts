@@ -1,3 +1,4 @@
+import { listCategoryFiles } from './src/components/categoryFiles';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
@@ -111,6 +112,8 @@ function versionFilePlugin(): Plugin {
         chunk.imports.forEach(visit);
       };
       for (const chunk of Object.values(bundle)) if (chunk.type === 'chunk' && (chunk.isEntry || chunk.name === 'MainDashboard' || chunk.name === 'FirstOpenLoginScreen')) visit(chunk.fileName);
+      const cssOf = (c: any) => c.viteMetadata?.importedCss ?? [];
+      this.emitFile({ type: 'asset', fileName: `assets/categories-${BUILD_ID}.json`, source: JSON.stringify(listCategoryFiles(bundle as any, cssOf)) });
       this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build: BUILD_ID, at: new Date().toISOString(), shell: [...shell].map(name => '/' + name) }) });
     },
   };

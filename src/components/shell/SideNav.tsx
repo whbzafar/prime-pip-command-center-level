@@ -38,10 +38,14 @@ export const SideNav: React.FC<Props> = ({ categories, active, onOpen, isLocked 
     return () => document.documentElement.removeAttribute('data-pp-side');
   }, [side]);
   useEffect(() => {
-    const el = list.current?.querySelector<HTMLElement>('[aria-current="page"]'), box = list.current;
-    if (!el || !box) return;
-    const top = el.offsetTop - box.offsetTop;
-    if (top < box.scrollTop || top + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = top - box.clientHeight / 2;
+    // Measured once the new screen is on the page; doing it during the switch cost a second layout of everything.
+    const later = setTimeout(() => {
+      const el = list.current?.querySelector<HTMLElement>('[aria-current="page"]'), box = list.current;
+      if (!el || !box) return;
+      const top = el.offsetTop - box.offsetTop;
+      if (top < box.scrollTop || top + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = top - box.clientHeight / 2;
+    }, 120);
+    return () => clearTimeout(later);
   }, [active, side]);
 
   if (side === 'off') return null;

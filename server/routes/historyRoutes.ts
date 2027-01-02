@@ -11,6 +11,28 @@ export const historyRouter = Router();
 // simultaneous identical requests share one upstream fetch, so re-opening a chart is instant.
 const CANDLE_MEM = new Map<string, { t: number; ttl: number; body: any }>();
 const CANDLE_RUNNING = new Map<string, Promise<any>>();
+/**
+ * How old an answer for the live edge may be and still be given at once. The sources need 3 to 10 seconds on this server, so a chart
+ * or a price row that was opened before now shows its last candles immediately while the newer ones are fetched for the next look.
+ * Never more than about one candle behind, and seconds only for the small price requests.
+ */
+export const staleFor = (tf: string, count: number) => count <= 5 ? 12_000 : tf === 'm1' || tf === 'm5' ? 60_000 : 5 * 60_000;
+/** Fetch the newer candles without anybody waiting for them. */
+function refreshCandles(key: string, query: Request['query']) {
+  if (CANDLE_RUNNING.has(key)) return;
+  const headers: Record<string, unknown> = {};
+  const job = new Promise<any>(resolve => {
+    const res: any = { statusCode: 200, destroyed: false, setHeader: (k: string, v: unknown) => { headers[k] = v; }, getHeader: (k: string) => headers[k], once: () => res,
+      status: (n: number) => { res.statusCode = n; return res; },
+      json: (body: any) => {
+        if (body?.ok && Array.isArray(body.candles) && body.candles.length) { CANDLE_MEM.delete(key); CANDLE_MEM.set(key, { t: Date.now(), ttl: 5000, body }); }
+        resolve({ body, status: res.statusCode, cache: headers['Cache-Control'] }); return res;
+      } };
+    void answerCandles({ query, method: 'GET' } as unknown as Request, res as Response).catch(() => resolve(null));
+  });
+  CANDLE_RUNNING.set(key, job);
+  void job.finally(() => { if (CANDLE_RUNNING.get(key) === job) CANDLE_RUNNING.delete(key); });
+}
 historyRouter.use('/candles', (req: Request, res: Response, next) => {
   if (req.method !== 'GET') return next();
   const q = req.query;
@@ -20,6 +42,7 @@ historyRouter.use('/candles', (req: Request, res: Response, next) => {
   const key = JSON.stringify([q.src, q.id, q.tf, q.count, q.alt, q.arch, q.feed, b]);
   const hit = CANDLE_MEM.get(key);
   if (hit && Date.now() - hit.t < hit.ttl) return res.json(hit.body);
+  if (hit && live && Date.now() - hit.t < staleFor(String(q.tf), Number(q.count) || 500)) { refreshCandles(key, q); return res.json(hit.body); }
   const pending = CANDLE_RUNNING.get(key);
   if (pending) {
     void pending.then(result => {
@@ -60,7 +83,7 @@ function withDeadline<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   return Promise.race([p, new Promise<T>((_, rej) => { t = setTimeout(() => rej(new Error(`${what} timed out`)), ms); })]).finally(() => clearTimeout(t));
 }
 
-historyRouter.get('/candles', async (req: Request, res: Response) => {
+const answerCandles = async (req: Request, res: Response) => {
   const src = String(req.query.src || '');
   const id = String(req.query.id || '').trim();
   const tf = String(req.query.tf || '') as Tf;
@@ -86,7 +109,7 @@ historyRouter.get('/candles', async (req: Request, res: Response) => {
       }
     }
     // Overlap slow upstreams for the visible page only. Preserve source priority.
-    const edge = before >= Date.now()-5000 && count >= 100 && src === 'duka';
+    const edge = before >= Date.now()-5000 && count >= 20 && src === 'duka';
     const direct = () => dukaBefore(id.toLowerCase(), tf, before, count, edge ? 4500 : 7000);
     const backup = () => withDeadline(yahooAny(alt, tf, before, count), 10_000, 'Yahoo');
     const fastPrimary = edge && arch ? direct() : null;
@@ -164,7 +187,8 @@ historyRouter.get('/candles', async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     res.status(502).json({ ok: false, error: err?.message || 'History source unavailable' });
   }
-});
+};
+historyRouter.get('/candles', answerCandles);
 
 /** GET /api/history/forexcom — is the FOREX.com feed configured and working? (no secrets) */
 historyRouter.get('/forexcom', (_req: Request, res: Response) => { res.setHeader('Cache-Control', 'no-store'); res.json({ ok: true, forexcom: forexcomStatus(), oanda: oandaStatus() }); });

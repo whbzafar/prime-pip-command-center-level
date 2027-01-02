@@ -57,7 +57,7 @@ export const clearPineCaches = () => { resultCache.clear(); preparedCache.clear(
 const RESULT_TTL = 45_000;
 const runKey = (input: RunInput, bars: any[]) => {
   const h = createHash('sha1');
-  h.update(sourceKey(input.source)); h.update(JSON.stringify([input.market, input.inputs || null, input.props || null]));
+  h.update(sourceKey(input.source)); h.update(JSON.stringify([input.market, input.inputs || null, input.props || null, input.panel || null, input.panelFrame || null]));
   h.update(JSON.stringify(bars));
   const sup = input.series || {};
   for (const k of Object.keys(sup).sort()) { h.update(k); h.update(JSON.stringify(sup[k] ?? null)); }
@@ -72,8 +72,16 @@ export interface RunInput {
   inputs?: Record<string, any>;
   props?: Record<string, any>;
   series?: Record<string, any[]>;
+  /** Structure directions already known, by timeframe. Set by sbtDesk: the chart is then drawn with these and no extra passes run. */
+  panel?: Record<string, number>;
+  /** Work out the structure direction of this one timeframe (`bars` are its candles) and return only that. */
+  panelFrame?: string;
 }
 export interface RunOutput {
+  /** Names this exact result, so a chart that already shows it does not need to receive it again. */
+  mark?: string;
+  /** The answer to a `panelFrame` request. */
+  direction?: number;
   ok: boolean;
   model?: any;
   need?: SeriesNeed[];
@@ -87,6 +95,10 @@ export interface RunOutput {
 }
 
 export const MAX_BARS = 5000;
+/** How many candles of another timeframe the structure routine reads. */
+export const panelBars = (panel: {exact:boolean}, values: Record<string,any> = {}) => panel.exact
+  ? (values.useDR || values.maxScan===0 ? MAX_BARS : Math.min(MAX_BARS,300+Math.max(0,Number(values.maxScan??1000))))
+  : Math.max(300,Math.min(5000,Number(values.mtfBars)||500));
 const RUN_TIMEOUT_MS = 40_000;
 export const seriesKey = (symbol: string, timeframe: string) => `${String(symbol).toUpperCase()}|${timeframe}`;
 
@@ -176,13 +188,25 @@ export async function runScriptInProcess(input: RunInput): Promise<RunOutput> {
 
   const panel = structurePanel(input.source);
   let executionInputs = input.inputs;
-  if (panel) {
+  if (panel && input.panelFrame) {
+    const out = await runScriptInProcess({source:panel.tiny,market:{...input.market,timeframe:input.panelFrame},
+      bars:bars.slice(-panelBars(panel,input.inputs)) as RunInput['bars'],inputs:panel.exact ? input.inputs : {mssN:input.inputs?.mssN??2}});
+    const direction = Number(out.model?.tables?.[0]?.cells?.[0]?.[0]?.text);
+    return out.ok && [-1,0,1].includes(direction) ? {ok:true,direction,ms:Date.now()-t0} : {ok:false,error:'Structure unavailable',ms:Date.now()-t0};
+  }
+  if (panel && input.panel) {
+    const values: Record<string, any> = {...input.inputs};
+    for (let i=0;i<12;i++) values['ppSeries'+i]=0;
+    if (panel.scanner) values.statusMode='Hide';
+    for (const {tf,index} of panelFrames(input.market.timeframe,values,panel.exact))
+      if ([-1,0,1].includes(input.panel[tf])) values['ppSeries'+index]=input.panel[tf];
+    executionInputs = values;
+  } else if (panel) {
     const values = {...input.inputs};
     for (let i=0;i<12;i++) values['ppSeries'+i]=0;
     if (panel.scanner) values.statusMode='Hide';
     const frames=panelFrames(input.market.timeframe,values,panel.exact);
-    const limit=panel.exact ? (values.useDR || values.maxScan===0 ? MAX_BARS :
-      Math.min(MAX_BARS,300+Math.max(0,Number(values.maxScan??1000)))) : Math.max(300,Math.min(5000,Number(values.mtfBars)||500));
+    const limit=panelBars(panel,values);
     const symbol=input.market.symbol.replace(/^[^:]+:/,'');
     for(const {tf} of frames){
       if (!Object.hasOwn(supplied,seriesKey(symbol,tf)))

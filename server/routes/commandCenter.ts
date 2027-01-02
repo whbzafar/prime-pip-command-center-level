@@ -120,47 +120,83 @@ export function auditAssets(rows: Array<{symbol:string;score:number|null;confide
   return {checked:rows.length,passed:rows.length-rejected.size,invalid:invalid.length,missing:missing.length,stale:stale.length,unknown:undated.length,duplicates:ambiguous.length,issues};
 
 }
-async function scan(){
+/** One line per check of the scan that is running (or ran last), for the screen. */
+export interface Step { name:string; ms:number|null; ok:boolean|null }
+let steps:Step[]=[];
+/** What the slower checks found last time. The first answer of a scan uses these, and each check replaces its own part when it is back. */
+const facts:{levelsAt:number|null;levelsAsked:number;lab:Awaited<ReturnType<typeof labParts>>;gexAt:number;built:Awaited<ReturnType<typeof runBuilder>>}={levelsAt:null,levelsAsked:0,lab:{},gexAt:0,built:[]};
+/** Everything that is already in the server's memory, judged in a few milliseconds. */
+function judge(prev:Scan,feeds:Research[],snap:Awaited<ReturnType<typeof getSnapshot>>|null):Scan&{seen:number}{
+  const assets=snap?.assets||[];
+  const audit=auditAssets(assets);
+  const sources=getSourceHealth();
+  if(!sources.length)audit.issues.push({id:'no-feeds',severity:'critical',area:'Integrity',title:'No feed diagnostics',detail:'Source health is unknown.',fix:'Wait for a completed provider check.'})
+  const levelsAgeMin=facts.levelsAt===null?null:Math.round((Date.now()-facts.levelsAt)/60000);
+  // Before the level file was ever read, its absence says nothing.
+  const gaps=detectGaps({sources,assets,snapshotAgeMin:ageMin(snap?.generatedAt),unmatched:unmatchedCalendarTitles(),levelsAgeMin,storageMode:durableStatus().mode})
+    .filter(f=>facts.levelsAsked||f.id!=='levels-missing');
+  const findings=[...audit.issues,...gaps];
+  findings.sort((a,b)=>['critical','warning','info'].indexOf(a.severity)-['critical','warning','info'].indexOf(b.severity));
+  const calendarAt=calendarLastFetch();
+  const auto=Object.fromEntries(facts.built.map(b=>[b.id,{at:b.asOf?Date.parse(b.asOf.length===7?b.asOf+'-28':b.asOf):null,reason:b.reason}]));
+  const surprise=calendarAt?surpriseBoard(getAllEvents()).rows.filter(r=>r.growth!==null).length:0;
+  const features=capabilityBoard({sources,lab:facts.lab,surprise,calendarAt,levelsAgeMin,gexAt:facts.gexAt,auto});
+  return {...prev,problem:undefined,audit:{...audit,issues:[],snapshotAt:Date.parse(snap?.generatedAt||"")||null,feeds:sources.length,failing:sources.filter(s=>s.status==="down"||s.status==="degraded").length},
+    lastScan:Date.now(),research:feeds,findings,features,seen:assets.length};
+}
+/**
+ * A scan used to keep its result back until the slowest outside answer was in (up to 13 seconds). Now it gives an answer at once from what the
+ * server already measures, asks everything else at the same time, and each answer is on the screen as soon as it is there.
+ */
+async function scan(first:()=>void=()=>undefined){
   const prev=await current();
   const start=Date.now();
   const due=!prev.research.length || prev.research.some(x=>start-x.checked>(x.issue?30*60_000:3*3600_000));
-  const [snap,levelsAgeMin,feeds]=await Promise.all([getSnapshot(60000,3500).catch(()=>null),levelsAge(),
-    due?research(prev.research):prev.research]);
-  const assets=snap?.assets||[];
-  const audit=auditAssets(assets);
-  const sources=getSourceHealth()
-  if(!sources.length)audit.issues.push({id:'no-feeds',severity:'critical',area:'Integrity',title:'No feed diagnostics',detail:'Source health is unknown.',fix:'Wait for a completed provider check.'})
-  const findings=[...audit.issues,...detectGaps({sources,assets,
-    snapshotAgeMin:ageMin(snap?.generatedAt),unmatched:unmatchedCalendarTitles(),levelsAgeMin,storageMode:durableStatus().mode})];
-  findings.sort((a,b)=>['critical','warning','info'].indexOf(a.severity)-['critical','warning','info'].indexOf(b.severity));
-  // Every feature is tried once per scan; a source that does not answer within five seconds counts as not read.
-  const soon=<T,>(p:Promise<T>,none:T)=>Promise.race([p.catch(()=>none),new Promise<T>(ok=>setTimeout(ok,5000,none).unref())]);
-  const [lab,gexAt]=await Promise.all([soon(labParts(),{}),soon(gexFor('GOLD').then(g=>g.fetchedAt),0)]);
-  const calendarAt=calendarLastFetch();
-  // Build, refresh or take away the automatic tools from the data that has just been read.
-  const built=await soon(runBuilder(),[]);
-  const auto=Object.fromEntries(built.map(b=>[b.id,{at:b.asOf?Date.parse(b.asOf.length===7?b.asOf+'-28':b.asOf):null,reason:b.reason}]));
-  const surprise=calendarAt?surpriseBoard(getAllEvents()).rows.filter(r=>r.growth!==null).length:0;
-  const features=capabilityBoard({sources:getSourceHealth(),lab,surprise,calendarAt,levelsAgeMin,gexAt,auto});
+  let feeds=prev.research;
+  steps=['Market scores and feeds','Level alerts','Market Lab','Options positioning','Tool builder',...(due?['Public releases']:[])].map(name=>({name,ms:null,ok:null}));
+  const mark=(name:string,ok:boolean)=>{const s=steps.find(x=>x.name===name);if(s){s.ms=Date.now()-start;s.ok=ok}};
+  const snap=()=>getSnapshot(60000,3500).catch(()=>null);
+  const show=async()=>{const {seen,...next}=judge(state||prev,feeds,await snap());state=next;return seen};
+  // Long calculations elsewhere must not hold up the first answer either: only a snapshot that exists is used here.
+  await show().then(()=>mark('Market scores and feeds',true),()=>mark('Market scores and feeds',false));
+  first();
+  // A source that does not answer within five seconds counts as not read.
+  const soon=<T,>(p:Promise<T>,ms=5000)=>Promise.race([p.then(v=>({v}),()=>null),new Promise<null>(ok=>setTimeout(ok,ms,null).unref())]);
+  const part=async<T,>(name:string,work:Promise<T>,use:(v:T)=>void,ms?:number)=>{const r=await soon(work,ms);if(r)use(r.v);mark(name,!!r);await show().catch(()=>undefined)};
+  const lab=part('Market Lab',labParts(),v=>{facts.lab=v});
+  await Promise.all([
+    lab,
+    part('Level alerts',levelsAge(),v=>{facts.levelsAsked=Date.now();facts.levelsAt=v===null?null:Date.now()-v*60000},8500),
+    part('Options positioning',gexFor('GOLD').then(g=>g.fetchedAt),v=>{facts.gexAt=v}),
+    // The automatic tools are built, refreshed or taken away from the data that has just been read.
+    lab.then(()=>part('Tool builder',runBuilder(),v=>{facts.built=v})),
+    due?part('Public releases',research(prev.research),v=>{feeds=v},20_000):undefined,
+  ]);
   // getSnapshot schedules only due sources with per-provider backoff. Never force a global refetch.
+  const seen=await show();
   const at=Date.now();
-  const live=built.filter(b=>b.state==='live').length;
-  const action=(due?'Checked public releases and market feeds':'Checked market feeds')+(built.length?`, built ${live} of ${built.length} tools`:'');
-  state={audit:{...audit,issues:[],snapshotAt:Date.parse(snap?.generatedAt||"")||null,feeds:sources.length,failing:sources.filter(s=>s.status==="down"||s.status==="degraded").length},lastScan:at,scans:prev.scans+1,research:feeds,findings,features,
-    history:[{at,action,count:assets.length,missing:audit.missing,issues:findings.length,duration:at-start},...prev.history].slice(0,48)};
+  const live=facts.built.filter(b=>b.state==='live').length;
+  const action=(due?'Checked public releases and market feeds':'Checked market feeds')+(facts.built.length?`, built ${live} of ${facts.built.length} tools`:'');
+  const now=state!;
+  state={...now,lastScan:at,scans:prev.scans+1,
+    history:[{at,action,count:seen,missing:now.audit?.missing??0,issues:now.findings.length,duration:at-start},...prev.history].slice(0,48)};
   saveFailed=!(await keep(state));
 }
-function schedule(force=false){
-  if(running||Date.now()-lastTry<60000||(!force&&state&&!state.problem&&state.lastScan<=Date.now()&&Date.now()-state.lastScan<300000))return;
+/** A person who asks for a scan gets one, a few seconds after the last; the automatic one runs every five minutes. */
+const BETWEEN={own:60_000,asked:4_000};
+function schedule(force=false):Promise<void>{
+  if(running||Date.now()-lastTry<(force?BETWEEN.asked:BETWEEN.own)||(!force&&state&&!state.problem&&state.lastScan<=Date.now()&&Date.now()-state.lastScan<300000))return Promise.resolve();
   lastTry=Date.now();
-  running=scan().catch(()=>{state={...(state||empty()),problem:'Scan interrupted. Check the last successful timestamp.'}}).finally(()=>{running=undefined});
+  return new Promise(first=>{
+    running=scan(first).catch(()=>{state={...(state||empty()),problem:'Scan interrupted. Check the last successful timestamp.'}}).finally(()=>{running=undefined;first()});
+  });
 }
 let timer:NodeJS.Timeout|undefined;
 export function startCommandCenter(){
   if(timer)return;
   // Right after a restart every source is being read at once and looks slow. Three minutes later the first scan sees how it really is.
-  setTimeout(()=>schedule(),180000).unref();
-  timer=setInterval(()=>schedule(),60000);
+  setTimeout(()=>void schedule(),180000).unref();
+  timer=setInterval(()=>void schedule(),60000);
   timer.unref();
 }
 export function commandCenterRouter(guard:RequestHandler){
@@ -169,10 +205,14 @@ export function commandCenterRouter(guard:RequestHandler){
   const send:RequestHandler=async(req,res)=>{
     res.set('Cache-Control','no-store');
     try{
+      await current();
+      const asked=req.method==='POST';
+      const first=schedule(asked);
+      // The first answer takes milliseconds; a busy server does not keep the button waiting for it.
+      if(asked)await Promise.race([first,new Promise(ok=>setTimeout(ok,900).unref())]);
       const s=await current();
-      schedule(req.method==='POST');
       const {visitors,areas,findings}=primeSight.report();
-      res.json({ok:true,state:s,running:!!running,saveFailed,performance:{visitors,areas,findings},builder:builderReport()});
+      res.json({ok:true,state:s,running:!!running,steps,saveFailed,performance:{visitors,areas,findings},builder:builderReport()});
     }catch{res.status(503).json({ok:false,error:'Scan storage unavailable'})}
   };
   r.get('/',send);

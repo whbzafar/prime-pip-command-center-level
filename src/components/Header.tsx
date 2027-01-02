@@ -293,7 +293,8 @@ export const Header: React.FC<HeaderProps> = ({
     fit(); const watch = new ResizeObserver(fit); watch.observe(el); return () => watch.disconnect();
   }, [currentUser?.id]);
   const quick = React.useRef<HTMLDivElement>(null);
-  React.useEffect(() => { quick.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [activeTab]);
+  // After the new screen has been painted: measuring in the middle of a switch made the browser lay out the whole page a second time.
+  React.useEffect(() => { const t = setTimeout(() => quick.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }), 200); return () => clearTimeout(t); }, [activeTab]);
   const openSessions = marketSessions.filter((s) => s.isOpen);
 
   return (
