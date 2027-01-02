@@ -179,3 +179,18 @@ it('discovers fixed same-market timeframes before the first chart evaluation',as
   const sample = ['"D"', '"240"', '"D"', 'interval'].map(tf=>'request.security(syminfo.tickerid, '+tf+', close)').join('\n');
   expect(needsFor(sample)).toEqual([{symbol:'$SYM',timeframe:'D'},{symbol:'$SYM',timeframe:'240'}]);
 });
+
+it('keeps the chart-only SBT private and leaves the scanner record intact',async()=>{
+  const {upsertScript,getScript}=await import('./pineStore');
+  const chartId='ppfx_sbt_chart', scannerId='ppfx_sbt_levels';
+  await upsertScript({id:scannerId,name:'SBT scanner',source:SRC,published:false},'admin');
+  await upsertScript({id:chartId,name:'SBT chart',source:SRC,published:false},'admin');
+  const library=async(who:string)=>(await (await call(who,'GET','/api/pine/scripts')).json()).scripts;
+  await memGrants.set('s1',true);
+  const scripts=await library('student');
+  expect(scripts.some((s:any)=>s.id===chartId&&!s.source)).toBe(true);
+  expect(scripts.some((s:any)=>s.id===scannerId)).toBe(false);
+  expect((await library('suspended')).some((s:any)=>s.id===chartId)).toBe(false);
+  expect((await call('student','POST','/api/pine/prepare',{id:scannerId})).status).toBe(404);
+  expect((await getScript(scannerId))?.source).toBe(SRC);
+});

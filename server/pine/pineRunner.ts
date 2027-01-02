@@ -113,7 +113,7 @@ export function recordNeeds(source: string, symbol: string, need: SeriesNeed[]) 
 }
 export function needsFor(source:string, timeframe='', inputs:Record<string,any>={}) {
   const panel = structurePanel(source);
-  if(panel && !panel.scanner) return panelFrames(timeframe,inputs).map(({tf})=>({symbol:'$SYM',timeframe:tf,range:{limit:inputs.mtfBars||500}} as SeriesNeed));
+  if(panel && !panel.scanner) return panelFrames(timeframe,inputs,panel.exact).map(({tf})=>({symbol:'$SYM',timeframe:tf,range:{limit:inputs.mtfBars||500}} as SeriesNeed));
   const hints = [...(needHints.get(sourceKey(source)) || [])];
   // On cold start there is no previous run. Only hint literal, same-market
   // requests. Dynamic requests still use the engine's normal discovery path.
@@ -180,8 +180,9 @@ export async function runScriptInProcess(input: RunInput): Promise<RunOutput> {
     const values = {...input.inputs};
     for (let i=0;i<12;i++) values['ppSeries'+i]=0;
     if (panel.scanner) values.statusMode='Hide';
-    const frames=panelFrames(input.market.timeframe,values);
-    const limit=Math.max(300,Math.min(5000,Number(values.mtfBars)||500));
+    const frames=panelFrames(input.market.timeframe,values,panel.exact);
+    const limit=panel.exact ? (values.useDR || values.maxScan===0 ? MAX_BARS :
+      Math.min(MAX_BARS,300+Math.max(0,Number(values.maxScan??1000)))) : Math.max(300,Math.min(5000,Number(values.mtfBars)||500));
     const symbol=input.market.symbol.replace(/^[^:]+:/,'');
     for(const {tf} of frames){
       if (!Object.hasOwn(supplied,seriesKey(symbol,tf)))
@@ -192,7 +193,7 @@ export async function runScriptInProcess(input: RunInput): Promise<RunOutput> {
       const history=cleanBars(supplied[seriesKey(symbol,tf)]).slice(-limit);
       if(!history.length) { warnings.push(tf+' structure unavailable'); continue; }
       const out=await runScriptInProcess({source:panel.tiny,market:{...input.market,timeframe:tf},
-        bars:history,inputs:{mssN:values.mssN??2}});
+        bars:history,inputs:panel.exact ? input.inputs : {mssN:values.mssN??2}});
       const direction=Number(out.model?.tables?.[0]?.cells?.[0]?.[0]?.text);
       if(out.ok && [-1,0,1].includes(direction)) values['ppSeries'+index]=direction;
       else warnings.push(tf+' structure unavailable');

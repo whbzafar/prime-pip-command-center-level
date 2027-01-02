@@ -24,7 +24,7 @@ type UserLike = ({ id: string; username?: string; role?: string; isDeveloper?: b
 export const isPineAdmin = (u: UserLike) => Boolean(u && (u.isDeveloper || u.role === 'ADMIN' || u.role === 'DEVELOPER'));
 
 const studentError = 'The indicator could not run right now.';
-const isSbt = (s: { name: string; id?:string }) => s.id === 'ppfx_sbt_levels' || /\bSBT\b/i.test(s.name);
+const isSbt = (s: { name: string; id?:string }) => s.id === 'ppfx_sbt_chart' || s.id === 'ppfx_sbt_levels' || /\bSBT\b/i.test(s.name);
 
 export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, grants: GrantStore = sbtGrants) {
   const r = Router();
@@ -55,7 +55,7 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
     return end > Date.now() ? end : null;
   }
   const current = (rows: Awaited<ReturnType<typeof readScripts>>) =>
-    rows.find(s => s.id === 'ppfx_sbt_levels') ?? rows.filter(isSbt).sort((a,b)=>b.updatedAt-a.updatedAt)[0];
+    rows.find(s => s.id === 'ppfx_sbt_chart') ?? rows.find(s => s.id === 'ppfx_sbt_levels') ?? rows.filter(isSbt).sort((a,b)=>b.updatedAt-a.updatedAt)[0];
 
   const library = async (req: Request, res: Response) => {
     const user = await auth(req, res); if (!user) return;
@@ -92,6 +92,7 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
     const user = await auth(req, res); if (!user) return;
     if (!isPineAdmin(user)) return res.status(403).json({ ok: false, error: 'Only the administrator can add or change indicator code.' });
     try {
+      if (['ppfx_sbt_chart','ppfx_sbt_levels'].includes(req.body?.id)) return res.status(403).json({error:'Use private SBT upload.'});
       if (req.body?.id && isSbt(await getScript(String(req.body.id)) ?? {name:''})) return res.status(403).json({error:'Use private SBT upload.'});
       const rec = await upsertScript(req.body || {}, user.username || user.id);
       return res.json({ ok: true, script: isSbt(rec) ? toPublic(rec) : rec });

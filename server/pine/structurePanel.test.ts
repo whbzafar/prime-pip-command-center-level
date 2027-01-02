@@ -15,3 +15,9 @@ describe('private status panel',()=>{
     expect(structurePanel('indicator("other")')).toBeUndefined();
   });
 });
+
+it('includes monthly in exact-mode defaults and preserves explicit settings',()=>{
+  expect(panelFrames('60',{},true).map(f=>f.tf)).toEqual(['M','W','D','240']);
+  expect(panelFrames('60',{tfMN:false,tfM1:true},true).map(f=>f.tf)).toEqual(['W','D','240','1']);
+  expect(structurePanel('indicator("SBT")')).toBeUndefined();
+});
