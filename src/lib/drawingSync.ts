@@ -45,6 +45,14 @@ async function send(key:string,job:Job,closing=false){
       method:'PUT',credentials:'include',keepalive:closing&&new Blob([body]).size<60000,
       headers:{'Content-Type':'application/json'},body
     })
+    if(res.status===409||res.status===413||res.status===400){
+      if(queue.get(key)===job){
+        queue.delete(key)
+        cache=undefined
+        status(job,res.status===409?'Newer cloud version · reopen pair to compare':res.status===413?'Cloud limit · export this chart':'Cloud save rejected · check device clock and symbol')
+      }
+      return
+    }
     if(!res.ok||!(await res.json()).ok)throw Error('Sync failed')
     if(queue.get(key)===job){queue.delete(key);status(job,'')}
     if(cache?.user===job.user)cache=undefined
@@ -63,6 +71,6 @@ export function pushRemote(t:string,json:string,at=localAt(t)||Date.now()){
   schedule(key,{user:owner(),t,json,at,attempt:0},450)
 }
 export function flushRemote(){
-  for(const [key,job] of queue)if(job.timer!==undefined||job.attempt>4)void send(key,job,true)
+  for(const [key,job] of queue)if(job.timer!==undefined)void send(key,job,true)
 }
 if(typeof window!=='undefined')window.addEventListener('online',flushRemote)

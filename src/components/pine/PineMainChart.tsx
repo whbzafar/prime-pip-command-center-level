@@ -262,7 +262,7 @@ export const PineMainChart: React.FC<{
         allowEmpty.current = false;
         if(stored)setSavedAt(at);
       }
-      localStorage.setItem(TOOLS_KEY, JSON.stringify(chart.drawings.toolDefaults?.() || {}));
+      localStorage.setItem(TOOLS_KEY+":"+account.current, JSON.stringify(chart.drawings.toolDefaults?.() || {}));
     } catch { setSaveError('Local storage unavailable') }
   }, []);
   const loadDrawings = useCallback((t: string) => {
@@ -436,7 +436,7 @@ export const PineMainChart: React.FC<{
       try { const st: any = (w as any).getState?.(); if (st && !(st.timeframeFavorites || []).length ) { (w as any).applyState?.({ ...st, timeframeFavorites: TV_TIMEFRAMES }); } } catch { /* ignore */ }
       // Shared link: bring in the sender's indicators, chart look and drawings (symbol / timeframe / data feed stay the viewer's own).
       try { const ss = sharedStateRef.current; if (ss?.charts?.[0]) { const cur: any = (w as any).getState?.(); const c0 = cur?.charts?.[0]; if (c0) { const { symbol: _s, provider: _p, timeframe: _t, bars: _b, id: _i, ...rest } = ss.charts[0]; (w as any).applyState?.({ ...cur, charts: [{ ...c0, ...rest, id: c0.id, symbol: c0.symbol, provider: c0.provider, timeframe: c0.timeframe, bars: c0.bars }, ...cur.charts.slice(1)] }); } } } catch { /* the snapshot still shows everything */ }
-      try { const tools = JSON.parse(localStorage.getItem(TOOLS_KEY) || 'null'); if (tools) chart.drawings?.setToolDefaults?.(tools); } catch { /* ignore */ }
+      try { const tools = JSON.parse(localStorage.getItem(TOOLS_KEY+':'+account.current) || localStorage.getItem(TOOLS_KEY) || 'null'); if (tools) chart.drawings?.setToolDefaults?.(tools); } catch { /* ignore */ }
       // Chart look (background colour, grid, candle colours, …) from Settings → Canvas, kept across pairs and visits.
       try { const cfg = JSON.parse(localStorage.getItem(LOOK_KEY) || 'null'); if (cfg) chart.renderer?.applyConfig?.(cfg); } catch { /* ignore */ }
       applyGrid(chart);
@@ -465,7 +465,7 @@ export const PineMainChart: React.FC<{
       if (m.timeframe) cbs.current.onIntervalChange?.(normTf(String(m.timeframe)));
     });
     const offs = ['drawing:created', 'drawing:edited', 'drawing:removed', 'drawing:defaults'].map(event => chart.on?.(event, () => {
-      if (event === 'drawing:removed') allowEmpty.current = !chart.drawings.all().length;
+      if (event === 'drawing:removed' && loadedFor.current && loadedFor.current===tickerRef.current) allowEmpty.current = !chart.drawings.all().length;
       queueMicrotask(saveDrawings);
     }));
     const autosave = window.setInterval(saveDrawings, 2000); // also catches Undo / Redo

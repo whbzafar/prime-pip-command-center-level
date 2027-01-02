@@ -82,7 +82,7 @@ export function registerChartShareRoutes(app: Express, requireMember: RequestHan
 
 /**
  * Per-student drawing auto-save: every member's chart drawings (one document per symbol) follow the account, so they
- * come back on any device and after the browser cache is cleared. One private-store list per member.
+ * come back on any device and after the browser cache is cleared. One private record per account and ticker, with legacy list reads.
  */
 const DRAW_MAX_DOC = 400_000;
 const pairKey=(req:any,t:string)=>'chartv3_'+createHash('sha256').update(JSON.stringify([req.currentUser.id,t])).digest('hex');

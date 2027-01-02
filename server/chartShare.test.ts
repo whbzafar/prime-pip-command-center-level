@@ -6,7 +6,7 @@ let dir:string;
 vi.mock('./dataPath.js',()=>({getDataDir:()=>dir}));
 import express from 'express';
 import type {AddressInfo} from 'node:net';
-import {registerChartShareRoutes} from './chartShare';
+import {registerChartShareRoutes,registerDrawingSyncRoutes} from './chartShare';
 
 vi.mock('./durableStore.js',()=>({
   durableEnabled:false,privateListGet:async(k:string)=>records.get(k)||[],
@@ -46,7 +46,7 @@ it('retains older drawings after crossing 2MB and isolates users',async()=>{
  const app=express()
  app.use(express.json({limit:'500kb'}))
  let user='student-A'
- registerChartShareRoutes(app,(req:any,_res,next)=>{req.currentUser={id:user};next()})
+ registerDrawingSyncRoutes(app,(req:any,_res,next)=>{req.currentUser={id:user};next()})
  const server=app.listen(0)
  try{
  const url='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/api/charts/drawings'
