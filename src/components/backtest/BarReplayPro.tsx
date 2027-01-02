@@ -34,7 +34,7 @@ function ensureLevelOverlay() {
       const color = ext.color || '#94a3b8';
       // Rough label width (11px bold font) so the drag handle sits just left of the label.
       const labelW = label.length * 6.4 + 14;
-      const right = bounding.width * (ext.fraction ?? 1) - 8;
+      const right = Math.min(bounding.width-8, Math.max(labelW+40, bounding.width * (ext.fraction ?? 1) - 8));
       const hx = Math.max(16, right - labelW - 14);
       return [
         { type: 'line', attrs: { coordinates: [{ x: 0, y: c.y }, { x: bounding.width, y: c.y }] }, styles: { style: 'dashed', color, size: 1.5, dashedValue: [6, 4] }, ignoreEvent: false },
@@ -640,14 +640,17 @@ export const BarReplayPro: React.FC = () => {
   const gain = plan ? calcPnl(entry, plan.side, expected, plan.tp, size) : 0;
   const validSize = Number.isFinite(size) && size >= 0.01;
 
+  const distance = (v:number) => Number((Math.abs(expected-v)/pip).toFixed(2))+' pips';
+  const cash = (v:number) => (ccy==='USD'?'$':'')+fmtMoney(Math.abs(v))+(ccy==='USD'?'':' '+ccy);
   function draft(side: Side) {
     if (!lastBar) return;
     setPlaying(false);
     const trigger = plan?.trigger ?? Number(lastBar.close.toFixed(digits));
     const spread = Number((spreadPips * pip).toFixed(digits));
     const price = trigger + (side === 1 ? spread : 0);
-    const stop = Math.max((slPips || 20) * pip, spread + 10 ** -digits);
-    const target = (tpPips || 40) * pip;
+    const prior = plan && fillPrice(plan);
+    const stop = plan && prior ? Math.abs(prior-plan.sl) : Math.max((slPips || 20) * pip, spread + 10 ** -digits);
+    const target = plan && prior ? Math.abs(prior-plan.tp) : (tpPips || 40) * pip;
     const o = moveLine({ side, trigger, spread, sl: price - side * stop, tp: price + side * target }, 'trigger', trigger, digits);
     if (!o) { setNotice('Reduce the stop or target distance for this instrument.'); return; }
     setNotice(null);
@@ -667,21 +670,38 @@ export const BarReplayPro: React.FC = () => {
     const bar = barsRef.current[cursorRef.current];
     if (!chart || !plan || !bar) return;
     ensureLevelOverlay();
-    const ids = (['trigger', 'sl', 'tp'] as const).map((key, i) => {
+    let frame = 0;
+    let previewEntry = expected;
+    const ids: string[] = (['trigger', 'sl', 'tp'] as const).map((key, i) => {
       const color = ['#38bdf8', '#fb7185', '#34d399'][i];
       const title = key === 'trigger' ? (plan.side === 1 ? 'BUY' : 'SELL') : key.toUpperCase();
       return chart.createOverlay({
         name: 'ppfxLevel', groupId: 'replay-position', lock: !!plan.placed,
         points: [{ timestamp: bar.timestamp, value: plan[key] }],
-        extendData: { color, fraction: [0.67, 0.34, 1][i], label: (v: number) => title + ' ' + v.toFixed(digits) },
+        extendData: { color, fraction: [0.67, 0.34, 1][i], label: (v: number) => title + ' ' + v.toFixed(digits) + (key==='trigger' ? '' : ' · '+Number((Math.abs(previewEntry-v)/pip).toFixed(2))+' pips'+(validSize?' · '+(key==='sl'?'−':'+')+cash(calcPnl(entry,plan.side,previewEntry,v,size)):'')) },
+        onPressedMoving: (ev:any) => {
+          if (key==='trigger' && !plan.placed && !frame) {
+            frame = requestAnimationFrame(() => {
+              frame = 0;
+              if (planRef.current!==plan) return;
+              const moved=moveLine(plan,key,ev.overlay.points[0].value,digits);
+              if (!moved) return;
+              previewEntry = fillPrice(moved);
+              for (const [index,level] of (['sl','tp'] as const).entries()) {
+                chart.overrideOverlay({id:ids[index+1],points:[{timestamp:bar.timestamp,value:moved[level]}]});
+              }
+            });
+          }
+          return false;
+        },
         onPressedMoveEnd: (ev: any) => {
           if (planRef.current === plan) editLine(key, ev.overlay.points[0].value);
           return false;
         },
       }) as string;
     });
-    return () => { for (const id of ids) if (id) chart.removeOverlay(id); };
-  }, [plan, digits]);
+    return () => { cancelAnimationFrame(frame); for (const id of ids) if (id) chart.removeOverlay(id); };
+  }, [plan, digits, size]);
 
   function placeLine() {
     const bar = barsRef.current[cursorRef.current];
@@ -815,8 +835,8 @@ export const BarReplayPro: React.FC = () => {
               </div>
               <div className="flex flex-wrap gap-x-3 gap-y-1 my-1.5 tabular-nums" role="status">
                 <b className="text-sky-300">{plan.placed ? 'Waiting for touch' : 'Draft'} · Est. entry {expected.toFixed(digits)}</b>
-                {validSize ? <><span>{size.toFixed(2)} lots</span><span className="text-rose-300">Risk −{fmtMoney(unitLoss * size)} {ccy}</span>
-                  <span className="text-emerald-300">Target +{fmtMoney(gain)} {ccy}</span><span>R:R 1:{(gain / (unitLoss * size)).toFixed(2)}</span></> : 'Risk budget below minimum lot size'}
+                {validSize ? <><span>{size.toFixed(2)} lots</span><span className="text-rose-300">SL −{cash(unitLoss * size)} · {distance(plan.sl)}</span>
+                  <span className="text-emerald-300">TP +{cash(gain)} · {distance(plan.tp)}</span><span>R:R 1:{(gain / (unitLoss * size)).toFixed(2)}</span></> : 'Risk budget below minimum lot size'}
               </div>
               <p className="text-slate-400">{plan.placed ? 'Play or step to test the order. Gaps fill at the opening quote.' : 'Drag the blue trigger, red stop or green target. Placing at the current price fills immediately.'} Chart bid triggers orders. Buys add {plan.spread.toFixed(digits)} spread.</p>
             </section>
@@ -830,7 +850,7 @@ export const BarReplayPro: React.FC = () => {
           )}
           {error && <div className="px-3 py-2 text-[12px] text-rose-200 bg-rose-500/10 border-b border-rose-500/20 flex items-start gap-2"><span className="flex-1">{error}</span><button type="button" aria-label="Dismiss" onClick={() => setError(null)} className="text-rose-300 hover:text-white cursor-pointer"><X className="w-3.5 h-3.5" /></button></div>}
           {notice && !error && <div className="px-3 py-1.5 text-[11.5px] text-amber-200 bg-amber-500/10 border-b border-amber-500/20">{notice}</div>}
-          <div className={`relative z-0 ${fullscreen ? 'flex-1 min-h-0' : 'h-[420px] md:h-[560px]'}`}>
+          <div className={`relative z-0 ${fullscreen ? 'flex-1 min-h-0' : 'min-h-[460px] md:min-h-[590px] flex-1'}`}>
             <ProDrawingToolbar getChart={getChart} replay clearUserDrawings={clearDrawings}/>
             <div ref={chartHost} className="absolute inset-y-0 right-0 left-12" />
             <span role="status" className="absolute pointer-events-none left-14 bottom-1 z-10 bg-slate-950/80 rounded px-2 py-1 text-[10px] text-cyan-100">{drawingStatus}</span>
@@ -841,6 +861,17 @@ export const BarReplayPro: React.FC = () => {
               <ChevronsRight className="w-4 h-4" />
             </button>
           </div>
+          <footer className="shrink-0 flex flex-wrap gap-x-5 gap-y-1 border-t border-slate-700 bg-slate-900 px-4 py-3 text-xs tabular-nums text-slate-200">
+            <strong>{ticker} · {periodText}</strong>
+            {plan ? <>
+              <span className="text-sky-300">{plan.placed?'Waiting':'Preview'} · {plan.side===1?'Buy':'Sell'} at {expected.toFixed(digits)}</span>
+              <span className="text-rose-300">SL {plan.sl.toFixed(digits)} · {distance(plan.sl)} {validSize&&'−'+cash(unitLoss*size)}</span>
+              <span className="text-emerald-300">TP {plan.tp.toFixed(digits)} · {distance(plan.tp)} {validSize&&'+'+cash(gain)}</span>
+            </> : <>
+              <span>Balance {fmtMoney(balanceNow)} {ccy}</span><span>Open P&amp;L {fmtMoney(floating)} {ccy}</span>
+              <span>{positions.length} open · {closed.length} closed</span>
+            </>}
+          </footer>
           <div className="h-1 bg-slate-800"><div className="h-full bg-cyan-500 transition-all" style={{ width: `${progress}%` }} /></div>
         </div>
 

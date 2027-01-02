@@ -25,3 +25,14 @@ describe('learning loop', () => {
     expect((await L.adviceFor('make a snake game with touch controls')).exemplar?.title).toBe('Neon snake'); expect((await L.adviceFor('weather dashboard')).exemplar).toBeNull(); expect((await L.stats()).exemplars).toBe(2);
   });
 });
+
+it('pauses repeatedly failing guidance and requires a fresh observation to retry',async()=>{
+ let now=100
+ const loop=new LearningLoop(new MemKv(),()=>now)
+ const failed=result(['fits a phone screen (no sideways scroll at 390 px)'])
+ for(let i=0;i<10;i++)await loop.record('test',failed,(await loop.adviceFor('test')).lessons)
+ expect((await loop.adviceFor('test')).lessons).toEqual([])
+ now+=86400001
+ await loop.record('test',failed,[])
+ expect((await loop.adviceFor('test')).lessons).toHaveLength(1)
+})

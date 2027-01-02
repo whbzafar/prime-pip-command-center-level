@@ -8,7 +8,7 @@ import type { BuildResult } from './buildEngine.js';
  *  • Each lesson keeps its own before/after failure rate, so anyone can see whether it actually helped.
  *  • Builds that passed every check become EXEMPLARS, retrieved for similar future requests as a worked reference.
  */
-export interface Lesson { id: string; pattern: string; guidance: string; seen: number; activeSince: number | null; before: { runs: number; fails: number }; after: { runs: number; fails: number } }
+export interface Lesson { suspendedUntil?: number; id: string; pattern: string; guidance: string; seen: number; activeSince: number | null; before: { runs: number; fails: number }; after: { runs: number; fails: number } }
 export interface Exemplar { id: string; request: string; title: string; kind: string; words: string[]; index: string; files: Array<{ path: string; bytes: number }>; at: number }
 export interface BuildRecord { at: number; request: string; kind: string; engine: string; firstTryOk: boolean; finalOk: boolean; rounds: number; firstFails: string[] }
 
@@ -43,7 +43,15 @@ export class LearningLoop {
       const hit = p.test(firstFails, errors); const cur = (await this.lessons.get(p.id))?.value || { id: p.id, pattern: p.id, guidance: p.guidance, seen: 0, activeSince: null, before: { runs: 0, fails: 0 }, after: { runs: 0, fails: 0 } };
       const was = cur.activeSince !== null && usedLessons.includes(cur.guidance); const n: Lesson = { ...cur, guidance: p.guidance, seen: cur.seen + (hit ? 1 : 0) };
       if (was) n.after = { runs: n.after.runs + 1, fails: n.after.fails + (hit ? 1 : 0) }; else n.before = { runs: n.before.runs + 1, fails: n.before.fails + (hit ? 1 : 0) };
-      if (n.activeSince === null && n.seen >= 2) n.activeSince = this.now();
+      // Re-evaluate repeatedly unsuccessful guidance with fresh observations.
+      if (was && n.after.runs >= 8 && n.after.fails/n.after.runs >= 0.75) {
+        n.activeSince = null;
+        n.suspendedUntil = this.now() + 86400000;
+      } else if (hit && n.activeSince === null && n.seen >= 2 && this.now() >= (n.suspendedUntil || 0)) {
+        n.activeSince = this.now();
+        n.after = {runs:0,fails:0};
+        delete n.suspendedUntil;
+      }
       if (hit || was || n.seen) await this.lessons.put(p.id, n, { by: 'learning', reason: hit ? 'pattern observed' : 'run counted' });
     }
     if (r.verification.ok && r.project.files.length) {

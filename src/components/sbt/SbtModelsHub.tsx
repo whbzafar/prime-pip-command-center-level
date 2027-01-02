@@ -1,3 +1,4 @@
+import {consumeModel} from '../../utils/primeSbt';
 import React, { useState, useEffect } from 'react';
 import {
   AUTHORITATIVE_SBT_MODELS,
@@ -197,6 +198,21 @@ export const SbtModelsHub: React.FC = () => {
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [isFullscreenModelOpen, setIsFullscreenModelOpen] = useState(false);
 
+  useEffect(()=>{
+    const select=()=>{
+      const id=consumeModel()
+      const m=AUTHORITATIVE_SBT_MODELS.find(x=>x.id===id)
+      if(!m)return
+      setActiveView(m.id as SbtHubView)
+      setActiveVariationId(m.variations?.[0]?.id)
+      setDisplayMode('VECTOR_STUDIO')
+      setSearchQuery('')
+      setCategoryFilter('ALL')
+    }
+    select()
+    window.addEventListener('prime-sbt-diagram',select)
+    return ()=>window.removeEventListener('prime-sbt-diagram',select)
+  },[])
   // Persisted studied models tracking
   const [studiedModels, setStudiedModels] = useState<string[]>(() => {
     try {
