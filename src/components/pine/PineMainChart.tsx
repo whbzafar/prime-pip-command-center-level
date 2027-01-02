@@ -14,7 +14,7 @@
  * Students' indicators run on the server (RemotePineEngine) — their browser never receives the
  * code. The administrator's scripts and drafts run locally in a worker.
  */
-import { drawingKey, owner, fetchRemote, pushRemote, flushRemote, localAt, markLocal } from '../../lib/drawingSync';
+import { pendingDrawing, drawingKey, owner, fetchRemote, pushRemote, flushRemote, localAt, markLocal } from '../../lib/drawingSync';
 import { proChartImage } from '../../utils/chartSnapshot';
 import { ShareChartButton } from '../ShareChartButton';
 import { IND_CATS, indCategory } from '../../utils/indicatorCategories';
@@ -214,6 +214,15 @@ export const PineMainChart: React.FC<{
   const account=useRef(owner())
   const generation=useRef(0)
   const [saveError,setSaveError]=useState('')
+  const [cloud,setCloud]=useState('')
+  useEffect(()=>{
+    const handler=(event:Event)=>{
+      const d=(event as CustomEvent).detail
+      if(d.user===account.current&&d.t===tickerRef.current)setCloud(d.message)
+    }
+    window.addEventListener('ppfx-sync-status',handler)
+    return ()=>window.removeEventListener('ppfx-sync-status',handler)
+  },[])
   const loadedFor = useRef<string>('');
   const allowEmpty = useRef(false);
   const [clearAsk, setClearAsk] = useState(false);
@@ -246,6 +255,7 @@ export const PineMainChart: React.FC<{
         try{localStorage.setItem(DRAW_KEY(t),s);stored=true}catch{}
         const at=stored?markLocal(t):Date.now()
         pushRemote(t,s,at)
+        setCloud('Saving…')
         setSaveError(stored?'':'Browser storage full · local save failed')
         savedJson.current=s;
         lastGood.current = { t, json: s, n: all.length };
@@ -262,9 +272,10 @@ export const PineMainChart: React.FC<{
     allowEmpty.current=false
     loadedFor.current=''
     setSavedAt(null)
+    setCloud(!sharedRef.current&&pendingDrawing(t)?'Saving…':'')
     setSaveError('')
     try {
-      const raw = sharedRef.current ? JSON.stringify(sharedRef.current) : localStorage.getItem(DRAW_KEY(t));
+      const raw = sharedRef.current ? JSON.stringify(sharedRef.current) : pendingDrawing(t)?.json ?? localStorage.getItem(DRAW_KEY(t));
       chart.drawings.fromJSON(raw ? JSON.parse(raw) : null);
       savedJson.current = JSON.stringify(chart.drawings.toJSON());
       lastGood.current = { t, json: savedJson.current, n: (chart.drawings.all?.() || []).length };
@@ -274,14 +285,14 @@ export const PineMainChart: React.FC<{
     if (!sharedRef.current && !viewOnlyRef.current) {
       const mine = savedJson.current; const myAt = localAt(t);
       if(myAt)setSavedAt(myAt)
-      const tryRemote = (left: number) => void fetchRemote().then((m) => {
+      const tryRemote = (left: number) => void fetchRemote(left!==4,t).then((m) => {
         if (tickerRef.current !== t || loadedFor.current !== t || token!==generation.current || account.current!==owner() || ws.current?.chart!==chart) return;
-        if (!m) { if (left > 0) window.setTimeout(() => tryRemote(left - 1), 4000); return; }
+        if (!m) { if(!left)setCloud("Cloud restore unavailable"); if (left > 0) window.setTimeout(() => tryRemote(left - 1), 4000); return; }
         // Never replace work performed while the network read was pending.
         if(savedJson.current!==mine || localAt(t)!==myAt || JSON.stringify(chart.drawings.toJSON())!==mine)return
         const r = m[t];
         const c: any = ws.current?.chart;
-        if (r && r.doc && r.at > myAt && c?.drawings && savedJson.current === mine) {
+        if (r && r.doc && !pendingDrawing(t) && r.at > myAt && c?.drawings && savedJson.current === mine) {
           try { c.drawings.fromJSON(r.doc); savedJson.current = JSON.stringify(c.drawings.toJSON()); lastGood.current = { t, json: savedJson.current, n: (c.drawings.all?.() || []).length }; localStorage.setItem(DRAW_KEY(t), savedJson.current); markLocal(t, r.at);setSavedAt(r.at); } catch { /* keep local */ }
         } else if (mine && (!r || r.at < myAt) && (myAt>0||countOf(JSON.parse(mine))>0)) pushRemote(t, mine);
       });
@@ -522,6 +533,7 @@ export const PineMainChart: React.FC<{
     if (!pairChanged && !timeframeChanged) return;
     saveDrawings();
     if (pairChanged) {
+      loadedFor.current=""
       markOnScreen(tickerRef.current, false);
       tickerRef.current = entry.ticker;
       markOnScreen(entry.ticker, true);
@@ -761,7 +773,7 @@ export const PineMainChart: React.FC<{
       {ready && viewOnly && <div className="pointer-events-none absolute bottom-1.5 right-20 z-20 rounded px-1.5 py-0.5 text-[10px] font-semibold text-cyan-300">Shared chart · view only</div>}
       {ready && !viewOnly && (
         <div data-testid="pro-autosave" title="Drawings, tool settings, favourites and chart look are saved automatically in this browser" className="pointer-events-none absolute bottom-1.5 right-20 z-20 rounded px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 bg-white/80">
-          {saveError||'● Auto-save on'}{!saveError&&savedAt ? ` · local ${new Date(savedAt).toLocaleTimeString()}` : ''}
+          {saveError||cloud||'● Auto-save on'}{!saveError&&savedAt ? ` · local ${new Date(savedAt).toLocaleTimeString()}` : ''}
         </div>
       )}
       {ready && <AlertOverlay wrap={wrap} host={host} chartRef={ws} ticker={tickerRef.current || entry.ticker} digits={digits} panel={panel} setPanel={setPanel} />}

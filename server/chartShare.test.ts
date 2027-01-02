@@ -9,8 +9,8 @@ import type {AddressInfo} from 'node:net';
 import {registerChartShareRoutes} from './chartShare';
 
 vi.mock('./durableStore.js',()=>({
-  durableEnabled:false,privateListGet:async()=>null,
-  privateListUpdate:async()=>{throw Error('no store')}
+  durableEnabled:false,privateListGet:async(k:string)=>records.get(k)||[],
+  privateListUpdate:async(k:string,fn:any)=>{const v=fn(records.get(k)||[]);records.set(k,v);return v}
 }));
 it('round trips marked broker charts and rejects missing captures',async()=>{
   dir=mkdtempSync(join(tmpdir(),'chart-links-'));
@@ -40,3 +40,22 @@ it('round trips marked broker charts and rejects missing captures',async()=>{
     }
   } finally {server.close();rmSync(dir,{recursive:true,force:true})}
 });
+
+const records=new Map<string,any[]>()
+it('retains older drawings after crossing 2MB and isolates users',async()=>{
+ const app=express()
+ app.use(express.json({limit:'500kb'}))
+ let user='student-A'
+ registerChartShareRoutes(app,(req:any,_res,next)=>{req.currentUser={id:user};next()})
+ const server=app.listen(0)
+ try{
+ const url='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/api/charts/drawings'
+ const save=(i:number,at:number)=>fetch(url+'/EURUSD'+i,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({doc:{lines:'x'.repeat(310000)},at})})
+ for(let i=0;i<8;i++)expect((await save(i,100)).ok).toBe(true)
+ expect((await save(0,50)).status).toBe(409)
+ const read=async()=> (await (await fetch(url+'?ticker=EURUSD0')).json()).docs
+ expect((await read()).EURUSD0.doc.lines.length).toBe(310000)
+ user='student-B'
+ expect(await read()).toEqual({})
+ }finally{server.close()}
+})

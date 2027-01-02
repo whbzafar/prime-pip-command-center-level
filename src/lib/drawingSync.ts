@@ -4,7 +4,7 @@ export const owner=()=>String(getStoredUser()?.id||'guest')
 export const drawingKey=(ticker:string)=>'ppfx:drawings:v2:'+JSON.stringify([owner(),ticker])
 type Remote=Record<string,{doc:unknown;at:number}>
 type Job={user:string;t:string;json:string;at:number;attempt:number;timer?:number}
-let cache:{user:string;request:Promise<Remote|null>;expires:number}|undefined
+let cache:{ticker:string;user:string;request:Promise<Remote|null>;expires:number}|undefined
 const queue=new Map<string,Job>()
 const stamp=(t:string)=>drawingKey(t)+':at'
 export function localAt(t:string){try{return Number(localStorage.getItem(stamp(t)))||0}catch{return 0}}
@@ -12,16 +12,16 @@ export function markLocal(t:string,at=Math.max(Date.now(),localAt(t)+1)){
   try{localStorage.setItem(stamp(t),String(at))}catch{}
   return at
 }
-export function fetchRemote(force=false):Promise<Remote|null>{
+export function fetchRemote(force=false,ticker=""):Promise<Remote|null>{
   const user=owner()
-  if(!force&&cache?.user===user&&cache.expires>Date.now())return cache.request
-  const request=fetch('/api/charts/drawings',{credentials:'include',cache:'no-store'})
+  if(!force&&cache?.ticker===ticker&&cache?.user===user&&cache.expires>Date.now())return cache.request
+  const request=fetch('/api/charts/drawings?ticker='+encodeURIComponent(ticker),{credentials:'include',cache:'no-store'})
     .then(r=>r.ok?r.json():null).then(j=>j?.ok&&owner()===user?j.docs as Remote:null)
     .catch(()=>null).then(docs=>{
       if(!docs&&cache?.request===request)cache=undefined
       return docs
     })
-  cache={user,request,expires:Date.now()+15000}
+  cache={ticker,user,request,expires:Date.now()+15000}
   return request
 }
 function schedule(key:string,job:Job,ms:number){
@@ -29,6 +29,10 @@ function schedule(key:string,job:Job,ms:number){
   queue.set(key,job)
   job.timer=window.setTimeout(()=>void send(key,job),ms)
 }
+function status(job:Job,message:string){
+ if(typeof window?.dispatchEvent==='function')window.dispatchEvent(new CustomEvent('ppfx-sync-status',{detail:{user:job.user,t:job.t,message}}))
+}
+export function pendingDrawing(t:string){return queue.get(drawingKey(t))}
 async function send(key:string,job:Job,closing=false){
   if(queue.get(key)!==job)return
   if(owner()!==job.user){queue.delete(key);return}
@@ -42,10 +46,14 @@ async function send(key:string,job:Job,closing=false){
       headers:{'Content-Type':'application/json'},body
     })
     if(!res.ok||!(await res.json()).ok)throw Error('Sync failed')
-    if(queue.get(key)===job)queue.delete(key)
+    if(queue.get(key)===job){queue.delete(key);status(job,'')}
     if(cache?.user===job.user)cache=undefined
   }catch{
-    if(queue.get(key)===job&&job.attempt++<4)schedule(key,job,1500*2**job.attempt)
+    if(queue.get(key)===job){
+      status(job,'Cloud save pending · retrying')
+      job.attempt=Math.min(6,job.attempt+1)
+      schedule(key,job,1500*2**job.attempt)
+    }
   }
 }
 export function pushRemote(t:string,json:string,at=localAt(t)||Date.now()){

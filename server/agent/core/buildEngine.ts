@@ -52,8 +52,19 @@ export function bundle(p: Project): string {
   const by = new Map(p.files.map((f) => [f.path.replace(/^\.\//, ''), f.content]));
   let html = by.get('index.html') || '';
   html = html.replace(/<link\b[^>]*\brel=["']?stylesheet["']?[^>]*>/gi, (tag) => { const m = tag.match(/\bhref=["']([^"']+)["']/i); const css = m && !/^[a-z]+:|^\/\//i.test(m[1]) ? by.get(m[1].replace(/^\.\//, '')) : undefined; return css === undefined ? tag : `<style>\n${css.replace(/<\/style/gi, '<\\/style')}\n</style>`; });
-  html = html.replace(/<script\b([^>]*)\bsrc=["']([^"']+)["']([^>]*)><\/script>/gi, (tag, a, src, b) => { if (/^[a-z]+:|^\/\//i.test(src)) return tag; const js = by.get(src.replace(/^\.\//, '')); return js === undefined ? tag : `<script${a}${b}>\n${js.replace(/<\/script/gi, '<\\/script')}\n</script>`; });
-  return html;
+  const deferred:string[]=[]
+  html = html.replace(/<script\b([^>]*?)\ssrc\s*=\s*["']([^"']+)["']([^>]*)>\s*<\/script>/gi, (tag,a,src,b)=>{
+    if(/^[a-z]+:|^\/\//i.test(src))return tag
+    const js=by.get(src.split(/[?#]/)[0].replace(/^\.?\//,''))
+    if(js===undefined)return tag
+    const attrs=a+b
+    const script='<script'+attrs+'>\n'+js.replace(/<\/script/gi,'<\\/script')+'\n</script>'
+    if(/\sdefer\b/i.test(attrs)&&!/\btype\s*=\s*["']?module/i.test(attrs)){deferred.push(script);return ''}
+    return script
+  })
+  if(!deferred.length)return html
+  const pos=html.toLowerCase().lastIndexOf('</body>')
+  return pos<0?html+deferred.join('\n'):html.slice(0,pos)+deferred.join('\n')+html.slice(pos);
 }
 
 // ---- headless verification ----

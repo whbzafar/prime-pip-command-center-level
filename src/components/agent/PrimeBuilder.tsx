@@ -27,6 +27,13 @@ export const PrimeBuilder: React.FC = () => {
   useEffect(() => () => clearInterval(timer.current), []);
   useEffect(() => { const on = (e: Event) => { const d = (e as CustomEvent).detail || {}; if (d.target !== 'builder') return; setOpen(true); setText(String(d.text || '')); if (d.autostart) void start(String(d.text || '')); }; window.addEventListener('prime-ask', on); return () => window.removeEventListener('prime-ask', on); }); // re-binds each render so start() sees fresh state
   useAppTester(busy); // the app is tried out here, in the person's own browser
+  const preview=useRef<HTMLIFrameElement>(null)
+  const [failure,failed]=useState(false)
+  useEffect(()=>{
+    function report(e:MessageEvent){if(preview.current&&e.source===preview.current.contentWindow&&e.data==='prime-preview-error')failed(true)}
+    window.addEventListener('message',report)
+    return()=>window.removeEventListener('message',report)
+  },[])
   const poll = (bid: string) => {
     clearInterval(timer.current);
     timer.current = setInterval(async () => {
@@ -35,7 +42,7 @@ export const PrimeBuilder: React.FC = () => {
     }, 1500);
   };
   const start = async (request: string, baseBuildId?: string) => {
-    setErr(''); setRes(null); setSteps([]); setBusy(true);
+    failed(false);setErr(''); setRes(null); setSteps([]); setBusy(true);
     const r = await j('/api/agent/core/build', 'POST', { request, baseBuildId }); if (!r.ok) { setBusy(false); setErr(r.error || 'Could not start the build.'); return; }
     setId(r.buildId); poll(r.buildId);
   };
@@ -68,7 +75,8 @@ export const PrimeBuilder: React.FC = () => {
               </div>
               {res.summary && <p className="text-sm text-slate-300">{res.summary}</p>}
               {res.review?.left?.length > 0 && <p className="text-sm text-amber-200">The reviewer would still improve: {res.review.left.join(' ')}</p>}
-              <iframe title={`Preview of ${res.title}`} sandbox="allow-scripts allow-forms" srcDoc={res.bundled} className="h-[460px] w-full rounded-xl border border-white/10 bg-white" data-testid="pb-preview" />
+              {failure&&<div role="alert" className="rounded-lg bg-amber-900/40 p-3">The preview hit a runtime error. <button className="underline" onClick={()=>start('Repair the preview. Check canvas sizing, script order, initial rendering and storage restrictions. Include a visible start control and test in a sandbox.',id)}>Repair build</button></div>}
+        <iframe ref={preview} title={`Preview of ${res.title}`} sandbox="allow-scripts allow-forms" srcDoc={previewHtml(res.bundled)} className="h-[460px] w-full rounded-xl border border-white/10 bg-white" data-testid="pb-preview" />
               <div className="flex flex-wrap gap-2 text-sm">
                 <button type="button" className="rounded-lg bg-white/10 px-3 py-1.5" onClick={toStudio} data-testid="pb-studio">Open in Build Studio</button>
                 {res.artifacts?.html && <a className="rounded-lg bg-white/10 px-3 py-1.5" href={fileUrl(res.artifacts.html)} download>Download single file</a>}
@@ -91,3 +99,16 @@ export const PrimeBuilder: React.FC = () => {
     </section>
   );
 };
+
+function previewHtml(html:string){
+ const boot=`<script>
+ function previewFailed(){parent.postMessage('prime-preview-error','*')}
+ addEventListener('error',previewFailed);addEventListener('unhandledrejection',previewFailed);
+ for(const key of ['localStorage','sessionStorage']){
+ try{void window[key]}catch{
+ const map=new Map()
+ Object.defineProperty(window,key,{value:{get length(){return map.size},key(i){return Array.from(map.keys())[i]??null},getItem(k){return map.get(String(k))??null},setItem(k,v){map.set(String(k),String(v))},removeItem(k){map.delete(String(k))},clear(){map.clear()}}})
+ }}
+ </script>`
+ return html.replace(/^(\s*(?:<!doctype[^>]*>)?)/i,m=>m+boot)
+}
