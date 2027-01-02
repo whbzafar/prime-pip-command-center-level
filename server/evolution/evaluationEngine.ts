@@ -16,32 +16,9 @@ export interface OutcomeEvaluation {
 
 export class EvaluationEngine {
   public evaluateOutcome(proposalId: string): OutcomeEvaluation {
-    if (proposalId.includes('plcs') || proposalId.includes('cooldown')) {
-      return {
-        proposalId,
-        verdict: 'IMPROVEMENT_CONFIRMED',
-        metricsMeasured: {
-          frictionReduction: '+42% Emotional Pause Adherence',
-          adoptionRate: '88% Active Traders',
-          userSatisfactionDelta: '+18% Post-Loss Emotional Recovery',
-          errorRateChange: '-35% Revenge Rapid Re-Entries',
-        },
-        recommendation: 'PROMOTE_TO_PERMANENT',
-        evaluatedAt: Date.now(),
-      };
-    }
-
-    return {
-      proposalId,
-      verdict: 'IMPROVEMENT_CONFIRMED',
-      metricsMeasured: {
-        frictionReduction: '-62% Order Ticket Setup Time',
-        adoptionRate: '94% Active Traders',
-        userSatisfactionDelta: '+24% Workflow Ease Rating',
-        errorRateChange: '-90% Keying Errors in Position Size',
-      },
-      recommendation: 'PROMOTE_TO_PERMANENT',
-      evaluatedAt: Date.now(),
-    };
+    // A proposal name supplies no measurements. Never approve on that basis.
+    return {proposalId,verdict:'INCONCLUSIVE',recommendation:'CONTINUE_EXPERIMENT',
+      metricsMeasured:{frictionReduction:'Unmeasured',adoptionRate:'Unmeasured',
+        userSatisfactionDelta:'Unmeasured',errorRateChange:'Unmeasured'},evaluatedAt:Date.now()}
   }
 }

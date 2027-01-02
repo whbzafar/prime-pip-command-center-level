@@ -1,10 +1,10 @@
 export function modelQuestion(text:string){
- const all=/\b(?:all\s+(?:10\s+|ten\s+)?(?:sbt\s+)?models|(?:rank|compare)\s+(?:the\s+)?(?:10\s+|ten\s+)?sbt\s+models|most\s+(?:common|frequent)\s+sbt\s+model)\b/i.test(text)
+ const all=/\b(?:(?:which|what)\s+(?:sbt\s+)?models|all\s+(?:10\s+|ten\s+)?(?:sbt\s+)?models|(?:rank|compare)\s+(?:the\s+)?(?:10\s+|ten\s+)?sbt\s+models|most\s+(?:common|frequent)\s+sbt\s+model)\b/i.test(text)
  const m=/\b(?:sbt\s*(?:models?)?|models?)\s*#?\s*\(?\s*(10|[1-9])\b/i.exec(text)
  if(!m&&!all)return
  const number=m?Number(m[1]):1
- const count=/how many|how often|count|times|frequency|occurr|appear|kitni|kitne|کتنی|कितनी/i.test(text)
- const ranking=all&&(count||/\b(?:rank|frequency|most|compare)\b/i.test(text))
+ const count=/history|where|locations?|formed|found|which models|which sbt models|backtest|how many|how often|count|times|frequency|occurr|appear|kitni|kitne|کتنی|कितनी/i.test(text)
+ const ranking=all&&(count||/\b(?:rank|frequency|most|compare|what|which|show)\b/i.test(text))
  if(all&&!ranking)return
  const show=/show|draw|visual|diagram|display|open|dikh|banao/i.test(text)
  if(!count&&!ranking&&/\bmodels?\s*#?\d+\s*(?:,|and|vs\.?|&|or)\s*(?:model\s*)?#?\d+/i.test(text))return
@@ -16,6 +16,7 @@ export function modelQuestion(text:string){
  if(ranking&&!symbol)return
  if((count||ranking)&&new Set(s.match(/\b(?:GOLD|SILVER|BITCOIN|[A-Z]{3}\/?(?:USDT?|EUR|JPY|GBP|CHF|AUD|NZD|CAD)|US30|US100|US500|USOIL|UKOIL|GER40)\b/g)).size>1)return
  if((count||ranking)&&new Set(s.match(/\b(?:MN1|[MHDW]\d+|\d+[HMWD]|DAILY|WEEKLY|MONTHLY|HOURLY)\b/g)).size>1)return
+ if(symbol&&show&&!count&&!ranking&&!/rules?|example|course/i.test(text))return {number,kind:'count',symbol,frame}
  const several=count&&/\bmodels?\s*#?\s*\d+\s*(?:,|and|vs\.?|&|or)\s*(?:model\s*)?#?\d+/i.test(text)
  return {number,kind:ranking||several?'rank':count?'count':show?'show':'rules',symbol,frame}
 }

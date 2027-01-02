@@ -297,9 +297,9 @@ export function getEvolutionStatus(): any {
       featuresTestedCount: status.sandboxEvaluations?.length || 0,
       featuresDeployedCount: status.registeredFeatures?.length || 3,
       featuresRolledBackCount: 0,
-      systemHealth: 'OPTIMAL',
-      securityStatus: 'SECURE',
-      evolutionConfidence: 97,
+      systemHealth: 'UNKNOWN',
+      securityStatus: 'UNVERIFIED',
+      evolutionConfidence: null,
     },
   };
 }
@@ -343,8 +343,8 @@ export function runEvolutionCycle(triggerContext: any = {}): any {
     newProposalsCount: result.newProposalsCount,
     consensusApprovedCount: result.consensusApprovedCount,
     multiAgentEvaluation: {
-      consensusOutcome: 'APPROVED',
-      consensusRationale: 'Unanimous 5-Agent Quorum with AST static sandboxing.',
+      consensusOutcome: 'UNVERIFIED',
+      consensusRationale: 'No verified vote totals available.',
     },
   };
   } finally {
@@ -365,7 +365,7 @@ export function executeRollback(
   persistStateToFile();
   return {
     ok: result.ok,
-    message: `Feature ${featureId} successfully restored to previous baseline checkpoint (${result.restoredVersion}).`,
+    message: !result.ok ? "Rollback was not confirmed." : `Feature ${featureId} successfully restored to previous baseline checkpoint (${result.restoredVersion}).`,
     rollbackTimestamp: result.rollbackTimestamp,
   };
 }

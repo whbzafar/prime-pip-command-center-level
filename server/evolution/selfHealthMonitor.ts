@@ -31,114 +31,15 @@ export class SelfHealthMonitor {
   }
 
   public runInitialDiagnostics(): HealthMetric[] {
-    const now = Date.now();
-    this.metrics = [
-      {
-        subsystem: 'Core Express REST API',
-        category: 'API',
-        status: 'HEALTHY',
-        latencyMs: 14,
-        uptimePercent: 99.98,
-        details: 'Port 3000 responsive, JSON payload serialization normal',
-        lastChecked: now,
-      },
-      {
-        subsystem: 'Local & Cloud Database Layer',
-        category: 'DATABASE',
-        status: 'HEALTHY',
-        latencyMs: 8,
-        uptimePercent: 100.0,
-        details: 'IndexedDB persistent storage operational with local disk state backups',
-        lastChecked: now,
-      },
-      {
-        subsystem: 'Authentication & Session Sentinel',
-        category: 'AUTH',
-        status: 'HEALTHY',
-        latencyMs: 6,
-        uptimePercent: 100.0,
-        details: 'HMAC token verification active; zero privilege bypass attempts',
-        lastChecked: now,
-      },
-      {
-        subsystem: 'IndexedDB & Journal Storage Engine',
-        category: 'STORAGE',
-        status: 'HEALTHY',
-        latencyMs: 5,
-        uptimePercent: 99.99,
-        details: 'Read/Write quotas healthy; zero corruption incidents in trade history',
-        lastChecked: now,
-      },
-      {
-        subsystem: 'UI Frame Budget & Render Performance',
-        category: 'PERFORMANCE',
-        status: 'HEALTHY',
-        latencyMs: 16,
-        uptimePercent: 99.95,
-        details: 'Average 60 FPS maintained; zero excessive layout shifts',
-        lastChecked: now,
-      },
-      {
-        subsystem: 'Autonomous Evolution Workers',
-        category: 'WORKERS',
-        status: 'HEALTHY',
-        latencyMs: 22,
-        uptimePercent: 100.0,
-        details: '15 Specialized AI Agent quorums active; sandbox isolation confirmed',
-        lastChecked: now,
-      },
-      {
-        subsystem: 'Cryptographic Update & Signed Release Service',
-        category: 'SECURITY',
-        status: 'HEALTHY',
-        latencyMs: 12,
-        uptimePercent: 100.0,
-        details: 'Signed manifest verification operational; unauthorized URLs blocked',
-        lastChecked: now,
-      },
-      {
-        subsystem: 'Gemini 2.5 Flash Server-Side Proxy',
-        category: 'INTEGRATION',
-        status: 'HEALTHY',
-        latencyMs: 380,
-        uptimePercent: 99.85,
-        details: 'Server-side key security maintained; rate limits intact',
-        lastChecked: now,
-      },
-    ];
-
-    // Seed realistic incident history showing Detect -> Diagnose -> Recover -> Verify loop
-    this.incidents = [
-      {
-        id: 'inc-01',
-        timestamp: now - 14400000,
-        subsystem: 'IndexedDB Storage Quota',
-        detectedIssue: 'Local storage buffer reached 92% capacity during batch screenshot import',
-        diagnostic: 'Temporary cache bloat in legacy telemetry table',
-        recoveryAction: 'Executed non-destructive telemetry log compaction preserving all trade records',
-        verificationOutcome: 'RECOVERY_VERIFIED',
-        downtimeMs: 0,
-      },
-      {
-        id: 'inc-02',
-        timestamp: now - 86400000,
-        subsystem: 'Audio Synthesis Dispatcher',
-        detectedIssue: 'AudioContext autoplay policy blocked initial alert chime without user interaction',
-        diagnostic: 'Browser security policy required explicit user gesture unlock',
-        recoveryAction: 'Injected lazy-unlock event listener on first pointerdown/click interaction',
-        verificationOutcome: 'RECOVERY_VERIFIED',
-        downtimeMs: 0,
-      },
-    ];
-
+    // No probes have contributed observations yet.
     return this.metrics;
   }
 
   public getSystemHealthSummary(): {
-    status: 'OPTIMAL' | 'DEGRADED' | 'CRITICAL';
+    status: 'UNKNOWN' | 'OPTIMAL' | 'DEGRADED' | 'CRITICAL';
     healthyCount: number;
     totalCount: number;
-    overallUptime: number;
+    overallUptime: number|null;
     metrics: HealthMetric[];
     recentIncidents: HealthIncident[];
   } {
@@ -146,10 +47,10 @@ export class SelfHealthMonitor {
     const avgUptime = this.metrics.reduce((acc, m) => acc + m.uptimePercent, 0) / (this.metrics.length || 1);
 
     return {
-      status: healthyCount === this.metrics.length ? 'OPTIMAL' : 'DEGRADED',
+      status: !this.metrics.length ? 'UNKNOWN' : this.metrics.some(m=>m.status==='CRITICAL')?'CRITICAL': healthyCount === this.metrics.length ? 'OPTIMAL' : 'DEGRADED',
       healthyCount,
       totalCount: this.metrics.length,
-      overallUptime: Number(avgUptime.toFixed(2)),
+      overallUptime: this.metrics.length?Number(avgUptime.toFixed(2)):null,
       metrics: this.metrics,
       recentIncidents: this.incidents,
     };

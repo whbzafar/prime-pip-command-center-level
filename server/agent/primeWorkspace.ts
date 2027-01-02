@@ -38,14 +38,23 @@ export function workspaceRouter(requireMember: Gate) {
     if (!await requireMember(req,res)) return;
     const u = (req as any).currentUser as StoredUser;
     const kind = req.body?.kind;
-    if(kind==='frequency'){
+    if(kind==='frequency'||kind==='history'){
+      if(kind==='history'&&(!u||await indicatorAccess(u)==='locked'))return res.status(403).json({ok:false,error:'Activate SBT to view model locations.'})
       const symbol=sbtTicker(String(req.body.symbol||''))
       const frame=String(req.body.frame||'').toUpperCase()
       const number=Number(req.body.number)
       if(!Number.isInteger(number)||number<1||number>10||!/^[A-Z0-9]{3,15}$/.test(symbol))
         return res.status(400).json({ok:false,error:'Choose a market and a model from 1 to 10.'})
       const {chartResearch}=await import('./chartResearch.js')
-      const report=await chartResearch(symbol,frame)
+      const report=await chartResearch(symbol,frame,kind==='history'&&req.body.extended===true)
+      if(kind==='history'){
+        if(!report?.events)return res.status(503).json({ok:false,error:'Chart events could not be verified. Retry shortly.'})
+        const until=req.body.until??report.to
+        if(!Number.isSafeInteger(until)||until<report.from)return res.status(422).json({ok:false,error:'Replay is outside the available SBT sample.'})
+        const candles=report.candles.filter(c=>c.time<=until)
+        const events=report.events.filter(e=>e.index<candles.length)
+        return res.json({ok:true,feed:sbtFeed(symbol),frame,candles,events,from:report.from,to:candles[candles.length-1].time,bars:candles.length-300})
+      }
       if(report)return res.json({ok:true,feed:sbtFeed(symbol),frame,number,count:report.counts[number-1],counts:report.counts,
         from:report.from,to:report.to,bars:report.bars,method:'Positive indicator counter events. Includes both variants. Excludes the latest candle.'})
       const pair=frame==='H1'&&getLiveLevels()?.pairs.find(p=>p.symbol===symbol)

@@ -9,7 +9,7 @@ import ToolBuilder,{type BuilderReport} from './ToolBuilder';
 import { CategoryBriefButton } from '../shell/CategoryBrief';
 import GeneratedMarkets from '../fundamentalAnalysis/GeneratedMarkets';
 
-type Result={builder?:BuilderReport;performance:Pick<ReturnType<typeof import("../../../server/agent/core/primeSight").primeSight.report>,"visitors"|"areas"|"findings">;running:boolean;saveFailed:boolean;state:{lastScan:number;scans:number;research:Research[];problem?:string;findings:Finding[];features?:CapabilityRow[];history:{at:number;action:string;count:number;missing:number;issues:number;duration:number}[]}};
+type Result={builder?:BuilderReport;performance:Pick<ReturnType<typeof import("../../../server/agent/core/primeSight").primeSight.report>,"visitors"|"areas"|"findings">;running:boolean;saveFailed:boolean;state:{audit?:{checked:number;passed:number;missing:number;invalid:number;stale:number;unknown:number;duplicates:number;snapshotAt:number|null;feeds:number;failing:number};lastScan:number;scans:number;research:Research[];problem?:string;findings:Finding[];features?:CapabilityRow[];history:{at:number;action:string;count:number;missing:number;issues:number;duration:number}[]}};
 const date=(n:number)=>n?new Date(n).toLocaleString():'Awaiting first check';
 const sections=['Tool builder','Health','Speed','Feature check','Market groups','Research','History'];
 const coverage=new Set(['Backtesting','Charting','Fundamentals','Yield curves','Sector breadth']);
@@ -17,7 +17,7 @@ const card='rounded-2xl border border-slate-700/70 bg-slate-900/75 p-4';
 export function ProEvolutionCommandCenter(){
   const [result,set]=useState<Result>();
   const [issue,error]=useState(false);
-  const [tab,select]=useState(sections[0]);
+  const [tab,select]=useState('Health');
   const [busy,working]=useState(false);
   const request=useRef<AbortController|null>(null);
   const [trigger,restart]=useState(0);
@@ -54,6 +54,8 @@ export function ProEvolutionCommandCenter(){
     return ()=>{stopped=true;clearTimeout(timer);request.current?.abort();request.current=null;document.removeEventListener('visibilitychange',focus)};
   },[trigger]);
   const st=result?.state,h=st?.history[0];
+  const audit=st?.audit
+  const outdated=issue||st?.problem||!!st?.lastScan&&Date.now()-st.lastScan>7*60_000
   const waiting=!!result?.running||busy;
   const references=st?.research.flatMap(f=>f.releases)||[];
   const topics=[...new Set<string>(references.flatMap(x=>x.topics))];
@@ -61,7 +63,7 @@ export function ProEvolutionCommandCenter(){
   return <section className="rounded-3xl border border-cyan-500/25 bg-slate-950 p-3 sm:p-6 space-y-5 text-slate-100">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div><div className="flex flex-wrap items-center gap-3"><h2 className="text-xl font-bold">Pro Evolution Engine</h2><CategoryBriefButton id="ADMIN/ENGINE"/></div>
-        <p className="text-xs text-slate-400 mt-1">It looks for gaps, builds what the data allows, and takes away what is too old. Last scan {date(st?.lastScan||0)}, every ten minutes.</p></div>
+        <p className="text-xs text-slate-400 mt-1">It looks for gaps, builds what the data allows, and takes away what is too old. Last scan {date(st?.lastScan||0)}, checks due every five minutes.</p></div>
       <button type="button" disabled={waiting} onClick={()=>{working(true);restart(x=>x+1)}} className="rounded-xl bg-cyan-300 text-slate-950 font-semibold text-sm px-4 py-3 flex items-center gap-2 disabled:opacity-60"><RefreshCw size={15} className={waiting?'animate-spin':''}/>{waiting?'Scanning…':'Run scan'}</button>
     </header>
     {(issue||st?.problem||result?.saveFailed)&&<p role="alert" className="text-amber-300">{issue?'Status unavailable. Retrying automatically. ':''}{st?.problem} {result?.saveFailed?'The scan ran, but its history could not be saved this time.':''}</p>}
@@ -71,8 +73,12 @@ export function ProEvolutionCommandCenter(){
     <div className="flex flex-wrap gap-2">{sections.map(x=><button type="button" key={x} aria-pressed={x===tab} onClick={()=>select(x)} className={'rounded-xl px-3 py-2 text-sm '+(x===tab?'bg-cyan-300/15 text-cyan-200 ring-1 ring-cyan-500':'bg-slate-900 text-slate-300')}>{x}</button>)}</div>
     {tab==='Tool builder'&&<ToolBuilder report={result?.builder} onChange={builder=>set(r=>r&&{...r,builder})}/>}
     {tab==='Health'&&<div className="space-y-2">
+      {audit&&<section className={card}>
+        <div className="flex flex-wrap justify-between gap-2"><b>Data integrity · {outdated?'Previous scan':date(st?.lastScan||0)}</b><span className="text-xs">Snapshot {date(audit.snapshotAt||0)}</span></div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 my-3">{[['Scores passing checks',audit.passed+' / '+audit.checked],['Missing',audit.missing],['Outside bounds',audit.invalid],['Older than 6 hours',audit.stale],['Unverified time',audit.unknown],['Ambiguous IDs',audit.duplicates],['Failing feeds',audit.feeds?audit.failing+' / '+audit.feeds:'Unknown'],['Scan duration',h?.duration+' ms']].map(([k,v])=><div key={k} className="bg-slate-950 rounded-lg p-3"><p className="text-slate-400 text-xs">{k}</p><b className="font-mono">{v}</b></div>)}</div>
+        <p className="text-xs text-slate-400">Checks cover ranges, unique symbols and score timestamps. One score may have several issues. Release dates can differ from score refresh times.</p></section>}
       <p className="text-xs text-slate-400">Due feeds retry independently. Missing scores stay unavailable. Research never executes downloaded code.</p>
-      {!h?<p role="status">Waiting for the first completed scan…</p>:!st?.findings.length?<p>No gaps detected by this scan.</p>:st.findings.map(x=><details key={x.id} className={card}>
+      {!h?<p role="status">Waiting for the first completed scan…</p>:!st?.findings.length?<p>{outdated?'Waiting for a fresh scan.':'No gaps detected by this scan.'}</p>:st.findings.map(x=><details key={x.id} className={card}>
         <summary className="cursor-pointer text-sm"><span className={x.severity==='critical'?'text-rose-300':x.severity==='warning'?'text-amber-300':'text-sky-300'}>{x.area} · {x.severity}</span>　{x.title}</summary>
         <p className="mt-3 text-sm">{x.detail}</p><ul className="text-xs text-slate-300 space-y-1 my-3 break-words">{x.evidence?.map((e,i)=><li key={i}>{e}</li>)}</ul><p className="text-sm text-cyan-200">{x.fix}</p></details>)}
     </div>}

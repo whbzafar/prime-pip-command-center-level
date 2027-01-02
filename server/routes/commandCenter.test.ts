@@ -23,3 +23,17 @@ describe('the history the engine keeps on the server', () => {
   it('is taken over when it is whole', () => expect(savedScan(ok)).toBe(ok));
   it('is ignored when it is missing or damaged', () => { for (const x of [null, undefined, 'x', {}, { ...ok, history: null }, { ...ok, scans: 'two' }]) expect(savedScan(x)).toBeNull(); });
 });
+
+import {auditAssets} from './commandCenter'
+import {EvaluationEngine} from '../evolution/evaluationEngine'
+import {SelfHealthMonitor} from '../evolution/selfHealthMonitor'
+it('never treats missing measurements as successful',()=>{
+ expect(new EvaluationEngine().evaluateOutcome('cooldown').verdict).toBe('INCONCLUSIVE')
+ expect(new SelfHealthMonitor().getSystemHealthSummary()).toMatchObject({status:'UNKNOWN',overallUptime:null,recentIncidents:[]})
+ const a={symbol:'EUR',score:0,confidence:70,updatedAt:new Date().toISOString()}
+ expect(auditAssets([a,{...a,symbol:'eur'},{...a,symbol:'USD',updatedAt:'bad'},{...a,symbol:'CAD',updatedAt:'2000-01-01'}])).toMatchObject({passed:0,duplicates:2,unknown:1,stale:1})
+ expect(auditAssets([a])).toMatchObject({passed:1})
+})
+it('omits raw source errors from the feed finding',()=>{
+ expect(JSON.stringify(detectGaps({...base,sources:[{id:'x',name:'Feed',status:'down',lastSuccess:null,lastError:'test-private-value'}]}))).not.toContain('test-private-value')
+})

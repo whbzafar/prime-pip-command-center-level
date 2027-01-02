@@ -1,3 +1,4 @@
+import {SbtHistory} from '../agent/SbtHistory'
 import { fillPrice, matchLine, moveLine, type LineOrder, type Level } from './replayOrder';
 import {importBars} from './importBars';
 import {availableStudies,priceStudy,extraStudies,addStudy} from './replayStudies';
@@ -863,6 +864,7 @@ export const BarReplayPro: React.FC = () => {
           </div>
           <footer className="shrink-0 flex flex-wrap gap-x-5 gap-y-1 border-t border-slate-700 bg-slate-900 px-4 py-3 text-xs tabular-nums text-slate-200">
             <strong>{ticker} · {periodText}</strong>
+            {lastBar&&!local&&!archive&&venue&&<SbtHistory symbol={ticker} frame={periodText} venue={venue} until={lastBar.timestamp} pause={()=>setPlaying(false)}/>} 
             {plan ? <>
               <span className="text-sky-300">{plan.placed?'Waiting':'Preview'} · {plan.side===1?'Buy':'Sell'} at {expected.toFixed(digits)}</span>
               <span className="text-rose-300">SL {plan.sl.toFixed(digits)} · {distance(plan.sl)} {validSize&&'−'+cash(unitLoss*size)}</span>
