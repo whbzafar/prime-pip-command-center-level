@@ -42,16 +42,29 @@ export function outlook(b:Bank,o?:Odds|null){
  if(b.forecast!==null&&b.next)return plain[1+Math.sign(bp(b.forecast-b.rows[0].rate))]+' · forecast'
  return 'No forecast yet'
 }
+export function pressure(b:Bank){
+ if(b.stale)return 'Waiting for a confirmed decision.'
+ const {metric,above,below}=inflationBenchmark(b)
+ const jobs=b.jobs
+ const weaker=jobs&&jobs.previous!==null&&jobs.value>jobs.previous
+ if(!metric)return weaker?'Unemployment rose. Cheaper loans could help spending, but the latest inflation figure is missing.':'There is too little recent data to judge the pressure on rates.'
+ if(above&&weaker)return 'Mixed signals. Prices are rising faster than the bank wants, but more people are out of work. Higher rates could slow prices and also weaken hiring.'
+ if(above)return 'Prices are rising faster than the bank wants. It may raise rates or keep them high so people borrow and spend less.'
+ if(below)return 'Prices are rising too slowly or falling. Lower rates could make it cheaper to borrow and encourage spending.'
+ if(weaker)return 'Inflation is within the bank’s goal and unemployment rose. The bank may lower rates to help spending and hiring.'
+ return 'Inflation is within the bank’s goal. This alone gives the bank little reason to change rates.'
+}
 export function Summary({b,o}:{b:Bank;o?:Odds|null}){
  const lead=market(b,o),last=b.rows[0]
  return <section className="pw-note pw-outlook" aria-label="Policy summary">
- <small>Next decision · {b.next?when(b.next):b.scheduleConflict?'Dates disagree':'Date pending'}</small>
+ <small>Next meeting · {b.next?when(b.next):b.scheduleConflict?'Dates disagree':'Date pending'}</small>
  <h4>{outlook(b,o)}</h4>
  {b.stale||!last?<p>{b.conflict?'The sources give different rates. We’ll check again automatically.':'Waiting for a recent decision we can verify.'}</p>
  :lead&&o?<><p>US interest rate futures give the highest chance to {lead.name==='Hold'?'keeping the rate the same':lead.name==='Cut'?'a reduction of 0.25 percentage points':'an increase of 0.25 percentage points'}.</p>
  <small>Independent estimate from futures prices on {when(o.day)}. See the three possible outcomes below.</small></>
  :b.forecast!==null&&b.next?<p>The calendar estimate is <b>{pct(b.forecast)}</b>, compared with <b>{pct(last.rate)}</b> now{b.code==='USD'?' at the top of the Fed’s range':''}. The bank has yet to decide.</p>
  :<p>{o&&b.code==='USD'&&b.next===o.date?'Two or more outcomes have the same highest chance.':'There is no verified estimate for this meeting. The rate could still change.'}</p>}
+ <p><b>What the figures mean</b> · {pressure(b)}</p>
  <p><b>What to watch</b> · {watchFor[b.code]}</p>
  </section>
 }
@@ -169,7 +182,7 @@ function Details({b,o,cached,partial,version}:{b:Bank;cached:boolean;partial:boo
  <Summary b={b} o={o}/>
  <Drivers b={b}/>
  <UrduSummary b={b} o={o} cached={cached} partial={partial}/>
- {!b.stale&&total>0&&prev&&<details><summary>What happened after similar decisions?</summary>
+ {!b.stale&&total>0&&prev&&<details><summary>After similar decisions in the past, what happened next?</summary>
  <p>After {last.rate===prev.rate?'leaving rates unchanged':last.rate>prev.rate?'raising rates':'lowering rates'}, the bank made these decisions at the next recorded meeting in {total} past cases.</p>
  <div className="pw-bars">{b.counts.map((n,i)=><i key={i} style={{flex:n}}/>)}</div>
  <div className="pw-line">{b.counts.map((n,i)=><span key={i}>{plain[i]} · {n}</span>)}</div>
@@ -222,7 +235,7 @@ export function PolicyWatch(){
  return <><section className="pw">
  <div className="pw-line"><div><small>Scenario Lab / Monetary policy</small><h3>{yields?'Government bond yields':'Central bank rates'}</h3></div><button disabled={loading} onClick={()=>reload(v=>v+1)}>{loading?'Checking…':'Refresh'}</button></div>
  <div className="pw-line" style={{justifyContent:'flex-start'}}><button aria-pressed={!yields} onClick={()=>show(false)}>Policy rates</button><button aria-pressed={yields} onClick={()=>show(true)}>Yields</button></div>
- <p>{yields?'A yield is the annual return implied by a bond’s price. Compare short and long-term government borrowing costs.':'A central bank sets a key interest rate that influences the cost of borrowing. Choose a currency to see the latest decision, what might happen next and why.'}</p>
+ <p>{yields?'A yield is the annual return implied by a bond’s price. Compare short and long-term government borrowing costs.':'The rate is what the central bank sets. The change tells you how far it moved. For example, a rise from 4% to 4.25% is a 0.25 percentage point increase. Choose a currency to see why rates might rise, fall or stay the same.'}</p>
  {board&&!yields&&<small>Server checked {new Date(board.checked).toLocaleString()} · Checks every minute while visible</small>}
  {error&&!yields&&<p role="alert">Refresh failed. {board?'Showing the previous snapshot.':'Retry shortly.'}</p>}
  {board&&!yields&&(board.delayed||lateCalendar)&&<p role="status">Partial update · {board.delayed?'Archive older than a week or refresh delayed. ':''}{lateCalendar?'Calendar refresh unconfirmed.':''}</p>}
@@ -230,9 +243,9 @@ export function PolicyWatch(){
  <React.Suspense fallback={<p>Opening yields…</p>}><BondHistory key={code} code={code} version={version}/></React.Suspense></>:<>
  {!board&&!error&&<p role="status">Checking the latest decisions for all eight currencies…</p>}
  <div className="pw-grid">{banks?.map(b=><button key={b.code} aria-pressed={code===b.code} onClick={()=>select(b.code)}>
- <strong>{b.code}</strong><small>Latest announced rate</small><b>{rate(b)}</b>
- <span>Last decision · {b.stale||!b.rows[1]?'Unavailable':plain[1+Math.sign(bp(b.rows[0].rate-b.rows[1].rate))]}</span>
- <span>Next decision · {outlook(b,o)}</span><small>{b.next?when(b.next):'Date pending'}</small></button>)}</div>
+ <strong>{b.code}</strong><small>Current interest rate</small><b>{rate(b)}</b>
+ <span>Last time · {b.stale||!b.rows[1]?'Unavailable':change(b.rows[0].rate-b.rows[1].rate)}</span>
+ <span>Next meeting · {outlook(b,o)}</span><small>{b.next?when(b.next):'Date pending'}</small></button>)}</div>
  {selected&&board&&<Details version={version} o={o} key={selected.code} b={selected} cached={unconfirmed} partial={board.delayed||lateCalendar}/>}
  <details><summary>How to read the outlook & sources</summary>
  <p>A cut means a lower rate, a hike means a higher rate and a hold means no change. For example, a move from 4% to 4.25% is an increase of 0.25 percentage points.</p>

@@ -1,6 +1,7 @@
 type Tool={name:string;description?:string}
 type Call={name:string;args?:Record<string,unknown>}
 const groups:[RegExp,string][]=[
+  [/\bsbt\b|\bmodel\s*#?\s*\d/i,'sbt_model research_h1'],
   [/indicator|pine|strategy|backtest|replay|mql|mt5|bot/i,'build_indicator build_bot make_rule preview_indicator run_backtest compare_backtests export_tradingview'],
   [/chart|tradingview|candl|forex|xau|btc|usd|market/i,'edit_pro_chart show_chart open_tradingview show_patterns terminal_action market_brief trade_setup'],
   [/video|film|reel|animation|\bgif|picture|photo|image|poster|logo|thumbnail|comic|card|certificate|invitation|infographic|sound effect|voice.?over|\bqr\b|tasveer|ویڈیو|تصویر/i,'make_for_main_screen'],

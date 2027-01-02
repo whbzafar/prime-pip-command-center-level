@@ -38,6 +38,23 @@ export function workspaceRouter(requireMember: Gate) {
     if (!await requireMember(req,res)) return;
     const u = (req as any).currentUser as StoredUser;
     const kind = req.body?.kind;
+    if(kind==='frequency'){
+      const symbol=sbtTicker(String(req.body.symbol||''))
+      const frame=String(req.body.frame||'').toUpperCase()
+      const number=Number(req.body.number)
+      if(!Number.isInteger(number)||number<1||number>10||!/^[A-Z0-9]{3,15}$/.test(symbol))
+        return res.status(400).json({ok:false,error:'Choose a market and a model from 1 to 10.'})
+      const {chartResearch}=await import('./chartResearch.js')
+      const report=await chartResearch(symbol,frame)
+      if(report)return res.json({ok:true,feed:sbtFeed(symbol),frame,number,count:report.counts[number-1],
+        from:report.from,to:report.to,bars:report.bars,method:'Positive indicator counter events. Includes both variants. Excludes the latest candle.'})
+      const pair=frame==='H1'&&getLiveLevels()?.pairs.find(p=>p.symbol===symbol)
+      if(pair&&pair.ok&&!pair.stale){
+        const events=new Set((pair.signals||[]).filter(s=>Number.isFinite(s.time)&&s.models?.some(m=>['SBT '+number,'SBT '+number+'A','SBT '+number+'B'].includes(m))).map(s=>[s.time,s.dir,s.level].join('/')))
+        if(events.size)return res.json({ok:true,count:null,retained:events.size,feed:sbtFeed(symbol),frame,number})
+      }
+      return res.json({ok:true,count:null})
+    }
     if (!['models','compare','test'].includes(kind)) return res.status(400).json({ok:false,error:'Choose models, compare or test.'});
     try {
       if (kind === 'models' && await indicatorAccess(u) !== 'full')
