@@ -24,7 +24,10 @@ export function parseArchive(csv:string,json:any,now:number){
    if(!banks.some(b=>b[1]===id)||!value?.trim())continue
    const at=Date.parse(time),rate=Number(value)
    if(!valid(rate)||!Number.isFinite(at)||at>now||iso(at)!==date)continue
-   ;(series[id]??=[]).push({date,rate})
+   const list = series[id] ??= []
+   const existing = list.find(row=>row.date===date)
+   if(existing && existing.rate!==rate)throw Error('Conflicting rates in archive')
+   if(!existing)list.push({date,rate})
  }
  const calendar:Record<string,{next:number|null;rate:number;low:number|null}>={}
  for(const [,id] of banks){
@@ -113,5 +116,5 @@ export async function loadPolicy(events:()=>TvEvent[]){
  }
  const checked=Date.now()
  if(!cache||cache.source!==saved||checked-cache.at>30000)cache={at:checked,source:saved,banks:policyBoard(events(),saved,checked)}
- return {checked:cache.at,archiveAsOf:saved?.asOf??null,delayed:failed||!saved,banks:cache.banks.map(b=>({...b}))}
+ return {checked:cache.at,archiveAsOf:saved?.asOf??null,delayed:failed||!saved||checked-saved.asOf>7*day,banks:cache.banks.map(b=>({...b}))}
 }

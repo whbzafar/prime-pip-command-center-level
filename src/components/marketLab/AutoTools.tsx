@@ -16,15 +16,22 @@ const Value: React.FC<{ row: AutoRow; c: AutoColumn }> = ({ row, c }) => {
 };
 
 /** The tools the Pro Evolution Engine has built from today's data: a question on the left, the answer with source and date on the right. */
-export default function AutoTools() {
-  const [data, setData] = useState<AutoFile | null>(() => peekJson<AutoFile>(URL_, 24 * 3_600_000)); const [error, setError] = useState(''); const [pick, setPick] = useState(() => { try { return sessionStorage.getItem(`ppfx:tool:${SLOT}`) || ''; } catch { return ''; } });
-  useEffect(() => { let live = true; const load = () => fetchJsonSafe<any>(URL_).then((j) => { if (j?.ok === false) throw new Error(j.error); if (live) { setData(j); setError(''); } }).catch((e) => { if (live) setError(e?.message || 'Could not load'); }); void load(); const t = window.setInterval(() => { if (!document.hidden) void load(); }, 5 * 60_000); return () => { live = false; window.clearInterval(t); }; }, []);
+export default function AutoTools({revision=0}:{revision?:number}) {
+  const [data, setData] = useState<AutoFile | null>(() => peekJson<AutoFile>(URL_, 5 * 60_000)); const [error, setError] = useState(''); const [pick, setPick] = useState(() => { try { return sessionStorage.getItem(`ppfx:tool:${SLOT}`) || ''; } catch { return ''; } });
+  useEffect(() => { let live = true; const load = () => fetchJsonSafe<any>(URL_).then((j) => { if (j?.ok === false) throw new Error(j.error); if (live) { setData(j); setError(''); } }).catch((e) => { if (live) setError(e?.message || 'Could not load'); }); const check = () => { if (!document.hidden) void load(); };
+    check();
+    const t = window.setInterval(check,60000);
+    window.addEventListener('online',check);
+    document.addEventListener('visibilitychange',check);
+    return () => { live = false; window.clearInterval(t); window.removeEventListener('online',check); document.removeEventListener('visibilitychange',check); };
+  }, [revision]);
   const tools = useMemo(() => { const l = data?.tools ?? []; learnBriefs(l); return AUTO_GROUPS.flatMap((g) => l.filter((t) => t.group === g.id)); }, [data]); const ids = useMemo(() => tools.map((t) => t.id), [tools]);
   useEffect(() => { if (ids.length) { const v = takeTool(SLOT, ids); if (v) setPick(v); } return onTool(SLOT, ids, setPick); }, [ids]);
   const tool = tools.find((t) => t.id === pick) ?? tools[0];
   if (!tool) return <div className="rounded-2xl border border-slate-800 bg-[#0b1220] p-4 text-sm text-slate-300">{error ? 'The tools cannot be shown right now. The page tries again by itself.' : data ? 'No answer is complete at the moment. New tools appear here as soon as the data allows it.' : 'Loading…'}</div>;
   return (
     <div className="grid gap-4 lg:grid-cols-[250px_minmax(0,1fr)]">
+      {error && <p role="status" className="col-span-full text-amber-300">Refresh failed. Showing saved tools.</p>}
       <label className="block lg:hidden"><span className="sr-only">Question</span><select value={tool.id} onChange={(e) => setPick(e.target.value)} className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm text-slate-100">{AUTO_GROUPS.map((g) => { const l = tools.filter((t) => t.group === g.id); return l.length ? <optgroup key={g.id} label={g.name}>{l.map((t) => <option key={t.id} value={t.id}>{t.name[0]}</option>)}</optgroup> : null; })}</select></label>
       <nav aria-label="Questions" className="hidden max-h-[640px] space-y-4 overflow-y-auto rounded-2xl border border-slate-800 bg-[#0b1220] p-2 lg:block">
         {AUTO_GROUPS.map((g) => { const l = tools.filter((t) => t.group === g.id); return l.length ? <div key={g.id}><h3 className="px-2.5 pb-1 text-xs text-slate-400">{g.name}</h3>{l.map((t) => <button key={t.id} type="button" aria-pressed={t.id === tool.id} onClick={() => setPick(t.id)} className={`block w-full cursor-pointer rounded-lg px-2.5 py-2 text-left text-[13px] leading-snug ${t.id === tool.id ? 'bg-cyan-500/15 font-semibold text-slate-50' : 'text-slate-300 hover:bg-white/5'}`}>{t.name[0]}</button>)}</div> : null; })}

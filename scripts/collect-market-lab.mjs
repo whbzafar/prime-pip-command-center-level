@@ -24,7 +24,7 @@ async function get(url, as = 'text', tries = 3) {
     catch (e) { if (i >= tries) throw new Error(`${new URL(url).hostname}: ${e.message}`); await new Promise((x) => setTimeout(x, 1500 * i)); }
   }
 }
-export const candles = (csv) => csv.split('\n').flatMap((l) => { const [t, o, h, lo, c] = l.split(',').map(Number); return t > 0 && h >= lo && lo > 0 && c > 0 ? [{ t: t * 1000, o, h, l: lo, c }] : []; });
+export const candles = (csv) => csv.split('\n').flatMap((l) => { const [t, o, h, lo, c] = l.split(',').map(Number); return [t,o,h,lo,c].every(Number.isFinite) && t > 0 && h >= Math.max(o,c) && lo <= Math.min(o,c) && lo > 0 ? [{ t: t * 1000, o, h, l: lo, c }] : []; });
 
 /** Pure: what the hours and weekdays of a market look like. `h1` ascending, UTC. */
 export function hourProfile(h1, days = 60) {
@@ -62,7 +62,7 @@ export const SERIES = {
   GDPNOW: { days: 200 }, SAHMREALTIME: { days: 1100 }, RECPROUSM156N: { days: 1100 }, WALCL: { days: 800 }, WTREGEN: { days: 800 }, RRPONTSYD: { days: 800 }, NFCI: { days: 800 }, STLFSI4: { days: 800 },
   T10Y3M: { days: 800 }, T10Y2Y: { days: 800 }, DFII10: { days: 800 }, T10YIE: { days: 800 }, DTWEXBGS: { days: 800 },
 };
-export const fred = (csv) => csv.trim().split('\n').slice(1).flatMap((l) => { const [d, v] = l.split(','); return /^\d{4}-\d{2}-\d{2}$/.test(d) && v !== '' && v !== '.' && Number.isFinite(Number(v)) ? [[d, Number(v)]] : []; });
+export const fred = (csv) => csv.trim().split('\n').slice(1).flatMap((l) => { const [d, v] = l.trim().split(',').map(x=>x.trim()); return /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0,10)===d && v !== '' && v !== '.' && Number.isFinite(Number(v)) ? [[d, Number(v)]] : []; });
 /** Pure: Fed balance sheet less the Treasury's account and the overnight reverse repos, in billions, on the days of the weekly balance sheet. */
 export function liquidity(walcl, tga, rrp) {
   const before = (s, d) => { let v = null; for (const [x, y] of s) { if (x > d) break; v = y; } return v; };
@@ -91,11 +91,11 @@ export function auctionRow(r) {
   return { date: String(r.competitiveAuctionCloseDate || r.auctionDate || '').slice(0, 10), term: r.securityTerm, type: r.inflationProtected === 'Yes' ? 'TIPS' : r.floatingRate === 'Yes' ? 'FRN' : r.type || r.securityType, yield: n(r.highYield), cover: n(r.bidToCoverRatio), offered: n(r.offeringAmount), indirect: share(indirect), dealers: share(dealers), reopening: r.reopening === 'Yes' };
 }
 async function auctions() {
-  const base = 'https://www.treasurydirect.gov/TA_WS/securities/'; const today = new Date().toISOString().slice(0, 10); const rows = [], next = [];
-  for (const type of ['Note', 'Bond']) for (const r of (await get(`${base}auctioned?format=json&type=${type}`, 'json')) || []) { const x = auctionRow({ type, ...r }); if (/^\d{4}-\d{2}-\d{2}$/.test(x.date) && x.yield) rows.push(x); }
-  for (const list of ['upcoming', 'announced']) for (const r of (await get(`${base}${list}?format=json`, 'json').catch(() => null)) || []) { const x = auctionRow(r); if (/Note|Bond|TIPS/.test(String(x.type)) && x.date >= today && !x.yield && !next.some((y) => y.date === x.date && y.term === x.term)) next.push({ date: x.date, term: x.term, type: x.type, offered: x.offered }); }
+  const base = 'https://www.treasurydirect.gov/TA_WS/securities/'; const today = new Date().toISOString().slice(0, 10); const rows = [], next = [], failed = [];
+  for (const type of ['Note', 'Bond']) for (const r of (await get(`${base}auctioned?format=json&type=${type}`, 'json')) || []) { const x = auctionRow({ type, ...r }); if (/^\d{4}-\d{2}-\d{2}$/.test(x.date) && x.yield !== null) rows.push(x); }
+  for (const list of ['upcoming', 'announced']) for (const r of (await get(`${base}${list}?format=json`, 'json').catch(() => { failed.push(list); return null; })) || []) { const x = auctionRow(r); if (/Note|Bond|TIPS/.test(String(x.type)) && x.date >= today && x.yield === null && !next.some((y) => y.date === x.date && y.term === x.term)) next.push({ date: x.date, term: x.term, type: x.type, offered: x.offered }); }
   rows.sort((a, b) => b.date.localeCompare(a.date)); if (rows.length < 10) throw new Error('no auction results'); const age = Math.round((Date.now() - Date.parse(rows[0].date)) / DAY); if (age > 24) throw new Error(`the newest result is ${age} days old`); // there are auctions every month
-  return { source: 'US Treasury, TreasuryDirect', results: rows.slice(0, 160), upcoming: next.sort((a, b) => a.date.localeCompare(b.date)) };
+  return { source: 'US Treasury, TreasuryDirect', failed, results: rows.slice(0, 160), upcoming: next.sort((a, b) => a.date.localeCompare(b.date)) };
 }
 
 /** Pure: one market divided by another, on the days both traded; the last value of each week for the picture, all days for the ranking. */
@@ -121,11 +121,11 @@ export function earningsRow(r, date) {
   const cap = n(r.marketCap); return { date, symbol: String(r.symbol || ''), name: String(r.name || '').slice(0, 60), when: /pre/.test(r.time || '') ? 'before' : /after/.test(r.time || '') ? 'after' : null, cap: cap ? round(cap / 1e9, 1) : null, forecast: n(r.epsForecast), before: n(r.lastYearEPS), eps: n(r.eps), surprise: n(r.surprise), quarter: r.fiscalQuarterEnding || null };
 }
 async function earnings() {
-  const day = (i) => new Date(Date.now() + i * DAY); const next = [], past = []; let read = 0;
+  const day = (i) => new Date(Date.now() + i * DAY); const next = [], past = [], failed = []; let read = 0;
   for (let i = -21; i <= 15; i++) { const d = day(i); if ([0, 6].includes(d.getUTCDay())) continue; const iso = d.toISOString().slice(0, 10);
-    const j = await get(`https://api.nasdaq.com/api/calendar/earnings?date=${iso}`, 'json').catch(() => null); if (!j?.data) continue; read++;
+    const j = await get(`https://api.nasdaq.com/api/calendar/earnings?date=${iso}`, 'json').catch(() => null); if (!j?.data) { failed.push(iso); continue; } read++;
     const rows = (j.data.rows || []).map((r) => earningsRow(r, iso)).filter((r) => r.symbol && r.cap >= 2).sort((a, b) => b.cap - a.cap).slice(0, i < 0 ? 10 : 25); for (const r of rows) (r.eps !== null ? past : i >= 0 ? next : []).push(r); }
-  if (read < 8) throw new Error(`only ${read} days answered`); return { source: 'Nasdaq earnings calendar', next, past: past.sort((a, b) => b.date.localeCompare(a.date) || b.cap - a.cap), days: read };
+  if (read < 8) throw new Error(`only ${read} days answered`); return { source: 'Nasdaq earnings calendar', failed, next, past: past.sort((a, b) => b.date.localeCompare(a.date) || b.cap - a.cap), days: read };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

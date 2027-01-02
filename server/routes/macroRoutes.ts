@@ -3,7 +3,7 @@ import {bondHistory} from '../macro/bondHistory.js';
 import {loadPolicy} from '../macro/policyWatch.js';
 import {rateDrivers,type RateDrivers} from '../macro/rateDrivers.js';
 import {getYield,yieldSourceOf} from '../macro/sources/yields.js';
-import {calendarLastFetch,getAllEvents} from '../macro/sources/tvCalendar.js';
+import {calendarLiveAt,getAllEvents} from '../macro/sources/tvCalendar.js';
 import {meetingOdds} from '../macro/meetingOdds.js';
 import {fedRates} from '../macro/fedRates.js';
 import { getCachedFred, latestCurve } from '../macro/sources/fred.js';
@@ -139,7 +139,7 @@ macroRouter.get('/policy-watch',async (_req:Request,res:Response)=>{
   try{
     void getSnapshot().catch(()=>{})
     const data=await loadPolicy(getAllEvents)
-    const calendarAt=calendarLastFetch()
+    const calendarAt=calendarLiveAt()
     if(!calendarAt||Date.now()-calendarAt>1800000)for(const bank of data.banks)bank.forecast=null
     res.setHeader('Cache-Control','private, max-age=30')
     res.json({ok:true,data:{...data,calendarAt}})
@@ -154,7 +154,7 @@ macroRouter.get('/rate-drivers/:currency',async (req:Request,res:Response)=>{
     void getSnapshot().catch(()=>{})
     const events=getAllEvents(),now=Date.now(),old=driverCache.get(code)
     res.setHeader('Cache-Control','private, max-age=60')
-    if(old&&old.events===events&&now-old.at<60000)return res.json({ok:true,data:{...old.data,calendarAt:calendarLastFetch()}})
+    if(old&&old.events===events&&now-old.at<60000)return res.json({ok:true,data:{...old.data,calendarAt:calendarLiveAt()}})
     if(!events.length)return res.status(503).json({ok:false,error:'The calendar is still loading'})
     const two=code==='USD'?getCachedFred('DGS2'):getYield(code,'2Y'),tenor=two.length>=60?'2-year':'10-year'
     const rows=tenor==='2-year'?two:code==='USD'?getCachedFred('DGS10'):getYield(code,'10Y')
@@ -162,7 +162,7 @@ macroRouter.get('/rate-drivers/:currency',async (req:Request,res:Response)=>{
     const data=rateDrivers(code,events,{tenor,source:code==='USD'?'US Treasury':yieldSourceOf(code),rows},bank?.rows||[],now)
     if(!data)return res.status(400).json({ok:false,error:'Unknown currency'})
     driverCache.set(code,{at:now,events,data})
-    return res.json({ok:true,data:{...data,calendarAt:calendarLastFetch()}})
+    return res.json({ok:true,data:{...data,calendarAt:calendarLiveAt()}})
   }catch(e){console.warn('[Rate drivers]',(e as Error)?.message);return res.status(503).json({ok:false,error:'Rate indicators are not available right now'})}
 });
 

@@ -215,16 +215,17 @@ export function PolicyWatch(){
    document.addEventListener('visibilitychange',load)
    return ()=>{controller.abort();clearInterval(timer);window.removeEventListener('online',load);document.removeEventListener('visibilitychange',load)}
  },[version])
- const lateCalendar=!board?.calendarAt||Date.now()-board.calendarAt>1800000
- const banks=board?.banks.map(b=>error?{...b,next:null,forecast:null,stale:true}:lateCalendar?{...b,forecast:null}:b)
+ const lateCalendar=!board?.calendarAt||board.calendarAt>Date.now()+300000||Date.now()-board.calendarAt>1800000
+ const unconfirmed=error||!!(lateCalendar&&board?.delayed)
+ const banks=board?.banks.map(b=>unconfirmed?{...b,next:null,forecast:null,stale:true}:lateCalendar?{...b,forecast:null}:b)
  const selected=banks?.find(b=>b.code===code)
  return <><section className="pw">
  <div className="pw-line"><div><small>Scenario Lab / Monetary policy</small><h3>{yields?'Government bond yields':'Central bank rates'}</h3></div><button disabled={loading} onClick={()=>reload(v=>v+1)}>{loading?'Checking…':'Refresh'}</button></div>
  <div className="pw-line" style={{justifyContent:'flex-start'}}><button aria-pressed={!yields} onClick={()=>show(false)}>Policy rates</button><button aria-pressed={yields} onClick={()=>show(true)}>Yields</button></div>
  <p>{yields?'A yield is the annual return implied by a bond’s price. Compare short and long-term government borrowing costs.':'A central bank sets a key interest rate that influences the cost of borrowing. Choose a currency to see the latest decision, what might happen next and why.'}</p>
- {board&&!yields&&<small>Checked {new Date(board.checked).toLocaleString()} · Checks every minute while visible</small>}
+ {board&&!yields&&<small>Server checked {new Date(board.checked).toLocaleString()} · Checks every minute while visible</small>}
  {error&&!yields&&<p role="alert">Refresh failed. {board?'Showing the previous snapshot.':'Retry shortly.'}</p>}
- {board&&!yields&&(board.delayed||!board.calendarAt||board.checked-board.calendarAt>1800000)&&<p role="status">Partial update · {board.delayed?'Archive pending or delayed. ':''}{!board.calendarAt||board.checked-board.calendarAt>1800000?'Calendar refresh unconfirmed.':''}</p>}
+ {board&&!yields&&(board.delayed||lateCalendar)&&<p role="status">Partial update · {board.delayed?'Archive older than a week or refresh delayed. ':''}{lateCalendar?'Calendar refresh unconfirmed.':''}</p>}
  {yields?<><div className="pw-currencies" style={{margin:'16px 0'}}>{['USD','EUR','GBP','JPY','CAD','AUD','NZD','CHF'].map(c=><button key={c} aria-pressed={code===c} onClick={()=>select(c)}>{c}</button>)}</div>
  <React.Suspense fallback={<p>Opening yields…</p>}><BondHistory key={code} code={code} version={version}/></React.Suspense></>:<>
  {!board&&!error&&<p role="status">Checking the latest decisions for all eight currencies…</p>}
@@ -232,7 +233,7 @@ export function PolicyWatch(){
  <strong>{b.code}</strong><small>Latest announced rate</small><b>{rate(b)}</b>
  <span>Last decision · {b.stale||!b.rows[1]?'Unavailable':plain[1+Math.sign(bp(b.rows[0].rate-b.rows[1].rate))]}</span>
  <span>Next decision · {outlook(b,o)}</span><small>{b.next?when(b.next):'Date pending'}</small></button>)}</div>
- {selected&&board&&<Details version={version} o={o} key={selected.code} b={selected} cached={error} partial={board.delayed||lateCalendar}/>}
+ {selected&&board&&<Details version={version} o={o} key={selected.code} b={selected} cached={unconfirmed} partial={board.delayed||lateCalendar}/>}
  <details><summary>How to read the outlook & sources</summary>
  <p>A cut means a lower rate, a hike means a higher rate and a hold means no change. For example, a move from 4% to 4.25% is an increase of 0.25 percentage points.</p>
  <p>We compare the next calendar estimate with the latest announced rate. For the US, we prefer recent futures prices when the meeting date matches. Historical comparisons leave out gaps longer than 130 days.</p>

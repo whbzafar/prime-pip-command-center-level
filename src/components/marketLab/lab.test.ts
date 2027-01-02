@@ -19,3 +19,19 @@ describe('market lab helpers', () => {
   it('names a gap only when both sides have enough releases', () => { const row = (currency: string, growth: number, count = 30) => ({ currency, growth, count }) as SurpriseRow; expect(widestGap([row('CAD', 34), row('AUD', -41), row('NZD', -102, 6)])).toMatchObject({ high: { currency: 'CAD' }, low: { currency: 'AUD' } }); expect(widestGap([row('CAD', 5), row('AUD', -5)])).toBeNull(); });
   it('puts a ratio into words and results into days', () => { expect([99, 85, 50, 15, 3].map(placeOf)).toEqual(['very high', 'high', 'normal', 'low', 'very low']); const e = (date: string, symbol: string) => ({ date, symbol }) as Earning; expect(byDay([e('2027-01-05', 'A'), e('2027-01-05', 'B'), e('2027-01-06', 'C')]).map((d) => d.rows.length)).toEqual([2, 1]); expect(eps(-0.5)).toBe('-$0.50'); expect(eps(null)).toBe('–'); expect(capOf(3421)).toBe('$3.4 tn'); expect(capOf(95.9)).toBe('$96 bn'); });
 });
+
+import { sessionRange, alignedTerms } from './lab'
+it('expires daily bars and rejects future, inverted and non-numeric data',()=>{
+  const now=Date.now(), bar={time:now-1000,high:2,low:1}
+  expect(sessionRange([bar.time,1,2,1,2],now)?.range).toBe(1)
+  expect(sessionRange(bar,now)?.range).toBe(1)
+  expect(sessionRange({...bar,time:bar.time/1000},now)?.range).toBe(1)
+  for(const time of [now+1000,now-86400000,NaN])expect(sessionRange({...bar,time},now)).toBeNull()
+  expect(sessionRange({...bar,high:0},now)).toBeNull()
+})
+it('compares only matching observation dates across the volatility curve',()=>{
+ const today=new Date().toISOString().slice(0,10), yesterday=new Date(Date.now()-86400000).toISOString().slice(0,10)
+ const terms=[{id:'A',days:30,rows:[[yesterday,1],[today,2]] as [string,number][]},{id:'B',days:90,rows:[[yesterday,3]] as [string,number][]}]
+ expect(alignedTerms(terms)[0].rows).toEqual([[yesterday,1]])
+ expect(alignedTerms([terms[1],{...terms[0],rows:[[today,2]]}])).toEqual([])
+})

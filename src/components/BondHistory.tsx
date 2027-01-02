@@ -3,6 +3,18 @@ import type {bondHistory} from '../../server/macro/bondHistory'
 type Data=NonNullable<ReturnType<typeof bondHistory>>
 const month=(s:string)=>new Date(s).toLocaleDateString('en-GB',{month:'short',year:'numeric',timeZone:'UTC'})
 const pct=(x:number)=>x.toFixed(3)+'%'
+function validPoint(p:{date:string;value:number}){
+ const t=Date.parse(p?.date)
+ return Number.isFinite(t)&&t<=Date.now()&&new Date(t).toISOString().slice(0,10)===p.date&&Number.isFinite(p.value)&&p.value>=-5&&p.value<=30
+}
+export function validYields(d:Data,code:string){
+ if(!d||d.code!==code)return false
+ for(const series of [d.rows,...(d.archive?[d.archive]:[])]){
+   if(!Array.isArray(series)||!series.length||!series.every((p,i)=>validPoint(p)&&(!i||p.date>series[i-1].date)))return false
+ }
+ if((d.ten&&!validPoint(d.ten))||(d.two&&!validPoint(d.two)))return false
+ return d.spread===(d.ten&&d.two&&d.ten.date===d.two.date?Math.round((d.ten.value-d.two.value)*100):null)
+}
 const late=(s:string)=>Date.now()-Date.parse(s)>5*86400000
 const snapshots=new Map<string,{received:number;data:Data}>()
 export default function BondHistory({code,version}:{code:string;version:number;key?:string}){
@@ -18,7 +30,7 @@ export default function BondHistory({code,version}:{code:string;version:number;k
      try{
        const r=await fetch('/api/macro/policy-yields/'+code,{signal:AbortSignal.any([ctl.signal,AbortSignal.timeout(16000)]),cache:'no-store'})
        const d=(await r.json()).data as Data
-       if(!r.ok||d?.code!==code||!d.rows.length)throw Error()
+       if(!r.ok||!validYields(d,code))throw Error()
        if(!ctl.signal.aborted){snapshots.set(code,{received:Date.now(),data:d});set(d);error(false);if(d.pending)delay=5000}
      }catch{if(!ctl.signal.aborted)error(true)}finally{
        busy=false;if(!ctl.signal.aborted)timer=window.setTimeout(read,delay)
@@ -43,7 +55,8 @@ export default function BondHistory({code,version}:{code:string;version:number;k
  {(two&&late(two.date)||ten&&late(ten.date))&&<p role="status">Older daily observation · check both dates. The publisher may close for holidays or release with a delay.</p>}
  <small>Published daily observations · not streaming quotes</small>
  {[ten,two].map((q,i)=><div key={i} className="pw-note"><small>{i?'2-year':'10-year'}</small>
- {q?<><h3>{pct(q.value)}</h3><small>{q.date} · {source}{late(q.date)?' · Older observation':''}</small></>:i===0?<><h3>{pct(end.value)}</h3><small>Monthly benchmark · {month(end.date)} · Daily unavailable</small></>:<p>Daily quote unavailable</p>}</div>)}
+ {q?<><h3>{pct(q.value)}</h3><small>{q.date} · {source}{late(q.date)?' · Older observation':''}</small></>:i===0?<><h3>{pct(data.rows.at(-1)!.value)}</h3><small>Monthly benchmark · {month(data.rows.at(-1)!.date)} · Daily unavailable</small></>:<p>Daily quote unavailable</p>}</div>)}
+ {data.pending&&<p role="status">Checking for newer observations…</p>}
  {two&&ten&&spread===null&&<p role="status">The two dates differ. No spread is shown until both maturities have the same observation date.</p>}
  {spread!==null&&<p>{spread===0?'Both bonds have the same yield.':<>The {spread>0?'10-year':'2-year'} yield was <b>{Math.abs(spread)/100} percentage points higher</b> on {ten?.date}.</>}</p>}
  <p>A rising 2-year yield can reflect expectations of higher central bank rates. It cannot establish the probability of a specific meeting outcome.</p>

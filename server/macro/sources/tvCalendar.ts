@@ -123,6 +123,8 @@ export async function fetchRange(from: Date, to: Date, depth = 0): Promise<TvEve
 const store = new Map<string, TvEvent>();
 let lastHistoryLoad = 0;
 let lastLiveLoad = 0;
+// Checking an unchanged snapshot does not confirm recent releases.
+export const calendarLiveAt = () => lastLiveLoad;
 
 const SERVERLESS = !!(process.env.VERCEL || process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
 // Long-running servers keep >1 year; serverless keeps ~8 months (still ≥2 prints of every quarterly
@@ -275,7 +277,9 @@ export async function refreshCalendar(opts: { force?: boolean; minLiveIntervalMs
   if (opts.force || now - lastLiveLoad > minLive) {
     tasks.push(
       (async () => {
-        merge(await withDeadline(fetchRange(new Date(now - 3 * 86_400_000), new Date(now + 10 * 86_400_000)), 60_000, 'live calendar'));
+        const recent = await withDeadline(fetchRange(new Date(now - 3 * 86_400_000), new Date(now + 10 * 86_400_000)), 60_000, 'live calendar');
+        if (!recent.length) throw Error('Empty live calendar');
+        merge(recent);
         lastLiveLoad = Date.now();
       })()
     );
