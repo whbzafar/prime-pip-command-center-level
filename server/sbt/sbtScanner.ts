@@ -426,6 +426,10 @@ export function captureH1Model(symbol: string, live: Omit<Bar, 'volume'> & { vol
 // jobs only. This never connects to a broker or submits an order.
 export function scannerInputs() { return {trOn:true}; }
 
+export function closedFrameBars<T extends {time:number}>(history:readonly T[],boundary:number,limit:number){
+  return history.filter(v=>v.time<boundary).slice(-limit);
+}
+
 async function evaluateH1(symbol: string, bar: number, deadline = Infinity, execute = runScript) {
   const t0 = Date.now();
   const e = CATALOG.find((c) => c.ticker === symbol) ??
@@ -485,7 +489,7 @@ async function evaluateH1(symbol: string, bar: number, deadline = Infinity, exec
     for(const [name,tf,history,unit] of [['H4','240',h4,'h4'],['Daily','D',d1,'d1'],['Weekly','W',w1,'w1']] as const){
       const boundary=session?sessionAggregate([{time:bar,open:1,high:1,low:1,close:1,volume:0}],unit)[0].time:
         unit==='w1'?Math.floor((bar+72*H1)/(168*H1))*168*H1-72*H1:Math.floor(bar/((unit==='h4'?4:24)*H1))*(unit==='h4'?4:24)*H1
-      const bars=history.filter(v=>v.time<boundary).slice(panel?.exact ? H1_BARS : 600)
+      const bars=closedFrameBars(history,boundary,panel?.exact ? H1_BARS : 600)
       if(bars.length<20)continue
       const result=await run(script!.src,bars,tf)
       if(!result.ok||!result.model||result.need?.length)continue
