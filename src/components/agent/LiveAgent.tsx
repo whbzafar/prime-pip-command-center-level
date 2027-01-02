@@ -1,3 +1,4 @@
+import {LensControls,LiveLens} from './LiveLens';
 import { DeviceSession } from './DeviceSession';
 import {requestDevice} from '../../utils/deviceActions';
 import {LanguagePicker,PrimeVisual} from './PrimeVisual'
@@ -35,13 +36,10 @@ export const LiveAgent: React.FC<Handlers> = ({ onRule, onRunBacktest, onPage, o
   const s = useLiveSession();
   const [typed, setTyped] = useState('');
   const bottom = useRef<HTMLDivElement | null>(null);
-  const preview = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => liveSession.setHandlers({ onRule, onRunBacktest, onPage, onPreview }), [onRule, onRunBacktest, onPage, onPreview]);
   useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }); }, [s.lines.length]);
-  useEffect(() => { // show the session's own screen video here while this page is open
-    const v = liveSession.video, box = preview.current;
-    if (s.screen && v && box) { v.className = 'max-h-36 rounded-lg border border-white/10'; box.appendChild(v); return () => { if (v.parentElement === box) box.removeChild(v); }; }
-  }, [s.screen]);
+
 
   const live = s.state === 'live', idle = s.state === 'off' || s.state === 'error';
   return (
@@ -49,7 +47,7 @@ export const LiveAgent: React.FC<Handlers> = ({ onRule, onRunBacktest, onPage, o
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <h2 className="mr-auto font-semibold">⚡ Realtime Agent <span className="ml-1 text-xs font-normal text-slate-400">instant voice · sees your screen · acts while it talks · stays on when you change category</span></h2>
         <LanguagePicker disabled={!idle}/><select value={s.voice} disabled={!idle} onChange={(e) => liveSession.setVoice(e.target.value)} className="rounded-lg border border-white/15 bg-slate-900 px-2 py-1 text-sm">{LIVE_VOICES.map((v) => <option key={v}>{v}</option>)}</select>
-        {!idle && <button onClick={() => void liveSession.toggleScreen()} className="rounded-xl border border-white/15 px-3 py-1.5 text-sm">{s.screen ? '■ Stop screen' : '🖥 Share screen'}</button>}
+        {!idle && <LensControls s={s}/>}
         {!idle && <button onClick={() => liveSession.toggleMute()} className="rounded-xl border border-white/15 px-3 py-1.5 text-sm">{s.muted ? '🔇 Unmute mic' : '🎙 Mute mic'}</button>}
         <button data-testid="live-toggle" onClick={() => (idle ? void liveSession.start() : liveSession.stop())} className={`rounded-xl px-5 py-2 text-sm font-black ${idle ? 'bg-gradient-to-r from-fuchsia-400 to-cyan-400 text-black' : 'bg-rose-500 text-white'}`}>
           {idle ? '🎙 Start realtime call' : s.state === 'connecting' ? 'Connecting… (tap to cancel)' : '■ End call'}
@@ -60,10 +58,10 @@ export const LiveAgent: React.FC<Handlers> = ({ onRule, onRunBacktest, onPage, o
           {live ? (s.speaking ? '🔊 Speaking (just talk to interrupt)' : s.hearing ? '👂 Hearing you…' : s.muted ? '🔇 Mic muted' : '● Live, listening') : s.state === 'connecting' ? '◌ Connecting…' : 'Off'}</span>
         {s.speaking && <button onClick={() => liveSession.interrupt()} className="rounded-lg border border-rose-400/50 px-2 py-0.5 text-rose-100">✋ Stop talking</button>}
         
-        {s.screen && <span className="text-emerald-300">🖥 screen is shared with the agent</span>}
+
       </div>
       {s.err && <p className="mb-2 text-sm text-rose-300">{s.err}</p>}
-      <div ref={preview} className="mb-2 empty:hidden" />
+      {s.screen&&<LiveLens s={s}/>}
       <div className="max-h-72 min-h-[90px] space-y-1.5 overflow-y-auto rounded-xl bg-black/25 p-3 text-sm">
         {s.lines.length === 0 && <p className="text-slate-500">Press <b>Start realtime call</b> and just talk, in any language. Teach, share your canvas or MT5, move to any category — the call stays on. Try: "what do you see?", "read the market", "build this rule and show it on the chart", "send it to MT5", "put it on TradingView", "open Freehand Canvas".</p>}
         {s.lines.map((l, i) => <div key={i} dir="auto" className={l.who === 'you' ? 'text-cyan-100' : l.who === 'tool' ? 'text-xs text-emerald-300' : 'text-slate-100'}><span className="mr-1 text-[10px] uppercase tracking-wider text-slate-500">{l.who === 'you' ? 'You' : l.who === 'tool' ? 'Action' : 'Agent'}</span>{l.who==='tool'&&/^(Pine copied|Copy Pine manually):/.test(l.text)?<PineOutput text={l.text}/>:l.who!=='you'&&l.text.startsWith(prefix)?<PrimeVisual text={l.text}/>:l.text}</div>)}
@@ -191,6 +189,7 @@ const LiveDockInner: React.FC<{ hidden?: boolean; onOpen?: () => void; role: 'ow
   useEffect(() => { if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight; }, [s.lines, history, open, s.thinking]);
   function dismiss(end: boolean) {
     if (end && onCall) liveSession.stop();
+    else if(s.camera||s.requestingVideo)liveSession.stopVideo();
     setOpen(false); setHistory(false); setDeleting(''); setWorkspace(null);
     requestAnimationFrame(() => launcher.current?.focus());
   }
@@ -211,13 +210,13 @@ const LiveDockInner: React.FC<{ hidden?: boolean; onOpen?: () => void; role: 'ow
         if (locked) { onLocked?.(); return; }
         setOpen(true);
       }}><Mic size={20} fill="currentColor" />{locked && <LockKeyhole size={12} className="prime-lock" />}</button>, document.body);
-  const status = onCall ? (s.state === 'connecting' ? 'Connecting voice…' : s.screen ? 'Sharing your screen' : s.speaking ? 'Speaking' : s.muted ? 'Microphone muted' : 'Listening') : s.thinking ? 'Working…' : 'Your AI Market Assistant';
+  const status = onCall ? (s.state === 'connecting' ? 'Connecting voice…' : s.camera ? 'Sharing camera' : s.screen ? 'Sharing your screen' : s.speaking ? 'Speaking' : s.muted ? 'Microphone muted' : 'Listening') : s.thinking ? 'Working…' : 'Your AI Market Assistant';
 
   return <>{studio}{createPortal(
     <section className="prime-dock" style={wide?{width:"min(720px,calc(100vw - 24px))",height:"calc(100dvh - 24px)"}:undefined} role="dialog" aria-label="Ask Prime" data-testid="live-dock" onKeyDown={e => { if (e.key === 'Escape') dismiss(false); }}>
       <PrimeControls status={status} busy={busy||dictating} history={history} onCall={onCall} toolsOpen={!!workspace}
-        onNew={()=>void manage('new')} onHistory={()=>{setHistory(!history);setDeleting('');if(!history)void liveSession.loadChats()}}
-        dismiss={dismiss} onTools={()=>setWorkspace(workspace?null:{page:'tools'})}
+        onNew={()=>void manage('new')} onHistory={()=>{if(s.camera||s.requestingVideo)liveSession.stopVideo();setHistory(!history);setDeleting('');if(!history)void liveSession.loadChats()}}
+        dismiss={dismiss} onTools={()=>{if(s.camera||s.requestingVideo)liveSession.stopVideo();setWorkspace(workspace?null:{page:'tools'})}}
         onMusic={()=>setWorkspace({page:'music'})} duck={s.speaking||onCall||dictating||speak}/>
       {(s.err || dictError) && <p role="alert" className="prime-error">{s.err || dictError}</p>}
       {history ? <div className="prime-history">
@@ -238,6 +237,7 @@ const LiveDockInner: React.FC<{ hidden?: boolean; onOpen?: () => void; role: 'ow
             <button disabled={busy} title="Delete conversation" aria-label={'Delete ' + c.title} onClick={() => setDeleting(c.id)}><Trash2 size={16}/></button>)}
         </div>)}
       </div> : <>
+        {s.screen&&<LiveLens s={s}/>}
         <div ref={scroller} className="prime-thread">
           <div className="prime-bubble prime-greeting">Hi! <span aria-hidden="true">👋</span><br/>How can I help you today?</div>
           {!s.lines.length&&<PrimeStarters busy={s.thinking||s.managing} ask={q=>liveSession.sendText(q)}/>}
@@ -249,7 +249,7 @@ const LiveDockInner: React.FC<{ hidden?: boolean; onOpen?: () => void; role: 'ow
             <button type="button" onClick={()=>requestDevice("connect device")}>Device</button>
             <LanguagePicker disabled={onCall||dictating}/><button disabled={dictating || s.managing || (!onCall && s.thinking)} onClick={() => onCall ? liveSession.stop() : void liveSession.start(role, userName)}>{onCall ? <Square/> : <Mic/>}{onCall ? 'End call' : 'Voice call'}</button>
             {s.state === 'live' && <><button aria-label={s.muted ? 'Unmute microphone' : 'Mute microphone'} onClick={() => liveSession.toggleMute()}>{s.muted ? <MicOff/> : <AudioLines/>}</button>
-            <button disabled={!navigator.mediaDevices?.getDisplayMedia} onClick={() => void liveSession.toggleScreen()}><MonitorUp/>{s.screen ? 'Stop sharing' : 'Share screen'}</button>{s.screen&&<button onClick={()=>void liveSession.reviewScreen()}>Analyze now</button>}</>}
+            <LensControls s={s}/></>}
             {s.speaking && <button aria-label="Interrupt reply" title="Interrupt reply" onClick={() => liveSession.interrupt()}><Square/></button>}
             {!onCall && <button disabled={s.thinking || s.managing} aria-label="Dictate a message" title="Dictate a message" aria-pressed={dictating} onClick={dictate}><AudioLines/></button>}
             <button aria-label="Read replies aloud" title="Read replies aloud" aria-pressed={speak} onClick={() => setSpeak(!speak)}>{speak ? <Volume2/> : <VolumeX/>}</button>
