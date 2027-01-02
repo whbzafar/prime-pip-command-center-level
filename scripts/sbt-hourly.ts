@@ -59,7 +59,8 @@ async function main(restarted = false): Promise<void> {
   const hour = currentBar();
   if (process.env.GITHUB_EVENT_NAME !== 'push' && prev?.bar === hour && Array.isArray(prev.pairs)) {
     const openPairs = (prev.pairs as PairState[]).filter(pair => pair.market === 'crypto' || fxOpen(t0));
-    if (openPairs.length && openPairs.every(pair => pair.ok && !pair.stale && pair.lastCandle === hour - H1)) {
+    if (openPairs.length && openPairs.every(pair => pair.ok && !pair.stale && pair.lastCandle === hour - H1 &&
+      (!strategyVersion.endsWith(' v6.16') || (pair.context?.H4 && pair.context.Daily && pair.context.Weekly)))) {
       console.log('The current H1 scan has already published fresh levels for the open markets.');
       await deliverScan(prev);
       return;
