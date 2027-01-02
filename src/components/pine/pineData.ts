@@ -1,3 +1,4 @@
+import {retainWindow} from '../chartAnalysis/brokerArchive'
 import {readWindow,rememberWindow} from '../chartAnalysis/chartWindows';
 import { getStoredUser } from '../../utils/authClient';
 /** Data + symbol helpers shared by the Pine main chart and the Pine Editor. */
@@ -231,7 +232,7 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
       return requestBars(symbol,timeframe,count,signal);
     }
   };
-  const historySize = (range: BarsRange) => Math.max(50, Math.min(5000, range.limit || 1500));
+  const historySize = (range: BarsRange) => range.from!==undefined||range.to!==undefined?5000:Math.max(50, Math.min(5000, range.limit || 1500));
   const load = async (symbol: string, timeframe: string, count: number, range: BarsRange, signal?: AbortSignal) => {
     signal?.throwIfAborted();
     const market = `${getStoredUser()?.id ?? "guest"}|${symbol}|${normTf(timeframe)}|`;
@@ -272,6 +273,10 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
       brokerBarsCache.set(key, { at: Date.now(), bars });
       rememberWindow(shared,bars);
       if (brokerBarsCache.size > 32) brokerBarsCache.delete(brokerBarsCache.keys().next().value!);
+    }
+    if(count===5000&&symbol.startsWith('FOREXCOM:')){
+      bars=await retainWindow(shared,bars)
+      signal?.throwIfAborted()
     }
     if (range.from === undefined && range.to === undefined) return bars.slice();
     return bars.filter(bar => bar.time >= (range.from ?? -Infinity) && bar.time <= (range.to ?? Infinity));
@@ -319,7 +324,7 @@ export function makeTvProvider(feedFor: (ticker: string) => string, onHistory?: 
           });
           if (signal?.aborted) return [];
         }
-        return fullHit.bars.slice();
+        return size===5000&&symbol.startsWith('FOREXCOM:')?retainWindow(JSON.stringify([getStoredUser()?.id,symbol,normTf(timeframe)]),fullHit.bars):fullHit.bars.slice();
       }
       let bars: OHLCV[];
       try {

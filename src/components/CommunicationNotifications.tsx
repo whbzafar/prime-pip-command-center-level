@@ -1,3 +1,4 @@
+import ArcadeLauncher from './arcade/ArcadeLauncher'
 import {TerminalThemes} from './TerminalThemes';
 import { WhatsNew } from './WhatsNew';
 import React, { useEffect, useRef, useState } from 'react';
@@ -128,7 +129,7 @@ export const CommunicationNotifications: React.FC<CommunicationNotificationsProp
     // Guest / demo: only the Pakistan-news announcements are available.
     return (
       <div className="ppfx-global-float fixed top-[calc(env(safe-area-inset-top,0px)+0.75rem)] right-[calc(env(safe-area-inset-right,0px)+0.75rem)] z-[80] flex items-center gap-1.5">
-        <TerminalThemes/><WhatsNew /><WhenIdle fallback={AnnouncementsStarting}><DemoAnnouncements onOpenSubscription={onOpenSubscription} /></WhenIdle>
+        <TerminalThemes/><ArcadeLauncher/><WhatsNew /><WhenIdle fallback={AnnouncementsStarting}><DemoAnnouncements onOpenSubscription={onOpenSubscription} /></WhenIdle>
       </div>
     );
   }
@@ -151,7 +152,7 @@ export const CommunicationNotifications: React.FC<CommunicationNotificationsProp
     <>
       {isSubscriber && <WhenIdle><LevelAlertsLayer /></WhenIdle>}
       <div className="ppfx-global-float fixed top-[calc(env(safe-area-inset-top,0px)+0.75rem)] right-[calc(env(safe-area-inset-right,0px)+0.75rem)] z-[80] flex items-center gap-1.5">
-        <TerminalThemes/><WhatsNew owner={currentUser.role === 'ADMIN' || currentUser.role === 'DEVELOPER'} /><WhenIdle fallback={AnnouncementsStarting}>{isSubscriber ? <AnnouncementsCenter /> : <DemoAnnouncements onOpenSubscription={onOpenSubscription} />}</WhenIdle>
+        <TerminalThemes/><ArcadeLauncher/><WhatsNew owner={currentUser.role === 'ADMIN' || currentUser.role === 'DEVELOPER'} /><WhenIdle fallback={AnnouncementsStarting}>{isSubscriber ? <AnnouncementsCenter /> : <DemoAnnouncements onOpenSubscription={onOpenSubscription} />}</WhenIdle>
         {onOpenCommunication && (
           <div className="relative">
             <button type="button" onClick={() => setMsgOpen((open) => !open)} title="Messages" aria-label="Messages" aria-expanded={msgOpen} className="relative p-2 rounded-xl bg-slate-950/95 border border-slate-700 hover:border-cyan-500/50">

@@ -1,7 +1,12 @@
 export function modelQuestion(text:string){
  const all=/\b(?:(?:which|what)\s+(?:sbt\s+)?models|all\s+(?:10\s+|ten\s+)?(?:sbt\s+)?models|(?:rank|compare)\s+(?:the\s+)?(?:10\s+|ten\s+)?sbt\s+models|most\s+(?:common|frequent)\s+sbt\s+model)\b/i.test(text)
  const m=/\b(?:sbt\s*(?:models?)?|models?)\s*#?\s*\(?\s*(10|[1-9])\b/i.exec(text)
- if(!m&&!all)return
+ if(!m&&!all){
+   if(/\b(?:backtest|count|how many|code|script|implement|build|chart|my|history|draw on)\b/i.test(text))return
+   const concept=text.match(/\b(?:1[\s-]+2[\s-]+3(?: structure)?|retracements?|order blocks?|demand\s*(?:and|&|\/)\s*supply|supply\s*(?:and|&|\/)\s*demand)\b/i)?.[0]
+   if(concept)return {number:/order/i.test(concept)?4:1,kind:'rules',concept}
+   return
+ }
  const number=m?Number(m[1]):1
  const count=/history|where|locations?|formed|found|which models|which sbt models|backtest|how many|how often|count|times|frequency|occurr|appear|kitni|kitne|کتنی|कितनी/i.test(text)
  const ranking=all&&(count||/\b(?:rank|frequency|most|compare|what|which|show)\b/i.test(text))
@@ -20,7 +25,7 @@ export function modelQuestion(text:string){
  const several=count&&/\bmodels?\s*#?\s*\d+\s*(?:,|and|vs\.?|&|or)\s*(?:model\s*)?#?\d+/i.test(text)
  return {number,kind:ranking||several?'rank':count?'count':show?'show':'rules',symbol,frame}
 }
-export async function answerModel(q:{number:number;kind:string;symbol?:string;frame?:string}){
+export async function answerModel(q:{number:number;kind:string;concept?:string;symbol?:string;frame?:string}){
  if(!Number.isInteger(q.number)||q.number<1||q.number>10)return 'Choose SBT Model 1 through 10.'
  if(q.kind==='count'||q.kind==='rank'){
    if(!q.symbol)return 'Which market and timeframe? For example, Gold H1.'
@@ -45,6 +50,12 @@ export async function answerModel(q:{number:number;kind:string;symbol?:string;fr
      requestModel(m.id)
      visual='Diagram requested in SBT Models.\n'
    }else visual='The diagram requires access to SBT Models.\n'
+ }
+ if(q.concept){
+   visual=(/^order/i.test(q.concept)?'Model 4 marks the order block at point 2. Compare Model 5, where the earlier block must touch or overlap the mitigation block.':
+   /^retra/i.test(q.concept)?'A retracement is a move against the prior leg. In the bullish example, a red candle closing below the preceding green low confirms an engulfing pullback. Otherwise track the red low for a later close below it while the setup stays valid. A wick alone does not confirm it. Inspect the pullback between 1 and 2.':
+   /^1/.test(q.concept)?'1 is the previous swing high. 2 is the pullback low. Price breaks the high and forms 3. Replay the candles and watch for the return to 2.':
+   'Demand is a buying area beneath price. Supply is a selling area above it. Replay this bullish example for a demand retest at 2. Reverse the direction for supply.')+'\n'
  }
  return visual+['SBT Model '+q.number,m.subtitle,...m.rules.map((r,i)=>(i+1)+'. '+r),'Entry — '+m.entryCondition,'Invalidation — '+m.invalidationCondition,'Target — '+m.targetCondition].join('\n')
 }

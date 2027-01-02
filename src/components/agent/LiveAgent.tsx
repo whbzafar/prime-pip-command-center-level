@@ -65,7 +65,7 @@ export const LiveAgent: React.FC<Handlers> = ({ onRule, onRunBacktest, onPage, o
       {s.screen&&<LiveLens s={s}/>}
       <div className="max-h-72 min-h-[90px] space-y-1.5 overflow-y-auto rounded-xl bg-black/25 p-3 text-sm">
         {s.lines.length === 0 && <p className="text-slate-500">Press <b>Start realtime call</b> and just talk, in any language. Teach, share your canvas or MT5, move to any category — the call stays on. Try: "what do you see?", "read the market", "build this rule and show it on the chart", "send it to MT5", "put it on TradingView", "open Freehand Canvas".</p>}
-        {s.lines.map((l, i) => <div key={i} dir="auto" className={l.who === 'you' ? 'text-cyan-100' : l.who === 'tool' ? 'text-xs text-emerald-300' : 'text-slate-100'}><span className="mr-1 text-[10px] uppercase tracking-wider text-slate-500">{l.who === 'you' ? 'You' : l.who === 'tool' ? 'Action' : 'Agent'}</span>{l.who==='tool'&&/^(Pine copied|Copy Pine manually):/.test(l.text)?<PineOutput text={l.text}/>:l.who!=='you'&&l.text.startsWith(prefix)?<PrimeVisual text={l.text}/>:l.text}{l.who!=='you'&&<HistoryLink text={l.text}/>}</div>)}
+        {s.lines.map((l, i) => <div key={i} dir="auto" className={l.who === 'you' ? 'text-cyan-100' : l.who === 'tool' ? 'text-xs text-emerald-300' : 'text-slate-100'}><span className="mr-1 text-[10px] uppercase tracking-wider text-slate-500">{l.who === 'you' ? 'You' : l.who === 'tool' ? 'Action' : 'Agent'}</span>{l.who==='tool'&&/^(Pine copied|Copy Pine manually):/.test(l.text)?<PineOutput text={l.text}/>:l.who!=='you'&&l.text.startsWith(prefix)?<PrimeVisual text={l.text}/>:l.text}{l.who!=='you'&&<><HistoryLink text={l.text}/><LessonLink text={l.text}/></>}</div>)}
         <div ref={bottom} />
       </div>
       {live && <div className="mt-2 flex gap-2"><input dir="auto" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { liveSession.sendText(typed); setTyped(''); } }} placeholder="…or type here while on the call" className="flex-1 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-sm outline-none" /><button onClick={() => { liveSession.sendText(typed); setTyped(''); }} className="rounded-xl bg-cyan-500 px-3 text-sm font-bold text-black">Send</button></div>}
@@ -242,7 +242,7 @@ const LiveDockInner: React.FC<{ hidden?: boolean; onOpen?: () => void; role: 'ow
         <div ref={scroller} className="prime-thread">
           <div className="prime-bubble prime-greeting">Hi! <span aria-hidden="true">👋</span><br/>How can I help you today?</div>
           {!s.lines.length&&<PrimeStarters busy={s.thinking||s.managing} ask={q=>liveSession.sendText(q)}/>}
-          <div role="log" aria-live="polite" aria-relevant="additions text">{s.lines.map((l,i) => <div key={i} dir="auto" className={'prime-bubble prime-' + l.who}>{l.who==='tool'&&/^(Pine copied|Copy Pine manually):/.test(l.text)?<PineOutput text={l.text}/>:l.who!=='you'&&l.text.startsWith(prefix)?<PrimeVisual text={l.text}/>:<Fmt t={l.text}/>}{l.who!=='you'&&<HistoryLink text={l.text}/>}</div>)}</div>
+          <div role="log" aria-live="polite" aria-relevant="additions text">{s.lines.map((l,i) => <div key={i} dir="auto" className={'prime-bubble prime-' + l.who}>{l.who==='tool'&&/^(Pine copied|Copy Pine manually):/.test(l.text)?<PineOutput text={l.text}/>:l.who!=='you'&&l.text.startsWith(prefix)?<PrimeVisual text={l.text}/>:<Fmt t={l.text}/>}{l.who!=='you'&&<><HistoryLink text={l.text}/><LessonLink text={l.text}/></>}</div>)}</div>
           {s.thinking && <div className="prime-thinking" role="status">Working…</div>}
         </div>
         <footer className="prime-foot">
@@ -308,3 +308,12 @@ const OnMainScreen: React.FC<{ person: string; owner: boolean }> = ({ person, ow
   const on = React.useSyncExternalStore(mainScreen.subscribe, () => !!mainScreen.get(), () => false); return on ? <React.Suspense fallback={null}><MainScreen/></React.Suspense> : null;
 };
 export const LiveDock: React.FC<React.ComponentProps<typeof LiveDockInner>> = props => <><LiveDockInner {...props}/><OnMainScreen person={props.locked ? '' : props.userId || ''} owner={props.role === 'owner'}/>{!props.locked && props.userId && <React.Fragment key={props.userId}><DeviceSession owner={props.role==="owner"} ask={text=>{if(liveSession.snap.thinking||liveSession.snap.managing)return "Prime is busy. Try again when the current answer finishes.";liveSession.sendText(text);return "Sent to Ask Prime. Check the chat for the answer."}}/></React.Fragment>}</>;
+
+const CourseReplay=React.lazy(()=>import('./ModelLesson'))
+function LessonLink({text}:{text:string}){
+ const id=text.match(/(?:^|\n)SBT Model (10|[1-9])\n/)?.[1]
+ const [active,start]=React.useState(false)
+ if(!id)return null
+ return <div><button className="my-2 rounded-lg bg-cyan-900 px-3 py-2 text-cyan-100" onClick={()=>start(!active)}>{active?'Close':'Open'} interactive replay · Model {id}</button>
+ {active&&<React.Suspense fallback="Opening lesson…"><CourseReplay key={id} number={+id}/></React.Suspense>}</div>
+}

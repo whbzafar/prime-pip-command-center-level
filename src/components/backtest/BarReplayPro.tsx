@@ -1,3 +1,5 @@
+import {retainWindow} from '../chartAnalysis/brokerArchive'
+import {getStoredUser as replayOwner} from '../../utils/authClient'
 import {SbtHistory} from '../agent/SbtHistory'
 import { fillPrice, matchLine, moveLine, type LineOrder, type Level } from './replayOrder';
 import {importBars} from './importBars';
@@ -320,7 +322,10 @@ export const BarReplayPro: React.FC = () => {
         all=local.rows;
         setSource('Imported CSV · '+local.name);
       }else if(strict){
-        const feed=await replayBars(venue,replayTf(periodText));
+        const key=JSON.stringify([replayOwner()?.id,venue,replayTf(periodText)])
+        const rows=await replayBars(venue,replayTf(periodText))
+        if(stale())return
+        const feed=(await retainWindow(key,rows.map(b=>({...b,time:b.timestamp})))).map(b=>({...b,timestamp:b.time}))
         if(stale())return;
         all=feed.map(b=>({...b})).filter((b:KLineData)=>b.timestamp+PERIOD_MS[periodText]<=Date.now());
         if(!all.length)throw Error('No closed bars for this timeframe.');
@@ -465,6 +470,13 @@ export const BarReplayPro: React.FC = () => {
   };
 
   const open = (side: Side) => {
+    const active=planRef.current
+    if(active){
+      if(active.placed){setNotice('This line already has a pending order. Edit or cancel it first.');return}
+      if(active.side!==side){draft(side);setNotice('Side changed. Review the mirrored exits and press '+(side===1?'Buy':'Sell')+' to confirm.');return}
+      placeLine()
+      return
+    }
     if (!lastBar) { setError('Load a replay first (pick a symbol, timeframe and start date, then press Load replay).'); return; }
     const spread = spreadPips * pip;
     const price = side > 0 ? lastBar.close + spread : lastBar.close; // data is bid-based: buys pay the spread
@@ -565,7 +577,7 @@ export const BarReplayPro: React.FC = () => {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (e.defaultPrevented || (e.target as HTMLElement)?.isContentEditable || (tag === 'BUTTON' && e.code === 'Space')) return;
+      if (document.querySelector('dialog[open]') || e.defaultPrevented || (e.target as HTMLElement)?.isContentEditable || (tag === 'BUTTON' && e.code === 'Space')) return;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
       if (e.code === 'Space') { e.preventDefault(); setPlaying((p) => !p); }
       else if (e.key === 'ArrowRight') { e.preventDefault(); step(); }
@@ -706,7 +718,8 @@ export const BarReplayPro: React.FC = () => {
 
   function placeLine() {
     const bar = barsRef.current[cursorRef.current];
-    if (!plan || plan.placed || !bar || !validSize) return;
+    if (!plan || planRef.current!==plan || plan.placed || !bar) return;
+    if(!validSize){setNotice('Increase risk or lots to reach the minimum size.');return}
     if (plan.trigger === Number(bar.close.toFixed(digits))) {
       // Immediate fill at the visible close, never against earlier highs/lows.
       const p = { id: seq.current++, side: plan.side, entry: expected, sl: plan.sl, tp: plan.tp, lots: size, openTime: bar.timestamp };
@@ -804,8 +817,8 @@ export const BarReplayPro: React.FC = () => {
               <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} aria-label="Replay speed" title="Replay speed" className="px-1 py-1 rounded-md bg-slate-900 border border-slate-700 text-[10.5px] text-slate-100">
                 {SPEEDS.map((s) => <option key={s} value={s}>{s}×/s</option>)}
               </select>
-              <button type="button" onClick={() => open(1)} disabled={!lastBar} title="Buy at market (B)" className="px-2 py-1 rounded-md bg-emerald-500/20 border border-emerald-500/50 text-emerald-100 font-bold hover:bg-emerald-500/30 disabled:opacity-40 cursor-pointer">BUY</button>
-              <button type="button" onClick={() => open(-1)} disabled={!lastBar} title="Sell at market (S)" className="px-2 py-1 rounded-md bg-rose-500/20 border border-rose-500/50 text-rose-100 font-bold hover:bg-rose-500/30 disabled:opacity-40 cursor-pointer">SELL</button>
+              <button type="button" onClick={() => open(1)} disabled={!lastBar} title={plan?'Buy at selected line (B)':'Buy at market (B)'} className="px-2 py-1 rounded-md bg-emerald-500/20 border border-emerald-500/50 text-emerald-100 font-bold hover:bg-emerald-500/30 disabled:opacity-40 cursor-pointer">BUY</button>
+              <button type="button" onClick={() => open(-1)} disabled={!lastBar} title={plan?'Sell at selected line (S)':'Sell at market (S)'} className="px-2 py-1 rounded-md bg-rose-500/20 border border-rose-500/50 text-rose-100 font-bold hover:bg-rose-500/30 disabled:opacity-40 cursor-pointer">SELL</button>
               <button type="button" onClick={() => draft(1)} disabled={!lastBar || !!plan} className="px-2 rounded-md text-cyan-200 border border-cyan-500/50 bg-cyan-500/10 disabled:opacity-40">Price line</button>
               <button type="button" onClick={undoDrawing} disabled={!drawings.length} title="Undo last drawing" className="p-1.5 rounded-md bg-slate-900 border border-slate-700 text-slate-300 disabled:opacity-40 cursor-pointer"><Undo2 className="w-3.5 h-3.5" /></button>
               <button type="button" onClick={clearDrawings} disabled={!drawings.length} title="Clear all drawings" className="p-1.5 rounded-md bg-slate-900 border border-slate-700 text-rose-300 disabled:opacity-40 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
@@ -897,8 +910,8 @@ export const BarReplayPro: React.FC = () => {
             )}
             <div className="text-[10px] font-mono-code text-slate-500">1 pip = {pip} · contract {contractSize(entry).toLocaleString()} units/lot · 0 = no SL/TP · Risk % 0 = set lots by hand · drag the SL/TP lines on the chart — their $ and % update live</div>
             <div className="grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => open(1)} className="py-2 rounded-lg bg-emerald-500/20 border border-emerald-500/50 text-emerald-100 font-bold text-[13px] hover:bg-emerald-500/30 cursor-pointer">BUY (B)<div className="text-[10px] font-mono-code font-normal">{lastBar ? fmt(lastBar.close + spreadPips * pip, entry.pricePrecision ?? 2) : '—'}</div></button>
-              <button type="button" onClick={() => open(-1)} className="py-2 rounded-lg bg-rose-500/20 border border-rose-500/50 text-rose-100 font-bold text-[13px] hover:bg-rose-500/30 cursor-pointer">SELL (S)<div className="text-[10px] font-mono-code font-normal">{lastBar ? fmt(lastBar.close, entry.pricePrecision ?? 2) : '—'}</div></button>
+              <button type="button" onClick={() => open(1)} className="py-2 rounded-lg bg-emerald-500/20 border border-emerald-500/50 text-emerald-100 font-bold text-[13px] hover:bg-emerald-500/30 cursor-pointer">BUY (B)<div className="text-[10px] font-mono-code font-normal">{lastBar ? fmt(plan?plan.trigger+plan.spread:lastBar.close + spreadPips * pip, entry.pricePrecision ?? 2) : '—'}</div></button>
+              <button type="button" onClick={() => open(-1)} className="py-2 rounded-lg bg-rose-500/20 border border-rose-500/50 text-rose-100 font-bold text-[13px] hover:bg-rose-500/30 cursor-pointer">SELL (S)<div className="text-[10px] font-mono-code font-normal">{lastBar ? fmt(plan?.trigger??lastBar.close, entry.pricePrecision ?? 2) : '—'}</div></button>
             </div>
             {positions.map((p) => {
               const fl = lastBar ? calcPnl(entry, p.side, p.entry, lastBar.close, p.lots) : 0;

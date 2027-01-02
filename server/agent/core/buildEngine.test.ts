@@ -53,3 +53,9 @@ describe.skipIf(!hasBrowser)('real-browser verification', () => {
     const out = await buildProject('a counter app', { router: r }); expect(out.rounds).toBe(1); expect(out.verification.ok).toBe(true); expect(prompts[1]).toMatch(/FAILED these checks/); expect(prompts[1]).toMatch(/page error/);
   }, 90_000);
 });
+
+it('runs deferred game files after the canvas in author order',()=>{
+ const out=bundle(proj({'index.html':'<head><script defer src="/a.js?v=1"> </script><script src="./b.js" defer></script></head><body><canvas></canvas></body>','a.js':'initCanvas()','b.js':'startGame()'}))
+ expect(out.indexOf('initCanvas()')).toBeGreaterThan(out.indexOf('</canvas>'))
+ expect(out.indexOf('startGame()')).toBeGreaterThan(out.indexOf('initCanvas()'))
+})
