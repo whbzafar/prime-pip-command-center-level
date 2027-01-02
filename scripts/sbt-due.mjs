@@ -10,7 +10,10 @@ export const H1 = 3_600_000, AHEAD = 20 * 60_000, SETTLE = 20_000;
 export function due(now, published, force = false) {
   const bar = Math.floor(now / H1) * H1;
   const fresh = published?.bar === bar && Array.isArray(published.pairs) && published.pairs.some((p) => p?.ok && !p.stale && p.lastCandle === bar - H1);
-  if (force || !fresh) return { run: true, at: 0 };
+  const incomplete = fresh && published.strategyVersion?.endsWith(' v6.16') &&
+    published.pairs.some(p => p?.ok && !p.stale && p.lastCandle === bar - H1 &&
+      ['H4','Daily','Weekly'].some(tf => p.context?.[tf]?.dir == null));
+  if (force || !fresh || incomplete) return { run: true, at: 0 };
   const next = bar + H1 + SETTLE;
   return next - now <= AHEAD ? { run: true, at: next } : { run: false, at: 0 };
 }
