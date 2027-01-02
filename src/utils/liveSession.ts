@@ -1,3 +1,4 @@
+import { WORKLET, screenEdge, startMicrophone } from './primeLiveMedia';
 import { parseDevice, requestDevice } from './deviceActions';
 import { EXPERTS, OWNER_ONLY, MEMBER_IDS, OWNER_IDS, listOf } from './primeTeamList';
 import { CATEGORIES } from '../data/terminalCategories';
@@ -171,7 +172,7 @@ ${rules.slice(0, 12).map((r) => `- ${r.name} (${r.direction}): ${JSON.stringify(
 }
 
 const b64 = (buf: ArrayBuffer) => { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
-const WORKLET = `class P extends AudioWorkletProcessor{constructor(){super();this.b=[];this.m=false;this.port.onmessage=(e)=>{this.m=!!e.data;};}process(i){const c=i[0]&&i[0][0];if(c&&!this.m){for(let k=0;k<c.length;k++){const s=Math.max(-1,Math.min(1,c[k]));this.b.push(s<0?s*0x8000:s*0x7fff);}if(this.b.length>=1600){this.port.postMessage(new Int16Array(this.b).buffer,[]);this.b=[];}}return true;}}registerProcessor('pcm16',P);`;
+
 const LESSONS_KEY = 'primepip_agent_lessons_v1';
 export const savedRules = (): any[] => { try { return JSON.parse(localStorage.getItem(LESSONS_KEY) || '[]').map((l: any) => l.rule).filter((r: any) => r?.name); } catch { return []; } };
 const findRule = (name?: string) => { const rs = savedRules(); return rs.find((r) => String(r.name).toLowerCase() === String(name || '').toLowerCase()) || (name ? rs.find((r) => String(r.name).toLowerCase().includes(String(name).toLowerCase())) : undefined) || rs[0]; };
@@ -850,7 +851,7 @@ class Session {
   private generating=false
   private onMessage = async (ev: MessageEvent) => {
     const socket=this.ws
-    let m: any; try { m = JSON.parse(typeof ev.data === 'string' ? ev.data : await (ev.data as Blob).text()); } catch { return; }
+    let m: any; try { m = JSON.parse(typeof ev.data === 'string' ? ev.data : ev.data instanceof ArrayBuffer ? new TextDecoder().decode(ev.data) : await (ev.data as Blob).text()); } catch { return; }
     if(socket!==this.ws)return
     if (m.setupComplete) { this.liveReady = true; this.set({ state: 'live', err: '' }); return; }
     if (m.sessionResumptionUpdate?.newHandle) this.resumeHandle = m.sessionResumptionUpdate.newHandle;
@@ -923,7 +924,7 @@ class Session {
     const model = MODELS[this.modelIdx]; // the token is model-agnostic; use our own model id (the API response text is white-labelled)
     this.set({ model: 'Prime Agent' });
     const sock = new WebSocket(`${WS}?access_token=${encodeURIComponent(tok.token)}`); this.ws = sock;
-    let ready = false;
+    sock.binaryType = 'arraybuffer';
     sock.onopen = () => sock.send(JSON.stringify({ setup: {
       model: `models/${model}`,
       generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: this.snap.voice } } }, ...(this.hiRes ? { mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {}), ...(this.role === 'student' ? { temperature: 0.5 } : {}) },
@@ -933,10 +934,10 @@ class Session {
       contextWindowCompression: { slidingWindow: {} },
       sessionResumption: this.resumeHandle ? { handle: this.resumeHandle } : {},
     } }));
-    sock.onmessage = (e) => { if (this.ws !== sock) return; if (!ready && String(e.data).includes('setupComplete')) { ready = true; this.liveReady = true; } void this.onMessage(e); };
+    sock.onmessage = (e) => { if (this.ws !== sock) return; void this.onMessage(e); };
     sock.onclose = (e) => {
       if (this.ws !== sock) return;
-      const wasReady = ready || this.liveReady;
+      const wasReady = this.liveReady;
       if (!wasReady && this.wanted && this.hiRes) { this.hiRes = false; void this.connect(); return; } // retry the same model at standard detail
       if (!wasReady && this.wanted && this.modelIdx < MODELS.length - 1) { this.modelIdx++; this.hiRes = true; void this.connect(); return; }
       if (this.wanted && wasReady) { this.reconnect(); return; }
@@ -957,14 +958,18 @@ class Session {
       const ctx = new AudioContext({ sampleRate: 16000 }); this.inCtx = ctx;
       const outCtx = new AudioContext({ sampleRate: 24000 }); this.outCtx = outCtx; void outCtx.resume().catch(() => undefined); void ctx.resume().catch(() => undefined);
       const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
-      const [mic] = await Promise.all([
+      const mic = await startMicrophone(
         navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }),
         ctx.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url)),
-      ]);
-      if (callId !== this.callId) { mic.getTracks().forEach((track) => track.stop()); return; }
+      );
+      if (callId !== this.callId || !this.wanted) { mic.getTracks().forEach((track) => track.stop()); return; }
       this.mic = mic;
       this.node = new AudioWorkletNode(ctx, 'pcm16');
-      this.node.port.onmessage = (e) => this.send({ realtimeInput: { audio: { data: b64(e.data), mimeType: 'audio/pcm;rate=16000' } } });
+      if (this.snap.muted) this.node.port.postMessage(true);
+      this.node.port.onmessage = (e) => {
+        if (callId !== this.callId || !this.wanted || this.snap.muted || !this.liveReady) return;
+        this.send({ realtimeInput: { audio: { data: b64(e.data), mimeType: 'audio/pcm;rate=16000' } } });
+      };
       ctx.createMediaStreamSource(mic).connect(this.node);
     })();
     audio.catch(() => undefined);
@@ -982,6 +987,8 @@ class Session {
   }
   private stopAll() {
     this.skipping=false;this.generating=false
+    this.liveReady = false;
+    if (this.node) this.node.port.onmessage = null;
     clearInterval(this.frameTimer);
     try { this.ws?.close(); } catch { /* */ } this.ws = null;
     this.mic?.getTracks().forEach((t) => t.stop()); this.mic = null;
@@ -1017,10 +1024,11 @@ class Session {
       let first=true;let prev: Uint8ClampedArray | null = null; let lastSent = 0; let sending = false; let moving = false;
       const pump = (force: boolean) => {
         if (this.disp!==s || callId!==this.callId)return;
-        const v = this.video; if (!v || !v.videoWidth || v.readyState < 2 || this.ws?.readyState !== 1 || sending) return;
+        const v = this.video; if (!v || !v.videoWidth || v.readyState < 2 || this.ws?.readyState !== 1 || !this.liveReady || sending) return;
         if(force&&!first&&Date.now()-lastSent<400)return;
         if(first){first=false;void this.reviewScreen();}
-        if ((this.ws as any).bufferedAmount > 900_000) return; // network is behind: skip this frame instead of piling up
+        const socket = this.ws;
+        if (!screenEdge(socket.bufferedAmount, false)) return; // network is behind: skip this frame instead of piling up
         try {
           const tg = tiny.getContext('2d', { willReadFrequently: true })!; tg.drawImage(v, 0, 0, 192, 108); const cur = tg.getImageData(0, 0, 192, 108).data;
           const changed = changedFrame(prev,cur); if(changed)this.lookAhead=null; if(changed&&!force&&Date.now()-lastSent<300)return; prev = cur;
@@ -1029,13 +1037,12 @@ class Session {
           // unchanged screen: send a keep-alive frame only every ~8 s; moving screen: throttle and lower the upload size if the connection is busy
           if (!force && !changed && !settled && Date.now() - lastSent < 8000) return;
           const crisp = force || settled;
-          const congested = this.ws.bufferedAmount > 180_000;
-          const edge = congested ? 896 : crisp ? 2048 : 1280;
+          const edge = screenEdge(socket.bufferedAmount, crisp);
           const w = Math.max(1,Math.round(v.videoWidth*Math.min(1,edge/Math.max(v.videoWidth,v.videoHeight)))), h = Math.round((v.videoHeight * w) / v.videoWidth); c.width = w; c.height = h;
           c.getContext('2d')!.drawImage(v, 0, 0, w, h); sending = true; lastSent = Date.now();
           c.toBlob((b) => {
             if (!b) { sending = false; return; }
-            const fr = new FileReader(); fr.onloadend = () => { sending = false; const d = String(fr.result).split(',')[1]; if (d && this.disp===s && this.callId===callId) this.send({ realtimeInput: { video: { data: d, mimeType: 'image/jpeg' } } }); }; fr.readAsDataURL(b);
+            const fr = new FileReader(); fr.onloadend = () => { sending = false; const d = String(fr.result).split(',')[1]; if (d && this.disp===s && this.callId===callId && socket===this.ws && screenEdge(socket.bufferedAmount,false)) this.send({ realtimeInput: { video: { data: d, mimeType: 'image/jpeg' } } }); }; fr.readAsDataURL(b);
           }, 'image/jpeg', crisp ? 0.88 : 0.72);
         } catch { sending = false; }
       };

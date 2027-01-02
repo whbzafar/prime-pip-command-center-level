@@ -14,6 +14,10 @@ describe('voice call readiness', () => {
     expect(s.liveReady).toBe(true);
     s.send({ realtimeInput: { audio: { data: 'AAAA', mimeType: 'audio/pcm;rate=16000' } } });
     expect(sent).toHaveLength(1);
+    s.liveReady = false;
+    await s.onMessage({ data: new TextEncoder().encode('{"setupComplete":{}}').buffer });
+    expect(s.liveReady).toBe(true);
     s.ws = null;
+    s.liveReady = false;
   });
 });
