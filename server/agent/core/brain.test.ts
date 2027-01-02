@@ -46,3 +46,12 @@ describe('free providers', () => {
     const bad = openAiCompatAdapter(p, p.models[0], { GROQ_API_KEY: 'k' }, (async () => new Response('limit', { status: 429 })) as any); await expect(bad.complete({ prompt: 'q' })).rejects.toThrow(/HTTP 429/);
   });
 });
+
+it('starts independent checks together and keeps a successful answer when the first fails',async()=>{
+ const r=new ModelRouter()
+ let release!:()=>void
+ const ready=new Promise<void>(resolve=>{release=resolve})
+ r.register({...fake('one','a',()=>''),complete:async()=>{await ready;throw Error('offline')}})
+ r.register(fake('two','b',()=>{release();return 'working'}))
+ expect(await crossCheck(r,{prompt:'test'})).toMatchObject({agreement:'single_model',text:'working',models:['two']})
+})

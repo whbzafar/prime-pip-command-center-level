@@ -46,7 +46,7 @@ export function workspaceRouter(requireMember: Gate) {
         return res.status(400).json({ok:false,error:'Choose a market and a model from 1 to 10.'})
       const {chartResearch}=await import('./chartResearch.js')
       const report=await chartResearch(symbol,frame)
-      if(report)return res.json({ok:true,feed:sbtFeed(symbol),frame,number,count:report.counts[number-1],
+      if(report)return res.json({ok:true,feed:sbtFeed(symbol),frame,number,count:report.counts[number-1],counts:report.counts,
         from:report.from,to:report.to,bars:report.bars,method:'Positive indicator counter events. Includes both variants. Excludes the latest candle.'})
       const pair=frame==='H1'&&getLiveLevels()?.pairs.find(p=>p.symbol===symbol)
       if(pair&&pair.ok&&!pair.stale){

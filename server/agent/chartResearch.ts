@@ -6,6 +6,8 @@ import { frames, observedScript, readCounts } from './modelCounts.js'
 import { CATALOG } from '../../src/components/chartAnalysis/fullHistoryDatafeed'
 
 type Report={counts:number[],bars:number,from:number,to:number}
+// Reuse successful scans across requests until the script or any input candle changes.
+const scans=new Map<string,Report>()
 const pending=new Map<string,Promise<Report|null>>()
 const recent=new Map<string,{at:number,report:Report|null}>()
 export async function chartResearch(symbol:string,frame:string){
@@ -27,6 +29,13 @@ export async function chartResearch(symbol:string,frame:string){
    const history=await cachedTvBars(sbtFeed(symbol),tf,1301,30000)
    const bars=history.slice(-1301,-1)
    if(bars.length<=300||bars.some((b,i)=>!Number.isFinite(b.time)||b.time>Date.now()||(i&&bars[i-1].time>=b.time)))return null
+   const signature=id+createHash('sha256').update(JSON.stringify(bars)).digest('hex')
+   const saved=scans.get(signature)
+   if(saved){
+     if(recent.size>=128)recent.delete(recent.keys().next().value!)
+     recent.set(id,{report:saved,at:Date.now()})
+     return saved
+   }
    const from=bars[300].time,to=bars[bars.length-1].time
    const source=observedScript(script.source.replace(/\r/g,''),from)
    if(!source)return null
@@ -37,7 +46,11 @@ export async function chartResearch(symbol:string,frame:string){
    const counts=out.ok&&!out.need?.length?readCounts(out.model?.labels):null
    const report=counts?{counts,bars:bars.length-300,from,to}:null
    if(recent.size>=128)recent.delete(recent.keys().next().value!)
-   recent.set(id,{report,at:Date.now()})
+   if(report){
+     if(scans.size>=128)scans.delete(scans.keys().next().value!)
+     scans.set(signature,report)
+     recent.set(id,{report,at:Date.now()})
+   }
    return report
  })().catch(()=>null).finally(()=>pending.delete(key))
  pending.set(key,job)

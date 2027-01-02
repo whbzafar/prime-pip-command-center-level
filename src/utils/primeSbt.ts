@@ -1,25 +1,38 @@
 export function modelQuestion(text:string){
- const m=/\b(?:sbt\s*(?:model)?|model)\s*#?\s*\(?\s*(10|[1-9])\b/i.exec(text)
- if(!m)return
- const number=Number(m[1])
+ const all=/\b(?:all\s+(?:10\s+|ten\s+)?(?:sbt\s+)?models|(?:rank|compare)\s+(?:the\s+)?(?:10\s+|ten\s+)?sbt\s+models|most\s+(?:common|frequent)\s+sbt\s+model)\b/i.test(text)
+ const m=/\b(?:sbt\s*(?:models?)?|models?)\s*#?\s*\(?\s*(10|[1-9])\b/i.exec(text)
+ if(!m&&!all)return
+ const number=m?Number(m[1]):1
  const count=/how many|how often|count|times|frequency|occurr|appear|kitni|kitne|کتنی|कितनी/i.test(text)
+ const ranking=all&&(count||/\b(?:rank|frequency|most|compare)\b/i.test(text))
+ if(all&&!ranking)return
  const show=/show|draw|visual|diagram|display|open|dikh|banao/i.test(text)
- if(!count&&!show&&!/sbt|trading|rules?|explain|entry|pattern/i.test(text))return
+ if(!count&&!ranking&&/\bmodels?\s*#?\d+\s*(?:,|and|vs\.?|&|or)\s*(?:model\s*)?#?\d+/i.test(text))return
+ if(!ranking&&!count&&!show&&!/sbt|trading|rules?|explain|entry|pattern/i.test(text))return
  const s=text.toUpperCase()
  const symbol=/\bGOLD\b/.test(s)?'XAUUSD':/\bSILVER\b/.test(s)?'XAGUSD':/\bBITCOIN\b/.test(s)?'BTCUSDT':s.match(/\b(?:[A-Z]{3}\/?(?:USD[T]?|EUR|JPY|GBP|CHF|AUD|NZD|CAD|INR|HKD|SGD|ZAR|MXN)|US30|US100|US500|USOIL|UKOIL|GER40)\b/)?.[0]?.replace('/','')
  const tf=s.match(/\b(MN1|[MHDW]\d+|\d+\s*(?:MINUTES?|MIN|M|HOURS?|H|D|W)|DAILY|WEEKLY|MONTHLY|HOURLY)\b/)?.[0]
  const frame=tf?.replace(/DAILY/,'D1').replace(/WEEKLY/,'W1').replace(/HOURLY/,'H1').replace(/MONTHLY/,'MN1').replace(/(\d+)\s*(MINUTES?|MIN|M|HOURS?|H|D|W)/,(_,n,u)=>u[0]+n)||'H1'
- return {number,kind:count?'count':show?'show':'rules',symbol,frame}
+ if(ranking&&!symbol)return
+ if((count||ranking)&&new Set(s.match(/\b(?:GOLD|SILVER|BITCOIN|[A-Z]{3}\/?(?:USDT?|EUR|JPY|GBP|CHF|AUD|NZD|CAD)|US30|US100|US500|USOIL|UKOIL|GER40)\b/g)).size>1)return
+ if((count||ranking)&&new Set(s.match(/\b(?:MN1|[MHDW]\d+|\d+[HMWD]|DAILY|WEEKLY|MONTHLY|HOURLY)\b/g)).size>1)return
+ const several=count&&/\bmodels?\s*#?\s*\d+\s*(?:,|and|vs\.?|&|or)\s*(?:model\s*)?#?\d+/i.test(text)
+ return {number,kind:ranking||several?'rank':count?'count':show?'show':'rules',symbol,frame}
 }
 export async function answerModel(q:{number:number;kind:string;symbol?:string;frame?:string}){
  if(!Number.isInteger(q.number)||q.number<1||q.number>10)return 'Choose SBT Model 1 through 10.'
- if(q.kind==='count'){
+ if(q.kind==='count'||q.kind==='rank'){
    if(!q.symbol)return 'Which market and timeframe? For example, Gold H1.'
    const {agentApi}=await import('./agentCloud')
    const data=await agentApi('/workspace/research',{kind:'frequency',symbol:q.symbol,number:q.number,frame:q.frame||'H1'})
-   const head='Model '+q.number+' · '+(data.feed||q.symbol)+' · '+(data.frame||q.frame||'H1')
+   const head=(q.kind==='rank'?'SBT frequency':'Model '+q.number)+' · '+(data.feed||q.symbol)+' · '+(data.frame||q.frame||'H1')
+   if(q.kind==='rank'&&(!Array.isArray(data.counts)||data.counts.length!==10||!data.counts.every((v:number)=>Number.isSafeInteger(v)&&v>=0)))return head+' — No verified chart counts available.'
    if(data.count==null)return head+' — No verified chart count available.'+(data.retained?' '+data.retained+' retained alerts mention this model. Alerts are only a subset.':'')
    const stamp=(n:number)=>new Date(n).toISOString().slice(0,16).replace('T',' ')
+   if(q.kind==='rank'){
+     const rows=(data.counts as number[]).map((n,i)=>({n,model:i+1})).sort((a,b)=>b.n-a.n)
+     return [head,data.bars+' bars · '+stamp(data.from)+' to '+stamp(data.to)+' UTC',...rows.map(r=>'Model '+r.model+' — '+r.n),data.method,'Frequency measures occurrences only. It does not measure profitability.'].join('\n')
+   }
    return head+' — '+data.count+' recorded occurrences across '+data.bars+' bars, '+stamp(data.from)+' to '+stamp(data.to)+' UTC. '+data.method
  }
  const {AUTHORITATIVE_SBT_MODELS}=await import('../data/sbtModelsSourceData')
