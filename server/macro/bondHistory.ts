@@ -45,7 +45,7 @@ export async function fetchMonths(code:string,now:number){
  return validPoints(parseFredCsv(csv),now,true)
 }
 type Backup={generatedAt:string;monthly?:Record<string,SeriesPoint[]>;daily?:Record<string,{source:string;two:SeriesPoint;ten:SeriesPoint}>}
-const baseline:Backup={"generatedAt":"2026-12-28T18:51:37.364Z","daily":{"NZD":{"two":{"date":"2026-12-27","value":3.925},"ten":{"date":"2026-12-27","value":4.728},"source":"TradingView daily New Zealand government bond yield"},"CHF":{"two":{"date":"2026-12-28","value":0.3083},"ten":{"date":"2026-12-28","value":0.5841},"source":"TradingView daily Swiss Confederation bond yield"},"AUD":{"two":{"date":"2026-12-27","value":4.568},"ten":{"date":"2026-12-27","value":4.829},"source":"TradingView daily government bond closes"},"USD":{"two":{"date":"2026-12-28","value":4.864},"ten":{"date":"2026-12-28","value":5.04},"source":"TradingView daily government bond closes"},"CAD":{"two":{"date":"2026-12-24","value":3.241},"ten":{"date":"2026-12-24","value":3.703},"source":"TradingView daily government bond closes"},"JPY":{"two":{"date":"2026-12-27","value":1.891},"ten":{"date":"2026-12-27","value":2.72},"source":"TradingView daily government bond closes"},"GBP":{"two":{"date":"2026-12-24","value":4.6556},"ten":{"date":"2026-12-24","value":5.036},"source":"TradingView daily government bond closes"},"EUR":{"two":{"date":"2026-12-24","value":3.0220145459},"ten":{"date":"2026-12-24","value":3.2999501532},"source":"ECB euro-area AAA government yield curve"}}}
+
 let batch:Backup|undefined,again=0,loading:Promise<void>|undefined
 function backup(now:number){
  if(now>=again&&!loading)loading=(async()=>{
@@ -83,7 +83,7 @@ export function bondHistory(code:string,now=Date.now()){
  const m=copy?.monthly?.[code]
  if(Array.isArray(m)&&Date.parse(copy!.generatedAt)>state.checked){
    const current=validPoints(m,now,true)
-   if(current.length&&current.at(-1)!.date>=state.rows.at(-1)!.date){
+   if(current.length&&(!state.rows.length||current.at(-1)!.date>=state.rows.at(-1)!.date)){
      state.rows=validPoints([...state.rows,...current],now,true)
      state.checked=Date.parse(copy!.generatedAt);state.failed=false
    }
@@ -93,13 +93,13 @@ export function bondHistory(code:string,now=Date.now()){
  if(curve&&curve.date>=(ten?.date||'')&&curve.date>=(two?.date||'')){
    ten={date:curve.date,value:curve.ten};two={date:curve.date,value:curve.two}
  }
- const pair=copy?.daily?.[code]??baseline.daily?.[code]
+ const pair=copy?.daily?.[code]
  if(pair?.two&&pair.ten&&pair.ten.date===pair.two.date&&(pair.ten.date>(ten?.date||'')||((!two||two.date!==ten?.date)&&pair.ten.date===ten?.date))&&pair.two.date>=(two?.date||'')&&
    validPoints([pair.ten],now).length&&validPoints([pair.two],now).length){
    ten=pair.ten;two=pair.two;source=pair.source+' · snapshot'
  }
  return {code,id,archive:euro?seedPoints('EUR'):null,ten,two,source,
    spread:ten&&two&&ten.date===two.date?Math.round((ten.value-two.value)*100):null,
-   rows:state.rows,checked:state.checked,pending:!!state.pending,failed:state.failed,
+   rows:state.rows,checked:state.checked,pending:!!state.pending||!!loading,failed:state.failed,
    delayed:!state.rows.length||now-Date.parse(state.rows.at(-1)!.date)>80*day}
 }

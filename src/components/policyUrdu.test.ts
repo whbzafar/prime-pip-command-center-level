@@ -56,3 +56,14 @@ it('identifies forecasts as estimates and includes the change direction',()=>{
  expect(buildUrduSummary(b)[1]).toContain('شرح میں کمی')
  expect(buildUrduSummary(b)[1]).toContain('0.75%')
 })
+
+import {validYields} from './BondHistory'
+it('requires matching quote dates for spreads and rejects corrupt history',()=>{
+ const ten={date:'2025-10-01',value:2},two={...ten,value:1}
+ const d={code:'USD',ten,two,spread:100,rows:[ten]} as any
+ expect(validYields(d,'USD')).toBe(true)
+ expect(validYields(d,'JPY')).toBe(false)
+ expect(validYields({...d,rows:[ten,ten]},'USD')).toBe(false)
+ expect(validYields({...d,two:{...two,date:'2025-09-30'}},'USD')).toBe(false)
+ expect(validYields({...d,ten:{...ten,value:NaN}},'USD')).toBe(false)
+})

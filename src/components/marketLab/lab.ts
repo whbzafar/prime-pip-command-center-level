@@ -5,7 +5,7 @@ export interface Market { now: Profile; year: Profile | null; range: { adr5: num
 export interface Auction { date: string; term: string; type: string; yield: number; cover: number | null; offered: number | null; indirect: number | null; dealers: number | null; reopening: boolean }
 export interface Ratio { now: number; at: string; rank: number; years: number; median: number; low: number; high: number; month: number | null; year: number | null; rows: [string, number][] }
 export interface Earning { date: string; symbol: string; name: string; when: 'before' | 'after' | null; cap: number; forecast: number | null; before: number | null; eps: number | null; surprise: number | null; quarter: string | null }
-type Part<T> = ({ ok: boolean; at?: string; error?: string; source?: string } & Partial<T>) | undefined;
+type Part<T> = ({ ok: boolean; at?: string; failed?: string[]; error?: string; source?: string } & Partial<T>) | undefined;
 export interface Lab { version: 1; generatedAt: string; parts: { hours: Part<{ markets: Record<string, Market> }>; pulse: Part<{ series: Record<string, [string, number][]> }>; vix: Part<{ terms: { id: string; days: number; rows: [string, number][] }[] }>; auctions: Part<{ results: Auction[]; upcoming: { date: string; term: string; type: string; offered: number | null }[] }>; ratios: Part<{ pairs: Record<string, Ratio> }>; earnings: Part<{ next: Earning[]; past: Earning[] }> } }
 export interface SurpriseRow { currency: string; growth: number | null; inflation: number | null; growth30: number | null; count: number; beat: number; miss: number; line: { t: number; growth: number | null; inflation: number | null }[]; recent: { title: string; at: number; actual: number; forecast: number; unit: string; z: number; theme: 'growth' | 'inflation' }[] }
 
@@ -57,3 +57,19 @@ export function placeOf(rank: number): 'very high' | 'high' | 'normal' | 'low' |
 export function byDay(rows: Earning[]): { date: string; rows: Earning[] }[] { const m = new Map<string, Earning[]>(); for (const r of rows) { const l = m.get(r.date); if (l) l.push(r); else m.set(r.date, [r]); } return [...m].map(([date, l]) => ({ date, rows: l })); }
 export const eps = (v: number | null) => (v === null ? '–' : `${v < 0 ? '-' : ''}$${Math.abs(v).toFixed(2)}`);
 export const capOf = (bn: number) => (bn >= 1000 ? `$${(bn / 1000).toFixed(1)} tn` : `$${bn.toFixed(bn < 10 ? 1 : 0)} bn`);
+
+/** Only label a daily bar as current during its actual 24-hour window. */
+export function sessionRange(input: {time:number;high:number;low:number}|number[]|undefined, now:number) {
+  const bar = Array.isArray(input) ? {time:input[0],high:input[2],low:input[3]} : input;
+  if (!bar || ![bar.time,bar.high,bar.low].every(Number.isFinite) || bar.high < bar.low) return null;
+  const at = bar.time > 1e12 ? bar.time : bar.time * 1000;
+  return at <= now && now-at < 86400000 ? {at, range:bar.high-bar.low} : null;
+}
+
+export function alignedTerms(terms: NonNullable<Lab['parts']['vix']>['terms'] = []) {
+  if (!terms.length) return [];
+  const dates = terms.map(t => new Set(t.rows.map(([d]) => d)));
+  const common = terms[0].rows.map(([d]) => d).reverse().find(d => dates.every(set => set.has(d)));
+  if (!common || Date.now() - Date.parse(common) > 7 * 86400000) return [];
+  return terms.map(t => ({...t,rows:t.rows.filter(([d]) => d <= common)}));
+}

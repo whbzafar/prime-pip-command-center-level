@@ -34,3 +34,8 @@ describe('company list of the screener', () => {
   it('turns the source’s fractions into percent', () => expect(companyRow(u, rec())).toMatchObject({ sales: 11.7, profit: 14.1, margin: 27.6, roe: 142, debt: 84.3, pe: 37.7, dividend: 0.3, upside: 20, year: 12.3 }));
   it('leaves missing figures empty, a loss without a P/E, and a target of two analysts out', () => { expect(companyRow(u, rec({ fd: { revenueGrowth: null, analysts: 2 }, sd: { trailingPE: -5 } }))).toMatchObject({ sales: null, pe: null, upside: null }); expect(companyRow(u, { ...rec(), fd: {}, sd: {}, price: null })).toMatchObject({ price: null, sales: null, dividend: null, upside: null, analysts: 0 }); });
 });
+
+it('never converts blank observations to zero and excludes invalid dates and candles',()=>{
+ expect(fred('date,rate\r\n2026-02-30,5\r\n2026-02-20,  \r\n2026-02-21,0\r\n')).toEqual([['2026-02-21',0]])
+ expect(candles('1798650000,1,3,0.5,4,9')).toEqual([])
+})
