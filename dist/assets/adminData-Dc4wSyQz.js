@@ -1,0 +1,1 @@
+import{i as a}from"./index-BoRQg4HN.js";import"./react-runtime-C9Lq1qCu.js";async function n(t){const r=a(),o=await fetch("/api/macro/"+t,{credentials:"same-origin",cache:"no-store",headers:r?{Authorization:"Bearer "+r}:{},signal:AbortSignal.timeout(15e3)});if(!o.ok)throw Error("Administrator session required or data unavailable.");return o.json()}export{n as adminData};

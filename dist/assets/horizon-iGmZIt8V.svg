@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1600 900" preserveAspectRatio="none">
+ <defs>
+  <radialGradient id="ice"><stop stop-color="#78b6ff"/><stop offset=".22" stop-color="#3c64c3" stop-opacity=".74"/><stop offset=".55" stop-color="#504197" stop-opacity=".34"/><stop offset="1" stop-color="#090b21" stop-opacity="0"/></radialGradient>
+  <radialGradient id="fire"><stop stop-color="#fff"/><stop offset=".19" stop-color="#ffedbf"/><stop offset=".4" stop-color="#e79059" stop-opacity=".71"/><stop offset="1" stop-color="#e07870" stop-opacity="0"/></radialGradient>
+  <linearGradient id="metal" x2=".9" y2=".6"><stop stop-color="#526faf"/><stop offset=".28" stop-color="#090f24"/><stop offset=".63" stop-color="#394575"/><stop offset=".84" stop-color="#e19e76"/><stop offset=".88" stop-color="#382435"/><stop offset="1" stop-color="#101529"/></linearGradient>
+  <linearGradient id="rim"><stop stop-color="#859ad9" stop-opacity="0"/><stop offset=".32" stop-color="#b4d8ff"/><stop offset=".5" stop-color="white"/><stop offset=".63" stop-color="#ffc795"/><stop offset="1" stop-color="#d26e4f" stop-opacity="0"/></linearGradient>
+  <pattern id="sky" width="353" height="293" patternUnits="userSpaceOnUse">
+   <path stroke="#b7ccff" stroke-linecap="round" d="M10 112h.3M201 41h.6M320 287h.5M76 42h.4M232 19h.8M131 205h.4M213 125h.3M167 270h.5M36 181h.4M268 256h.3M337 90h.3M87 171h.2M93 201h.3M293 208h.3M50 36h.3M168 65h.3M320 149h.4M115 91h.4M218 187h.5"/>
+   <circle cx="285" cy="77" r="1.1" fill="#fff"/><circle cx="285" cy="77" r="6" fill="url(#ice)"/>
+  </pattern>
+  <g id="frame" fill="none">
+    <path d="M-315-366H315V366H-315Z" stroke="#030510" stroke-width="33"/>
+    <path d="M-315-366H315V366H-315Z" stroke="url(#metal)" stroke-width="17"/>
+    <path d="M-310-361H310V361H-310Z M-305-356H305V356H-305Z M-327-378H327V378H-327Z" stroke="url(#rim)" stroke-width="1.4"/>
+    <path d="M308-293v138m0 55v196m0 45v94M-170-359h255M-70 359h305" stroke="#ffe4be" stroke-width="2"/>
+  </g>
+  <g id="tunnel">
+    <path d="M0 0L850 989M0 0L-850 989M0 0L850-989M0 0L-850-989M0 0H900M0 0V990M0 0V-990" stroke="#a6b8ff" stroke-opacity=".56" fill="none"/>
+    <use xlink:href="#frame" transform="scale(0.095)" opacity="0.18"/>
+    <use xlink:href="#frame" transform="scale(0.120)" opacity="0.25"/>
+    <use xlink:href="#frame" transform="scale(0.151)" opacity="0.32"/>
+    <use xlink:href="#frame" transform="scale(0.190)" opacity="0.39"/>
+    <use xlink:href="#frame" transform="scale(0.239)" opacity="0.46"/>
+    <use xlink:href="#frame" transform="scale(0.302)" opacity="0.53"/>
+    <use xlink:href="#frame" transform="scale(0.380)" opacity="0.60"/>
+    <use xlink:href="#frame" transform="scale(0.479)" opacity="0.67"/>
+    <use xlink:href="#frame" transform="scale(0.604)" opacity="0.74"/>
+    <use xlink:href="#frame" transform="scale(0.760)" opacity="0.81"/>
+    <use xlink:href="#frame" transform="scale(0.958)" opacity="0.88"/>
+    <use xlink:href="#frame" transform="scale(1.207)" opacity="0.95"/>
+    <use xlink:href="#frame" transform="scale(1.521)" opacity="1.00"/>
+    <use xlink:href="#frame" transform="scale(1.917)" opacity="1.00"/>
+    <use xlink:href="#frame" transform="scale(2.415)" opacity="1.00"/>
+  </g>
+  <g id="orbit" fill="none" stroke="url(#rim)">
+    <path d="M-360 0Q-123 5-85-23C-31-118 52-107 89-16Q119 3 360 0" stroke-width="9" opacity=".25"/>
+    <path d="M-360 0Q-123 5-85-23C-31-118 52-107 89-16Q119 3 360 0" stroke-width="2"/>
+  </g>
+ </defs>
+ <path fill="#040715" d="M0 0h1600v900H0z"/>
+ <ellipse cx="150" cy="455" rx="600" ry="630" fill="url(#ice)" opacity=".72"/>
+ <ellipse cx="1420" cy="507" rx="550" ry="610" fill="url(#ice)" opacity=".83"/>
+ <path fill="url(#sky)" d="M0 0h1600v900H0z"/>
+ <g transform="translate(1350 491) rotate(-17) skewX(-8)" opacity=".78">
+  <use xlink:href="#tunnel"/>
+  <use xlink:href="#tunnel" x="640" opacity=".56"/>
+  <ellipse rx="260" ry="128" fill="url(#ice)"/>
+  <ellipse rx="176" ry="3" fill="url(#fire)"/>
+ </g>
+ <g transform="translate(144 494) rotate(-14)">
+  <circle r="189" fill="url(#fire)" opacity=".62"/>
+  <use xlink:href="#orbit"/><use xlink:href="#orbit" transform="scale(1.03 1.09)" opacity=".6"/>
+  <use xlink:href="#orbit" transform="scale(1 -.77)"/>
+  <circle r="65" fill="#01020a" stroke="url(#rim)" stroke-width="2"/>
+  <ellipse rx="380" ry="24" fill="url(#fire)" opacity=".77"/>
+  <ellipse rx="470" ry="2.4" fill="url(#fire)"/>
+  <path d="M-260-1Q0 13 260-1M-210 2Q0 21 220 1M-255 0Q0-8 260 0" stroke="url(#rim)" fill="none"/>
+  <ellipse cx="67" rx="27" ry="13" fill="url(#fire)"/>
+ </g>
+</svg>
