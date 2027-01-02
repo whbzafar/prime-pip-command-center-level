@@ -145,7 +145,7 @@ export async function getScript(id: string): Promise<PineScriptRecord | null> {
   return rows.find((s) => s.id === id) || (await readScripts(true)).find((s) => s.id === id) || null;
 }
 
-export async function upsertScript(input: { id?: string; source: string; name?: string; published?: boolean }, by: string): Promise<PineScriptRecord> {
+export async function upsertScript(input: { id?: string; source: string; name?: string; published?: boolean }, by: string, replaceScanner = false): Promise<PineScriptRecord> {
   const source = String(input.source || '');
   if (!source.trim()) throw new Error('Script source is empty.');
   if (source.length > 1_500_000) throw new Error('Script is too large.');
@@ -162,7 +162,9 @@ export async function upsertScript(input: { id?: string; source: string; name?: 
     updatedAt: now,
     updatedBy: by,
   };
-  await writeScripts(prev ? rows.map((s) => (s.id === id ? rec : s)) : [rec, ...rows]);
+  const next = prev ? rows.map((s) => (s.id === id ? rec : s)) : [rec, ...rows];
+  if (replaceScanner && (id !== 'ppfx_sbt_chart' || pineStoreBackend().startsWith('temporary'))) throw Error('Private storage unavailable');
+  await writeScripts(replaceScanner ? next.filter(s=>s.id !== 'ppfx_sbt_levels') : next);
   return rec;
 }
 

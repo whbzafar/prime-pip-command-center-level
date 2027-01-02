@@ -11,15 +11,10 @@ import {structurePanel} from '../pine/structurePanel.js';
  *   2. at the line where the script places its entry order, the signal is noted,
  *   3. on the last candle the notes and the current Level 1 / Level 2 zones are printed in one label.
  *
- * Source of the script: the administrator's saved library script whose name contains "SBT"
- * (newest first), otherwise the encrypted copy bundled with the app (data/sbt_strategy.enc,
- * AES-256-GCM, key in the PPFX_STRATEGY_KEY environment variable).
+ * Only the active private library may supply alerts. Fail closed during storage outages.
  */
 import {type Context} from './position.js'
-import crypto from 'crypto';
-import fs from 'fs';
-import path from 'path';
-import zlib from 'zlib';
+
 import { CATALOG, type CatalogEntry } from '../../src/components/chartAnalysis/fullHistoryDatafeed';
 import { archiveBefore } from '../history/archive.js';
 import { dukaBefore, yahooAny, yahooBefore, type Candle, type Tf } from '../history/historyService.js';
@@ -49,19 +44,38 @@ export interface SbtScan { context?:Context;digits?:number;barData?:Bar;suppress
 export interface SbtFail { ok: false; symbol: string; error: string; code: 'not_configured' | 'no_data' | 'run_failed' | 'unknown_symbol' }
 
 // ───────────────────────────── the private script
-function bundled(): string | null {
-  const key = process.env.PPFX_STRATEGY_KEY || '';
-  if (!key) return null;
-  try {
-    const raw = Buffer.from(fs.readFileSync(path.join(process.cwd(), 'data', 'sbt_strategy.enc'), 'utf8').trim(), 'base64');
-    const d = crypto.createDecipheriv('aes-256-gcm', crypto.createHash('sha256').update(key).digest(), raw.subarray(0, 12));
-    d.setAuthTag(raw.subarray(12, 28));
-    return zlib.gunzipSync(Buffer.concat([d.update(raw.subarray(28)), d.final()])).toString('utf8');
-  } catch { return null; }
+
+export function sbtVersion(src:string) {
+  const title=src.match(/^indicator\("([^"]*SBT[^"]*)"/m)?.[1];
+  if(title && /^\/\/ v6\.16:/m.test(src)) return title.slice(0,65)+' v6.16';
+  return src.match(/strategy\s*\(\s*"([^"]+)"/)?.[1] || null;
+}
+
+// Capture the same normalized bounds that are handed to the drawing routines.
+// Never synthesize strategy entries, model confirmations or order prices.
+function levelObserver(src:string) {
+  if(!structurePanel(src)?.exact || !src.includes('z1Act := true') || !src.includes('z2Act := true')
+    || !src.includes('dd * e.z2Top') || !src.includes('var bool z1Act')) return null;
+  const tapped=src.replace(/^var bool z1Act/m,[
+    'var float ppOneLow = na','var float ppOneHigh = na',
+    'var float ppTwoLow = na','var float ppTwoHigh = na',
+    'var int ppZoneDir = 0','var bool z1Act'
+  ].join('\n')).replace(/^([ \t]*)z([12])Act := true[ \t]*$/gm, (line,indent,n)=>{
+    const key=n==='1'?'ppOne':'ppTwo';
+    return [line,'ppZoneDir := dd',key+'Low := dd * e.z'+n+'Bot',key+'High := dd * e.z'+n+'Top'].join('\n'+indent);
+  });
+  if(!tapped.includes('ppOneLow :=')||!tapped.includes('ppTwoLow :='))return null;
+  return tapped+'\n'+[
+    'if barstate.islast',
+    '    string ppOne = z1Act ? str.tostring(ppOneHigh, "#.##########") + "," + str.tostring(ppOneLow, "#.##########") : ","',
+    '    string ppTwo = z2Act ? str.tostring(ppTwoHigh, "#.##########") + "," + str.tostring(ppTwoLow, "#.##########") : ","',
+    '    label.new(bar_index, high, "PPFXOUT#" + str.tostring(time) + "#" + str.tostring(trend) + "#" + (z1Act or z2Act ? "1" : "0") + "," + str.tostring(ppZoneDir) + "," + ppOne + "," + ppTwo + ",00000000")'
+  ].join('\n');
 }
 
 /** Adds the three read-only taps. Returns null when the script is not the SBT strategy (no hook points). */
 export function instrument(src: string): string | null {
+  if (/^indicator\(/m.test(src)) return sbtVersion(src)?.endsWith(' v6.16') ? levelObserver(src) : null;
   const out: string[] = [];
   const pd=/float\s+sl1\b/.test(src)&&/float\s+sl2\b/.test(src)
   const onSignal=pd?' + "|" + str.tostring(t.dir * (t.sigLvl == 1 ? t.sl1 : t.sl2), "#.##########")':''
@@ -115,10 +129,10 @@ async function loadScript() {
     return { src: i, guarded: g, source };
   };
   try {
-    const lib = (await readScripts()).filter((s) => /sbt/i.test(s.name)).sort((a,b) => Number(b.id==='ppfx_sbt_levels')-Number(a.id==='ppfx_sbt_levels') || b.updatedAt-a.updatedAt);
+    const lib = (await readScripts()).filter(s=>s.id==='ppfx_sbt_levels'||s.id==='ppfx_sbt_chart')
+      .sort((a,b)=>Number(b.id==='ppfx_sbt_levels')-Number(a.id==='ppfx_sbt_levels'));
     for (const s of lib) { v = make(s.source, 'library'); if (v) break; }
   } catch { /* library unavailable */ }
-  if (!v) { const b = bundled(); if (b) v = make(b, 'bundled'); }
   scriptCache = { at: Date.now(), v };
   return v;
 }
@@ -126,15 +140,16 @@ export const sbtConfigured = async () => Boolean(await loadScript());
 /** The administrator's original strategy source (for the verified hourly job only — never a browser). */
 export async function rawStrategySource(): Promise<string | null> {
   try {
-    const lib = (await readScripts()).filter((s) => /sbt/i.test(s.name)).sort((a,b) => Number(b.id==='ppfx_sbt_levels')-Number(a.id==='ppfx_sbt_levels') || b.updatedAt-a.updatedAt);
+    const lib = (await readScripts()).filter(s=>s.id==='ppfx_sbt_levels'||s.id==='ppfx_sbt_chart')
+      .sort((a,b)=>Number(b.id==='ppfx_sbt_levels')-Number(a.id==='ppfx_sbt_levels'));
     for (const s of lib) if (instrument(s.source.replace(/\r\n/g, '\n'))) return s.source;
   } catch { /* fall through */ }
-  return bundled();
+  return null;
 }
 /** Which strategy the scanner runs right now (name only — never the source). */
 export async function sbtStatus() {
   const v = await loadScript();
-  return { configured: Boolean(v), source: v?.source || null, version: v ? (v.src.match(/strategy\s*\(\s*"([^"]+)"/)?.[1] || null) : null };
+  return { configured: Boolean(v), source: v?.source || null, version: v ? sbtVersion(v.src) : null };
 }
 /** Forget the loaded script and all cached results (after the administrator uploads a new version). */
 let generation=0;
@@ -255,7 +270,7 @@ function aggregateH4(h1: Bar[]): Bar[] {
 }
 
 // ───────────────────────────── reading the script's own notes
-const num = (s: string) => { const v = Number(s); return Number.isFinite(v) ? v : NaN; };
+const num = (s: string) => { const v = s?.trim() ? Number(s) : NaN; return Number.isFinite(v) ? v : NaN; };
 export function parseOut(text: string, symbol: string) {
   const parts = text.split('#');
   const lastCandle = num(parts[1]);
@@ -470,7 +485,7 @@ async function evaluateH1(symbol: string, bar: number, deadline = Infinity, exec
     for(const [name,tf,history,unit] of [['H4','240',h4,'h4'],['Daily','D',d1,'d1'],['Weekly','W',w1,'w1']] as const){
       const boundary=session?sessionAggregate([{time:bar,open:1,high:1,low:1,close:1,volume:0}],unit)[0].time:
         unit==='w1'?Math.floor((bar+72*H1)/(168*H1))*168*H1-72*H1:Math.floor(bar/((unit==='h4'?4:24)*H1))*(unit==='h4'?4:24)*H1
-      const bars=history.filter(v=>v.time<boundary).slice(-600)
+      const bars=history.filter(v=>v.time<boundary).slice(panel?.exact ? H1_BARS : 600)
       if(bars.length<20)continue
       const result=await run(script!.src,bars,tf)
       if(!result.ok||!result.model||result.need?.length)continue
@@ -480,7 +495,8 @@ async function evaluateH1(symbol: string, bar: number, deadline = Infinity, exec
       const beyond=(z:SbtZone|null,v:number)=>z&&(state.trend<0?v>z.top:v<z.bottom)
       // Keep the trade gates on full structure. The alert columns mirror the chart's lightweight panel.
       let panelDir:number|undefined
-      if(panel){
+      if(panel?.exact)panelDir=state.trend
+      else if(panel){
         const compact=await execute({source:panel.tiny,market:{...market,timeframe:tf},bars:bars.slice(-500),inputs:{mssN:2}})
         const value=Number(compact.model?.tables?.[0]?.cells?.[0]?.[0]?.text)
         if(compact.ok && [-1,0,1].includes(value))panelDir=value
