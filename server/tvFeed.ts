@@ -276,6 +276,32 @@ export async function cachedTvContext(symbol: string, tf: string, count: number)
  * set PPFX_FEED_WARM=0 to switch it off.
  */
 const WARM_FEEDS = ['FOREXCOM:XAUUSD', 'FOREXCOM:EURUSD', 'FOREXCOM:GBPUSD', 'FOREXCOM:USDJPY', 'FOREXCOM:XAGUSD', 'FOREXCOM:AUDUSD'];
+/**
+ * Did these candles come from this server? Compared with the copies still in memory, without asking the feed again.
+ * Only then may a drawing made from them be shown to somebody else (see sbtDesk).
+ */
+export function servedCandles(symbol: string, tf: string, bars: any[]): boolean {
+  if (!Array.isArray(bars) || bars.length < 3) return false;
+  const v = (b: any, i: number, name: string) => Number(Array.isArray(b) ? b[i] : b?.[name]);
+  const big = cache.covering(`${symbol}|${tf}|`, Math.min(300, bars.length), 30 * 60_000);
+  if (!big) return false;
+  const mine = new Map(big.bars.map(b => [b.time, b]));
+  const quote = cache.get(`${symbol}|${tf}|3`, 10 * 60_000);
+  if (quote && quote.at >= big.at) for (const b of quote.bars) mine.set(b.time, b);
+  const first = big.bars[0].time; let seen = 0;
+  for (let i = bars.length - 1; i >= 0; i--) {
+    const time = v(bars[i], 0, 'time');
+    if (time < first) break;
+    const own = mine.get(time);
+    if (!own) return false;
+    const [o, h, l, c] = [v(bars[i], 1, 'open'), v(bars[i], 2, 'high'), v(bars[i], 3, 'low'), v(bars[i], 4, 'close')];
+    // The forming candle moves on between two looks; it has to lie inside what the server has seen of it.
+    if (i === bars.length - 1 ? !(o === own.open && h <= own.high && l >= own.low && c <= h && c >= l)
+      : !(o === own.open && h === own.high && l === own.low && c === own.close)) return false;
+    seen++;
+  }
+  return seen >= Math.min(300, bars.length);
+}
 let warmerStarted = false;
 function startFeedWarmer() {
   if (warmerStarted || process.env.PPFX_FEED_WARM === '0' || process.env.VITEST || process.env.NODE_ENV === 'test') return;

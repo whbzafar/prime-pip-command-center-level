@@ -16,10 +16,14 @@ import path from 'node:path';
 import { getDataDir } from '../dataPath.js';
 import { brokerContext } from './brokerContext.js';
 import { cachedTvBars } from '../tvFeed.js';
-import { engineIdle, needsFor, runScript, type RunInput, type RunOutput } from './pineRunner.js';
+import { engineIdle, needsFor, type RunInput, type RunOutput } from './pineRunner.js';
+import { onDeskResult, sbtBoard, sbtDesk } from './sbtDesk.js';
 
 export const READY_BARS = 1200;
 const GOLD_FEED = /^[A-Z0-9_]+:XAUUSD$/;
+/** Every market somebody opens keeps its last result (about 80 KB each); only gold is also prepared without anyone asking. */
+const FEED = /^[A-Z0-9_.!&-]+:[A-Z0-9_.!&-]+$/;
+const KEEP = 36;
 const MINUTE = 60_000;
 /** Rare candles first: they are the cheapest to keep ready. */
 const FRAMES = ['60', '240', 'D', 'W', 'M', '30', '15'];
@@ -30,6 +34,10 @@ const SPAN: Record<string, number> = { '1': 1, '3': 3, '5': 5, '15': 15, '30': 3
 export interface Recipe { feed: string; ticker: string; symbolInfo?: any; inputs: Record<string, any>; props: Record<string, any> }
 interface Ready { at: number; barTimes: [number, number]; model: any }
 interface Seen { recipe: Recipe; users: string[]; at: number }
+/** A chart (pair and timeframe) that people open, so its next candle can be prepared like gold's. */
+interface Opened { recipe: Recipe; tf: string; n: number; at: number }
+const OFTEN = 10;
+const OPENED_FRAMES = new Set(['60', '240', 'D', 'W']);
 type Bar = { time: number; open: number; high: number; low: number; close: number; volume?: number };
 
 const hash = (value: unknown) => createHash('sha1').update(JSON.stringify(value)).digest('hex');
@@ -38,7 +46,7 @@ const recipeKey = (r: Recipe) => hash([r.feed, r.ticker, r.symbolInfo ?? null, s
 
 export interface Deps {
   bars: (feed: string, tf: string, count: number) => Promise<Bar[]>;
-  run: (input: RunInput) => Promise<RunOutput>;
+  run: (input: RunInput, feed: string) => Promise<RunOutput>;
   context: typeof brokerContext;
   idle: () => boolean;
   roomy: () => boolean;
@@ -50,9 +58,9 @@ const file = () => path.join(getDataDir(), 'sbt-ready.json');
 let saving: Promise<void> = Promise.resolve();
 const live: Deps = {
   bars: (feed, tf, count) => cachedTvBars(feed, tf, count),
-  run: input => runScript(input),
+  run: (input, feed) => sbtDesk.calculate(input, { scope: feed }),
   context: brokerContext,
-  idle: () => engineIdle() && freemem() > 220 * 2 ** 20,
+  idle: () => engineIdle() && freemem() > 180 * 2 ** 20,
   roomy: () => totalmem() >= 3 * 2 ** 30,
   now: Date.now,
   load: () => existsSync(file()) ? JSON.parse(readFileSync(file(), 'utf8')) : null,
@@ -70,6 +78,7 @@ export function createReadyResults(deps: Deps = live) {
   const ready = new Map<string, Ready>();
   const seen = new Map<string, Seen>();
   const tried = new Map<string, number>();
+  const opened = new Map<string, Opened>();
   let loaded = false;
   let working = false;
   const id = (source: string, tf: string, r: Recipe) => hash([hash(source), tf, recipeKey(r)]);
@@ -80,13 +89,20 @@ export function createReadyResults(deps: Deps = live) {
     try {
       const saved = deps.load();
       for (const [k, v] of saved?.ready ?? []) if (v?.model && Array.isArray(v.barTimes)) ready.set(k, v);
+      for (const [k, v] of saved?.opened ?? []) if (v?.recipe && FEED.test(v.recipe.feed) && OPENED_FRAMES.has(v.tf)) opened.set(k, v);
       for (const [k, v] of saved?.seen ?? []) if (v?.recipe && GOLD_FEED.test(v.recipe.feed)) seen.set(k, v);
     } catch { /* start empty */ }
   }
-  const persist = () => { try { deps.save({ ready: [...ready], seen: [...seen] }); } catch { /* memory copy still works */ } };
+  const persist = () => { try { deps.save({ ready: [...ready], seen: [...seen], opened: [...opened] }); } catch { /* memory copy still works */ } };
 
   /** Remember a real chart's settings so the prepared result matches what people open. */
-  function learn(recipe: Recipe, user: string) {
+  function learn(recipe: Recipe, user: string, tf?: string) {
+    if (tf && OPENED_FRAMES.has(tf) && FEED.test(recipe.feed) && JSON.stringify(recipe).length < 20_000) {
+      restore();
+      const key = hash([recipeKey(recipe), tf]); const old = opened.get(key);
+      opened.delete(key); opened.set(key, { recipe, tf, n: (old?.n ?? 0) + 1, at: deps.now() });
+      if (opened.size > 60) opened.delete(opened.keys().next().value!);
+    }
     if (!GOLD_FEED.test(recipe.feed) || JSON.stringify(recipe).length > 20_000) return;
     restore();
     const key = recipeKey(recipe);
@@ -98,7 +114,7 @@ export function createReadyResults(deps: Deps = live) {
   }
 
   function find(source: string, tf: string, recipe: Recipe, bars: any[]) {
-    if (!GOLD_FEED.test(recipe.feed) || !Array.isArray(bars) || bars.length < 2) return null;
+    if (!FEED.test(recipe.feed) || !Array.isArray(bars) || bars.length < 2) return null;
     restore();
     const hit = ready.get(id(source, tf, recipe));
     if (!hit) return null;
@@ -106,6 +122,19 @@ export function createReadyResults(deps: Deps = live) {
     const last = hit.barTimes[1];
     // Same candle as the chart, or the one that has just closed. Anything older is recalculated normally.
     return last === time(bars[bars.length - 1]) || last === time(bars[bars.length - 2]) ? hit : null;
+  }
+
+  /** Keep the result of a real chart, so the next person who opens it sees it at once, also after a restart. */
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  function remember(source: string, tf: string, recipe: Recipe, bars: any[], model: any) {
+    if (!FEED.test(recipe.feed) || !model || bars.length < 2 || !SPAN[tf]) return;
+    restore();
+    const time = (b: any) => Number(Array.isArray(b) ? b[0] : b?.time);
+    const key = id(source, tf, recipe);
+    ready.delete(key);
+    ready.set(key, { at: deps.now(), barTimes: [time(bars[0]), time(bars[bars.length - 1])], model });
+    while (ready.size > KEEP) ready.delete(ready.keys().next().value!);
+    if (!saveTimer) { saveTimer = setTimeout(() => { saveTimer = undefined; persist(); }, 90_000); saveTimer.unref?.(); }
   }
 
   /** The settings most people use (then the most recent). */
@@ -116,11 +145,14 @@ export function createReadyResults(deps: Deps = live) {
   async function step(source: string): Promise<string | null> {
     restore();
     const recipe = favourite();
-    if (working || !recipe || !deps.idle()) return null;
+    if (working || !deps.idle()) return null;
+    const now = deps.now();
+    const often = [...opened.values()].filter(o => now - o.at < 3 * 86_400_000).sort((a, b) => b.n - a.n || b.at - a.at).slice(0, OFTEN);
+    const jobs = [...(recipe ? (deps.roomy() ? [...FRAMES, ...FAST_FRAMES] : FRAMES).map(tf => ({ recipe, tf })) : []), ...often];
+    if (!jobs.length) return null;
     working = true;
     try {
-      const now = deps.now();
-      for (const tf of deps.roomy() ? [...FRAMES, ...FAST_FRAMES] : FRAMES) {
+      for (const { recipe, tf } of jobs) {
         const key = id(source, tf, recipe);
         const span = SPAN[tf] * MINUTE;
         const have = ready.get(key);
@@ -132,22 +164,22 @@ export function createReadyResults(deps: Deps = live) {
         if (rows.length < 2) continue;
         const last = rows[rows.length - 1].time;
         if (have && have.barTimes[1] === last) continue; // no new candle (weekend, holiday)
-        const series = await deps.context(recipe.feed, recipe.ticker, needsFor(source), {});
+        const series = await deps.context(recipe.feed, recipe.ticker, needsFor(source, tf, recipe.inputs), {});
         const out = await deps.run({
           source, bars: rows, series, inputs: recipe.inputs, props: recipe.props,
           market: { symbol: recipe.ticker, timeframe: tf, symbolInfo: recipe.symbolInfo },
-        });
+        }, recipe.feed);
         if (!out.ok || out.need?.length || !out.model) return tf;
         ready.delete(key);
         ready.set(key, { at: deps.now(), barTimes: [rows[0].time, last], model: out.model });
-        while (ready.size > 24) ready.delete(ready.keys().next().value!);
+        while (ready.size > KEEP) ready.delete(ready.keys().next().value!);
         persist();
         return tf;
       }
       return null;
     } catch { return null; } finally { working = false; }
   }
-  return { learn, find, step, size: () => ready.size };
+  return { learn, find, step, remember, size: () => ready.size };
 }
 
 export const readyResults = createReadyResults();
@@ -156,6 +188,18 @@ let timer: ReturnType<typeof setInterval> | undefined;
 /** PPFX_SBT_READY=0 switches the preparation off. */
 export function startReadyResults(source: () => Promise<string | undefined>) {
   if (timer || process.env.PPFX_SBT_READY === '0' || process.env.VITEST) return;
+  const board = path.join(getDataDir(), 'sbt-panel.json');
+  try { if (existsSync(board)) sbtBoard.restore(JSON.parse(readFileSync(board, 'utf8'))); } catch { /* worked out again when needed */ }
+  let boardTimer: ReturnType<typeof setTimeout> | undefined;
+  onDeskResult((input, scope, model) => readyResults.remember(input.source, input.market.timeframe,
+    { feed: scope, ticker: input.market.symbol, symbolInfo: input.market.symbolInfo, inputs: input.inputs || {}, props: input.props || {} }, input.bars, model),
+  () => {
+    boardTimer ??= setTimeout(() => {
+      boardTimer = undefined;
+      void fs.writeFile(board + '.next', JSON.stringify(sbtBoard.save()), { mode: 0o600 }).then(() => fs.rename(board + '.next', board)).catch(() => undefined);
+    }, 60_000);
+    boardTimer.unref?.();
+  });
   timer = setInterval(() => {
     void source().then(s => s ? readyResults.step(s) : null).catch(() => null);
   }, 10_000);

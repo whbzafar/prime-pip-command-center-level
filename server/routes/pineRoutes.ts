@@ -13,7 +13,9 @@ import {brokerContext} from '../pine/brokerContext.js';
 import { Router, type Request, type Response } from 'express';
 import { deleteScript, getScript, pineStoreBackend, readScripts, toPublic, upsertScript } from '../pine/pineStore.js';
 import { readyResults, startReadyResults } from '../pine/sbtSnapshots.js';
-import { cachedSettings, needsFor, prepareScript, runScript } from '../pine/pineRunner.js';
+import { cachedSettings, needsFor, prepareScript, runScript, type RunInput, type RunOutput } from '../pine/pineRunner.js';
+import { sbtDesk } from '../pine/sbtDesk.js';
+import { servedCandles } from '../tvFeed.js';
 import { sbtGrants, type GrantStore } from '../pine/sbtGrants.js';
 import { readSubscriberSbtTrial, startSubscriberSbtTrial } from '../pine/sbtTrial.js';
 import { isActiveCommunityMember, type StoredUser } from '../authService.js';
@@ -170,7 +172,7 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
         res.setHeader('Server-Timing', `ready;dur=${Date.now() - t0}`);
         res.write(JSON.stringify({ ok: true, previewBars: b.bars.length, ready: true, model: hit.model }) + '\n');
       }
-      readyResults.learn(recipe, String(user.id));
+      if (b.series === undefined || !Object.keys(b.series).length) readyResults.learn(recipe, String(user.id), String(b.market?.timeframe || '60'));
     }
     const series = isSbt(s) && b.brokerFeed && /^TRADINGVIEW:/i.test(b.market?.symbol)
       ? await brokerContext(b.brokerFeed, ticker, needsFor(s.source,b.market?.timeframe,b.inputs||{}), b.series || {})
@@ -185,15 +187,36 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
       props: b.props,
       series,
     };
-    if (sentReady) {
-      const full = await runScript(input, lifetime.signal, false, true)
-        .catch(() => ({ ok: false, retryable: true } as Awaited<ReturnType<typeof runScript>>));
+    // The SBT chart goes through the shared desk: provisional drawings are sent as soon as they exist, the final one follows.
+    if (isSbt(s)) {
+      const streaming = b.stream === true;
+      const open = () => {
+        if (res.headersSent) return;
+        res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+        res.setHeader('Cache-Control', 'private, no-store, no-transform');
+        res.setHeader('X-Accel-Buffering', 'no');
+      };
+      const feed = String(b.brokerFeed || '').toUpperCase();
+      const shared = !!feed && /^TRADINGVIEW:/i.test(b.market?.symbol) && !Object.keys(b.series || {}).length && servedCandles(feed, input.market.timeframe, b.bars);
+      const full = await sbtDesk.calculate(input as RunInput, {
+        scope: shared ? feed : `user:${user.id}|${feed}`, signal: lifetime.signal, first: streaming, painted: sentReady, preview: b.preview === true,
+        paint: streaming ? (model, stage, bars) => {
+          if (res.destroyed || (expiresAt && expiresAt <= Date.now())) return;
+          open();
+          res.write(JSON.stringify({ ok: true, previewBars: bars, ...(stage === 'preview' ? {} : { ready: true, stage }), model }) + '\n');
+        } : undefined,
+      }).catch(() => ({ ok: false, retryable: true, ms: 0 } as RunOutput));
       if (lifetime.signal.aborted || res.destroyed) return;
-      if (expiresAt && expiresAt <= Date.now()) return res.end(JSON.stringify({ ok: false, error: 'Indicator trial expired.' }) + '\n');
-      return res.end(JSON.stringify(full.ok ? { ok: true, model: full.model, need: full.need, ms: full.ms }
-        : { ok: false, error: studentError, retryable: full.retryable }) + '\n');
+      const late = expiresAt && expiresAt <= Date.now();
+      const body = late ? { ok: false, error: 'Indicator trial expired.' }
+        : full.ok && full.mark && full.mark === b.have ? { ok: true, same: true, mark: full.mark }
+        : full.ok ? { ok: true, model: full.model, mark: full.mark, need: full.need, ms: full.ms, warnings: [], alerts: [] }
+          : { ok: false, error: full.retryable ? 'Indicator engine busy. Please retry.' : studentError, retryable: full.retryable };
+      if (res.headersSent) return res.end(JSON.stringify(body) + '\n');
+      res.setHeader('Server-Timing', `setup;dur=${tContext - t0}, run;dur=${Date.now() - tContext}, total;dur=${Date.now() - t0}`);
+      return res.status(late ? 404 : full.ok ? 200 : full.retryable ? 503 : 422).json(body);
     }
-    const out = await runScript(input, lifetime.signal, isSbt(s) && b.preview === true);
+    const out = await runScript(input, lifetime.signal);
     if (res.destroyed) return;
     // Visible in the browser's Network tab (Timing → Server-Timing): where each calculation's time went. Numbers only.
     const tDone = Date.now();
@@ -201,28 +224,7 @@ export function createPineRouter(getUser: (req: Request) => Promise<UserLike>, g
     if (tDone - t0 > 2500) console.log(`[Pine] slow request ${ticker} ${b.market?.timeframe}: setup ${tContext - t0} ms, engine ${tDone - tContext} ms${out.need ? ' (needs series)' : ''}`);
     if (out.retryable) return res.status(503).json({ok:false,error:"Indicator engine busy. Please retry."});
     if (expiresAt && expiresAt <= Date.now()) return res.status(404).json({ ok: false, error: 'Indicator trial expired.' });
-    if (!out.ok && (!isPineAdmin(user) || isSbt(s))) return res.status(422).json({ok:false,error:studentError});
-    // Send the preview immediately, then refine the same broker snapshot on
-    // this connection. Older clients still get a single JSON document.
-    if (isSbt(s) && b.stream === true && out.previewBars) {
-      res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-      res.setHeader('Cache-Control', 'private, no-store, no-transform');
-      res.setHeader('X-Accel-Buffering', 'no');
-      res.write(JSON.stringify({ok:true,previewBars:out.previewBars,model:out.model})+'\n');
-      try {
-        const full = await runScript(input, lifetime.signal);
-        if (lifetime.signal.aborted || res.destroyed) return;
-        if (expiresAt && expiresAt <= Date.now())
-          return res.end(JSON.stringify({ok:false,error:'Indicator trial expired.'})+'\n');
-        const result = full.ok ? {ok:true,model:full.model,need:full.need,ms:full.ms}
-          : {ok:false,error:studentError,retryable:full.retryable};
-        return res.end(JSON.stringify(result)+'\n');
-      } catch {
-        if (!res.destroyed) res.end(JSON.stringify({ok:false,error:studentError,retryable:true})+'\n');
-        return;
-      }
-    }
-    if (isSbt(s)) return res.json({...out,warnings:[],alerts:[]});
+    if (!out.ok && !isPineAdmin(user)) return res.status(422).json({ok:false,error:studentError});
     return res.status(out.ok ? 200 : 422).json(out);
   });
 

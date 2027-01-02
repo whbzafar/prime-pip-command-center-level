@@ -310,9 +310,14 @@ export function rollbackEvolutionEvent(eventId: string, reason: string, author?:
   return res;
 }
 
+// Every opened category sends one of these, for every person. Writing the whole 130 KB state to the disk each time stopped the
+// server for everyone for a moment, so the signals of half a minute are now written together.
+let telemetryTimer: NodeJS.Timeout | undefined;
 export function recordTelemetrySignal(signal: TelemetrySignal): void {
   engineInstance.observationEngine.recordSignal(signal);
-  persistStateToFile();
+  if (telemetryTimer) return;
+  telemetryTimer = setTimeout(() => { telemetryTimer = undefined; persistStateToFile(); }, 30_000);
+  telemetryTimer.unref?.();
 }
 
 export function submitUserFeedback(feedback: any): void {

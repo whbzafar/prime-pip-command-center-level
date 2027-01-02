@@ -9,13 +9,16 @@ import ToolBuilder,{type BuilderReport} from './ToolBuilder';
 import { CategoryBriefButton } from '../shell/CategoryBrief';
 import GeneratedMarkets from '../fundamentalAnalysis/GeneratedMarkets';
 
-type Result={builder?:BuilderReport;performance:Pick<ReturnType<typeof import("../../../server/agent/core/primeSight").primeSight.report>,"visitors"|"areas"|"findings">;running:boolean;saveFailed:boolean;state:{audit?:{checked:number;passed:number;missing:number;invalid:number;stale:number;unknown:number;duplicates:number;snapshotAt:number|null;feeds:number;failing:number};lastScan:number;scans:number;research:Research[];problem?:string;findings:Finding[];features?:CapabilityRow[];history:{at:number;action:string;count:number;missing:number;issues:number;duration:number}[]}};
+type Result={steps?:{name:string;ms:number|null;ok:boolean|null}[];builder?:BuilderReport;performance:Pick<ReturnType<typeof import("../../../server/agent/core/primeSight").primeSight.report>,"visitors"|"areas"|"findings">;running:boolean;saveFailed:boolean;state:{audit?:{checked:number;passed:number;missing:number;invalid:number;stale:number;unknown:number;duplicates:number;snapshotAt:number|null;feeds:number;failing:number};lastScan:number;scans:number;research:Research[];problem?:string;findings:Finding[];features?:CapabilityRow[];history:{at:number;action:string;count:number;missing:number;issues:number;duration:number}[]}};
 const date=(n:number)=>n?new Date(n).toLocaleString():'Awaiting first check';
 const sections=['Tool builder','Health','Speed','Feature check','Market groups','Research','History'];
 const coverage=new Set(['Backtesting','Charting','Fundamentals','Yield curves','Sector breadth']);
 const card='rounded-2xl border border-slate-700/70 bg-slate-900/75 p-4';
+// Opening the panel again shows the last state at once; the new one replaces it a moment later.
+let remembered:Result|undefined;
 export function ProEvolutionCommandCenter(){
-  const [result,set]=useState<Result>();
+  const [result,store]=useState<Result|undefined>(remembered);
+  const set=(next:Result|undefined|((r:Result|undefined)=>Result|undefined))=>store(r=>remembered=typeof next==='function'?next(r):next);
   const [issue,error]=useState(false);
   const [tab,select]=useState('Health');
   const [busy,working]=useState(false);
@@ -40,7 +43,7 @@ export function ProEvolutionCommandCenter(){
         const j=await r.json();
         if(!j.ok||!Array.isArray(j.state?.research))throw Error();
         if(!stopped){set(j);error(false)}
-        next=j.running?3000:60000;
+        next=j.running?500:60000;
       }catch{if(!stopped){error(true);next=15000}}
       finally{
         clearTimeout(timeout);
@@ -70,6 +73,8 @@ export function ProEvolutionCommandCenter(){
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
       {[['Tools built',result?.builder?.at?result.builder.board.filter(b=>b.state==='live').length+' of '+result.builder.checked+' ideas':undefined],['Features here',st?.features?st.features.filter(f=>!['buildable','licence'].includes(f.state)).length+' of '+st.features.length:undefined],['Findings',h?.issues],['Research feeds',st?.research.length?st.research.filter(f=>!f.issue&&f.success).length+' / '+st.research.length:undefined]].map(([label,v])=><div key={label} className={card}><div className="text-xs text-slate-400">{label}</div><div className="font-mono text-xl mt-1">{v??'—'}</div></div>)}
     </div>
+    {!!result?.steps?.length&&(waiting||Date.now()-(st?.lastScan||0)<45_000)&&<ol aria-label="Checks of this scan" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-300">{result.steps.map(x=><li key={x.name} className="flex items-center gap-1.5">
+      <span aria-hidden className={'size-2 rounded-full '+(x.ok===null?'animate-pulse bg-cyan-300':x.ok?'bg-emerald-400':'bg-amber-400')}/>{x.name} <span className="tabular-nums text-slate-400">{x.ok===null?'checking':x.ok?(x.ms!<1000?x.ms+' ms':(x.ms!/1000).toFixed(1)+' s'):'no answer, last reading used'}</span></li>)}</ol>}
     <div className="flex flex-wrap gap-2">{sections.map(x=><button type="button" key={x} aria-pressed={x===tab} onClick={()=>select(x)} className={'rounded-xl px-3 py-2 text-sm '+(x===tab?'bg-cyan-300/15 text-cyan-200 ring-1 ring-cyan-500':'bg-slate-900 text-slate-300')}>{x}</button>)}</div>
     {tab==='Tool builder'&&<ToolBuilder report={result?.builder} onChange={builder=>set(r=>r&&{...r,builder})}/>}
     {tab==='Health'&&<div className="space-y-2">

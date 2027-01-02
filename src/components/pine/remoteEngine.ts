@@ -82,7 +82,7 @@ type Handlers = { onModel(m: any): void; onError?(e: Error): void; onWarning?(w:
 type SeriesHint = { symbol: string; timeframe: string; range?: { from?: number; to?: number; limit?: number } };
 
 // Accept legacy JSON and incremental responses, including split UTF-8 characters.
-export async function readChartResult(response: Response, paint: (model:any, ready?:boolean)=>void) {
+export async function readChartResult(response: Response, paint: (model:any, ready?:boolean, stage?:string)=>void) {
   if (!response.body || !response.headers.get('content-type')?.includes('application/x-ndjson'))
     return response.json().catch(() => ({ok:false,error:'HTTP '+response.status}));
   const reader = response.body.getReader();
@@ -98,7 +98,7 @@ export async function readChartResult(response: Response, paint: (model:any, rea
         if (!line.trim()) continue;
         const part = JSON.parse(line);
         if (!part.ok || !part.previewBars) return part;
-        if (part.ready) paint(part.model, true); else paint(part.model);
+        if (part.stage) paint(part.model, true, part.stage); else if (part.ready) paint(part.model, true); else paint(part.model);
       }
       if (done) throw new TypeError('Incomplete chart stream');
     }
@@ -238,6 +238,8 @@ export class RemotePineEngine {
     const showPreview = this.previewStatus;
     let firstRound = true;
     let lastDelivered = '';
+    // The result that is on the chart. The server answers "still the same" instead of sending 80 KB that would be drawn again.
+    let shown: { mark: string; for: string } | null = null;
     let deliveredAt = 0;
     const run = async () => {
       if (stopped) return;
@@ -265,6 +267,8 @@ export class RemotePineEngine {
         // A prepared result can answer any first paint, including charts too short for the 240-candle preview.
         const stream = preview || (!cached && !previewVisible && !!showPreview && firstRound && isSbtIndicator(id) && !expanded);
         firstRound = false;
+        const settings = JSON.stringify([inputs, props, bars.length]);
+        const have = shown?.for === settings ? shown.mark : undefined;
         const series: Record<string, any[]> = {};
         if (!brokerFeed && isSbtIndicator(id) && needs?.length) {
           const hints = needs.filter(n => n.symbol === '$SYM').slice(0,4);
@@ -289,15 +293,15 @@ export class RemotePineEngine {
           const r = await requestCalculation(authInit({
             method: 'POST',
             signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(preview ? 125_000 : 105_000)]),
-            body: JSON.stringify({ id, brokerFeed, preview, stream, market: { symbol: req.market.symbol, timeframe: req.market.timeframe, symbolInfo: req.market.symbolInfo }, bars, inputs, props, series }),
+            body: JSON.stringify({ id, brokerFeed, preview, stream, have, market: { symbol: req.market.symbol, timeframe: req.market.timeframe, symbolInfo: req.market.symbolInfo }, bars, inputs, props, series }),
           }));
-          const j = await readChartResult(r, (model, ready) => {
+          const j = await readChartResult(r, (model, ready, stage) => {
             if (stopped || !stream || !model) return;
             const partial = {...sbtChartModel(model),id:instanceId};
             markSubmittedBar(partial,bars[bars.length-1]);
             provisional.add(partial);
             previewVisible = true;
-            showPreview?.(ready ? 'SBT ready · Updating to the live candle' : 'SBT preview · 240 candles · Levels may change while history loads');
+            showPreview?.(stage === 'structure' ? 'SBT levels ready · Reading the other timeframes for the structure panel' : ready ? 'SBT ready · Updating to the live candle' : 'SBT preview · 240 candles · Levels may change while history loads');
             handlers.onModel(partial);
           });
           if (stopped) return;
@@ -316,6 +320,12 @@ export class RemotePineEngine {
             for (const [key, rows] of required) series[key] = rows;
             continue;
           }
+          if (j.same) {
+            retries = 0; lastDelivered = signature; deliveredAt = lastRunAt = Date.now();
+            if (previewVisible || cached) { previewVisible = false; showPreview?.(''); }
+            if (pineLib.get().shown.includes(id)) setIndicatorStatus(id, { kind: 'ok', text: 'Indicator is on the chart' });
+            return;
+          }
           for (const w of j.warnings || []) handlers.onWarning?.({ message: w });
           for (const a of j.alerts || []) handlers.onAlert?.(a);
           const out = { ...(isSbtIndicator(id) ? sbtChartModel(j.model) : leanModel(j.model)), id: instanceId };
@@ -333,6 +343,7 @@ export class RemotePineEngine {
           retries = 0;
           handlers.onModel(out);
           lastDelivered = signature;
+          shown = j.mark ? { mark: j.mark, for: settings } : null;
           deliveredAt = Date.now();
           if (pineLib.get().shown.includes(id)) setIndicatorStatus(id, { kind: 'ok', text: 'Indicator is on the chart' });
           handlers.onDone?.();

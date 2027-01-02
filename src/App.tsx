@@ -1,5 +1,6 @@
 import {calculateNextTradeReadiness} from './utils/readinessEngine';
 import { categoryIntent, warmNextCategories } from './components/categoryIntent';
+import { noteCategory, warmCategoryFiles } from './components/warmFiles';
 import { ModeTransition } from './components/ModeTransition';
 // Force HMR refresh
 import { startBackupNotice } from './utils/backupNotice';
@@ -299,6 +300,13 @@ export default function App() {
     },1800);
     return ()=>clearTimeout(timer);
   },[currentUser?.id]);
+  // Everything else follows a few seconds later, file by file and only while nothing else is going on.
+  useEffect(()=>{
+    if(!currentUser)return;
+    const admin=isUserAdmin(currentUser);
+    const timer=setTimeout(()=>void warmCategoryFiles(tab=>admin||!isAdminOnly(tab)),6000);
+    return ()=>clearTimeout(timer);
+  },[currentUser?.id]);
   // Predict the most frequent next screens for this account, once the current view is idle.
   // Memory only. Never send a student's navigation trail to other clients.
   const skyTrail=React.useRef<{owner?:string;steps:{name:string;at:number}[]}>({steps:[]})
@@ -455,6 +463,7 @@ export default function App() {
         setIsBackupModalOpen(true);
       } else {
         try{localStorage.setItem('ppfx_recent_category',tab)}catch{}
+        noteCategory(tab);
         categoryIntent(tab).onFocus();
         startSwitch(()=>setActiveTab(tab as MainNavTab));
       }

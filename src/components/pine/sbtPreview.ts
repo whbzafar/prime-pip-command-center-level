@@ -13,7 +13,8 @@ const submitted = new WeakMap<object, string>();
 export function markSubmittedBar(model: object, values: unknown[]) {
   submitted.set(model, JSON.stringify(values));
 }
-const PREVIEW_TTL = 120_000;
+/** The key holds the candle, so a drawing is never shown for another one. Within that candle it stays useful for half an hour. */
+const PREVIEW_TTL = 30 * 60_000;
 
 /** Paint the last matching SBT result while the engine refreshes it. */
 export function executeSbt(

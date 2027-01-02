@@ -16,7 +16,7 @@ import { getRange } from '../../economicCalendarService.js';
 import { getSnapshot } from '../../macro/macroService.js';
 import { durableEnabled, privateGet, privateSet } from '../../durableStore.js';
 import { crossCheck } from './brain.js';
-import { buildProject, verifyProject, type Project } from './buildEngine.js';
+import { buildProject, bundle, verifyProject, type Project } from './buildEngine.js';
 import { AppTestDesk, notTried, smallServer } from './appTest.js';
 import { makeModel } from './model3d.js';
 import { makeVideo } from './videoMaker.js';
@@ -216,7 +216,7 @@ coreRouter.get('/core/apptest', async (req, res) => { const u = await member(req
 coreRouter.post('/core/apptest/:id', express.json({ limit: '64kb' }), async (req, res) => { const u = await member(req, res); if (!u) return; res.json({ ok: testDesk.finish(u, String(req.params.id), req.body) }); });
 /* ── Universal Build Engine: request → working, browser-tested project (runs as a background job) ── */
 let learner: LearningLoop | null = null; const learning = () => (learner ||= new LearningLoop(aion().kv));
-type BuildState = { user: string; at: number; state: 'running' | 'done' | 'failed'; steps: Array<{ name: string; detail: string; at: number }>; result?: unknown; error?: string };
+type BuildState = { user: string; at: number; state: 'running' | 'done' | 'failed'; steps: Array<{ name: string; detail: string; at: number }>; now?: string; draft?: { n: number; title: string; bundled: string }; result?: unknown; error?: string };
 const builds = new Map<string, BuildState>(); let activeBuilds = 0;
 const pruneBuilds = () => { const cut = Date.now() - 6 * 3_600_000; for (const [k, v] of builds) if (v.at < cut || builds.size > 200) builds.delete(k); };
 coreRouter.post('/core/build', express.json({ limit: '16kb' }), async (req, res) => {
@@ -231,7 +231,7 @@ coreRouter.post('/core/build', express.json({ limit: '16kb' }), async (req, res)
       const st: BuildState = { user: u, at: Date.now(), state: 'running', steps: [] }; builds.set(jc.id, st); resolve(jc.id); activeBuilds++; let n = 0;
       try {
         const advice = await learning().adviceFor(request).catch(() => ({ lessons: [] as string[], exemplar: null })); if (advice.lessons.length || advice.exemplar) { n++; const d = `${advice.lessons.length} lesson(s) from past builds${advice.exemplar ? ` + a similar earlier build as reference` : ''}`; st.steps.push({ name: 'Recall what worked', detail: d, at: Date.now() }); jc.step(n, 'Recall what worked', 'done', d); }
-        const out = await buildProject(request, { router: a.router, team: pro().team, methods: methods(), verify: testApp(u), base, lessons: advice.lessons, exemplar: advice.exemplar, onStep: (name, detail) => { n++; st.steps.push({ name, detail, at: Date.now() }); jc.step(n, name, 'done', detail); } });
+        const out = await buildProject(request, { router: a.router, team: pro().team, methods: methods(), verify: testApp(u), base, lessons: advice.lessons, exemplar: advice.exemplar, onNow: (t) => { st.now = t; }, onDraft: (p) => { st.draft = { n: (st.draft?.n ?? 0) + 1, title: p.title, bundled: bundle(p) }; }, onStep: (name, detail) => { n++; st.steps.push({ name, detail, at: Date.now() }); jc.step(n, name, 'done', detail); } });
         const v = out.verification; const p = out.project; const fname = (p.title || 'project').replace(/[^A-Za-z0-9 _-]+/g, ' ').trim().slice(0, 50) || 'project';
         v.results.forEach((r) => jc.info(`${r.ok ? 'PASS' : 'FAIL'}: ${r.name} (${r.detail})`)); v.errors.slice(0, 5).forEach((e) => jc.warn(e));
         const zip = new JSZip(); for (const f of p.files) zip.file(f.path, f.content); zip.file('PRIME-BUILD-REPORT.json', JSON.stringify({ request, engine: out.engine, rounds: out.rounds, checks: v.results, errors: v.errors, history: out.history }, null, 2));
@@ -249,7 +249,7 @@ coreRouter.post('/core/build', express.json({ limit: '16kb' }), async (req, res)
   res.json({ ok: true, buildId: id });
 });
 coreRouter.get('/core/learning', async (req, res) => { const u = await member(req, res); if (!u) return; try { res.json({ ok: true, ...(await learning().stats()) }); } catch (e) { fail(res, e, 500); } });
-coreRouter.get('/core/build/:id', async (req, res) => { const u = await member(req, res); if (!u) return; const b = builds.get(String(req.params.id)); if (!b || b.user !== u) return fail(res, 'Not found (builds are kept for 6 hours; the files stay in your Files tab).', 404); res.json({ ok: true, state: b.state, steps: b.steps, result: b.result ?? null, error: b.error ?? null }); });
+coreRouter.get('/core/build/:id', async (req, res) => { const u = await member(req, res); if (!u) return; const b = builds.get(String(req.params.id)); if (!b || b.user !== u) return fail(res, 'Not found (builds are kept for 6 hours; the files stay in your Files tab).', 404); const has = Number(req.query.draft) || 0; res.json({ ok: true, state: b.state, steps: b.steps, now: b.now, draft: b.state === 'running' && b.draft && b.draft.n > has ? b.draft : undefined, result: b.result ?? null, error: b.error ?? null }); });
 /* ── Prime Companion: computer control on the owner's own paired computer (staff only; every change is confirmed on the device) ── */
 let hub: CompanionHub | null = null; const companion = () => (hub ||= new CompanionHub(aion().kv));
 const bearer = async (req: Request, res: Response): Promise<CompanionDevice | null> => { try { const t = String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''); return await companion().auth(t); } catch (e: any) { res.status(401).json({ ok: false, error: String(e?.message || e) }); return null; } };

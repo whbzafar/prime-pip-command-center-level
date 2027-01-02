@@ -1,7 +1,7 @@
 import { it, expect, vi } from 'vitest';
 import express from 'express';
 import { once } from 'node:events';
-import { historyRouter } from './historyRoutes';
+import { historyRouter, staleFor } from './historyRoutes';
 import { dukaBefore } from '../history/historyService';
 
 vi.mock('../history/historyService', () => ({
@@ -29,4 +29,17 @@ it('shares identical live downloads while isolating symbols and replay dates',as
     expect(d.ok).toBe(true);
     expect(dukaBefore).toHaveBeenCalledTimes(3);
   } finally { server.close(); }
+});
+
+it('answers a live chart from memory at once and fetches the newer candles behind it', async () => {
+  const app = express(); app.use('/history', historyRouter); const server = app.listen(0, '127.0.0.1'); const clock = vi.spyOn(Date, 'now'); const real = Date.now.bind(Date);
+  try {
+    await once(server, 'listening'); const port = (server.address() as any).port; let shift = 0; const t0 = performance.timeOrigin + performance.now(); clock.mockImplementation(() => t0 + performance.now() + shift);
+    const read = async (count = 400) => (await fetch(`http://127.0.0.1:${port}/history/candles?src=duka&tf=h1&id=gbpusd&count=${count}`)).json();
+    const first = await read(); expect(first.ok).toBe(true); const calls = vi.mocked(dukaBefore).mock.calls.length;
+    shift = 60_000; const t = performance.now(); const again = await read(); expect(performance.now() - t).toBeLessThan(45); expect(again).toEqual(first);
+    await vi.waitFor(() => expect(vi.mocked(dukaBefore).mock.calls.length).toBe(calls + 1)); await new Promise(r => setTimeout(r, 80));
+    shift = 60_000 + 20 * 60_000; await read(); expect(vi.mocked(dukaBefore).mock.calls.length).toBe(calls + 2); // too old to show: waits for the source
+    expect(staleFor('m1', 3)).toBeLessThan(15_000);
+  } finally { clock.mockRestore(); server.close(); void real; }
 });
