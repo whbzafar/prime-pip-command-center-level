@@ -18,7 +18,7 @@ export function SbtHistory(p:Props){
  return <><button type="button" className="rounded-lg px-3 py-1 text-xs bg-cyan-950 text-cyan-200 border border-cyan-500/40" onClick={()=>{p.pause?.();set(true)}}>SBT history</button>
  {open&&<History key={[p.symbol,frame,p.until].join('/')} {...p} frame={frame} dismiss={()=>set(false)}/>}</>
 }
-function History({symbol,frame,initial=0,until,dismiss}:Props&{dismiss:()=>void}){
+function History({symbol,frame,initial=0,until,dismiss}:Props&{key?:string;dismiss:()=>void}){
  const ref=useRef<HTMLDialogElement>(null)
  const [data,set]=useState<Sample>()
  const [error,fail]=useState('')
